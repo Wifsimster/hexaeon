@@ -61,7 +61,7 @@ macro_rules! texts {
 texts! {
     Tagline: "Six ages. One island. From flint to the stars.", "Six époques. Une île. Du silex aux étoiles.", "Seis eras. Una isla. Del sílex a las estrellas.";
     Solo: "Single player", "Solo", "Un jugador";
-    SoloHint: "Explore an island at your own pace", "Explorer une île à son rythme", "Explora una isla a tu ritmo";
+    SoloHint: "Alone against up to three tribes", "Seul contre une à trois tribus", "Tú contra una, dos o tres tribus";
     Multi: "Multiplayer", "Multijoueur", "Multijugador";
     MultiHint: "2 to 4 players, with a code", "De 2 à 4 joueurs, avec un code", "De 2 a 4 jugadores, con un código";
     Quit: "Quit", "Quitter", "Salir";
@@ -261,7 +261,7 @@ texts! {
     Display: "Display", "Affichage", "Pantalla";
     Windowed: "Window", "Fenêtre", "Ventana";
     Borderless: "Borderless", "Sans bordure", "Sin bordes";
-    FullScreen: "Fullscreen", "Plein écran", "Completa";
+    FullScreen: "Fullscreen", "Plein écran", "Pantalla completa";
     Monitor: "Monitor", "Écran", "Monitor";
     Vsync: "Vertical sync", "Synchronisation verticale", "Sincronización vertical";
     VsyncHint: "Prevents torn images", "Évite les images coupées en deux", "Evita las imágenes cortadas";

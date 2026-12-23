@@ -61,6 +61,8 @@ pub struct Panel {
     waits: Option<Action>,
     /// Ce que la dernière touche a changé, et si c'est un refus.
     note: Option<(String, bool)>,
+    /// Le bruit qui dira le volume choisi, le curseur une fois lâché.
+    noise: Option<Noise>,
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
@@ -165,6 +167,11 @@ fn act(
     mut panel: ResMut<Panel>,
     mut settings: ResMut<Settings>,
 ) {
+    if !options.0 {
+        return;
+    }
+    // Choisir autre chose met fin à la saisie en cours.
+    (panel.field, panel.waits, panel.note) = (None, None, None);
     if let Ok(pick) = picks.get(on.entity) {
         change(&mut settings, |s| (pick.0)(s));
     }
@@ -172,7 +179,6 @@ fn act(
         change(&mut settings, |s| *(flag.0)(s) ^= true);
     }
     let Ok(&act) = acts.get(on.entity) else { return };
-    (panel.field, panel.waits, panel.note) = (None, None, None);
     match act {
         Act::Tab(tab) => panel.tab = tab,
         Act::Close => options.0 = false,
@@ -192,12 +198,16 @@ fn act(
     }
 }
 
-fn slide(on: On<ValueChange<f32>>, dials: Query<&Dial>, mut settings: ResMut<Settings>, mut sound: Sound) {
+fn slide(on: On<ValueChange<f32>>, dials: Query<&Dial>, mut settings: ResMut<Settings>, mut panel: ResMut<Panel>) {
     let Ok(dial) = dials.get(on.source) else { return };
     change(&mut settings, |s| *(dial.slot)(s) = (on.value / 5.0).round() as u16 * 5);
-    // On entend aussitôt le volume choisi.
-    if on.is_final {
-        sound.play(dial.noise);
+    (panel.field, panel.waits, panel.note, panel.noise) = (None, None, None, Some(dial.noise));
+}
+
+fn hear(mouse: Res<ButtonInput<MouseButton>>, mut panel: ResMut<Panel>, mut sound: Sound) {
+    if let Some(noise) = panel.noise.filter(|_| !mouse.pressed(MouseButton::Left)) {
+        panel.noise = None;
+        sound.play(noise);
     }
 }
 
@@ -233,7 +243,7 @@ fn listen(
                 }
             }
         } else if let Some(field) = panel.field {
-            if leaves || k.logical_key == Key::Enter {
+            if leaves || matches!(k.logical_key, Key::Enter | Key::Tab) {
                 panel.field = None;
             } else if let Some(draft) = write(&panel.draft, &k.logical_key, ctrl, &mut clipboard) {
                 let kept = draft.chars().filter(|c| !c.is_control());
@@ -619,7 +629,7 @@ fn draw(
     }
     let screens = screens(&settings, &monitors, window.single().ok().map(|m| m.0));
     let now = if options.0 {
-        let Panel { tab, field, draft, waits, note } = &*panel;
+        let Panel { tab, field, draft, waits, note, .. } = &*panel;
         let s = &*settings;
         format!("{:?}{:?}", (tab, field, draft, waits, note, look.age, s.lang), (&s.name, &s.relay, &map, &screens))
     } else {
@@ -727,7 +737,7 @@ impl Plugin for OptionsPlugin {
             .add_observer(act)
             .add_observer(slide)
             .add_systems(RunFixedMainLoop, guard.in_set(Guarded))
-            .add_systems(Update, (listen.in_set(Listened), draw, mirror).chain().before(Steered));
+            .add_systems(Update, (listen.in_set(Listened), hear, draw, mirror).chain().before(Steered));
     }
 }
 
