@@ -218,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_game_survives_the_file() {
-        let setup = Setup { seed: "BOUCLE".into(), size: sim::MapSize::Small, players: 2, rules: default() };
+        let setup = Setup::new("BOUCLE", sim::MapSize::Small, 2);
         let map = Arc::new(GameMap::generate(&setup));
         let mut play = Play::new(map.clone(), 0, false);
         play.skip(90.0);
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn a_wished_moment_is_a_game_of_its_own() {
-        let setup = Setup { seed: "BOUCLE".into(), size: sim::MapSize::Small, players: 2, rules: default() };
+        let setup = Setup::new("BOUCLE", sim::MapSize::Small, 2);
         let map = Arc::new(GameMap::generate(&setup));
         let play = Play::new(map.clone(), 0, false);
         let again = |wished: bool| {

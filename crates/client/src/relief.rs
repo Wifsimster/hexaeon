@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn a_building_stands_on_flat_ground_and_leaves_its_neighbors_alone() {
-        let map = GameMap::generate(&Setup { size: MapSize::Small, seed: "BOUCLE".into(), players: 2, rules: Rules::default() });
+        let map = GameMap::generate(&Setup::new("BOUCLE", MapSize::Small, 2));
         let wild = Relief::new(&map);
         // Une vraie pente, loin de la mer.
         let spots = (-30..30).flat_map(|j| (-30..30).map(move |i| vec2(i as f32, j as f32)));
@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn nobody_ever_walks_on_water() {
         for size in [MapSize::Small, MapSize::Medium] {
-            let map = GameMap::generate(&Setup { size, seed: "HEXAEO".into(), players: 2, rules: Rules::default() });
+            let map = GameMap::generate(&Setup::new("HEXAEO", size, 2));
             let relief = Relief::new(&map);
             for i in 0..map.terrain.grid.len() {
                 let (x, z) = map.terrain.grid.center(i);

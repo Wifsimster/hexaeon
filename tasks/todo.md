@@ -13,6 +13,8 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - Îles tirées d'une graine, trois tailles. 150 habitants par joueur, 600 unités en tout, 60 images par seconde sur un portable ordinaire.
 - Victoire par conquête ou par la Merveille stellaire.
 - **Le sol fait la civilisation.** Six terrains : prairie, forêt, marais, montagne, volcan, côte. Un bouton, un bâtiment différent selon le sol ; mêmes matières en haut, autres façons de les obtenir. Chacun part d'un terrain différent, ou du même pour tous au choix.
+- **Chaque bâtiment a son propre modèle pour chaque terrain**, chantier compris : une autre architecture, pas une autre couleur. La forme répond à ce que le lieu impose (`docs/terrains.md`).
+- **Le commerce.** Un marché, une monnaie, des caravanes qui vont et viennent seules sur des routes commerciales. Chaque terrain manque de quelque chose : on l'achète, ou on le prend.
 - **Survivre** : manger toute l'année, se chauffer l'hiver. En manquer ralentit le village et l'empêche de grandir, sans tuer personne.
 - **Une partie ne ressemble pas à la précédente** : chaque île a son caractère, tiré de la graine ; le terrain change par la faute de ceux qui l'habitent, d'une époque à l'autre ; à chaque époque, une tradition à choisir parmi trois, tirées de la façon dont on a joué.
 - 20 lignées de bâtiments, environ 122 formes : chaque bâtiment se transforme d'une époque à l'autre (coût, arrêt pendant les travaux), prend la forme de son terrain (à la place des branches A et B), et gagne à être près de certains voisins.
@@ -27,7 +29,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 
 - [x] **1. Le socle** : île, déplacements, sentiers, deux joueurs synchronisés, menus, six habits, installeur, mise à jour
 - [x] **2. La première boucle** : récolter, bâtir en pose libre, se battre ; la chaîne du minerai à l'arme
-- [ ] **2 bis. Le sol et les saisons** : terrains, faim et hiver, caractère de l'île
+- [ ] **2 bis. Le sol, le commerce et les saisons** : terrains, marchés et caravanes, faim et hiver, caractère de l'île
 - [ ] **3. Les six époques** : passage au Foyer, savoir et découvertes, frise, lignées, traditions, le terrain que l'on dompte, abîme puis répare, recettes, voisinages
 - [ ] **4. Seul** : adversaire qui part en éclaireur au lieu de tout savoir, tutoriel ; sauvegarde et vitesses faites
 - [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
@@ -75,9 +77,9 @@ Mesuré sur cinq îles, ordinateur contre ordinateur, et en jouant le début.
 - [x] Premiers pas : douze étapes, du premier arbre au premier assaut, une à la fois. Un cercle et une flèche montrent où, un liseré quel bouton. Ce que l'on fait de soi-même se saute. Si la pierre ou le minerai est encore dans la brume, on envoie d'abord les chasseurs. À la première installation, la difficulté proposée est « Facile » : en normal, l'assaut arrivait à 5 min 30, à la huitième étape.
 - [x] Bilan : quand la partie est finie, un tableau dit ce que chacun a récolté, formé, bâti et perdu, et une courbe montre habitants, soldats ou récoltes du début à la fin ; la souris y lit un instant. On le retrouve dans la pause. La simulation compte, donc une partie reprise n'oublie rien. Avant : « Victoire », et trois boutons.
 
-## Le sol et les saisons : le plan
+## Le sol, le commerce et les saisons : le plan
 
-Trois livraisons, chacune jouable seule.
+Quatre livraisons, chacune jouable seule.
 
 - [ ] **Les terrains.** L'île est partagée en régions, chaque foyer dans la sienne ; la côte fait le tour. Un bâtiment prend la forme, le prix et la recette du sol où on le pose, et l'ébauche change sous la souris.
 
@@ -90,6 +92,14 @@ Trois livraisons, chacune jouable seule.
   | Volcan | jardin de cendre, toute l'année | basalte | ateliers et fonderies sans bois ; presque pas de bois |
   | Côte | pêcherie, toute l'année | bois flotté | ouverte à tous |
 
+- [ ] **Le commerce.**
+  - Le **marché** se bâtit comme le reste, avec une forme par terrain. Il ouvre une route, et forme les caravanes.
+  - La **monnaie** est une seule réserve, dont le visage change : coquillages, bronze, or, billets, jetons, crédits. Elle s'obtient en vendant, sert à acheter, puis à payer découvertes et mercenaires à l'étape 3.
+  - Les **comptoirs** neutres, un par terrain ou presque, achètent ce qui leur manque et vendent ce qu'ils ont. Personne ne peut les détruire.
+  - Une **route** relie un marché à un comptoir, à un autre de ses marchés, ou à celui d'un adversaire s'il l'accepte. Plus elle est longue, plus elle rapporte. Un trait sur la carte, un clic pour l'ouvrir.
+  - La **caravane** va et vient seule ; ses passages tracent le sentier, donc une vieille route est plus rapide. L'attaquer rapporte son chargement : une route se garde.
+  - Les **prix** bougent peu à peu : ce que l'on vend beaucoup baisse, puis remonte.
+  - Le **convoi** suit l'époque : traîneau, chariot, charrette et caravelle, camion à vapeur et train, camion et cargo, drone. Les bateaux longent la côte, les drones passent au-dessus de tout.
 - [ ] **La faim et l'hiver.** Chacun mange. L'année tourne, l'hiver couvre l'île de neige : champs et ruches s'arrêtent, chaque maison brûle du bois, sauf au volcan. La saison se lit en haut à gauche.
 - [ ] **Le caractère de l'île.** Une règle tirée de la graine et annoncée au départ : marées, long hiver, forêt envahissante, brume qui revient, volcan qui se réveille, île paisible. La forêt repousse là où on la laisse tranquille.
 

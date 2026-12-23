@@ -423,6 +423,7 @@ fn plant(
             Deposit::Oil => "oil",
             Deposit::Uranium => "uranium",
             Deposit::Crystal => "crystal",
+            Deposit::Peat => "peat",
         };
         all.push(gardener.put(&format!("{name}{}", seed % 3), p, 0.03, turn, SIZE * 1.1, 0xff_ffff).id());
         crops.0.insert(seed, (all, false));

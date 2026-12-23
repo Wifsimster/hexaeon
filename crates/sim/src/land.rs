@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::{Grid, HEX, STEP_X};
 use crate::math::{around, length};
-use crate::terrain::{Deposit, FAR, MOUNTAIN, SHUT, Terrain, Water};
-use crate::works::{BERRY_CELL, Good, Make, ROCK_CELL, WOOD_CELL};
+use crate::terrain::{Biome, Deposit, FAR, MOUNTAIN, SHUT, Terrain, Water};
+use crate::works::{BERRY_CELL, Good, Make, PEAT_CELL, ROCK_CELL, WOOD_CELL};
 use crate::world::Building;
 
 pub const UNIT_RADIUS: i32 = 230;
@@ -102,6 +102,7 @@ impl Land {
             Deposit::None if terrain.forest[i] => WOOD_CELL,
             Deposit::None => 0,
             Deposit::Berries => BERRY_CELL,
+            Deposit::Peat => PEAT_CELL,
             _ => ROCK_CELL,
         });
         let (left, n) = (left.collect(), terrain.grid.len());
@@ -137,6 +138,11 @@ impl Land {
 
     pub fn cell(&self, x: i32, z: i32) -> Option<usize> {
         self.terrain.grid.cell_at(x, z)
+    }
+
+    /// Le terrain sous ce point : il décide de la forme de ce que l'on y bâtit.
+    pub fn ground(&self, x: i32, z: i32) -> Biome {
+        self.cell(x, z).map_or(Biome::Meadow, |c| self.terrain.biome[c])
     }
 
     fn changed(&mut self) {

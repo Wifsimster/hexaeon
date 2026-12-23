@@ -5,8 +5,7 @@ use std::sync::Arc;
 use sim::{Bot, GameMap, Level, MapSize, Rules, Save, Setup, World};
 
 fn played(ticks: u32) -> World {
-    let setup =
-        Setup { seed: "BRAISE".into(), size: MapSize::Medium, players: 3, rules: Rules { fast: true, ..Rules::default() } };
+    let setup = Setup { rules: Rules { fast: true, ..Rules::default() }, ..Setup::new("BRAISE", MapSize::Medium, 3) };
     let mut world = World::new(&setup);
     world.bots = (0..3).map(|p| Bot::new(p, Level::Hard)).collect();
     (0..ticks).for_each(|_| world.step(&[]));

@@ -103,7 +103,7 @@ impl Step {
             }
             Self::Train(kind, n) => people(play, kind) >= n,
             Self::Build(make) => owned(play).any(|b| b.make == make),
-            Self::Fill(make) => owned(play).any(|b| b.make == make && play.world.staff(b.id) >= make.plan().seats),
+            Self::Fill(make) => owned(play).any(|b| b.make == make && play.world.staff(b.id) >= b.form().seats),
             Self::Attack => mine(play).any(|u| u.kind.soldier() && matches!(u.task, Task::March(_) | Task::Attack(_))),
             Self::Free => true,
         }
@@ -295,7 +295,7 @@ fn card(
     // Ce qu'il manque pour le payer, et combien on en a déjà formé.
     let lacks = play.map_or(vec![], |play| {
         let cost = match step {
-            Step::Build(make) => &make.plan().cost,
+            Step::Build(make) => &make.form(play.home()).cost,
             Step::Train(kind, _) => &kind.trade().cost,
             _ => return vec![],
         };
@@ -405,7 +405,7 @@ mod tests {
     /// L'ordinateur joue pour nous : aucune étape n'est déjà faite au départ, et toutes finissent par l'être.
     #[test]
     fn every_step_gets_done() {
-        let setup = Setup { seed: "MARMOTTE".into(), size: MapSize::Small, players: 2, rules: Rules::default() };
+        let setup = Setup::new("MARMOTTE", MapSize::Small, 2);
         let mut play = Play::new(Arc::new(GameMap::generate(&setup)), 0, false);
         play.world.bots = vec![Bot::new(0, Level::Normal)];
         let steps = &STEPS[..STEPS.len() - 1];

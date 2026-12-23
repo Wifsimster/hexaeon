@@ -271,7 +271,7 @@ fn one(picked: &Picked) -> Option<Target> {
 fn makes(play: &Play, u: &Unit) -> Option<Good> {
     [Some(u.task), u.habit].into_iter().flatten().find_map(|task| match task {
         Task::Gather(_, good) => Some(good),
-        Task::Work(shop) => play.building(shop)?.make.plan().recipe.as_ref().map(|r| r.gives.0),
+        Task::Work(shop) => play.building(shop)?.form().recipe.as_ref().map(|r| r.gives.0),
         _ => None,
     })
 }
@@ -338,7 +338,7 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
         }
         Live::Load => plain(unit.and_then(Unit::carried).map_or(String::new(), |(_, n)| n.to_string())),
         Live::Staff => {
-            let seats = house.map_or(0, |b| b.make.plan().seats);
+            let seats = house.map_or(0, |b| b.form().seats);
             let n = house.map_or(0, |b| world.staff(b.id));
             let text = lang.with(T::Workers, format!("{n}/{seats}"));
             (text, 0.0, Some(if n == 0 { WARN } else { INK }))
@@ -616,7 +616,7 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
         });
         return;
     }
-    if let Some(r) = &plan.recipe {
+    if let Some(r) = &b.form().recipe {
         p.spawn((row(16.0), Pickable::IGNORE)).with_children(|p| {
             p.spawn((Live::Staff, look.strong("", 16.0, INK)));
             recipe(p, (look, studio), r);
@@ -659,7 +659,7 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             }
         });
     }
-    if plan.recipe.is_none() && plan.trains.is_empty() {
+    if !b.make.works() && plan.trains.is_empty() {
         p.spawn(look.text(lang.get(about::make(b.make).hint), 15.0, SOFT));
     }
 }
@@ -673,7 +673,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
         let about = match on {
             Some(Target::Building(id)) => {
                 let b = play.building(id)?;
-                let full = b.make.plan().recipe.as_ref().is_some_and(|r| world.full(play.me, r.gives.0));
+                let full = b.form().recipe.as_ref().is_some_and(|r| world.full(play.me, r.gives.0));
                 format!("{}{:?}{}{full}", b.done(), b.queue, world.staff(id) == 0)
             }
             Some(Target::Unit(id)) => format!("{:?}", play.unit(id)?.carried().map(|c| c.0)),
@@ -827,7 +827,7 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
     let poor = |cost: &Stock| if world.affords(me, cost) { String::new() } else { lang.get(T::TooPoor).into() };
     if matches!(mode, Mode::Build | Mode::Place(_)) {
         let all = Make::BUILDABLE.into_iter().map(|make| {
-            let (about, cost) = (about::make(make), make.plan().cost);
+            let (about, cost) = (about::make(make), make.form(play.home()).cost);
             let warn = world.knows(me, make).map_or_else(|no| about::no(no, lang), |()| poor(&cost));
             let on = mode == Mode::Place(make);
             Slot {

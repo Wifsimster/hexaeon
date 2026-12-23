@@ -2,10 +2,18 @@
 
 use sim::math::length;
 use sim::terrain::Deposit;
-use sim::{Bot, Command, Fog, Good, Kind, Level, Make, MapSize, No, Order, Rally, Rules, Setup, Target, Task, Unit, Walk, World};
+use sim::{
+    Biome, Bot, Command, Fog, Good, Kind, Level, Make, MapSize, No, Order, Rally, Rules, Setup, Target, Task, Unit, Walk, World,
+};
 
+/// La première île de ce nom où l'on naît dans la prairie : les prix y sont ceux des tables.
 fn world(seed: &str) -> World {
-    World::new(&Setup { seed: seed.into(), size: MapSize::Small, players: 2, rules: Rules::default() })
+    born_in(Biome::Meadow, seed)
+}
+
+fn born_in(home: Biome, seed: &str) -> World {
+    let worlds = (0..200).map(|k| World::new(&Setup::new(format!("{seed}{k}"), MapSize::Small, 2)));
+    worlds.into_iter().find(|w| w.map.home(0) == home).expect("un départ sur ce terrain")
 }
 
 fn order(world: &mut World, command: Command) {
@@ -99,7 +107,7 @@ fn an_empty_deposit_opens_the_way_and_the_work_goes_on() {
 fn a_building_fits_anywhere_but_not_on_anything() {
     // L'île est connue d'avance : seul compte ici ce qu'il y a au sol.
     let rules = Rules { fog: Fog::Charted, ..Rules::default() };
-    let mut world = World::new(&Setup { seed: "POSE".into(), size: MapSize::Small, players: 2, rules });
+    let mut world = World::new(&Setup { rules, ..Setup::new("POSE", MapSize::Small, 2) });
     rich(&mut world);
     let (x, z) = room(&world, Make::Hut, 3000);
     // Pas de grille : quelques millimètres plus loin conviennent aussi bien.
@@ -178,7 +186,7 @@ fn ore_becomes_a_warrior() {
     finish(&mut world, smelter);
     wait(&mut world, 5);
     // Ceux qui ont bâti s'y mettent d'eux-mêmes, autant qu'il y a de places.
-    assert_eq!(world.staff(smelter), Make::Smelter.plan().seats);
+    assert_eq!(world.staff(smelter), Make::Smelter.form(Biome::Meadow).seats);
     let on = Target::Building(workshop);
     order(&mut world, Command::Use { units: vec![crew[4], crew[5]], on, after: false });
     world.stock[0] = [500, 400, 200, 200, 10, 0];
@@ -237,7 +245,7 @@ fn a_workshop_stops_when_the_reserve_is_full() {
 
 #[test]
 fn a_damaged_building_is_mended_for_half_its_price() {
-    let mut world = world("REPARER");
+    let mut world = world("SOIN");
     rich(&mut world);
     let crew = settlers(&world);
     let huts = [0, 1].map(|_| {
@@ -252,8 +260,8 @@ fn a_damaged_building_is_mended_for_half_its_price() {
     let hp = |world: &World, id: u32| world.building(id).unwrap().hp;
     let full = Make::Hut.plan().hp;
     wound(&mut world, huts[0], 1);
-    assert_eq!(world.building(huts[0]).unwrap().repairs(full), Make::Hut.mending());
-    assert_eq!(Make::Hut.mending(), [0, 25, 0, 0, 0, 0]);
+    assert_eq!(world.building(huts[0]).unwrap().repairs(full), Make::Hut.mending(Biome::Meadow));
+    assert_eq!(Make::Hut.mending(Biome::Meadow), [0, 25, 0, 0, 0, 0]);
     world.stock[0] = [0, 10, 0, 0, 0, 0];
     order(&mut world, Command::Use { units: crew[..2].to_vec(), on: Target::Building(huts[0]), after: false });
     wait(&mut world, 1500);
@@ -348,7 +356,7 @@ fn bots_play_whole_games() {
         ("ROBOT3", MapSize::Medium, 3, Level::Hard),
         ("ROBOT4", MapSize::Large, 4, Level::Hard),
     ] {
-        let setup = Setup { seed: seed.into(), size, players, rules: Rules { level, ..Rules::default() } };
+        let setup = Setup { rules: Rules { level, ..Rules::default() }, ..Setup::new(seed, size, players) };
         let mut world = World::new(&setup);
         world.bots = (0..players).map(|p| Bot::new(p, level)).collect();
         let (mut slowest, mut all_of_it) = (0, 0);
@@ -379,4 +387,41 @@ fn bots_play_whole_games() {
         told.clear();
         assert!(world.winner().is_some(), "{seed} : personne ne gagne en une heure");
     }
+}
+
+/// Le même bouton ne bâtit pas la même chose partout, et l'on n'y dépense pas les mêmes matières.
+#[test]
+fn a_building_takes_the_shape_of_its_ground() {
+    for home in Biome::INLAND {
+        let mut world = born_in(home, "SOL");
+        rich(&mut world);
+        let crew = settlers(&world);
+        for make in [Make::Workshop, Make::Smelter, Make::Tower] {
+            let before = world.stock[0];
+            let site = build(&mut world, crew.clone(), make);
+            let b = world.building(site).unwrap().clone();
+            assert_eq!(b.ground, world.land.ground(b.x, b.z));
+            let paid: Vec<i32> = before.iter().zip(&world.stock[0]).map(|(a, b)| a - b).collect();
+            assert_eq!(paid, b.form().cost, "{make:?} {home:?}");
+            finish(&mut world, site);
+            world.stock[0] = before;
+        }
+    }
+    // Au volcan, la terre chauffe le four et le basalte fait les outils.
+    let wood = |make: Make, ground: Biome| make.form(ground).recipe.as_ref().unwrap().takes[Good::Wood as usize];
+    assert!([Make::Workshop, Make::Smelter].iter().all(|m| wood(*m, Biome::Volcano) == 0 && wood(*m, Biome::Meadow) > 0));
+}
+
+/// La tourbe se ramasse comme du bois.
+#[test]
+fn peat_is_wood() {
+    let mut world = born_in(Biome::Marsh, "TOURBE");
+    let grid = world.land.grid();
+    let home = world.map.starts[0];
+    let peat = (0..grid.len()).filter(|&c| world.land.terrain.deposit[c] == Deposit::Peat).min_by_key(|&c| grid.distance(c, home));
+    let (crew, on) = (settlers(&world), Target::Node(peat.unwrap() as u32));
+    let before = world.stock[0];
+    order(&mut world, Command::Use { units: crew, on, after: false });
+    wait(&mut world, 1500);
+    assert!(world.stock[0][Good::Wood as usize] > before[Good::Wood as usize] && world.stock[0][Good::Food as usize] == before[0]);
 }

@@ -227,7 +227,7 @@ impl World {
             return;
         }
         let (x, z, plan) = (b.x, b.z, b.make.plan());
-        let Some(recipe) = &plan.recipe else { return self.finish(k) };
+        let Some(recipe) = &b.form().recipe else { return self.finish(k) };
         let ready = u.load.iter().zip(&recipe.takes).all(|(have, need)| have >= need);
         if u.load[recipe.gives.0 as usize] > 0 || !ready {
             match self.deliver(k) {
@@ -330,7 +330,7 @@ impl World {
             let task = Task::Build(b.id);
             return self.begin(k, task);
         }
-        if make.plan().recipe.is_some() && self.vacant(k, site) {
+        if make.works() && self.vacant(k, site) {
             self.units[k].habit = None;
             return self.begin(k, Task::Work(site));
         }
@@ -351,7 +351,7 @@ impl World {
     fn vacant(&self, k: usize, shop: u32) -> bool {
         let (u, job) = (&self.units[k], Some(Task::Work(shop)));
         let seated = usize::from(Some(u.task) == job || u.habit == job);
-        self.building(shop).is_some_and(|b| self.staff(shop) - seated < b.make.plan().seats)
+        self.building(shop).is_some_and(|b| self.staff(shop) - seated < b.form().seats)
     }
 
     /// Ce que cette personne ferait de cette cible. `None` : seulement s'en approcher.
@@ -374,12 +374,11 @@ impl World {
             }
             Target::Building(id) => {
                 let b = self.building(id)?;
-                let plan = b.make.plan();
                 if !b.done() {
                     Some(Task::Build(id))
                 } else if b.hurt() {
                     Some(Task::Mend(id))
-                } else if plan.recipe.is_some() && self.vacant(k, id) {
+                } else if b.make.works() && self.vacant(k, id) {
                     Some(Task::Work(id))
                 } else {
                     (b.make.depot() && u.carried().is_some()).then_some(Task::Haul)

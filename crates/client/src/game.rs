@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use net::link::{Link, News};
 use net::{CHECK_EVERY, Entry, FromRelay, Refusal, Room, Ticket, ToRelay};
 use sim::mapgen::seed_from;
-use sim::{Bot, Building, Command, Event, Fog, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World};
+use sim::{Biome, Bot, Building, Command, Event, Fog, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World};
 
 use crate::relief::Relief;
 use crate::saves::{About, Desk, Kept, Shelf, now};
@@ -142,6 +142,11 @@ impl Play {
     pub fn was(&self, id: u32) -> Option<(i32, i32)> {
         let k = self.before.binary_search_by_key(&id, |b| b.0).ok()?;
         Some((self.before[k].1, self.before[k].2))
+    }
+
+    /// Le terrain où l'on est né : c'est d'après lui que s'affichent les prix, tant que rien n'est sous la souris.
+    pub fn home(&self) -> Biome {
+        self.world.map.home(usize::from(self.me))
     }
 
     /// Tout est joué, au moins pour soi.

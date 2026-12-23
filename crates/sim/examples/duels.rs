@@ -1,0 +1,100 @@
+//! L'équilibre des terrains, mesuré : l'ordinateur contre lui-même, chaque terrain contre chaque autre.
+//!
+//! `cargo run --release -p sim --example duels -- [parties par paire]`
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use sim::{Biome, Bot, Good, Level, MapSize, Setup, World};
+
+/// Au bout de quarante minutes, personne n'a gagné.
+const LONG: u32 = 48_000;
+
+#[derive(Default)]
+struct Score {
+    won: u32,
+    lost: u32,
+    drawn: u32,
+    minutes: u32,
+}
+
+fn main() {
+    let wanted: u32 = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(6);
+    let (next, scores) = (AtomicU32::new(0), Mutex::new(BTreeMap::<(Biome, Biome), Score>::new()));
+    let folks = Mutex::new(BTreeMap::<Biome, (i32, [i32; 6])>::new());
+    let (tries, islands) = (AtomicU32::new(0), AtomicU32::new(0));
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get() * 2 / 3);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if k > 4000 || scores.lock().unwrap().values().map(|s| s.won + s.drawn).sum::<u32>() >= wanted * 20 {
+                        return;
+                    }
+                    let mut world = World::new(&Setup::new(format!("DUEL{k}"), MapSize::Small, 2));
+                    tries.fetch_add(world.map.attempt as u32 + 1, Ordering::Relaxed);
+                    islands.fetch_add(1, Ordering::Relaxed);
+                    let (a, b) = (world.map.home(0), world.map.home(1));
+                    if scores.lock().unwrap().get(&(a, b)).is_some_and(|s| s.won + s.lost + s.drawn >= wanted) {
+                        continue;
+                    }
+                    world.bots = vec![Bot::new(0, Level::Normal), Bot::new(1, Level::Normal)];
+                    while world.winner().is_none() && world.tick < LONG {
+                        world.step(&[]);
+                        if world.tick == 9600 {
+                            for (p, home) in [a, b].into_iter().enumerate() {
+                                let people = world.units.iter().filter(|u| u.owner == p as u8).count() as i32;
+                                let mut all = folks.lock().unwrap();
+                                let (n, sum) = all.entry(home).or_default();
+                                *n += 1;
+                                sum[0] += people;
+                                sum[1] += world.tales[p].gathered;
+                                for (at, good) in [(2, Good::Food), (3, Good::Wood), (4, Good::Stone), (5, Good::Metal)] {
+                                    sum[at] += world.stock[p][good as usize];
+                                }
+                            }
+                        }
+                    }
+                    let minutes = world.tick / 1200;
+                    let mut all = scores.lock().unwrap();
+                    for (me, other, p) in [(a, b, 0), (b, a, 1)] {
+                        let score = all.entry((me, other)).or_default();
+                        score.minutes += minutes;
+                        match world.winner() {
+                            Some(w) if w == p => score.won += 1,
+                            Some(_) => score.lost += 1,
+                            None => score.drawn += 1,
+                        }
+                    }
+                }
+            });
+        }
+    });
+    println!("tirages par île : {:.1}", tries.into_inner() as f32 / islands.into_inner() as f32);
+    let scores = scores.into_inner().unwrap();
+    println!("victoires de la ligne contre la colonne, en centièmes (parties, minutes)");
+    print!("{:10}", "");
+    Biome::INLAND.iter().for_each(|b| print!("{:>16}", format!("{b:?}")));
+    println!("{:>8}", "total");
+    for a in Biome::INLAND {
+        print!("{:<10}", format!("{a:?}"));
+        let (mut won, mut all) = (0, 0);
+        for b in Biome::INLAND {
+            match scores.get(&(a, b)) {
+                Some(s) if a != b => {
+                    let n = s.won + s.lost + s.drawn;
+                    (won, all) = (won + 2 * s.won + s.drawn, all + 2 * n);
+                    print!("{:>5} ({n:>2}, {:>2} min)", (2 * s.won + s.drawn) * 50 / n, s.minutes / n);
+                }
+                _ => print!("{:>16}", "-"),
+            }
+        }
+        println!("{:>8}", won * 100 / all.max(1));
+    }
+    println!("à huit minutes : habitants, récolté, puis en réserve nourriture, bois, pierre, métal");
+    for (b, (n, sum)) in folks.into_inner().unwrap() {
+        println!("{:<10}{:?}", format!("{b:?}"), sum.map(|v| v / n));
+    }
+}

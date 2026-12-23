@@ -475,7 +475,7 @@ fn obey(
             Do::Build => picked.mode = toggle(Mode::Build),
             Do::Place(make) => match world.knows(me, make) {
                 Err(no) => herald.refuse(about::no(no, lang)),
-                Ok(()) if !world.affords(me, &make.plan().cost) => herald.refuse(lang.get(T::TooPoor).into()),
+                Ok(()) if !world.affords(me, &make.form(play.home()).cost) => herald.refuse(lang.get(T::TooPoor).into()),
                 Ok(()) => (picked.mode, picked.anchor, picked.turned) = (Mode::Place(make), None, false),
             },
             Do::Back => picked.mode = if matches!(picked.mode, Mode::Place(_)) { Mode::Build } else { Mode::None },
@@ -711,7 +711,7 @@ fn touch(
             }
         } else if let Some(aim) = ground {
             let (spot, no) = pose::settle(play, make, unplace(&world.map, aim), was.map(|g| (g.x, g.z)));
-            let no = no.or((!world.affords(me, &make.plan().cost)).then_some(No::Poor));
+            let no = no.or((!world.affords(me, &make.form(world.land.ground(spot.0, spot.1)).cost)).then_some(No::Poor));
             if !picked.turned {
                 picked.turn = pose::outlook(play, make, spot);
             }

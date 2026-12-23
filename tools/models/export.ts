@@ -6,6 +6,7 @@ import { FOLK } from './folk.ts';
 import { MODELS } from './lib/assets/index.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
 import { RESOURCES } from './resources.ts';
+import { WILDS } from './wilds.ts';
 
 /**
  * Range tous les modèles dans le fichier que le jeu embarque : `node tools/models/export.ts [--list] [--out fichier]`.
@@ -33,6 +34,7 @@ const all = Object.entries({
   ...FOLK,
   ...RESOURCES,
   ...BUILDINGS,
+  ...WILDS,
 });
 for (const [name, make] of all) {
   put(name, make());

@@ -295,7 +295,7 @@ impl Settings {
     /// La dernière partie préparée, sur cette île.
     pub fn setup(&self, seed: String) -> Setup {
         let rules = Rules { level: self.level, wealth: self.wealth, pop: self.pop, fast: self.fast, fog: self.fog };
-        Setup { seed, size: self.size, players: self.players.clamp(2, self.size.max_players()), rules }
+        Setup { rules, ..Setup::new(seed, self.size, self.players.clamp(2, self.size.max_players())) }
     }
 }
 

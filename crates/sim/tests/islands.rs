@@ -1,9 +1,9 @@
 use sim::mapgen::{clean_seed, seed_from};
-use sim::terrain::Deposit;
-use sim::{GameMap, MapSize, Rules, Setup};
+use sim::terrain::{Deposit, Water};
+use sim::{Biome, GameMap, Homes, MapSize, Setup};
 
 fn setup(seed: &str, size: MapSize, players: u8) -> Setup {
-    Setup { seed: seed.into(), size, players, rules: Rules::default() }
+    Setup::new(seed, size, players)
 }
 
 /// Ces empreintes ne changent qu'avec `GENERATOR` : sinon, une graine notée par un joueur donnerait une autre île.
@@ -16,24 +16,24 @@ fn a_seed_always_gives_the_same_island() {
 }
 
 const GOLDEN: [(MapSize, u8, &str, i32, u32); 18] = [
-    (MapSize::Small, 2, "BRAISE", 0, 1321476228),
-    (MapSize::Small, 2, "ATLAS7", 0, 3852526898),
-    (MapSize::Small, 2, "K7QF2M", 0, 237305958),
-    (MapSize::Medium, 2, "BRAISE", 3, 3866539078),
-    (MapSize::Medium, 2, "ATLAS7", 0, 35159246),
-    (MapSize::Medium, 2, "K7QF2M", 0, 2200206692),
-    (MapSize::Medium, 3, "BRAISE", 0, 2713984563),
-    (MapSize::Medium, 3, "ATLAS7", 0, 4282416559),
-    (MapSize::Medium, 3, "K7QF2M", 0, 3670129146),
-    (MapSize::Large, 2, "BRAISE", 0, 629689376),
-    (MapSize::Large, 2, "ATLAS7", 0, 87060693),
-    (MapSize::Large, 2, "K7QF2M", 0, 4045826729),
-    (MapSize::Large, 3, "BRAISE", 0, 3217487618),
-    (MapSize::Large, 3, "ATLAS7", 2, 3058778402),
-    (MapSize::Large, 3, "K7QF2M", 1, 2278452771),
-    (MapSize::Large, 4, "BRAISE", 0, 3590291227),
-    (MapSize::Large, 4, "ATLAS7", 1, 2839282156),
-    (MapSize::Large, 4, "K7QF2M", 14, 1331010535),
+    (MapSize::Small, 2, "BRAISE", 0, 1737771996),
+    (MapSize::Small, 2, "ATLAS7", 1, 3274628408),
+    (MapSize::Small, 2, "K7QF2M", 0, 2853461236),
+    (MapSize::Medium, 2, "BRAISE", 0, 4192600570),
+    (MapSize::Medium, 2, "ATLAS7", 0, 3043817335),
+    (MapSize::Medium, 2, "K7QF2M", 0, 3984180619),
+    (MapSize::Medium, 3, "BRAISE", 0, 1294877720),
+    (MapSize::Medium, 3, "ATLAS7", 2, 1292542422),
+    (MapSize::Medium, 3, "K7QF2M", 0, 2401373556),
+    (MapSize::Large, 2, "BRAISE", 0, 898785793),
+    (MapSize::Large, 2, "ATLAS7", 2, 3399255838),
+    (MapSize::Large, 2, "K7QF2M", 1, 1295445338),
+    (MapSize::Large, 3, "BRAISE", 0, 1760980704),
+    (MapSize::Large, 3, "ATLAS7", 3, 1012592838),
+    (MapSize::Large, 3, "K7QF2M", 0, 654769960),
+    (MapSize::Large, 4, "BRAISE", 6, 2643160204),
+    (MapSize::Large, 4, "ATLAS7", 4, 818579457),
+    (MapSize::Large, 4, "K7QF2M", 3, 735319542),
 ];
 
 #[test]
@@ -44,7 +44,7 @@ fn every_island_is_fair() {
                 let map = GameMap::generate(&setup(&format!("EQUITE{k}"), size, players));
                 let b = map.balance().expect("des départs reliés");
                 assert!(b.fair(), "{k} {size:?} {players} : {b:?}");
-                for kind in Deposit::ALL {
+                for kind in Deposit::ALL.into_iter().filter(|kind| *kind != Deposit::Peat) {
                     let cells = map.terrain.deposit.iter().filter(|d| **d == kind).count();
                     assert!(cells >= 2 * players as usize, "{kind:?}");
                 }
@@ -61,4 +61,45 @@ fn seeds_are_cleaned_and_checked() {
     for (seed, players) in bad {
         assert!(!setup(seed, MapSize::Small, players).valid(), "{seed} {players}");
     }
+}
+
+/// Chacun naît sur un autre terrain, ou tous sur le même, au choix ; et l'on reconnaît ce terrain dès le départ.
+#[test]
+fn everyone_is_born_somewhere() {
+    let mut seen = Vec::new();
+    for k in 0..40 {
+        for homes in Homes::ALL {
+            let setup = Setup { homes, ..setup(&format!("NAITRE{k}"), MapSize::Large, 4) };
+            let map = GameMap::generate(&setup);
+            let mut lands: Vec<Biome> = (0..4).map(|p| map.home(p)).collect();
+            lands.sort_unstable();
+            lands.dedup();
+            assert_eq!(lands.len(), if homes == Homes::Same { 1 } else { 4 }, "{k} {homes:?}");
+            assert!(!lands.contains(&Biome::Coast));
+            let (t, grid) = (&map.terrain, &map.terrain.grid);
+            for (p, &s) in map.starts.iter().enumerate() {
+                let near = grid.within(s, 13);
+                match map.home(p) {
+                    Biome::Volcano => assert!(near.iter().any(|c| t.craters.contains(c)), "{k} : un volcan en vue"),
+                    Biome::Marsh => assert!(near.iter().any(|&c| t.deposit[c] == Deposit::Peat), "{k} : de la tourbe"),
+                    _ => {}
+                }
+                assert!(grid.within(s, 3).into_iter().all(|c| t.water[c] == Water::Land && t.level[c] == 2));
+            }
+            seen.extend(lands);
+        }
+    }
+    assert!(Biome::INLAND.iter().all(|b| seen.contains(b)));
+}
+
+/// Hors de l'eau, chaque case a son terrain, et la mer est toujours bordée de rivage ou de falaise.
+#[test]
+fn the_shore_goes_all_around() {
+    let map = GameMap::generate(&setup("RIVAGE", MapSize::Medium, 3));
+    let t = &map.terrain;
+    let land: Vec<usize> = (0..t.grid.len()).filter(|&i| t.water[i] != Water::Ocean).collect();
+    let coast = |i: usize| t.biome[i] == Biome::Coast;
+    assert!(land.iter().filter(|&&i| t.grid.near(i).any(|j| t.water[j] == Water::Ocean)).all(|&i| coast(i) || t.level[i] > 2));
+    let share = land.iter().filter(|&&i| coast(i)).count() * 100 / land.len();
+    assert!((8..40).contains(&share), "{share} % de rivage");
 }

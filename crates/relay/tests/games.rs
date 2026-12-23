@@ -19,7 +19,7 @@ fn relay() -> String {
 }
 
 fn setup() -> Setup {
-    Setup { seed: "BRAISE".into(), size: MapSize::Small, players: 2, rules: Rules::default() }
+    Setup::new("BRAISE", MapSize::Small, 2)
 }
 
 /// Un joueur sans écran : il reçoit les tours et calcule sa partie comme le vrai jeu.

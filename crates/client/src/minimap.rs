@@ -116,7 +116,7 @@ fn mark(deposit: Deposit) -> Option<u32> {
         Deposit::Berries => BERRY,
         Deposit::Stone => 0xd9d3c8,
         Deposit::Ore => ORE,
-        Deposit::Coal | Deposit::Oil => OIL,
+        Deposit::Coal | Deposit::Oil | Deposit::Peat => OIL,
         Deposit::Uranium => URANIUM,
         Deposit::Crystal => CRYSTAL,
     })

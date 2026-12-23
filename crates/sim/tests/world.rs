@@ -2,7 +2,7 @@ use sim::math::Rng;
 use sim::{Command, Fog, GameMap, Kind, Make, MapSize, Order, Rules, Setup, Target, Walk, World};
 
 fn setup() -> Setup {
-    Setup { seed: "BRAISE".into(), size: MapSize::Large, players: 4, rules: Rules::default() }
+    Setup::new("BRAISE", MapSize::Large, 4)
 }
 
 fn go(units: Vec<u32>, x: i32, z: i32) -> Command {
@@ -67,18 +67,20 @@ fn same_orders_same_game() {
 #[test]
 fn the_same_game_on_every_machine() {
     let map = GameMap::generate(&setup());
-    for (fog, replay) in REPLAYS {
+    let mut got = Vec::new();
+    for (fog, _) in REPLAYS {
         let mut world = World::on(map.clone().into(), Rules { fog, ..Rules::default() });
         let mut rng = Rng::new(2026);
         for _ in 0..3000 {
             let orders = chaos(&mut rng, &world);
             world.step(&orders);
         }
-        assert_eq!(world.hash(), replay, "{fog:?}");
+        got.push((fog, world.hash()));
     }
+    assert_eq!(got, REPLAYS);
 }
 
-const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 2577203750), (Fog::Full, 1446573361)];
+const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 1804617071), (Fog::Full, 28494738)];
 
 #[test]
 fn a_different_order_changes_the_hash() {
@@ -95,7 +97,7 @@ fn a_group_crosses_the_island_and_stands_apart() {
     for (size, players) in [(MapSize::Small, 2), (MapSize::Medium, 3), (MapSize::Large, 4)] {
         for k in 0..25 {
             let seed = format!("MARCHE{k}");
-            let map = GameMap::generate(&Setup { seed: seed.clone(), size, players, rules: Rules::default() });
+            let map = GameMap::generate(&Setup::new(seed.clone(), size, players));
             let mut world = World::on(map.into(), Rules::default());
             // Personne en face : on ne regarde que la marche.
             let gone: Vec<Order> = (1..players).map(|player| Order { player, command: Command::GiveUp }).collect();

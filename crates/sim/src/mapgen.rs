@@ -1,11 +1,11 @@
 use serde::{Deserialize, Serialize};
 
 use crate::grid::{Grid, STEP_X};
-use crate::math::{HASH, Rng, cos, fbm, hash_int, hash_text};
-use crate::terrain::{Deposit, FAR, MOUNTAIN, Terrain, Water};
+use crate::math::{HASH, Rng, cos, fbm, hash_int, hash_text, length};
+use crate::terrain::{Biome, Deposit, FAR, MOUNTAIN, Terrain, Water};
 
 /// À augmenter dès que la même graine donnerait une autre île.
-pub const GENERATOR: u32 = 1;
+pub const GENERATOR: u32 = 2;
 pub const SEED_MAX: usize = 16;
 pub const HOME_RADIUS: i32 = 3;
 const ATTEMPTS: i32 = 400;
@@ -37,6 +37,25 @@ impl MapSize {
     fn rivers(self) -> usize {
         [2, 4, 6][self as usize]
     }
+
+    /// Combien de terrains en plus de ceux des départs.
+    fn regions(self) -> usize {
+        [4, 7, 12][self as usize]
+    }
+}
+
+/// Le terrain où chacun commence.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Homes {
+    /// Chacun le sien.
+    #[default]
+    Varied,
+    /// Le même pour tous, tiré au sort avec l'île.
+    Same,
+}
+
+impl Homes {
+    pub const ALL: [Self; 2] = [Self::Varied, Self::Same];
 }
 
 /// La force des adversaires que joue l'ordinateur.
@@ -108,10 +127,17 @@ pub struct Setup {
     pub seed: String,
     pub size: MapSize,
     pub players: u8,
+    #[serde(default)]
+    pub homes: Homes,
     pub rules: Rules,
 }
 
 impl Setup {
+    /// Une île et ses joueurs, avec les règles ordinaires.
+    pub fn new(seed: impl Into<String>, size: MapSize, players: u8) -> Self {
+        Self { seed: seed.into(), size, players, homes: Homes::default(), rules: Rules::default() }
+    }
+
     pub fn valid(&self) -> bool {
         !self.seed.is_empty()
             && self.seed.len() <= SEED_MAX
@@ -122,7 +148,7 @@ impl Setup {
 
     /// La même île, quelles que soient les règles.
     pub fn same_island(&self, other: &Self) -> bool {
-        (&self.seed, self.size, self.players) == (&other.seed, other.size, other.players)
+        (&self.seed, self.size, self.players, self.homes) == (&other.seed, other.size, other.players, other.homes)
     }
 }
 
@@ -148,12 +174,51 @@ pub struct GameMap {
 fn threshold(values: &[i32], share: usize) -> i32 {
     let mut sorted = values.to_vec();
     sorted.sort_unstable();
-    sorted[(sorted.len() * share / 100).min(sorted.len() - 1)]
+    sorted.get((sorted.len() * share / 100).min(sorted.len().max(1) - 1)).copied().unwrap_or(i32::MAX)
 }
 
-/// Autour de chaque départ : quoi, combien de cases, et entre quelles distances de marche.
-const HOME: [(Deposit, usize, i32, i32); 4] =
-    [(Deposit::Berries, 3, 40, 70), (Deposit::Berries, 3, 50, 90), (Deposit::Stone, 3, 50, 90), (Deposit::Ore, 3, 80, 130)];
+/// Autour de chaque départ, selon son terrain : quoi, combien de cases, et entre quelles distances de marche.
+fn supplies(home: Biome) -> &'static [(Deposit, usize, i32, i32)] {
+    use Deposit::{Berries, Ore, Peat, Stone};
+    match home {
+        Biome::Meadow | Biome::Coast => &[(Berries, 3, 40, 70), (Berries, 4, 50, 90), (Stone, 3, 50, 90), (Ore, 3, 80, 130)],
+        Biome::Forest => &[(Berries, 4, 40, 75), (Berries, 3, 50, 90), (Stone, 3, 55, 100), (Ore, 3, 80, 130)],
+        Biome::Marsh => &[(Berries, 3, 40, 75), (Berries, 3, 50, 90), (Peat, 4, 40, 80), (Stone, 3, 60, 110), (Ore, 3, 75, 125)],
+        Biome::Mountain => {
+            &[(Berries, 3, 40, 80), (Berries, 2, 50, 100), (Stone, 4, 35, 75), (Stone, 3, 50, 95), (Ore, 3, 65, 115)]
+        }
+        Biome::Volcano => {
+            &[(Berries, 3, 40, 80), (Berries, 3, 50, 100), (Stone, 4, 35, 75), (Stone, 3, 50, 95), (Ore, 3, 80, 130)]
+        }
+    }
+}
+
+/// Le visage d'un terrain, en centièmes de ses cases.
+struct Nature {
+    /// Au-delà de quelle part du relief viennent les collines, puis les sommets.
+    hill: usize,
+    peak: usize,
+    /// Ce qui reste sans arbres.
+    bare: usize,
+    /// Les cases boisées à portée d'un départ : au moins, au plus.
+    woods: (usize, usize),
+}
+
+fn nature(biome: Biome) -> Nature {
+    match biome {
+        Biome::Meadow => Nature { hill: 84, peak: 98, bare: 84, woods: (14, 18) },
+        Biome::Forest => Nature { hill: 74, peak: 95, bare: 42, woods: (22, 28) },
+        Biome::Marsh => Nature { hill: 100, peak: 100, bare: 74, woods: (11, 15) },
+        Biome::Mountain => Nature { hill: 46, peak: 82, bare: 78, woods: (9, 13) },
+        Biome::Volcano => Nature { hill: 62, peak: 95, bare: 88, woods: (7, 10) },
+        Biome::Coast => Nature { hill: 84, peak: 98, bare: 90, woods: (14, 18) },
+    }
+}
+
+/// La part des mares dans un marais.
+const PONDS: usize = 15;
+/// Un volcan : son sommet, puis ses pentes, en cases.
+const CONE: i32 = 2;
 
 /// Plus loin, en centièmes du chemin qui sépare les deux départs les plus proches.
 const FRONTIER: [(Deposit, usize, i32); 6] = [
@@ -169,6 +234,8 @@ struct Draft {
     grid: Grid,
     level: Vec<u8>,
     water: Vec<Water>,
+    biome: Vec<Biome>,
+    craters: Vec<usize>,
     /// Les cases de l'île, dans l'ordre.
     land: Vec<usize>,
 }
@@ -188,7 +255,14 @@ impl Draft {
         let (w, h) = size.dims();
         let grid = Grid::new(w, h);
         let n = grid.len();
-        let mut draft = Self { grid, level: vec![0; n], water: vec![Water::Ocean; n], land: Vec::new() };
+        let mut draft = Self {
+            grid,
+            level: vec![0; n],
+            water: vec![Water::Ocean; n],
+            biome: vec![Biome::Coast; n],
+            craters: Vec::new(),
+            land: Vec::new(),
+        };
         let grid = &draft.grid;
         let (mid_x, mid_z) = (grid.span().0 / 2, grid.span().1 / 2);
         let height: Vec<i32> = (0..n)
@@ -234,10 +308,12 @@ impl Draft {
         draft
     }
 
+    /// Les hauteurs de chaque terrain, taillées dans le même bruit.
     fn relief(&mut self, seed: u32) {
         let relief: Vec<i32> = self.land.iter().map(|&i| self.field(seed, i, 9, 3)).collect();
-        let (hill, peak) = (threshold(&relief, 72), threshold(&relief, 93));
+        let bounds = Biome::ALL.map(|b| (threshold(&relief, nature(b).hill), threshold(&relief, nature(b).peak)));
         for (&i, &r) in self.land.iter().zip(&relief) {
+            let (hill, peak) = bounds[self.biome[i] as usize];
             self.level[i] = if self.grid.near(i).any(|j| !self.dry(j)) {
                 1
             } else if r > peak {
@@ -250,7 +326,105 @@ impl Draft {
         }
     }
 
-    /// Les départs, répartis en cercle, chacun sur la meilleure plaine des environs, que l'on aplanit.
+    /// Les régions de l'île. Chaque départ a la sienne ; d'autres se partagent le reste, et chaque terrain y a sa chance.
+    fn regions(&mut self, seed: u32, starts: &[usize], setup: &Setup, rng: &mut Rng) -> Vec<(usize, Biome)> {
+        let mut kinds = Biome::INLAND;
+        for k in (1..kinds.len()).rev() {
+            kinds.swap(k, rng.below(k + 1));
+        }
+        let same = setup.homes == Homes::Same;
+        let mut sites: Vec<(usize, Biome)> =
+            starts.iter().enumerate().map(|(p, &s)| (s, kinds[if same { 0 } else { p }])).collect();
+        let used = if same { 1 } else { starts.len() };
+        for k in 0..setup.size.regions() {
+            // Le plus à l'écart de quelques endroits tirés au sort.
+            let mut best = (-1, 0);
+            for _ in 0..14 {
+                let i = self.land[rng.below(self.land.len())];
+                let far = sites.iter().map(|&(s, _)| self.grid.distance(i, s)).min().unwrap_or(0);
+                best = best.max((far, i));
+            }
+            sites.push((best.1, kinds[(used + k) % kinds.len()]));
+        }
+        // La frontière ondule, et chacun est chez soi un peu plus loin que la mi-chemin.
+        let sway = |salt: u32, i: usize| (self.field(seed.wrapping_add(salt), i, 5, 2) - 0x8000) / 5;
+        let owner = |&i: &usize| {
+            let (x, z) = self.grid.center(i);
+            let (x, z) = (x + sway(0, i), z + sway(77, i));
+            let away = |k: usize, s: usize| {
+                let (sx, sz) = self.grid.center(s);
+                length(x - sx, z - sz) - if k < starts.len() { 3 * STEP_X } else { 0 }
+            };
+            let near = sites.iter().enumerate().min_by_key(|(k, (s, _))| (away(*k, *s), *k));
+            (i, near.map_or(Biome::Meadow, |(_, (_, b))| *b))
+        };
+        for (i, b) in self.land.iter().map(owner).collect::<Vec<_>>() {
+            self.biome[i] = b;
+        }
+        for &(s, b) in &sites[..starts.len()] {
+            for j in self.grid.within(s, HOME_RADIUS + 2) {
+                self.biome[j] = b;
+            }
+        }
+        sites
+    }
+
+    /// Un volcan par région de cendres. Celui d'un départ se dresse à quelques pas de lui, jamais dessus.
+    fn volcanoes(&mut self, sites: &[(usize, Biome)], starts: &[usize], rng: &mut Rng) -> Option<()> {
+        for (k, &(s, _)) in sites.iter().enumerate().filter(|(_, (_, b))| *b == Biome::Volcano) {
+            let far = if k < starts.len() { 12 } else { 6 };
+            let mut spots = self.grid.within(s, far);
+            spots.retain(|&c| {
+                starts.iter().all(|&home| self.grid.distance(home, c) > HOME_RADIUS + CONE + 2)
+                    && self.grid.within(c, CONE + 1).into_iter().all(|j| self.dry(j) && self.biome[j] == Biome::Volcano)
+            });
+            if spots.is_empty() {
+                // Une cendre sans volcan ne trompe personne, sauf chez soi.
+                if k < starts.len() {
+                    return None;
+                }
+                continue;
+            }
+            let c = spots[rng.below(spots.len().min(12))];
+            for j in self.grid.within(c, CONE + 1) {
+                self.level[j] = if self.grid.distance(c, j) <= CONE { MOUNTAIN } else { 3 };
+            }
+            self.craters.push(c);
+        }
+        Some(())
+    }
+
+    /// Des mares où le marais est le plus creux, loin des départs et des gués.
+    fn ponds(&mut self, seed: u32, starts: &[usize]) {
+        let marsh: Vec<usize> = self.land.iter().copied().filter(|&i| self.biome[i] == Biome::Marsh).collect();
+        let hollow: Vec<i32> = marsh.iter().map(|&i| self.field(seed, i, 3, 2)).collect();
+        let deep = threshold(&hollow, 100 - PONDS);
+        for (&i, _) in marsh.iter().zip(&hollow).filter(|(_, v)| **v > deep) {
+            let ford = self.grid.near(i).any(|j| self.water[j] == Water::Ford);
+            let home = starts.iter().any(|&s| self.grid.distance(s, i) <= HOME_RADIUS + 1);
+            if self.level[i] == 2 && self.dry(i) && !ford && !home {
+                (self.water[i], self.level[i]) = (Water::River, 1);
+            }
+        }
+    }
+
+    /// Les terres basses au bord de l'eau salée.
+    fn shore(&mut self, starts: &[usize]) {
+        let beach: Vec<usize> = self
+            .land
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let sea = || self.grid.within(i, 2).into_iter().any(|j| self.water[j] == Water::Ocean);
+                self.level[i] <= 2 && sea() && starts.iter().all(|&s| self.grid.distance(s, i) > HOME_RADIUS + 1)
+            })
+            .collect();
+        for i in beach {
+            self.biome[i] = Biome::Coast;
+        }
+    }
+
+    /// Les départs, répartis en cercle, chacun sur la meilleure plaine des environs.
     fn starts(&mut self, players: i32, turn: i32) -> Option<Vec<usize>> {
         let grid = &self.grid;
         let mut starts = Vec::new();
@@ -276,7 +450,12 @@ impl Draft {
             }
             starts.push(best.1);
         }
-        for &s in &starts {
+        Some(starts)
+    }
+
+    /// On aplanit le sol de chacun.
+    fn level_homes(&mut self, starts: &[usize]) {
+        for &s in starts {
             for j in self.grid.within(s, HOME_RADIUS + 2) {
                 if !self.dry(j) {
                     continue;
@@ -288,15 +467,20 @@ impl Draft {
                 }
             }
         }
-        Some(starts)
     }
 
-    /// Chaque rivière suit la pente la plus douce jusqu'à la mer, sans traverser un départ. Un gué toutes les cinq cases.
+    /// Chaque rivière suit la pente la plus douce jusqu'à la mer, sans traverser ni départ ni volcan. Un gué toutes les
+    /// cinq cases.
     fn rivers(&mut self, wanted: usize, seed: u32, starts: &[usize], rng: &mut Rng) {
         let n = self.grid.len();
         let mut home = vec![false; n];
         for &s in starts {
             for j in self.grid.within(s, HOME_RADIUS + 2) {
+                home[j] = true;
+            }
+        }
+        for &c in &self.craters {
+            for j in self.grid.within(c, CONE + 1) {
                 home[j] = true;
             }
         }
@@ -357,33 +541,34 @@ impl Draft {
         }
     }
 
-    /// Un tiers de l'île en forêt, et entre 14 et 22 cases boisées à portée de chaque départ.
+    /// Chaque terrain a sa part d'arbres, et chaque départ de quoi commencer.
     fn forests(&self, seed: u32, starts: &[usize], clearing: &[bool], rng: &mut Rng) -> Option<Vec<bool>> {
         let mut forest = vec![false; self.grid.len()];
         let woody = |i: usize| self.dry(i) && matches!(self.level[i], 2 | 3);
         let woods: Vec<usize> = self.land.iter().copied().filter(|&i| woody(i)).collect();
         let leafy: Vec<i32> = woods.iter().map(|&i| self.field(seed, i, 6, 3)).collect();
-        let dense = threshold(&leafy, 68);
+        let dense = Biome::ALL.map(|b| threshold(&leafy, nature(b).bare));
         for (&i, &v) in woods.iter().zip(&leafy) {
-            forest[i] = v > dense && !clearing[i];
+            forest[i] = v > dense[self.biome[i] as usize] && !clearing[i];
         }
         for &s in starts {
             let mut ring = self.grid.within(s, HOME_RADIUS + 3);
             ring.retain(|&j| !clearing[j] && woody(j));
-            if ring.is_empty() {
+            let (least, most) = nature(self.biome[s]).woods;
+            if ring.len() < least {
                 return None;
             }
             let mut count = ring.iter().filter(|&&j| forest[j]).count();
             let from = ring[rng.below(ring.len())];
             ring.sort_unstable_by_key(|&j| (self.grid.distance(j, from), j));
             for &j in &ring {
-                if count < 14 && !forest[j] {
+                if count < least && !forest[j] {
                     forest[j] = true;
                     count += 1;
                 }
             }
             for &j in ring.iter().rev() {
-                if count > 22 && forest[j] {
+                if count > most && forest[j] {
                     forest[j] = false;
                     count -= 1;
                 }
@@ -434,13 +619,20 @@ impl Prospector<'_> {
 }
 
 fn try_map(setup: &Setup, attempt: i32) -> Option<GameMap> {
-    let name = format!("{GENERATOR}:{}:{}:{}", setup.size.name(), setup.players, setup.seed);
+    let homes = if setup.homes == Homes::Same { "=" } else { "" };
+    let name = format!("{GENERATOR}:{}:{}{homes}:{}", setup.size.name(), setup.players, setup.seed);
     let mut rng = Rng::new(hash_int(hash_text(&name), attempt));
-    let seeds: [u32; 4] = std::array::from_fn(|_| rng.draw());
+    let seeds: [u32; 6] = std::array::from_fn(|_| rng.draw());
     let mut draft = Draft::coast(setup.size, seeds[0]);
     draft.relief(seeds[1]);
     let starts = draft.starts(i32::from(setup.players), rng.below(24) as i32)?;
+    let sites = draft.regions(seeds[4], &starts, setup, &mut rng);
+    draft.relief(seeds[1]);
+    draft.volcanoes(&sites, &starts, &mut rng)?;
+    draft.level_homes(&starts);
     draft.rivers(setup.size.rivers(), seeds[3], &starts, &mut rng);
+    draft.ponds(seeds[5], &starts);
+    draft.shore(&starts);
     let n = draft.grid.len();
     let mut clearing = vec![false; n];
     for &s in &starts {
@@ -449,16 +641,27 @@ fn try_map(setup: &Setup, attempt: i32) -> Option<GameMap> {
         }
     }
     let forest = draft.forests(seeds[2], &starts, &clearing, &mut rng)?;
-    let Draft { grid, level, water, land } = draft;
-    let terrain =
-        Terrain { grid, level, water, forest, deposit: vec![Deposit::None; n], blocked: vec![false; n], walls: vec![0; n] };
+    let Draft { grid, level, water, biome, craters, land } = draft;
+    let terrain = Terrain {
+        grid,
+        level,
+        water,
+        forest,
+        deposit: vec![Deposit::None; n],
+        biome,
+        craters,
+        blocked: vec![false; n],
+        walls: vec![0; n],
+    };
     let fields: Vec<Vec<i32>> = starts.iter().map(|&s| terrain.flow_to(&[s])).collect();
     let gap = pairs(starts.len()).map(|(a, b)| fields[a][starts[b]]).min().filter(|gap| *gap < FAR)?;
 
     let mut work = Prospector { terrain, land, fields, clearing, taken: vec![false; n], rng: &mut rng };
-    for (kind, cells, lo, hi) in HOME {
+    for k in 0..5 {
         for p in 0..starts.len() {
-            work.place(p, kind, cells, lo, hi)?;
+            if let Some(&(kind, cells, lo, hi)) = supplies(work.terrain.biome[starts[p]]).get(k) {
+                work.place(p, kind, cells, lo, hi)?;
+            }
         }
     }
     for (kind, cells, reach) in FRONTIER {
@@ -507,6 +710,11 @@ impl GameMap {
             .unwrap_or_else(|| panic!("aucune île équitable pour {setup:?}"))
     }
 
+    /// Le terrain où ce joueur commence.
+    pub fn home(&self, p: usize) -> Biome {
+        self.terrain.biome[self.starts[p]]
+    }
+
     /// La première case libre au pied d'un foyer.
     pub fn door(&self, p: usize) -> Option<usize> {
         self.terrain.grid.near(self.starts[p]).find(|&j| self.terrain.walkable(j))
@@ -525,7 +733,12 @@ impl GameMap {
         let room: Vec<i32> = fields.iter().map(|f| land.iter().filter(|&&i| f[i] <= REACH).count() as i32).collect();
         let nearest = |p: usize| (0..doors.len()).filter(|&q| q != p).map(|q| fields[p][doors[q]]).min().unwrap_or(FAR);
         let rival: Vec<i32> = (0..doors.len()).map(nearest).collect();
-        let deposit = Deposit::ALL.iter().map(|&kind| {
+        // Chaque terrain a ses propres réserves près du départ : on ne compare que ce qui est le même pour tous.
+        let mut kinds = vec![Deposit::Coal, Deposit::Oil, Deposit::Uranium, Deposit::Crystal];
+        if self.starts.iter().all(|&s| t.biome[s] == t.biome[self.starts[0]]) {
+            kinds.extend([Deposit::Berries, Deposit::Stone, Deposit::Ore]);
+        }
+        let deposit = kinds.into_iter().map(|kind| {
             let around: Vec<usize> = (0..t.grid.len()).filter(|&i| t.deposit[i] == kind).flat_map(|i| t.grid.near(i)).collect();
             let best: Vec<i32> = fields.iter().map(|f| around.iter().map(|&j| f[j]).min().unwrap_or(FAR) + 40).collect();
             spread(&best)
@@ -545,6 +758,8 @@ impl GameMap {
         h = t.water.iter().fold(h, |h, &w| hash_int(h, w as i32));
         h = t.forest.iter().fold(h, |h, &f| hash_int(h, i32::from(f)));
         h = t.deposit.iter().fold(h, |h, &d| hash_int(h, d as i32));
+        h = t.biome.iter().fold(h, |h, &b| hash_int(h, b as i32));
+        h = t.craters.iter().fold(h, |h, &c| hash_int(h, c as i32));
         t.blocked.iter().fold(h, |h, &b| hash_int(h, i32::from(b)))
     }
 }

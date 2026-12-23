@@ -9,9 +9,10 @@ use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
 use crate::sight::Sight;
 use crate::tale::Tale;
+use crate::terrain::Biome;
 use crate::trails::Trails;
 use crate::walk::{Goal, slots};
-use crate::works::{ENOUGH, ENOUGH_MAX, GOODS, Good, Kind, Make, POP_MAX, QUEUE_MAX, START, Stock};
+use crate::works::{ENOUGH, ENOUGH_MAX, Form, GOODS, Good, Kind, Make, POP_MAX, QUEUE_MAX, START, Stock};
 
 /// Ce que l'on désigne d'un clic.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -175,6 +176,9 @@ pub struct Building {
     pub id: u32,
     pub owner: u8,
     pub make: Make,
+    /// Le terrain où il est, qui décide de sa forme.
+    #[serde(default)]
+    pub ground: Biome,
     pub x: i32,
     pub z: i32,
     pub turn: u8,
@@ -188,6 +192,10 @@ pub struct Building {
 }
 
 impl Building {
+    pub fn form(&self) -> &'static Form {
+        self.make.form(self.ground)
+    }
+
     pub fn whole(&self) -> u32 {
         2 * self.make.plan().work
     }
@@ -204,7 +212,7 @@ impl Building {
     /// Ce que coûte de le réparer d'ici à ce qu'il ait tant de points. Par petits bouts ou d'un coup, le total est le même.
     pub fn repairs(&self, to: i32) -> Stock {
         let full = self.make.plan().hp;
-        self.make.mending().map(|n| n * to / full - n * self.hp / full)
+        self.make.mending(self.ground).map(|n| n * to / full - n * self.hp / full)
     }
 
     /// Jusqu'où l'on voit d'ici. Un chantier n'a pas encore d'étage.
@@ -486,7 +494,7 @@ impl World {
     pub fn can_place(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
         self.knows(player, make)?;
         self.fits(player, make, x, z)?;
-        if self.affords(player, &make.plan().cost) { Ok(()) } else { Err(No::Poor) }
+        if self.affords(player, &make.form(self.land.ground(x, z)).cost) { Ok(()) } else { Err(No::Poor) }
     }
 
     fn new_id(&mut self) -> u32 {
@@ -501,6 +509,7 @@ impl World {
             id,
             owner,
             make,
+            ground: self.land.ground(x, z),
             x,
             z,
             turn,
@@ -602,7 +611,7 @@ impl World {
                 let mut units = self.owned(p, units);
                 units.retain(|&k| !self.units[k].kind.soldier());
                 let can = Make::BUILDABLE.contains(make) && self.on_map(*x, *z) && self.can_place(p, *make, *x, *z).is_ok();
-                if units.is_empty() || !can || !self.pay(p, &make.plan().cost) {
+                if units.is_empty() || !can || !self.pay(p, &make.form(self.land.ground(*x, *z)).cost) {
                     return;
                 }
                 let site = self.found(p, *make, *x, *z, *turn);
@@ -646,7 +655,7 @@ impl World {
             Command::Raze { building } => {
                 // Personne ne perd la partie sur un clic de trop.
                 let Some(b) = self.mine(p, *building).filter(|b| b.make != Make::Hearth && b.hp > 0) else { return };
-                let refund = if b.done() { [0; GOODS] } else { b.make.plan().cost };
+                let refund = if b.done() { [0; GOODS] } else { b.form().cost };
                 b.hp = 0;
                 self.earn(p, &refund);
             }

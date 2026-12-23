@@ -163,8 +163,7 @@ pub fn within_reach(play: &Play, at: Spot) -> Vec<(Good, i32)> {
 
 /// Le dépôt où les gens de cet atelier porteraient leur travail, et s'il est trop loin.
 pub fn haul(play: &Play, make: Make, at: Spot) -> Option<(&Building, bool)> {
-    make.plan().recipe.as_ref()?;
-    let depot = nearest(play, at, |b| b.make.depot() && b.done())?;
+    let depot = nearest(play, at, |b| b.make.depot() && b.done()).filter(|_| make.works())?;
     Some((depot, away((depot.x, depot.z), at) > FAR))
 }
 
@@ -176,7 +175,7 @@ mod tests {
     use std::sync::Arc;
 
     fn play() -> Play {
-        let setup = Setup { seed: "POSE".into(), size: MapSize::Small, players: 2, rules: Rules::default() };
+        let setup = Setup::new("POSE", MapSize::Small, 2);
         let mut play = Play::new(Arc::new(GameMap::generate(&setup)), 0, false);
         play.world.stock[0] = [5000; 6];
         play
