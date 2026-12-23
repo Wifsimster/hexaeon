@@ -365,10 +365,13 @@ impl Keys<'_> {
         }
     }
 
+    // La sélection et les ordres s'en serviront.
+    #[allow(dead_code)]
     pub fn shift(&self) -> bool {
         self.places.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
     }
 
+    #[allow(dead_code)]
     pub fn ctrl(&self) -> bool {
         self.places.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
     }

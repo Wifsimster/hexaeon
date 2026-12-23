@@ -60,10 +60,9 @@ pub enum Icon {
     Keyboard,
     Sliders,
     Undo,
-    Close,
 }
 
-const EVERY: [Icon; 53] = [
+const EVERY: [Icon; 52] = [
     Icon::User,
     Icon::Users,
     Icon::Power,
@@ -116,7 +115,6 @@ const EVERY: [Icon; 53] = [
     Icon::Keyboard,
     Icon::Sliders,
     Icon::Undo,
-    Icon::Close,
 ];
 const SIDE: usize = 96;
 const STROKE: f32 = 1.0;
@@ -378,7 +376,6 @@ fn lines(icon: Icon) -> Vec<Line> {
             .flat_map(|(y, x)| [line(&[(4.0, y), (x - 2.2, y)]), line(&[(x + 2.2, y), (20.0, y)]), arc(x, y, 2.2, 0.0, 1.0)])
             .collect(),
         Icon::Undo => vec![arc(12.5, 13.0, 7.0, -0.2, 0.55), line(&[(3.5, 7.0), (5.4, 11.4), (10.2, 10.4)])],
-        Icon::Close => vec![line(&[(6.0, 6.0), (18.0, 18.0)]), line(&[(18.0, 6.0), (6.0, 18.0)])],
     }
 }
 

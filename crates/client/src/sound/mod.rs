@@ -166,6 +166,7 @@ fn emit(
         let take = (take + 1) % all.len();
         last.insert(noise, (now, take));
         free -= 1;
+        debug!("{noise:?} à {full:.3}");
         let how = PlaybackSettings::DESPAWN.with_volume(Volume::Linear(full));
         commands.spawn((Voice { bus: noise.bus(), loud }, AudioPlayer(all[take].clone()), how));
     }
