@@ -31,7 +31,8 @@ fn number(name: &str, usual: f32) -> f32 {
 fn clearing(map: &GameMap) -> Vec2 {
     let land = &map.terrain;
     let (home, reach) = (map.starts[0], 5);
-    let bare = |i: usize| land.level[i] == 2 && land.water[i] == Water::Land && !land.forest[i] && land.deposit[i] == Deposit::None;
+    let bare =
+        |i: usize| land.level[i] == 2 && land.water[i] == Water::Land && !land.forest[i] && land.deposit[i] == Deposit::None;
     let rough = |i: usize| land.grid.within(i, reach).into_iter().filter(|&j| !bare(j)).count();
     let around = land.grid.within(home, 40).into_iter().filter(|&i| land.grid.distance(i, home) > 8 && bare(i));
     let (x, z) = land.grid.center(around.min_by_key(|&i| rough(i)).unwrap_or(home));
@@ -91,8 +92,11 @@ fn show(
             for (k, name) in names.iter().enumerate() {
                 let (i, j) = ((k % across) as f32, (k / across) as f32);
                 let at = middle + (vec2(i, j) - vec2(across as f32 - 1.0, 0.0) / 2.0) * gap;
-                let (model, size) =
-                    if name.starts_with("person") { (someone(&library, name, light), 1.0) } else { (library.model(name).clone(), SIZE) };
+                let (model, size) = if name.starts_with("person") {
+                    (someone(&library, name, light), 1.0)
+                } else {
+                    (library.model(name).clone(), SIZE)
+                };
                 let mesh = model.mesh();
                 info!("{name} : {} triangles", mesh.indices().map_or(0, |i| i.len() / 3));
                 let look = piece(&paints, meshes.add(mesh), team, SKINS[k % SKINS.len()]);

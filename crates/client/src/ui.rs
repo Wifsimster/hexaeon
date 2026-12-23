@@ -434,8 +434,9 @@ fn beside(from: Rect, way: Vec2, all: &[Rect]) -> Option<usize> {
         let (gap, off) = (r.center() - from.center(), (r.half_size() + from.half_size()));
         let (along, across) = if way.x != 0.0 { (gap.x * way.x, gap.y.abs()) } else { (gap.y * way.y, gap.x.abs()) };
         let (deep, wide) = if way.x != 0.0 { (off.x, off.y) } else { (off.y, off.x) };
-        // Il faut être franchement plus loin, pas seulement un peu décalé.
-        (along > 1.0 && along - deep > -4.0).then(|| (along - deep).max(0.0) + 4.0 * (across - wide).max(0.0) + 0.2 * across)
+        // Il faut être franchement plus loin, pas seulement un peu décalé. Sur le côté, pas question de sauter en travers.
+        let slips = way.x != 0.0 && across - wide > 0.4 * along;
+        (along > 1.0 && along - deep > -4.0 && !slips).then(|| (along - deep).max(0.0) + 4.0 * (across - wide).max(0.0) + 0.2 * across)
     };
     let scores = all.iter().enumerate().filter_map(|(k, r)| Some((k, score(r)?)));
     scores.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(k, _)| k)
@@ -489,7 +490,9 @@ fn steer(
             let far = |r: &Rect| r.center().distance_squared(at);
             all.iter().min_by(|a, b| far(&a.1).total_cmp(&far(&b.1)))
         });
-        focus.on = near.map(|(e, _)| *e);
+        // Au clavier, une page qui s'ouvre montre aussitôt son premier choix.
+        let lead = || all.iter().find(|(e, _)| stops.get(*e).is_ok_and(|s| s.4)).filter(|_| focus.shown);
+        focus.on = near.or_else(lead).map(|(e, _)| *e);
     }
     for key in typed.read().filter(|k| k.state == ButtonState::Pressed && !busy) {
         let way = match key.key_code {
@@ -583,6 +586,8 @@ mod tests {
             at(740.0, 120.0, 60.0),
         ];
         let go = |from: usize, way: Vec2| beside(all[from], way, &all);
+        // Un bouton tout en haut à droite n'est pas à droite d'un bouton tout en bas à gauche.
+        assert_eq!(beside(at(0.0, 700.0, 500.0), Vec2::X, &[at(1000.0, 0.0, 40.0)]), None);
         assert_eq!((go(0, Vec2::Y), go(1, Vec2::NEG_Y), go(1, Vec2::Y)), (Some(1), Some(0), Some(5)));
         assert_eq!((go(0, Vec2::X), go(1, Vec2::X), go(2, Vec2::NEG_X)), (Some(2), Some(3), Some(0)));
         assert_eq!(

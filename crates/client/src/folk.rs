@@ -64,9 +64,25 @@ const WARRIOR: Someone = Someone { hair: &["mane"], back: "cape", wide: 1.18, ta
 const CAST: [[Someone; LOOKS]; 3] = [
     [
         Someone { wide: 1.06, ..SETTLER },
-        Someone { garb: "torso1", hair: &["fringe"], hue: RED, face: &["hat:kerchief", "lashes"], wide: 0.97, tall: 0.96, ..SETTLER },
+        Someone {
+            garb: "torso1",
+            hair: &["fringe"],
+            hue: RED,
+            face: &["hat:kerchief", "lashes"],
+            wide: 0.97,
+            tall: 0.96,
+            ..SETTLER
+        },
         Someone { garb: "torso2", hair: &["mane", "beard"], hue: GREY, face: &["hat:bonnet"], wide: 1.1, tall: 0.94, ..SETTLER },
-        Someone { garb: "garb:satchel", hair: &["hair0", "braids"], hue: BLACK, face: &["hat:sun", "lashes"], wide: 0.94, tall: 1.02, ..SETTLER },
+        Someone {
+            garb: "garb:satchel",
+            hair: &["hair0", "braids"],
+            hue: BLACK,
+            face: &["hat:sun", "lashes"],
+            wide: 0.94,
+            tall: 1.02,
+            ..SETTLER
+        },
     ],
     [
         Someone { garb: "garb:hunter0", hue: BROWN, face: &["hood:plain"], tall: 1.02, ..HUNTER },
@@ -88,7 +104,6 @@ const CAST: [[Someone; LOOKS]; 3] = [
             back: "bow",
             wide: 0.92,
             tall: 0.97,
-            ..HUNTER
         },
     ],
     [
@@ -102,7 +117,15 @@ const CAST: [[Someone; LOOKS]; 3] = [
             tall: 1.03,
             ..WARRIOR
         },
-        Someone { garb: "garb:warrior0", hair: &["mane", "beard", "brows"], hue: RED, face: &["helm2"], wide: 1.26, tall: 1.02, ..WARRIOR },
+        Someone {
+            garb: "garb:warrior0",
+            hair: &["mane", "beard", "brows"],
+            hue: RED,
+            face: &["helm2"],
+            wide: 1.26,
+            tall: 1.02,
+            ..WARRIOR
+        },
         Someone {
             garb: "garb:warrior1",
             hair: &["mane", "brows"],
@@ -477,7 +500,8 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
                 Gear::Hammer => POUND,
                 Gear::Hoe => TILL,
                 Gear::Load(_) => {
-                    let bent = Stance { trunk: vec3(0.0, 0.62, 0.0), head: vec3(0.0, -0.25, 0.0), legs: vec2(0.35, -0.35), ..hold };
+                    let bent =
+                        Stance { trunk: vec3(0.0, 0.62, 0.0), head: vec3(0.0, -0.25, 0.0), legs: vec2(0.35, -0.35), ..hold };
                     [hold, hold, bent]
                 }
                 Gear::Usual if fights => SLASH,
@@ -517,7 +541,8 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
     put("head", head, None);
     put(if light { "dots" } else { "eyes" }, head, None);
     put("mouth:smile", head, None);
-    who.face.iter().for_each(|name| put(name, head, None));
+    // De loin, des cils ne se voient pas.
+    who.face.iter().filter(|name| !light || **name != "lashes").for_each(|name| put(name, head, None));
     who.hair.iter().for_each(|name| put(name, head, Some(who.hue)));
 
     let (right, left) = (right.transform_point(HAND), left.transform_point(HAND));
@@ -525,7 +550,11 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
         put(tool, trunk * at(right).with_rotation(aim(stance.tip, stance.edge)), None);
     }
     if fights {
-        put(&format!("shield{}", look % LOOKS), trunk * at(left).with_rotation(aim(vec3(0.0, 1.0, -0.3), vec3(0.42, 0.3, 0.8))), None);
+        put(
+            &format!("shield{}", look % LOOKS),
+            trunk * at(left).with_rotation(aim(vec3(0.0, 1.0, -0.3), vec3(0.42, 0.3, 0.8))),
+            None,
+        );
     }
     if gathers {
         // Le panier pend droit, même quand on se penche.
@@ -554,7 +583,11 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
         }
         None if who.back == "cape" => {
             let flown = 0.1 + stance.trunk.y.max(0.0) * 0.7 + stance.legs.x.abs() * 0.22;
-            put("cape", trunk * at(vec3(0.0, 0.2, -0.135)).with_rotation(Quat::from_rotation_x(flown.min(FRAC_PI_2))) * girth, None);
+            put(
+                "cape",
+                trunk * at(vec3(0.0, 0.2, -0.135)).with_rotation(Quat::from_rotation_x(flown.min(FRAC_PI_2))) * girth,
+                None,
+            );
         }
         None if !who.back.is_empty() => put(who.back, trunk * at(vec3(0.0, 0.12, -0.165)), None),
         None => {}
@@ -574,6 +607,7 @@ mod tests {
         let loads = [Good::Food, Good::Wood, Good::Stone, Good::Ore, Good::Tools, Good::Metal].map(Gear::Load);
         let all = [Gear::Usual, Gear::Axe, Gear::Pick, Gear::Hoe, Gear::Hammer].into_iter().chain(loads);
         for (gear, kind, look) in all.flat_map(|g| Kind::ALL.into_iter().flat_map(move |k| (0..LOOKS).map(move |l| (g, k, l)))) {
+            // Au repos, rien ne manque : ni l'arme lancée, ni ce qu'on porte.
             for (light, most) in [(false, 9000), (true, 2500)] {
                 let count = weigh(person(&library, kind, look, 0, light, gear));
                 assert!(count <= most, "{kind:?} {look} {gear:?} : {count} triangles");

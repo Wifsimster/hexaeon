@@ -1,6 +1,6 @@
 //! La caméra : elle tourne lentement autour de l'île dans le menu, et survole le jeu ensuite. Le soleil et la brume suivent.
 
-use bevy::camera::Hdr;
+use bevy::camera::{Hdr, ShadowLodOrigin};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder};
@@ -61,6 +61,8 @@ fn open(mut commands: Commands) {
         Tonemapping::None,
         DebandDither::Disabled,
         Grade::default(),
+        // Quand la 3D est calculée en plus petit, il y a deux caméras : les ombres des arbres suivent celle-ci.
+        ShadowLodOrigin,
         Projection::Perspective(PerspectiveProjection { fov: FOV, near: 0.5, far: 2000.0, ..default() }),
     ));
     commands.spawn((

@@ -276,7 +276,9 @@ fn play(
             true
         }
         Step::Wheel(y) => {
-            wheel.write(MouseWheel { unit: MouseScrollUnit::Line, x: 0.0, y, window: screen, phase: TouchPhase::Moved });
+            let turn = MouseWheel { unit: MouseScrollUnit::Line, x: 0.0, y, window: screen, phase: TouchPhase::Moved };
+            wheel.write(turn);
+            pointer.write(WindowEvent::MouseWheel(turn));
             true
         }
         Step::Photo(name) => {
