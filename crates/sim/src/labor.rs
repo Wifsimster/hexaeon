@@ -28,7 +28,7 @@ const MEND: i32 = 80;
 const STROKE: u16 = 20;
 
 #[derive(PartialEq, Eq)]
-enum Step {
+pub(crate) enum Step {
     Walking,
     There,
     Lost,
@@ -69,6 +69,7 @@ impl World {
                 Task::Mend(id) => self.mend(k, id),
                 Task::Gather(cell, good) => self.gather(k, cell, good),
                 Task::Work(shop) => self.craft(k, shop),
+                Task::Trade(market, away) => self.trade(k, market, away),
                 Task::Haul => {
                     if self.deliver(k) != Step::Walking {
                         self.finish(k);
@@ -79,7 +80,7 @@ impl World {
     }
 
     /// Va jusque-là, si l'on n'y est pas déjà.
-    fn approach(&mut self, k: usize, x: i32, z: i32, spot: Spot, reach: i32) -> Step {
+    pub(crate) fn approach(&mut self, k: usize, x: i32, z: i32, spot: Spot, reach: i32) -> Step {
         let u = &mut self.units[k];
         match u.goal {
             Some(g) if (g.x, g.z, g.spot) == (x, z, spot) => return Step::Walking,
@@ -97,7 +98,7 @@ impl World {
         Step::Walking
     }
 
-    fn approach_building(&mut self, k: usize, id: u32) -> Step {
+    pub(crate) fn approach_building(&mut self, k: usize, id: u32) -> Step {
         let Some(b) = self.building(id) else { return Step::Lost };
         let (x, z, r) = (b.x, b.z, b.make.plan().radius);
         self.approach(k, x, z, Spot::Building(id), r + ARM)
@@ -368,6 +369,12 @@ impl World {
     fn job(&mut self, k: usize, on: Target) -> Option<Task> {
         let u = &self.units[k];
         let (owner, soldier) = (u.owner, u.kind.soldier());
+        if u.kind == Kind::Caravan {
+            // Elle ne sait que commercer, pour son marché ou pour un autre où il reste une place.
+            let Target::Building(id) = on else { return None };
+            let b = self.building(id).filter(|b| b.owner == owner && b.make == Make::Market && b.done())?;
+            return (u.market() == Some(id) || self.hires(b)).then_some(Task::Trade(id, false));
+        }
         if self.locate(on).is_some_and(|(whose, ..)| whose != owner) {
             return Some(Task::Attack(on));
         }
@@ -375,7 +382,7 @@ impl World {
             return None;
         }
         match on {
-            Target::Unit(_) => None,
+            Target::Unit(_) | Target::Post(_) => None,
             Target::Node(cell) => {
                 let good = self.land.good(cell as usize)?;
                 let full = self.crowded(cell, &self.crew());
@@ -400,6 +407,7 @@ impl World {
     pub(crate) fn employ(&mut self, units: Vec<usize>, on: Target, after: bool) {
         let place = match on {
             Target::Node(cell) if (cell as usize) < self.land.grid().len() => Some(self.land.grid().center(cell as usize)),
+            Target::Post(n) => self.posts.get(n as usize).map(|p| (p.x, p.z)),
             _ => self.locate(on).map(|(_, x, z, _)| (x, z)),
         };
         let Some((x, z)) = place else {
@@ -426,8 +434,10 @@ impl World {
     pub(crate) fn produce(&mut self) {
         for i in 0..self.buildings.len() {
             let b = &self.buildings[i];
-            let Some(&kind) = b.queue.first().filter(|_| b.done() && b.hp > 0 && !self.weary(b.owner)) else { continue };
-            if b.made == 0 {
+            // Même affamé, on équipe une caravane : c'est elle qui rapporte à manger. Et elle ne loge pas au village.
+            let ready = |kind: &&Kind| b.done() && b.hp > 0 && (**kind == Kind::Caravan || !self.weary(b.owner));
+            let Some(&kind) = b.queue.first().filter(ready) else { continue };
+            if b.made == 0 && kind != Kind::Caravan {
                 let (here, coming, room) = self.people(b.owner);
                 if here + coming >= room {
                     continue;
@@ -444,9 +454,9 @@ impl World {
     }
 
     /// Sort du bâtiment, du côté où l'on doit aller.
-    fn release(&mut self, i: usize, kind: Kind) {
+    pub(crate) fn release(&mut self, i: usize, kind: Kind) {
         let b = &self.buildings[i];
-        let (owner, rally, r) = (b.owner, b.rally, b.make.plan().radius + ARM + 10);
+        let (market, owner, rally, r) = (b.id, b.owner, b.rally, b.make.plan().radius + ARM + 10);
         let exit = |a: i32| around(b.x, b.z, a, r);
         let front = i32::from(b.turn) * 24 / 256;
         let ahead = rally.and_then(|to| {
@@ -460,6 +470,9 @@ impl World {
         let (x, z) = sides.map(exit).find(|&(x, z)| self.land.free(x, z)).unwrap_or((b.x, b.z));
         let k = self.born(owner, kind, x, z);
         self.events.push(Event::Trained(self.units[k].id));
+        if kind == Kind::Caravan {
+            return self.begin(k, Task::Trade(market, false));
+        }
         self.note(owner, |tale| *(if kind.soldier() { &mut tale.soldiers } else { &mut tale.settlers }) += 1);
         let Some(to) = rally else { return };
         let on = to.on.filter(|on| match on {

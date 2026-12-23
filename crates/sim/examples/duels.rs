@@ -1,12 +1,13 @@
 //! L'équilibre des terrains, mesuré : l'ordinateur contre lui-même, chaque terrain contre chaque autre.
 //!
 //! `cargo run --release -p sim --example duels -- [parties par paire]`
+//! `cargo run --release -p sim --example duels -- commerce [parties]` : avec des marchés contre sans marché.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use sim::{Biome, Bot, Good, Level, MapSize, Setup, World};
+use sim::{Biome, Bot, Good, Kind, Level, MapSize, Setup, World};
 
 /// Au bout de quarante minutes, personne n'a gagné.
 const LONG: u32 = 48_000;
@@ -19,16 +20,84 @@ struct Score {
     minutes: u32,
 }
 
+/// Celui qui commerce contre celui qui ne commerce pas, une fois de chaque côté de chaque île.
+fn trade(games: u32) {
+    let (next, all) = (AtomicU32::new(0), Mutex::new((Score::default(), BTreeMap::<Biome, [u32; 2]>::new(), [0i64; 5])));
+    std::thread::scope(|s| {
+        for _ in 0..threads() {
+            s.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if k >= games {
+                        return;
+                    }
+                    let size = MapSize::ALL[k as usize / 2 % 3];
+                    let mut world = World::new(&Setup::new(format!("TROC{}", k / 2), size, 2));
+                    let trader = (k % 2) as usize;
+                    world.bots = (0..2).map(|p| Bot::new(p, Level::Normal)).collect();
+                    world.bots[1 - trader].trades = false;
+                    let mut first = 0;
+                    while world.winner().is_none() && world.tick < LONG {
+                        world.step(&[]);
+                        if first == 0 && world.units.iter().any(|u| u.kind == Kind::Caravan) {
+                            first = world.tick;
+                        }
+                    }
+                    let mut all = all.lock().unwrap();
+                    let (score, homes, sums) = &mut *all;
+                    let won = world.winner() == Some(trader as u8);
+                    match world.winner() {
+                        Some(_) if won => score.won += 1,
+                        Some(_) => score.lost += 1,
+                        None => score.drawn += 1,
+                    }
+                    let home = homes.entry(world.map.home(trader)).or_default();
+                    (home[0], home[1]) = (home[0] + u32::from(won), home[1] + 1);
+                    let tale = &world.tales;
+                    let more = [world.tick, first].map(i64::from);
+                    let more = [
+                        more[0],
+                        more[1],
+                        tale[trader].traded.into(),
+                        tale[trader].gathered.into(),
+                        tale[1 - trader].gathered.into(),
+                    ];
+                    sums.iter_mut().zip(more).for_each(|(a, b)| *a += b);
+                }
+            });
+        }
+    });
+    let (score, homes, sums) = all.into_inner().unwrap();
+    let n = i64::from(games);
+    println!("qui commerce : {} gagnées, {} perdues, {} sans fin", score.won, score.lost, score.drawn);
+    println!(
+        "{} % ; première caravane à {} min, partie de {} min",
+        (2 * score.won + score.drawn) * 50 / games,
+        sums[1] / n / 1200,
+        sums[0] / n / 1200
+    );
+    println!("pièces gagnées {}, récolté {} contre {}", sums[2] / n, sums[3] / n, sums[4] / n);
+    for (home, [won, all]) in homes {
+        println!("  {home:?} : {won} sur {all}");
+    }
+}
+
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get() * 2 / 3)
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("commerce") {
+        return trade(std::env::args().nth(2).and_then(|n| n.parse().ok()).unwrap_or(240));
+    }
     let wanted: u32 = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(6);
     let (next, scores) = (AtomicU32::new(0), Mutex::new(BTreeMap::<(Biome, Biome), Score>::new()));
     let folks = Mutex::new(BTreeMap::<Biome, (i32, [i32; 6])>::new());
     // Par terrain : les pas joués, et ceux où l'on a manqué de nourriture, puis de bois.
     let wants = Mutex::new(BTreeMap::<Biome, [u64; 3]>::new());
     let (tries, islands) = (AtomicU32::new(0), AtomicU32::new(0));
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get() * 2 / 3);
     std::thread::scope(|s| {
-        for _ in 0..threads {
+        for _ in 0..threads() {
             s.spawn(|| {
                 loop {
                     let k = next.fetch_add(1, Ordering::Relaxed);

@@ -10,6 +10,8 @@ use crate::world::{Building, Task, World};
 
 /// On regarde autour de soi tous les combien de pas.
 const WATCH: u32 = 5;
+/// Ce que l'on connaît des environs d'un endroit dont on nous parle.
+const TOLD: i32 = 4000;
 
 pub struct Sight {
     /// Un bit par joueur et par case : ce qu'il voit en ce moment, et ce qu'il a déjà vu.
@@ -69,9 +71,15 @@ impl World {
             memory.retain(|b| !clear(b));
             let seen = self.buildings.iter().filter(|b| b.owner != p && clear(b));
             // De loin, on ne sait rien de ce qui s'y prépare.
-            memory.extend(seen.map(|b| Building { queue: Vec::new(), made: 0, rally: None, ..b.clone() }));
+            memory.extend(seen.map(|b| Building { queue: Vec::new(), made: 0, rally: None, route: None, ..b.clone() }));
             memory.sort_unstable_by_key(|b| b.id);
         }
+    }
+
+    /// On lui a dit ce qu'il y a là.
+    pub(crate) fn reveal(&mut self, player: u8, at: (i32, i32)) {
+        let ever = &mut self.sight.ever;
+        disc(self.land.grid(), at, TOLD, |cell| ever[cell] |= 1 << player);
     }
 
     fn marked(&self, cells: &[u8], player: u8, x: i32, z: i32) -> bool {

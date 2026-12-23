@@ -1,0 +1,549 @@
+//! Le commerce : les comptoirs et leurs prix, les routes, et les caravanes qui les suivent.
+//!
+//! Un marché a une route et deux caravanes au plus. Chacune y charge ce que l'on a de trop, va au bout de la route, l'y
+//! vend, et revient avec ce qui manque et le reste en pièces. Plus le bout est loin, mieux il paie.
+
+use serde::{Deserialize, Serialize};
+
+use crate::labor::{ARM, Step};
+use crate::land::Spot;
+use crate::mapgen::MapSize;
+use crate::math::{HASH, Rng, hash_int, length};
+use crate::terrain::{Biome, FAR, Terrain, Water};
+use crate::works::{GOODS, Good, Kind, Make, Stock};
+use crate::world::{Building, Event, Target, Task, Unit, World};
+
+/// Le plus de caravanes qu'un marché fait marcher.
+pub const CARAVANS: usize = 2;
+/// Ce qu'une caravane vend à chaque voyage : des matières brutes, ou des objets, bien plus lourds.
+const CARGO: [i32; 2] = [50, 20];
+/// Le plus qu'elle rapporte. C'est là qu'est le profit : on revient avec plus que l'on n'a emporté.
+const HOLD: [i32; 2] = [150, 50];
+/// Ce qu'elle laisse toujours dans la réserve de ce qu'elle vend.
+const KEEP: [i32; 2] = [150, 30];
+/// Au-delà, on n'en manque pas : elle rapporte des pièces.
+const PLENTY: [i32; 2] = [300, 60];
+/// Ce que valent dix unités, en pièces, là où elles ne sont ni rares ni courantes.
+const WORTH: Stock = [10, 10, 10, 13, 30, 40, 10];
+
+/// Le disque qu'occupe un comptoir.
+pub const POST_RADIUS: i32 = 1150;
+/// Ce qu'un comptoir vend est un peu moins cher chez lui, ce qu'il achète un peu plus, en centièmes ; et chacun a ses
+/// habitudes.
+const CHEAP: i32 = 88;
+const DEAR: i32 = 112;
+const HABIT: i32 = 8;
+/// De combien un chargement déplace le prix, et entre quelles bornes.
+const SWAY: i32 = 6;
+const RATES: (i32, i32) = (50, 160);
+/// Tous les combien de pas un prix fait un pas de retour, et la part de l'écart qu'il rattrape.
+const HAGGLE: u32 = 200;
+const EASE: i32 = 7;
+/// Un point de mieux tous les tant : c'est la distance qui fait le profit.
+const MILE: i32 = 330;
+/// Tant de chemin de plus vaut, pour l'ordinateur, un centième de ce qui lui manque.
+const LEAGUE: i32 = 600;
+/// Ce que paie un autre joueur, en centièmes.
+const PACT: i32 = 100;
+/// Le temps de charger ou de décharger, comme on compte le travail : deux par pas.
+const HANDLE: u16 = 100;
+
+/// Des marchands qui n'appartiennent à personne. Rien ne peut les chasser.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Post {
+    pub x: i32,
+    pub z: i32,
+    pub ground: Biome,
+    /// Ce que vaut ici chaque matière en ce moment, en centièmes de son prix ordinaire.
+    pub rates: Stock,
+}
+
+/// Là où un marché envoie ses caravanes. Sans rien préciser, elles vendent ce que l'on a de trop et achètent ce qui
+/// manque. Vendre des pièces, c'est ne rien vendre ; en acheter, c'est les garder.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Route {
+    pub to: Target,
+    pub sell: Option<Good>,
+    pub buy: Option<Good>,
+}
+
+impl Route {
+    /// Vers là, sans rien préciser.
+    pub fn to(to: Target) -> Self {
+        Self { to, sell: None, buy: None }
+    }
+}
+
+/// Ce que ferait la prochaine caravane : ce qu'elle emporte, ce qu'on lui en donne, et ce qu'elle rapporte.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Deal {
+    pub sell: Option<(Good, i32)>,
+    pub gain: i32,
+    pub buy: Option<(Good, i32)>,
+    pub cost: i32,
+}
+
+/// Le numéro sous lequel un comptoir occupe le sol : aucun bâtiment n'ira jusque-là.
+pub(crate) fn ground_id(post: u32) -> u32 {
+    u32::MAX - 1 - post
+}
+
+fn heavy(good: Good) -> usize {
+    usize::from(good.crafted())
+}
+
+/// Ce qu'une caravane vend de cette matière à chaque voyage.
+pub fn cargo(good: Good) -> i32 {
+    CARGO[heavy(good)]
+}
+
+/// Ce qu'un comptoir de ce terrain a de trop. Il achète tout le reste.
+pub fn wares(ground: Biome) -> &'static [Good] {
+    match ground {
+        Biome::Forest => &[Good::Wood],
+        Biome::Mountain => &[Good::Stone, Good::Ore],
+        Biome::Meadow | Biome::Coast => &[Good::Food],
+        Biome::Marsh => &[Good::Wood, Good::Food],
+        Biome::Volcano => &[Good::Stone, Good::Tools],
+    }
+}
+
+/// Venir de loin paie davantage, en centièmes.
+fn bonus(far: i32) -> i32 {
+    (100 + far / MILE).min(400)
+}
+
+impl Post {
+    pub(crate) fn new((x, z): (i32, i32), ground: Biome) -> Self {
+        let mut post = Self { x, z, ground, rates: [100; GOODS] };
+        post.rates = Good::ALL.map(|g| post.usual(g));
+        post
+    }
+
+    pub fn sells(&self, good: Good) -> bool {
+        wares(self.ground).contains(&good)
+    }
+
+    pub fn wants(&self, good: Good) -> bool {
+        good != Good::Coin && !self.sells(good)
+    }
+
+    /// Le prix vers lequel il revient toujours.
+    pub fn usual(&self, good: Good) -> i32 {
+        let whim = hash_int(hash_int(hash_int(HASH, self.x), self.z), good as i32) as i32;
+        let whim = whim.rem_euclid(2 * HABIT + 1) - HABIT;
+        match good {
+            Good::Coin => 100,
+            _ if self.sells(good) => CHEAP + whim,
+            _ => DEAR + whim,
+        }
+    }
+
+    pub fn rate(&self, good: Good) -> i32 {
+        self.rates[good as usize]
+    }
+
+    /// Ce qu'il donne de tant d'unités, venues de si loin.
+    pub fn pays(&self, good: Good, n: i32, far: i32) -> i32 {
+        n * WORTH[good as usize] * self.rate(good) / 100 * bonus(far) / 1000
+    }
+
+    /// Ce qu'il en demande.
+    pub fn asks(&self, good: Good, n: i32) -> i32 {
+        (n * WORTH[good as usize] * self.rate(good) + 999) / 1000
+    }
+
+    fn sway(&mut self, good: Good, by: i32) {
+        let rate = &mut self.rates[good as usize];
+        *rate = (*rate + by).clamp(RATES.0, RATES.1);
+    }
+}
+
+impl Unit {
+    /// Le marché pour lequel marche cette caravane, même arrêtée en route.
+    pub fn market(&self) -> Option<u32> {
+        [Some(self.task), self.habit].into_iter().flatten().find_map(|t| if let Task::Trade(id, _) = t { Some(id) } else { None })
+    }
+}
+
+impl World {
+    /// Les caravanes de ce marché.
+    pub fn caravans(&self, market: u32) -> usize {
+        self.units.iter().filter(|u| u.kind == Kind::Caravan && u.hp > 0 && u.market() == Some(market)).count()
+    }
+
+    /// Ce marché peut-il en former une de plus ?
+    pub fn hires(&self, market: &Building) -> bool {
+        market.queue.len() + self.caravans(market.id) < CARAVANS
+    }
+
+    /// La route de ce marché mène-t-elle quelque part en ce moment ? Chez un autre joueur, il faut qu'il le veuille aussi.
+    pub fn open(&self, market: &Building) -> bool {
+        match market.route.map(|r| r.to) {
+            Some(Target::Post(_)) => true,
+            Some(Target::Building(id)) => {
+                let back = |b: &Building| b.route.is_some_and(|r| r.to == Target::Building(market.id));
+                self.building(id).is_some_and(|b| b.owner != market.owner && b.done() && b.hp > 0 && back(b))
+            }
+            _ => false,
+        }
+    }
+
+    /// Ces deux joueurs commercent : leurs soldats laissent passer les caravanes de l'autre.
+    pub fn pact(&self, a: u8, b: u8) -> bool {
+        let leads = |m: &Building| match m.route.map(|r| r.to) {
+            Some(Target::Building(id)) => self.building(id).is_some_and(|to| to.owner == b),
+            _ => false,
+        };
+        self.buildings.iter().any(|m| m.owner == a && leads(m) && self.open(m))
+    }
+
+    /// Les marchés des autres qui proposent une route à celui-ci.
+    pub fn offers(&self, market: &Building) -> impl Iterator<Item = &Building> {
+        let me = (market.id, market.owner);
+        self.buildings.iter().filter(move |b| b.owner != me.1 && b.route.is_some_and(|r| r.to == Target::Building(me.0)))
+    }
+
+    /// Ce que ferait la prochaine caravane de ce marché. Rien : elle attend d'avoir de quoi.
+    pub fn deal(&self, market: &Building) -> Option<Deal> {
+        let route = market.route?;
+        let stock = &self.stock[usize::from(market.owner)];
+        let spare = |g: Good| stock[g as usize] - KEEP[heavy(g)];
+        let (post, far) = match route.to {
+            Target::Post(k) => {
+                let post = self.posts.get(k as usize)?;
+                (Some(post), length(post.x - market.x, post.z - market.z))
+            }
+            Target::Building(id) => (None, self.building(id).map(|b| length(b.x - market.x, b.z - market.z))?),
+            _ => return None,
+        };
+        let sold = |g: &Good| *g != Good::Coin && post.is_none_or(|p| p.wants(*g)) && spare(*g) >= cargo(*g) / 2;
+        let sell = match route.sell {
+            Some(good) => Some(good).filter(sold),
+            // Ce que l'on a le plus de trop, compté en chargements.
+            None => Good::ALL.into_iter().filter(sold).max_by_key(|&g| (spare(g) * 100 / cargo(g), -(g as i32))),
+        };
+        let sell = sell.map(|g| (g, spare(g).min(cargo(g))));
+        let gain = sell.map_or(0, |(g, n)| match post {
+            Some(post) => post.pays(g, n, far),
+            None => n * WORTH[g as usize] * PACT / 100 * bonus(far) / 1000,
+        });
+        let buy = post.and_then(|post| self.shop(market, post, gain + stock[Good::Coin as usize]));
+        let cost = post.zip(buy).map_or(0, |(post, (g, n))| post.asks(g, n));
+        (sell.is_some() || buy.is_some()).then_some(Deal { sell, gain, buy, cost })
+    }
+
+    /// Ce que l'on achèterait à ce comptoir avec tant de pièces.
+    fn shop(&self, market: &Building, post: &Post, purse: i32) -> Option<(Good, i32)> {
+        let full = |g: Good| self.filled(market.owner, g);
+        let good = match market.route?.buy {
+            Some(good) => Some(good).filter(|g| post.sells(*g)),
+            None => wares(post.ground).iter().copied().min_by_key(|&g| (full(g), g)).filter(|&g| full(g) < 100),
+        }?;
+        let most = purse * 1000 / (WORTH[good as usize] * post.rate(good));
+        Some((good, most.min(HOLD[heavy(good)]))).filter(|(_, n)| *n > 0)
+    }
+
+    /// Une route de ce marché vers là. Un choix que ce comptoir ne permet pas redevient automatique.
+    pub(crate) fn route(&mut self, player: u8, market: u32, route: Option<Route>) {
+        let Some(b) = self.building(market).filter(|b| b.owner == player && b.make == Make::Market && b.done()) else { return };
+        let (was, mut now) = (b.route.map(|r| r.to), route);
+        match route.map(|r| r.to) {
+            None => {}
+            Some(Target::Post(k)) => {
+                let Some(post) = self.posts.get(k as usize).filter(|p| self.explored(player, p.x, p.z)) else { return };
+                let route = now.as_mut().expect("une route vers ce comptoir");
+                route.sell = route.sell.filter(|g| *g == Good::Coin || post.wants(*g));
+                route.buy = route.buy.filter(|g| *g == Good::Coin || post.sells(*g));
+            }
+            Some(Target::Building(id)) => {
+                let there = |b: &&Building| b.owner != player && b.make == Make::Market && b.done() && b.hp > 0;
+                let Some(to) = self.building(id).filter(there) else { return };
+                if !self.explored(player, to.x, to.z) {
+                    return;
+                }
+                let route = now.as_mut().expect("une route vers ce marché");
+                (route.sell, route.buy) = (route.sell.filter(|g| *g != Good::Coin), None);
+            }
+            Some(_) => return,
+        }
+        if let Some(b) = self.building_mut(market) {
+            b.route = now;
+        }
+        if let Some(Target::Building(to)) = now.map(|r| r.to).filter(|to| Some(*to) != was) {
+            self.events.push(Event::Offer { from: market, to });
+        }
+        // Celles que l'on avait arrêtées repartent.
+        for k in 0..self.units.len() {
+            let u = &self.units[k];
+            if let (Task::Idle, Some(task @ Task::Trade(id, _))) = (u.task, u.habit)
+                && id == market
+            {
+                self.give(k, task, false);
+            }
+        }
+    }
+
+    /// Le marché ouvre : on apprend où sont les comptoirs, une route mène au plus proche que l'on ne sert pas encore, et
+    /// la première caravane est prête.
+    pub(crate) fn inaugurate(&mut self, i: usize) {
+        let owner = self.buildings[i].owner;
+        for k in 0..self.posts.len() {
+            self.reveal(owner, (self.posts[k].x, self.posts[k].z));
+        }
+        self.buildings[i].route = self.nearest(&self.buildings[i]);
+        self.release(i, Kind::Caravan);
+    }
+
+    /// Une route vers le comptoir le plus proche, de préférence un que ce joueur ne sert pas encore.
+    fn nearest(&self, market: &Building) -> Option<Route> {
+        let far = |p: &Post| length(p.x - market.x, p.z - market.z);
+        let all = (0..).zip(&self.posts).map(|(k, p)| (self.served(market, k), far(p), k));
+        all.min().map(|(.., k)| Route::to(Target::Post(k)))
+    }
+
+    /// Un autre marché du même joueur va déjà à ce comptoir.
+    fn served(&self, market: &Building, post: u32) -> bool {
+        let mut others = self.buildings.iter().filter(|b| b.owner == market.owner && b.id != market.id);
+        others.any(|b| b.route.is_some_and(|r| r.to == Target::Post(post)))
+    }
+
+    /// Le comptoir qui vend ce qui manque le plus à ce joueur, sans être trop loin. On ne change pas pour si peu.
+    pub(crate) fn best(&self, market: &Building) -> Option<Route> {
+        let cost = |(k, post): (u32, &Post)| {
+            let lack = wares(post.ground).iter().map(|&g| self.filled(market.owner, g).min(100)).min().unwrap_or(100);
+            let far = length(post.x - market.x, post.z - market.z) / LEAGUE;
+            let here = market.route.is_some_and(|r| r.to == Target::Post(k));
+            (lack + far + if self.served(market, k) { 50 } else { 0 } - if here { 30 } else { 0 }, k)
+        };
+        (0..).zip(&self.posts).map(cost).min().map(|(_, k)| Route::to(Target::Post(k)))
+    }
+
+    /// Ce que ce joueur a de cette matière, en centièmes de ce qu'il lui faut pour être tranquille.
+    fn filled(&self, player: u8, good: Good) -> i32 {
+        self.stock[usize::from(player)][good as usize] * 100 / PLENTY[heavy(good)]
+    }
+
+    /// Aller et venir : au marché on décharge puis on charge, au bout de la route on échange.
+    pub(crate) fn trade(&mut self, k: usize, market: u32, away: bool) {
+        let owner = self.units[k].owner;
+        let Some(b) = self.building(market).filter(|b| b.owner == owner && b.done() && b.hp > 0) else {
+            return self.orphan(k);
+        };
+        let to = b.route.map(|r| r.to).filter(|_| self.open(b));
+        if !away {
+            return match self.approach_building(k, market) {
+                Step::Walking => {}
+                Step::Lost => self.units[k].lost = 0,
+                Step::There => self.pack(k, market, to.is_some()),
+            };
+        }
+        let step = match to {
+            Some(Target::Post(n)) => {
+                let post = &self.posts[n as usize];
+                self.approach(k, post.x, post.z, Spot::Building(ground_id(n)), POST_RADIUS + ARM)
+            }
+            Some(Target::Building(id)) => self.approach_building(k, id),
+            _ => Step::Lost,
+        };
+        match step {
+            Step::Walking => {}
+            Step::Lost => self.begin(k, Task::Trade(market, false)),
+            Step::There if self.handle(k) => {
+                match to {
+                    Some(Target::Post(n)) => self.barter(k, market, n as usize),
+                    Some(Target::Building(id)) => self.exchange(k, id),
+                    _ => {}
+                }
+                self.begin(k, Task::Trade(market, false));
+            }
+            Step::There => {}
+        }
+    }
+
+    /// Un moment à charger ou à décharger.
+    fn handle(&mut self, k: usize) -> bool {
+        let pace = self.pace;
+        let u = &mut self.units[k];
+        u.busy = u.wait < HANDLE;
+        u.wait = (u.wait + pace).min(HANDLE);
+        !u.busy
+    }
+
+    fn pack(&mut self, k: usize, market: u32, open: bool) {
+        let u = &mut self.units[k];
+        let (owner, load) = (u.owner, std::mem::take(&mut u.load));
+        self.earn(owner, &load);
+        // Rien où aller : elle attend devant son marché.
+        if !open || !self.handle(k) {
+            return;
+        }
+        let Some(deal) = self.building(market).and_then(|b| self.deal(b)) else { return };
+        let mut load = [0; GOODS];
+        if let Some((good, n)) = deal.sell {
+            load[good as usize] = n;
+        }
+        // De quoi payer ce que la vente ne paierait pas.
+        load[Good::Coin as usize] = (deal.cost - deal.gain).max(0);
+        if self.pay(owner, &load) {
+            self.units[k].load = load;
+            self.begin(k, Task::Trade(market, true));
+        }
+    }
+
+    /// Vend tout ce que ce comptoir achète, puis achète ce qu'il a.
+    fn barter(&mut self, k: usize, market: u32, n: usize) {
+        let Some(b) = self.building(market) else { return };
+        let (owner, mut load, mut post) = (b.owner, self.units[k].load, self.posts[n].clone());
+        let far = length(post.x - b.x, post.z - b.z);
+        let mut won = 0;
+        for good in Good::ALL {
+            let n = if post.wants(good) { std::mem::take(&mut load[good as usize]) } else { 0 };
+            if n > 0 {
+                won += post.pays(good, n, far);
+                post.sway(good, -(SWAY * n / cargo(good)).max(1));
+            }
+        }
+        load[Good::Coin as usize] += won;
+        if let Some((good, n)) = self.shop(b, &post, load[Good::Coin as usize]) {
+            load[Good::Coin as usize] -= post.asks(good, n);
+            load[good as usize] += n;
+            post.sway(good, (SWAY * n / cargo(good)).max(1));
+        }
+        (self.units[k].load, self.posts[n]) = (load, post);
+        self.sold(k, owner, won);
+    }
+
+    /// Chez un autre joueur : il garde les marchandises, et l'on repart avec des pièces.
+    fn exchange(&mut self, k: usize, there: u32) {
+        let (Some(home), Some(b)) = (self.units[k].market().and_then(|id| self.building(id)), self.building(there)) else {
+            return;
+        };
+        let (host, owner, far) = (b.owner, home.owner, length(b.x - home.x, b.z - home.z));
+        let mut load = self.units[k].load;
+        let purse = std::mem::take(&mut load[Good::Coin as usize]);
+        let worth: i32 = load.iter().zip(&WORTH).map(|(n, w)| n * w).sum();
+        let won = worth * PACT / 100 * bonus(far) / 1000;
+        self.earn(host, &load);
+        self.units[k].load = [0; GOODS];
+        self.units[k].load[Good::Coin as usize] = purse + won;
+        self.sold(k, owner, won);
+    }
+
+    fn sold(&mut self, k: usize, owner: u8, coin: i32) {
+        self.note(owner, |tale| tale.traded += coin);
+        self.events.push(Event::Traded { unit: self.units[k].id, coin });
+    }
+
+    /// Son marché n'est plus là : elle en cherche un autre des siens, sinon elle attend sur place.
+    fn orphan(&mut self, k: usize) {
+        let u = &self.units[k];
+        let (owner, x, z) = (u.owner, u.x, u.z);
+        let mine = self.buildings.iter().filter(|b| b.owner == owner && b.make == Make::Market && b.done() && self.hires(b));
+        match mine.min_by_key(|b| (length(b.x - x, b.z - z), b.id)).map(|b| b.id) {
+            Some(id) => self.begin(k, Task::Trade(id, false)),
+            None => self.units[k].goal = None,
+        }
+    }
+
+    /// Une caravane tombe : la moitié de ce qu'elle portait est à qui l'a tuée. S'ils commerçaient, c'est fini.
+    pub(crate) fn loot(&mut self, k: usize, by: Target) {
+        let u = &self.units[k];
+        let (from, x, z, load) = (u.owner, u.x, u.z, u.load.map(|n| n / 2));
+        let to = match by {
+            Target::Unit(id) => self.unit(id).map(|u| u.owner),
+            Target::Building(id) => self.building(id).map(|b| b.owner),
+            _ => None,
+        };
+        if let Some(to) = to {
+            self.earn(to, &load);
+            let owners: Vec<(u32, u8)> = self.buildings.iter().map(|b| (b.id, b.owner)).collect();
+            let whose = |id: u32| owners.iter().find(|o| o.0 == id).map(|o| o.1);
+            for b in self.buildings.iter_mut().filter(|b| b.owner == from || b.owner == to) {
+                let other = if b.owner == from { to } else { from };
+                if matches!(b.route, Some(Route { to: Target::Building(id), .. }) if whose(id) == Some(other)) {
+                    b.route = None;
+                }
+            }
+        }
+        self.events.push(Event::Looted { from, to, x, z, load });
+    }
+
+    /// Chaque prix revient peu à peu à ce qu'il est d'habitude.
+    pub(crate) fn haggle(&mut self) {
+        if !self.tick.is_multiple_of(HAGGLE) {
+            return;
+        }
+        for post in &mut self.posts {
+            for good in Good::ALL {
+                let gap = post.usual(good) - post.rate(good);
+                post.sway(good, gap.signum() * (gap.abs() + EASE - 1) / EASE);
+            }
+        }
+    }
+}
+
+/// À quelle part du chemin qui sépare les foyers se trouvent les comptoirs de chacun, du plus proche au plus lointain.
+const SHARES: [i32; 3] = [44, 72, 92];
+/// En cases : ce qui sépare un comptoir d'un foyer ou d'un autre comptoir.
+const APART: i32 = 9;
+
+/// Pose les comptoirs : à chacun les siens, aussi loin de chez lui que ceux des autres, et s'il en reste un, au milieu de
+/// tous. On préfère les terrains où il n'y en a pas encore.
+pub(crate) fn outposts(
+    t: &mut Terrain,
+    starts: &[usize],
+    fields: &[Vec<i32>],
+    gap: i32,
+    size: MapSize,
+    rng: &mut Rng,
+) -> Option<Vec<usize>> {
+    let wanted = [3, 5, 8][size as usize];
+    // De quoi en faire le tour. Au bord de la mer, la plage descend toujours un peu.
+    let flat = |c: usize| {
+        let near = t.grid.within(c, 2);
+        let shore = t.biome[c] == Biome::Coast;
+        let calm = |&j: &usize| t.water[j] == Water::Land && t.walkable(j) && t.level[j].abs_diff(t.level[c]) <= 1;
+        let round = near[..7].iter().all(|j| calm(j) && (shore || t.level[*j] == t.level[c]));
+        near.len() == 19 && round && near[7..].iter().all(|j| calm(j) || shore && t.water[*j] == Water::Ocean)
+    };
+    let away = |c: usize| starts.iter().all(|&s| t.grid.distance(s, c) > APART);
+    let mut spots: Vec<usize> = (0..t.grid.len()).filter(|&c| away(c) && flat(c)).collect();
+    let each = (wanted / starts.len()).min(SHARES.len());
+    let rounds = SHARES[..each].iter().flat_map(|&share| (0..starts.len()).map(move |p| Some((p, share))));
+    let middle = (wanted > each * starts.len()).then_some(None);
+    let mut posts: Vec<usize> = Vec::new();
+    for wish in rounds.chain(middle).collect::<Vec<_>>() {
+        // De combien cette case s'écarte de ce que l'on cherche, en centièmes du chemin entre deux foyers.
+        let miss = |c: usize| {
+            let mut all: Vec<i32> = fields.iter().map(|f| f[c]).collect();
+            match wish {
+                Some((p, _)) if all.iter().any(|f| *f < all[p]) => 100,
+                Some((p, share)) => (all[p].min(FAR / 100) * 100 / gap - share).abs(),
+                None => {
+                    all.sort_unstable();
+                    (all[all.len() - 1] - all[0]).min(FAR / 100) * 100 / gap
+                }
+            }
+        };
+        let ranked: Vec<(i32, usize)> = spots.iter().map(|&c| (miss(c), c)).collect();
+        // Le premier de chacun compte le plus : à défaut d'un bon endroit pour tous, on tire une autre île.
+        let slacks: &[i32] = if posts.len() < starts.len() { &[4, 8] } else { &[4, 8, 14, 22, 35] };
+        let near = slacks.iter().find_map(|slack| {
+            let near: Vec<usize> = ranked.iter().filter(|(m, _)| m <= slack).map(|(_, c)| *c).collect();
+            (!near.is_empty()).then_some(near)
+        })?;
+        let known = |c: &usize| posts.iter().chain(starts).any(|&s| t.biome[s] == t.biome[*c]);
+        let fresh: Vec<usize> = near.iter().copied().filter(|c| !known(c)).collect();
+        let near = if fresh.is_empty() { near } else { fresh };
+        let post = near[rng.below(near.len())];
+        posts.push(post);
+        spots.retain(|&c| t.grid.distance(c, post) > APART);
+    }
+    for &c in &posts {
+        for j in t.grid.within(c, 1) {
+            t.forest[j] = false;
+        }
+    }
+    Some(posts)
+}

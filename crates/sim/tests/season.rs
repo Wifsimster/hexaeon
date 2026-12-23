@@ -91,7 +91,7 @@ fn everyone_eats_and_nobody_starves_to_death() {
 #[test]
 fn winter_stops_the_fields_and_spring_brings_everyone_back() {
     let mut world = born_in(Biome::Meadow, "NEIGE");
-    world.stock[0] = [5000, 5000, 5000, 0, 0, 0];
+    world.stock[0] = [5000, 5000, 5000, 0, 0, 0, 0];
     let field = farm(&mut world);
     let crew = settlers(&world);
     // Les trois autres cueillent des baies.
@@ -120,7 +120,7 @@ fn winter_stops_the_fields_and_spring_brings_everyone_back() {
 fn some_grounds_feed_all_year_long() {
     for home in [Biome::Marsh, Biome::Mountain, Biome::Volcano] {
         let mut world = born_in(home, "HIVER");
-        world.stock[0] = [5000, 5000, 5000, 0, 0, 0];
+        world.stock[0] = [5000, 5000, 5000, 0, 0, 0, 0];
         let field = farm(&mut world);
         until(&mut world, FAIR + 1300);
         assert!(!world.asleep(world.building(field).unwrap()) && world.gains(0, Good::Food) > 0, "{home:?}");
@@ -131,7 +131,7 @@ fn some_grounds_feed_all_year_long() {
 fn houses_burn_wood_in_winter_except_on_the_volcano() {
     for (home, fires) in [(Biome::Marsh, 1), (Biome::Volcano, 0)] {
         let mut world = born_in(home, "FEU");
-        world.stock[0] = [5000, 100, 0, 0, 0, 0];
+        world.stock[0] = [5000, 100, 0, 0, 0, 0, 0];
         until(&mut world, FAIR);
         assert_eq!(have(&world, Good::Wood), 100, "{home:?} : rien ne brûle aux beaux jours");
         wait(&mut world, 5 * MEAL);
