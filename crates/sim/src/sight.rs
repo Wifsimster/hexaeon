@@ -5,11 +5,13 @@
 use crate::grid::{Grid, HALF_X, STEP_X, STEP_Z};
 use crate::land::No;
 use crate::mapgen::Fog;
+use crate::temper::{FADE, Temper};
 use crate::works::Make;
 use crate::world::{Building, Task, World};
 
 /// On regarde autour de soi tous les combien de pas.
 const WATCH: u32 = 5;
+const SECOND: u32 = 20;
 
 pub struct Sight {
     /// Un bit par joueur et par case : ce qu'il voit en ce moment, et ce qu'il a déjà vu.
@@ -17,12 +19,33 @@ pub struct Sight {
     pub(crate) ever: Vec<u8>,
     /// Par joueur, les bâtiments des autres tels qu'il les a vus la dernière fois.
     pub(crate) memory: Vec<Vec<Building>>,
+    /// Joueur après joueur, depuis combien de secondes il ne voit plus chaque case. Vide si la brume ne revient pas.
+    pub(crate) unseen: Vec<u8>,
 }
 
 impl Sight {
-    pub(crate) fn new(cells: usize, players: usize, fog: Fog) -> Self {
+    pub(crate) fn new(cells: usize, players: usize, fog: Fog, temper: Temper) -> Self {
         let all = |yes| vec![if yes { u8::MAX } else { 0 }; cells];
-        Self { now: all(fog == Fog::Clear), ever: all(fog != Fog::Full), memory: vec![Vec::new(); players] }
+        let unseen = if temper.under(fog) == Temper::Mist { vec![0; cells * players] } else { vec![] };
+        Self { now: all(fog == Fog::Clear), ever: all(fog != Fog::Full), memory: vec![Vec::new(); players], unseen }
+    }
+
+    /// Une seconde de plus : la brume recouvre ce que l'on a quitté des yeux depuis trop longtemps, bâtiments compris.
+    fn fade(&mut self, grid: &Grid) {
+        for (p, unseen) in self.unseen.chunks_mut(grid.len()).enumerate() {
+            let bit = 1 << p;
+            let mut lost = false;
+            for ((unseen, now), ever) in unseen.iter_mut().zip(&self.now).zip(&mut self.ever) {
+                *unseen = if now & bit != 0 || *ever & bit == 0 { 0 } else { *unseen + 1 };
+                if *unseen >= FADE {
+                    (*unseen, lost) = (0, true);
+                    *ever &= !bit;
+                }
+            }
+            if lost {
+                self.memory[p].retain(|b| spotted(grid, &self.ever, p as u8, b));
+            }
+        }
     }
 }
 
@@ -47,6 +70,9 @@ impl World {
         if self.tick.is_multiple_of(WATCH) {
             self.look_around();
         }
+        if self.tick.is_multiple_of(SECOND) {
+            self.sight.fade(self.land.grid());
+        }
     }
 
     /// Les yeux font le tour de l'île. Un bâtiment que l'on revoit est tel qu'il est ; s'il n'est plus là, on l'oublie.
@@ -55,7 +81,7 @@ impl World {
             return;
         }
         let grid = self.land.grid();
-        let Sight { now, ever, memory } = &mut self.sight;
+        let Sight { now, ever, memory, .. } = &mut self.sight;
         now.fill(0);
         let folk = self.units.iter().map(|u| (u.owner, (u.x, u.z), u.kind.trade().view));
         let houses = self.buildings.iter().map(|b| (b.owner, (b.x, b.z), b.view()));

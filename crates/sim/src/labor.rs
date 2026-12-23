@@ -157,6 +157,11 @@ impl World {
             }
             return;
         }
+        // Le rocher reviendra avec la marée basse : on l'attend au sec.
+        if self.awash(cell as usize) {
+            self.units[k].goal = None;
+            return;
+        }
         let (x, z) = self.land.grid().center(cell as usize);
         let step = if self.land.terrain.deposit[cell as usize] == Deposit::None {
             // Chacun son arbre.
@@ -232,7 +237,7 @@ impl World {
             self.units[k].task = Task::Build(shop);
             return;
         }
-        let (x, z, plan) = (b.x, b.z, b.make.plan());
+        let (x, z, make, plan) = (b.x, b.z, b.make, b.make.plan());
         let Some(recipe) = &b.form().recipe else { return self.finish(k) };
         let ready = u.load.iter().zip(&recipe.takes).all(|(have, need)| have >= need);
         if u.load[recipe.gives.0 as usize] > 0 || !ready {
@@ -264,7 +269,10 @@ impl World {
             Step::Walking => {}
             Step::Lost => self.abandon(k),
             Step::There => {
+                // La cendre fait lever les champs une fois et demie plus vite.
+                let ashes = make == Make::Field && self.ashes(x, z);
                 let pace = self.pace(self.units[k].owner);
+                let pace = if ashes { pace * 3 / 2 } else { pace };
                 let u = &mut self.units[k];
                 u.busy = true;
                 u.wait += pace;

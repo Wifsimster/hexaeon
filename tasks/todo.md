@@ -109,6 +109,11 @@ Quatre livraisons, chacune jouable seule.
   - Ordinateur contre ordinateur, 40 parties par paire : chaque terrain gagne de 45 à 54 % des siennes, en 12 à 13 minutes.
   - Le temps qu'il fait se déduit du pas de simulation (`look/snow.rs`) : une partie reprise en plein hiver est blanche tout de suite.
 - [ ] **Le caractère de l'île.** Une règle tirée de la graine et annoncée au départ : marées, long hiver, forêt envahissante, brume qui revient, volcan qui se réveille, île paisible. La forêt repousse là où on la laisse tranquille.
+  - [ ] Simulation (`temper.rs`) : le tirage, les marées, la forêt qui repousse et celle qui envahit, la brume, les éruptions et leurs cendres ; sauvegarde, empreinte, ordinateur, tests.
+  - [ ] Équilibre mesuré, en tout et caractère par caractère : aucun terrain sous 40 % ni au-dessus de 60 %.
+  - [ ] Au départ, une carte : le nom de l'île, le terrain où l'on naît, son caractère. Les mêmes mots au menu et dans la pause.
+  - [ ] En jeu : la mer qui monte, les cercles et les bombes, la brume qui revient, les pousses qui grandissent ; une annonce avant chaque événement, avec son bruit.
+  - [ ] Le long hiver : déclaré, avec ses mots, mais tiré seulement quand l'hiver sera là.
 
 L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, chaque terrain contre chaque autre.
 

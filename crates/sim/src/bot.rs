@@ -7,6 +7,7 @@ use crate::grid::{HEX, STEP_X};
 use crate::mapgen::Level;
 use crate::math::{HASH, around, hash_int, length};
 use crate::season::{FAIR, LOGS, MEAL};
+use crate::temper::Temper;
 use crate::terrain::Biome;
 use crate::works::{GOODS, Good, Kind, LOAD, Make, Stock};
 use crate::world::{Building, Command, Target, Task, Unit, Walk, World};
@@ -97,6 +98,7 @@ impl Bot {
         turn.grow(&skill);
         turn.build(&skill);
         turn.mend();
+        turn.flee();
         turn.employ();
         turn.arm(&skill);
         let mut orders = turn.orders;
@@ -303,6 +305,17 @@ impl<'a> Turn<'a> {
         }
     }
 
+    /// La mer monte, ou le volcan gronde : on ne reste pas dessous.
+    fn flee(&mut self) {
+        let Some(hearth) = self.hearth else { return };
+        let peril = self.w.perils();
+        let caught = self.w.units.iter().filter(|u| u.owner == self.me && peril(u.x, u.z));
+        let units: Vec<u32> = caught.map(|u| u.id).collect();
+        if !units.is_empty() {
+            self.orders.push(Command::Move { units, x: hearth.x, z: hearth.z, how: Walk::Go, after: false });
+        }
+    }
+
     fn raise(&mut self, make: Make) {
         // Le prix d'ici ; ailleurs, il change un peu.
         let home = self.hearth.map_or(Biome::Meadow, |b| b.ground);
@@ -344,7 +357,9 @@ impl<'a> Turn<'a> {
             _ => (hearth.x, hearth.z, 3300),
         };
         let ring = |(cx, cz): (i32, i32), far: i32| (0..24).map(move |k| around(cx, cz, luck as i32 % 24 + k * 7, far));
-        let fits = |(x, z): &(i32, i32)| self.w.fits(self.me, make, *x, *z).is_ok();
+        // Rien au pied d'un volcan qui se réveille.
+        let fire = self.w.temper() == Temper::Fire;
+        let fits = |(x, z): &(i32, i32)| !(fire && self.w.map.foothill(*x, *z)) && self.w.fits(self.me, make, *x, *z).is_ok();
         // Là où l'on gèle, un champ se pose d'abord sur un sol qui nourrit toute l'année, s'il y en a près d'un dépôt.
         let picky = make == Make::Field && hearth.ground.freezes();
         let depots = self.buildings.iter().filter(|b| picky && b.make.depot());
@@ -364,7 +379,8 @@ impl<'a> Turn<'a> {
     fn node(&self, good: Good, (x, z): (i32, i32), beyond: i32) -> Option<(i32, i32)> {
         let grid = self.w.land.grid();
         let depots: Vec<&&Building> = self.buildings.iter().filter(|b| b.make.depot()).collect();
-        let cells = (0..grid.len()).filter(|&c| self.w.land.good(c) == Some(good)).map(|c| (grid.center(c), c));
+        let cells =
+            (0..grid.len()).filter(|&c| self.w.land.good(c) == Some(good) && !self.w.awash(c)).map(|c| (grid.center(c), c));
         let far = cells.filter(|((cx, cz), _)| depots.iter().all(|d| length(d.x - cx, d.z - cz) > beyond));
         far.min_by_key(|((cx, cz), c)| (length(cx - x, cz - z), *c)).map(|(center, _)| center)
     }
