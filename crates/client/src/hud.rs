@@ -1,94 +1,208 @@
-//! L'écran de jeu : l'époque et l'heure, la partie, ce qui est choisi, ce que l'on peut ordonner.
+//! L'écran de jeu : les ressources, ce qui est choisi, ce que l'on peut ordonner, les nouvelles, la pause et la fin.
+//!
+//! Chaque zone n'est refaite que si ce qu'elle montre change de forme. Les chiffres et les jauges, eux, vivent sur
+//! place : un bouton ne disparaît jamais sous la souris parce qu'un compteur a bougé.
 
-use bevy::input::keyboard::Key;
+use bevy::ecs::system::SystemParam;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::ui::UiGlobalTransform;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
-use sim::{Command, Kind};
+use sim::works::Recipe;
+use sim::{Building, Command, Good, Kind, Make, Stock, Target, Task, Unit, Walk};
 
-use crate::game::{Isle, Session, Status};
+use crate::about;
+use crate::game::{Isle, Play, Session, Status};
+use crate::hand::{Ask, CLICK, Do, Face, Hand, Mode, Picked};
+use crate::herald::{Herald, Notice};
 use crate::icons::Icon;
+use crate::keys::{Action, Keymap, Keys};
 use crate::menu::{Fresher, update_chip};
+use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::settings::Settings;
 use crate::text::{Lang, T};
 use crate::ui::*;
-use crate::units::{Picked, letter};
 
 const SPEEDS: [u8; 3] = [1, 2, 3];
+const WARN: u32 = 0xffc04a;
+/// La taille d'un ordre, dans la grille en bas à droite.
+const KEY: Vec2 = vec2(112.0, 104.0);
+const TIP: f32 = 330.0;
 
 /// La pause est ouverte.
 #[derive(Resource, Default)]
 pub struct Paused(pub bool);
 
+/// On a choisi de regarder la suite : la fin ne se remontre pas.
+#[derive(Resource, Default)]
+struct Watching(u32);
+
+/// Ce qui ne regarde que l'écran ; les ordres, eux, sont des `Do`.
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 enum Act {
     Speed(u8),
     Hold,
     Open,
     Resume,
+    Settings,
+    GiveUp,
     Leave,
-    Move,
-    Stop,
-    All,
-    Keep(Kind),
+    Watch,
+    Again,
+    Visit(Vec2),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Zone {
+    Age,
+    Goods,
+    Game,
+    Chosen,
+    Card,
+    Advice,
+    News,
+    Trouble,
+    Tip,
+    Overlay,
 }
 
 #[derive(Component)]
-struct Hud;
-
-#[derive(Component)]
-struct Clock;
+struct Part(Zone);
 
 #[derive(Component)]
 struct Band;
 
+/// Un chiffre ou une jauge qui se tient à jour tout seul.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+enum Live {
+    Clock,
+    Stock(Good),
+    Crew(Good),
+    People,
+    Idle,
+    /// De la seule chose choisie.
+    Hp,
+    Site,
+    Training,
+    Load,
+    Staff,
+    Left,
+}
+
+/// Ce que dit la bulle au survol.
+#[derive(Component, Clone)]
+struct Hint {
+    title: T,
+    text: T,
+    key: String,
+    cost: Stock,
+    warn: String,
+}
+
+impl Hint {
+    fn new(title: T, text: T) -> Self {
+        Self { title, text, key: String::new(), cost: [0; 6], warn: String::new() }
+    }
+}
+
+/// Le panneau au-dessus duquel la bulle se pose, pour ne rien cacher.
+#[derive(Component)]
+struct Tray;
+
+/// De quoi dessiner une zone, et savoir s'il le faut.
+#[derive(SystemParam)]
+struct Canvas<'w, 's> {
+    commands: Commands<'w, 's>,
+    look: Res<'w, Look>,
+    settings: Res<'w, Settings>,
+    session: Res<'w, Session>,
+    old: Query<'w, 's, (Entity, &'static Part)>,
+    last: Local<'s, Option<String>>,
+}
+
+impl Canvas<'_, '_> {
+    /// Vrai si la zone doit être redessinée ; l'ancienne vient alors d'être effacée. Sans état, elle disparaît.
+    fn stale(&mut self, zone: Zone, state: Option<String>) -> bool {
+        let state = state.map(|s| format!("{s}{:?}{}", self.settings.lang, self.look.age));
+        if *self.last == state {
+            return false;
+        }
+        *self.last = state;
+        for (e, _) in self.old.iter().filter(|(_, p)| p.0 == zone) {
+            self.commands.entity(e).despawn();
+        }
+        self.last.is_some()
+    }
+
+    fn lang(&self) -> Lang {
+        self.settings.lang
+    }
+}
+
 fn act(
     on: On<Activate>,
     acts: Query<&Act>,
+    does: Query<&Do>,
+    mut asks: MessageWriter<Ask>,
     mut session: ResMut<Session>,
-    mut picked: ResMut<Picked>,
-    mut paused: ResMut<Paused>,
+    mut eye: ResMut<crate::eye::Eye>,
+    (mut paused, mut options, mut watching): (ResMut<Paused>, ResMut<Options>, ResMut<Watching>),
 ) {
+    if let Ok(what) = does.get(on.entity) {
+        asks.write(Ask(*what));
+        return;
+    }
     let Ok(&act) = acts.get(on.entity) else { return };
+    let games = session.games;
     let Some(play) = &mut session.play else { return };
     match act {
         Act::Speed(s) => (play.speed, play.paused) = (s, false),
         Act::Hold => play.paused = !play.paused,
         Act::Open => paused.0 = true,
         Act::Resume => paused.0 = false,
+        Act::Settings => options.0 = true,
+        Act::GiveUp => {
+            paused.0 = false;
+            session.command(Command::GiveUp);
+        }
         Act::Leave => {
             paused.0 = false;
             session.leave();
         }
-        Act::Move => picked.aiming = !picked.aiming,
-        Act::Stop => session.command(Command::Stop { units: picked.units.clone() }),
-        Act::All => picked.all(play),
-        Act::Keep(kind) => {
-            let units = &play.world.units;
-            picked.units.retain(|id| units.iter().any(|u| u.id == *id && u.kind == kind));
+        Act::Watch => watching.0 = games,
+        Act::Again => {
+            let map = play.world.map.clone();
+            session.solo(map);
         }
+        Act::Visit(at) => eye.go(at),
     }
 }
 
 fn keys(
-    keys: Res<ButtonInput<KeyCode>>,
-    letters: Res<ButtonInput<Key>>,
-    mut session: ResMut<Session>,
-    mut picked: ResMut<Picked>,
-    mut paused: ResMut<Paused>,
+    keys: Keys,
+    options: Res<Options>,
+    (mut session, mut picked, mut paused): (ResMut<Session>, ResMut<Picked>, ResMut<Paused>),
     mut was: Local<bool>,
 ) {
     let Some(play) = &mut session.play else {
         paused.0 = false;
+        *was = false;
         return;
     };
-    if keys.just_pressed(KeyCode::Escape) {
-        if picked.aiming {
-            picked.aiming = false;
+    if options.0 {
+        return;
+    }
+    if keys.places.just_pressed(KeyCode::Escape) {
+        // Échap revient d'abord en arrière, puis ouvre la pause.
+        if !paused.0 && picked.mode != Mode::None {
+            picked.mode = Mode::None;
         } else {
             paused.0 = !paused.0;
         }
+    } else if keys.just(Action::Menu) {
+        paused.0 = !paused.0;
     }
     if play.online() {
         return;
@@ -98,39 +212,126 @@ fn keys(
         *was = paused.0;
         play.paused = paused.0;
     }
-    if keys.just_pressed(KeyCode::Space) && !paused.0 {
+    if paused.0 {
+        return;
+    }
+    if keys.just(Action::Pause) {
         play.paused = !play.paused;
     }
-    if letter(&letters, '+') || keys.just_pressed(KeyCode::NumpadAdd) {
+    if keys.just(Action::Faster) {
         play.speed = (play.speed + 1).min(3);
     }
-    if letter(&letters, '-') || keys.just_pressed(KeyCode::NumpadSubtract) {
+    if keys.just(Action::Slower) {
         play.speed = (play.speed - 1).max(1);
     }
 }
 
-pub fn kind_look(kind: Kind) -> (Icon, T) {
-    match kind {
-        Kind::Settler => (Icon::Basket, T::Settlers),
-        Kind::Hunter => (Icon::Spear, T::Hunters),
-        Kind::Warrior => (Icon::Spear, T::Warriors),
+// ------------------------------------------------------------ ce que l'on montre
+
+/// La seule chose choisie ou regardée.
+fn one(picked: &Picked) -> Option<Target> {
+    match (picked.units.as_slice(), picked.buildings.as_slice()) {
+        ([id], []) => Some(Target::Unit(*id)),
+        ([], [id]) => Some(Target::Building(*id)),
+        ([], []) => picked.look,
+        _ => None,
     }
 }
 
-fn order(p: &mut ChildSpawnerCommands, look: &Look, lang: Lang, (icon, text, touch): (Icon, T, &str), tone: Tone, act: Act) {
-    let node = Node { width: px(112), height: px(100), padding: px(8).all(), ..column(5.0) };
-    p.spawn(look.button(node, tone, act)).with_children(|p| {
-        p.spawn(look.icon(icon, 28.0, INK));
-        p.spawn(look.strong(lang.get(text), 14.0, INK));
-        key(p, look, touch);
-    });
+/// Ce que produit cette personne, qu'elle y soit ou qu'elle y retourne après un détour.
+fn makes(play: &Play, u: &Unit) -> Option<Good> {
+    [Some(u.task), u.habit].into_iter().flatten().find_map(|task| match task {
+        Task::Gather(_, good) => Some(good),
+        Task::Work(shop) => play.world.building(shop)?.make.plan().recipe.as_ref().map(|r| r.gives.0),
+        _ => None,
+    })
 }
 
-fn square(p: &mut ChildSpawnerCommands, look: &Look, icon: Icon, on: bool, act: Act) {
-    p.spawn(look.button(Node { width: px(42), height: px(42), ..default() }, look.choice(on), act)).with_children(|p| {
-        p.spawn(look.icon(icon, 20.0, INK));
-    });
+fn mine(play: &Play) -> impl Iterator<Item = &Unit> {
+    play.world.units.iter().filter(|u| u.owner == play.me)
 }
+
+fn idle(play: &Play) -> usize {
+    mine(play).filter(|u| !u.kind.soldier() && u.idle()).count()
+}
+
+/// Le texte, la part de sa jauge, et sa couleur quand elle compte.
+fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, Option<u32>) {
+    let world = &play.world;
+    let on = one(picked);
+    let unit = on.and_then(|on| if let Target::Unit(id) = on { world.unit(id) } else { None });
+    let house = on.and_then(|on| if let Target::Building(id) = on { world.building(id) } else { None });
+    let plain = |text: String| (text, 0.0, None);
+    match live {
+        Live::Clock => {
+            let s = play.seconds();
+            let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+            plain(if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") })
+        }
+        Live::Stock(good) => plain(world.stock[usize::from(play.me)][good as usize].to_string()),
+        Live::Crew(good) => {
+            let n = mine(play).filter(|u| makes(play, u) == Some(good)).count();
+            (if n > 0 { format!("+{n}") } else { "–".into() }, 0.0, None)
+        }
+        Live::People => {
+            let (here, coming, room) = world.people(play.me);
+            (format!("{here}/{room}"), 0.0, Some(if here + coming >= room { WARN } else { INK }))
+        }
+        Live::Idle => plain(idle(play).to_string()),
+        Live::Hp => {
+            let hp = unit.map(|u| (u.hp, u.kind.trade().hp)).or(house.map(|b| (b.hp, b.make.plan().hp)));
+            let Some((hp, full)) = hp else { return plain(String::new()) };
+            let part = hp as f32 / full as f32;
+            (format!("{hp}/{full}"), part, Some(if part > 0.55 { GOOD } else if part > 0.28 { WARN } else { BAD }))
+        }
+        Live::Site => {
+            let part = house.map_or(0.0, |b| b.built as f32 / b.whole() as f32);
+            (format!("{:.0}\u{a0}%", part * 100.0), part, None)
+        }
+        Live::Training => {
+            let part = house.map_or(0.0, |b| b.progress() as f32 / 1000.0);
+            (format!("{:.0}\u{a0}%", part * 100.0), part, None)
+        }
+        Live::Load => plain(unit.and_then(Unit::carried).map_or(String::new(), |(_, n)| n.to_string())),
+        Live::Staff => {
+            let seats = house.map_or(0, |b| b.make.plan().seats);
+            let n = house.map_or(0, |b| world.staff(b.id));
+            let text = lang.with(T::Workers, format!("{n}/{seats}"));
+            (text, 0.0, Some(if n == 0 { WARN } else { INK }))
+        }
+        Live::Left => {
+            let cell = on.and_then(|on| if let Target::Node(cell) = on { Some(cell as usize) } else { None });
+            plain(cell.map_or(String::new(), |c| world.land.left[c].to_string()))
+        }
+    }
+}
+
+type Fresh<'a> = (&'a Live, Option<&'a mut Text>, Option<&'a mut TextColor>, Option<&'a mut Node>, Option<&'a mut BackgroundColor>);
+
+fn tell(session: Res<Session>, picked: Res<Picked>, settings: Res<Settings>, mut all: Query<Fresh>) {
+    let Some(play) = &session.play else { return };
+    for (live, text, ink, node, face) in &mut all {
+        let (new, part, color) = value(play, &picked, settings.lang, *live);
+        if let Some(mut text) = text {
+            if text.0 != new {
+                text.0 = new;
+            }
+            if let (Some(mut ink), Some(color)) = (ink, color) {
+                ink.set_if_neq(TextColor(rgb(color)));
+            }
+        } else if let Some(mut node) = node {
+            let width = percent((part.clamp(0.0, 1.0) * 1000.0).round() / 10.0);
+            if node.width != width {
+                node.width = width;
+            }
+            if let (Some(mut face), Some(color)) = (face, color) {
+                face.set_if_neq(BackgroundColor(rgb(color)));
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------ les briques
 
 fn corner(left: bool, top: bool) -> Node {
     let gap = |on: bool| if on { px(20) } else { auto() };
@@ -144,152 +345,687 @@ fn corner(left: bool, top: bool) -> Node {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw(
-    mut commands: Commands,
-    look: Res<Look>,
-    (settings, session, isle): (Res<Settings>, Res<Session>, Res<Isle>),
-    (picked, paused, fresh): (Res<Picked>, Res<Paused>, Res<Fresher>),
-    old: Query<Entity, With<Hud>>,
-    mut last: Local<String>,
-) {
-    let update = fresh.0.now();
-    let counts = |play: &crate::game::Play| {
-        Kind::ALL.map(|kind| play.world.units.iter().filter(|u| u.kind == kind && picked.units.contains(&u.id)).count())
-    };
-    let now = session.play.as_ref().map_or(String::new(), |play| {
-        let seats = session.room.as_ref().map(|r| &r.seats);
-        let state = (settings.lang, look.age, counts(play), picked.aiming, play.speed, play.paused, paused.0, session.status);
-        format!("{state:?}{seats:?}{}{}{update:?}", play.desync, play.behind() > 30)
+/// Une bande invisible sur toute la largeur, pour centrer un panneau.
+fn centered(top: Val, bottom: Val) -> Node {
+    let (width, justify_content) = (percent(100), JustifyContent::Center);
+    Node { position_type: PositionType::Absolute, top, bottom, width, justify_content, ..default() }
+}
+
+fn gauge(p: &mut ChildSpawnerCommands, width: Val, height: f32, color: u32, live: Live) {
+    let round = BorderRadius::all(px(height / 2.0));
+    let node = Node { width, height: px(height), border_radius: round, overflow: Overflow::clip(), ..default() };
+    p.spawn((node, BackgroundColor(Color::BLACK.with_alpha(0.45)), Pickable::IGNORE)).with_children(|p| {
+        let node = Node { width: percent(0), height: percent(100), border_radius: round, ..default() };
+        p.spawn((live, node, BackgroundColor(rgb(color)), Pickable::IGNORE));
     });
-    if now == *last {
+}
+
+/// Un prix, en petites icônes ; ce qui manque est en rouge.
+fn price(p: &mut ChildSpawnerCommands, look: &Look, cost: &Stock, have: Option<&Stock>, size: f32) {
+    p.spawn((Node { column_gap: px(size * 0.45), ..row(0.0) }, Pickable::IGNORE)).with_children(|p| {
+        for good in Good::ALL.into_iter().filter(|g| cost[*g as usize] > 0) {
+            let n = cost[good as usize];
+            let short = have.is_some_and(|have| have[good as usize] < n);
+            let (icon, _, color) = about::good(good);
+            p.spawn((row(2.0), Pickable::IGNORE)).with_children(|p| {
+                p.spawn(look.icon(icon, size + 2.0, color));
+                p.spawn(look.strong(&n.to_string(), size, if short { BAD } else { INK }));
+            });
+        }
+    });
+}
+
+fn square(p: &mut ChildSpawnerCommands, look: &Look, icon: Icon, on: bool, act: Act) {
+    p.spawn(look.button(Node { width: px(42), height: px(42), ..default() }, look.choice(on), act)).with_children(|p| {
+        p.spawn(look.icon(icon, 20.0, INK));
+    });
+}
+
+fn face_look(face: Face) -> (Icon, T) {
+    match face {
+        Face::Folk(kind) => (about::kind(kind).icon, about::kind(kind).name),
+        Face::House(make) => (about::make(make).icon, about::make(make).name),
+    }
+}
+
+// ------------------------------------------------------------ en haut
+
+fn age(mut canvas: Canvas, isle: Res<Isle>) {
+    let state = canvas.session.play.is_some().then(|| isle.wanted.seed.clone());
+    if !canvas.stale(Zone::Age, state) {
         return;
     }
-    *last = now;
-    for e in &old {
-        commands.entity(e).despawn();
-    }
-    let Some(play) = &session.play else { return };
-    let (look, lang) = (&*look, settings.lang);
-
-    // L'époque, l'heure et la graine.
+    let lang = canvas.lang();
+    let Canvas { commands, look, .. } = &mut canvas;
     let pad = UiRect::axes(px(20), px(12));
-    commands
-        .spawn((
-            Hud,
-            look.panel(Node { padding: pad, column_gap: px(16), align_items: AlignItems::Center, ..corner(true, true) }),
-        ))
-        .with_children(|p| {
-            p.spawn(look.icon(Icon::Eon, 40.0, look.accent()));
-            p.spawn(column(0.0)).with_children(|p| {
-                p.spawn(look.title(lang.get(T::AGES[look.age]), 24.0));
-                p.spawn(row(8.0)).with_children(|p| {
-                    p.spawn(look.icon(Icon::Clock, 15.0, SOFT));
-                    p.spawn((Clock, look.strong("0:00", 16.0, SOFT)));
-                    p.spawn(look.text(&isle.wanted.seed, 16.0, SOFT));
-                });
+    let node = Node { padding: pad, column_gap: px(16), align_items: AlignItems::Center, ..corner(true, true) };
+    commands.spawn((Part(Zone::Age), look.panel(node))).with_children(|p| {
+        p.spawn(look.icon(Icon::Eon, 40.0, look.accent()));
+        p.spawn(column(0.0)).with_children(|p| {
+            p.spawn(look.title(lang.get(T::AGES[look.age]), 24.0));
+            p.spawn(row(8.0)).with_children(|p| {
+                p.spawn(look.icon(Icon::Clock, 15.0, SOFT));
+                p.spawn((Live::Clock, look.strong("0:00", 16.0, SOFT)));
+                p.spawn(look.text(&isle.wanted.seed, 16.0, SOFT));
             });
         });
+    });
+}
 
-    // La vitesse, les joueurs, la pause.
-    let pad = UiRect::axes(px(12), px(10));
-    commands
-        .spawn((
-            Hud,
-            look.panel(Node { padding: pad, column_gap: px(8), align_items: AlignItems::Center, ..corner(false, true) }),
-        ))
-        .with_children(|p| {
-            if play.online() {
-                for (k, seat) in session.room.iter().flat_map(|r| r.seats.iter().enumerate()) {
-                    p.spawn(Node { padding: UiRect::axes(px(8), px(0)), ..row(8.0) }).with_children(|p| {
-                        p.spawn(dot(if seat.online { TEAMS[k] } else { SOFT }, 12.0));
-                        p.spawn(look.strong(&seat.name, 17.0, if seat.online { INK } else { SOFT }));
+/// Une matière n'apparaît que lorsqu'elle sert.
+fn known(play: &Play, good: Good) -> bool {
+    let has = |make: Make| play.world.buildings.iter().any(|b| b.owner == play.me && b.make == make);
+    let some = play.world.stock[usize::from(play.me)][good as usize] > 0;
+    match good {
+        Good::Food | Good::Wood | Good::Stone => true,
+        Good::Tools => some || has(Make::Workshop),
+        Good::Ore => some || has(Make::Smelter) || mine(play).any(|u| makes(play, u) == Some(good)),
+        Good::Metal => some || has(Make::Smelter),
+    }
+}
+
+fn goods(mut canvas: Canvas, map: Res<Keymap>) {
+    let state = canvas.session.play.as_ref().map(|play| {
+        let shown = Good::ALL.map(|g| known(play, g));
+        format!("{shown:?}{}{}", idle(play) > 0, map.label(Action::IdleWorker, canvas.settings.lang))
+    });
+    if !canvas.stale(Zone::Goods, state) {
+        return;
+    }
+    let lang = canvas.lang();
+    let Canvas { commands, look, session, .. } = &mut canvas;
+    let Some(play) = &session.play else { return };
+    commands.spawn((Part(Zone::Goods), centered(px(20), auto()), Pickable::IGNORE)).with_children(|p| {
+        let pad = UiRect::axes(px(12), px(8));
+        p.spawn((Tray, look.panel(Node { padding: pad, min_height: px(58), ..row(4.0) }))).with_children(|p| {
+            let cell = Node { padding: UiRect::axes(px(10), px(4)), ..row(9.0) };
+            for good in Good::ALL.into_iter().filter(|g| known(play, *g)) {
+                let (icon, name, color) = about::good(good);
+                p.spawn((cell.clone(), Hovered::default(), Hint::new(name, T::GoodHint))).with_children(|p| {
+                    p.spawn(look.icon(icon, 26.0, color));
+                    let number = Node { min_width: px(40), ..column(-3.0) };
+                    p.spawn((number, Pickable::IGNORE)).with_children(|p| {
+                        p.spawn((Live::Stock(good), look.title("0", 21.0)));
+                        p.spawn((Live::Crew(good), look.strong("", 13.0, SOFT)));
                     });
-                }
-            } else {
-                square(p, look, if play.paused { Icon::Play } else { Icon::Pause }, play.paused, Act::Hold);
-                for s in SPEEDS {
-                    let node = Node { width: px(42), height: px(42), ..default() };
-                    let on = play.speed == s && !play.paused;
-                    p.spawn(look.button(node, look.choice(on), Act::Speed(s))).with_children(|p| {
-                        p.spawn(look.strong(&format!("×{s}"), 17.0, INK));
-                    });
-                }
+                });
             }
-            square(p, look, Icon::Menu, false, Act::Open);
+            let line = Node { width: px(1), height: px(34), margin: UiRect::axes(px(6), px(0)), ..default() };
+            p.spawn((line, BackgroundColor(Color::WHITE.with_alpha(0.18)), Pickable::IGNORE));
+            p.spawn((cell, Hovered::default(), Hint::new(T::People, T::PeopleHint))).with_children(|p| {
+                p.spawn(look.icon(Icon::Users, 26.0, look.accent()));
+                p.spawn((Live::People, look.title("0/0", 21.0)));
+            });
+            if idle(play) > 0 {
+                let node = Node { padding: UiRect::axes(px(11), px(0)), height: px(42), column_gap: px(8), ..default() };
+                let hint = Hint { key: map.label(Action::IdleWorker, lang), ..Hint::new(T::Idle, T::IdleHint) };
+                p.spawn((look.button(node, look.choice(true), Do::IdleWorker), hint)).with_children(|p| {
+                    p.spawn(look.icon(Icon::Sleep, 22.0, WARN));
+                    p.spawn((Live::Idle, look.title("0", 21.0)));
+                });
+            }
         });
+    });
+}
 
-    // Ce qui est choisi.
-    let counts = counts(play);
-    let total: usize = counts.iter().sum();
-    let bottom = Node {
-        position_type: PositionType::Absolute,
-        bottom: px(20),
-        width: percent(100),
-        justify_content: JustifyContent::Center,
-        ..default()
-    };
-    commands.spawn((Hud, bottom, Pickable::IGNORE)).with_children(|p| {
-        p.spawn(look.panel(Node { padding: px(14).all(), min_height: px(64), ..row(12.0) })).with_children(|p| {
-            if picked.aiming {
-                p.spawn(look.icon(Icon::Move, 22.0, look.accent()));
-                p.spawn(look.strong(lang.get(T::PickTarget), 18.0, INK));
-            } else if total == 0 {
-                p.spawn(look.text(lang.get(T::Nothing), 18.0, SOFT));
+/// La vitesse, les joueurs, la pause.
+fn game(mut canvas: Canvas) {
+    let state = canvas.session.play.as_ref().map(|play| {
+        let seats = canvas.session.room.as_ref().map(|r| &r.seats);
+        format!("{}{}{seats:?}{:?}{}", play.speed, play.paused, play.world.out, play.online())
+    });
+    if !canvas.stale(Zone::Game, state) {
+        return;
+    }
+    let Canvas { commands, look, session, .. } = &mut canvas;
+    let Some(play) = &session.play else { return };
+    let pad = UiRect::axes(px(12), px(10));
+    let node = Node { padding: pad, column_gap: px(8), align_items: AlignItems::Center, ..corner(false, true) };
+    commands.spawn((Part(Zone::Game), look.panel(node))).with_children(|p| {
+        if play.online() {
+            for (k, seat) in session.room.iter().flat_map(|r| r.seats.iter().enumerate()) {
+                let here = seat.online && !play.world.out.get(k).copied().unwrap_or(true);
+                p.spawn(Node { padding: UiRect::axes(px(8), px(0)), ..row(8.0) }).with_children(|p| {
+                    p.spawn(dot(if here { TEAMS[k] } else { SOFT }, 12.0));
+                    p.spawn(look.strong(&seat.name, 17.0, if here { INK } else { SOFT }));
+                });
             }
-            if picked.aiming || total == 0 {
+        } else {
+            for (k, out) in play.world.out.iter().enumerate() {
+                p.spawn(Node { width: px(18), justify_content: JustifyContent::Center, ..row(0.0) }).with_children(|p| {
+                    let size = if k == usize::from(play.me) { 14.0 } else { 11.0 };
+                    p.spawn(dot(TEAMS[k], size)).insert(if *out { Visibility::Hidden } else { Visibility::Inherited });
+                });
+            }
+            square(p, look, if play.paused { Icon::Play } else { Icon::Pause }, play.paused, Act::Hold);
+            for s in SPEEDS {
+                let node = Node { width: px(42), height: px(42), ..default() };
+                let on = play.speed == s && !play.paused;
+                p.spawn(look.button(node, look.choice(on), Act::Speed(s))).with_children(|p| {
+                    p.spawn(look.strong(&format!("×{s}"), 17.0, INK));
+                });
+            }
+        }
+        square(p, look, Icon::Menu, false, Act::Open);
+    });
+}
+
+// ------------------------------------------------------------ ce qui est choisi
+
+/// Une recette : ce qui entre, une flèche, ce qui sort.
+fn recipe(p: &mut ChildSpawnerCommands, look: &Look, recipe: &Recipe) {
+    p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
+        if recipe.takes.iter().any(|n| *n > 0) {
+            price(p, look, &recipe.takes, None, 15.0);
+            p.spawn(look.icon(Icon::Next, 16.0, SOFT));
+        }
+        let mut gives = [0; 6];
+        gives[recipe.gives.0 as usize] = recipe.gives.1;
+        price(p, look, &gives, None, 15.0);
+    });
+}
+
+fn stat(p: &mut ChildSpawnerCommands, look: &Look, icon: Icon, n: i32) {
+    p.spawn((row(5.0), Pickable::IGNORE)).with_children(|p| {
+        p.spawn(look.icon(icon, 17.0, SOFT));
+        p.spawn(look.strong(&n.to_string(), 16.0, INK));
+    });
+}
+
+struct Portrait {
+    icon: Icon,
+    name: T,
+    team: Option<usize>,
+}
+
+fn portrait(play: &Play, on: Target) -> Option<Portrait> {
+    let world = &play.world;
+    Some(match on {
+        Target::Unit(id) => {
+            let u = world.unit(id)?;
+            Portrait { icon: about::kind(u.kind).icon, name: about::kind(u.kind).name, team: Some(usize::from(u.owner)) }
+        }
+        Target::Building(id) => {
+            let b = world.building(id)?;
+            Portrait { icon: about::make(b.make).icon, name: about::make(b.make).name, team: Some(usize::from(b.owner)) }
+        }
+        Target::Node(cell) => {
+            let (icon, name, _) = about::good(world.land.good(cell as usize)?);
+            Portrait { icon, name, team: None }
+        }
+    })
+}
+
+/// Ce que l'on dit d'un bâtiment à soi, sous son nom.
+fn house(p: &mut ChildSpawnerCommands, look: &Look, lang: Lang, play: &Play, b: &Building) {
+    let plan = b.make.plan();
+    if !b.done() {
+        p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
+            p.spawn(look.text(lang.get(T::Site), 16.0, SOFT));
+            gauge(p, px(150), 9.0, INK, Live::Site);
+            p.spawn((Live::Site, look.strong("", 15.0, INK)));
+        });
+        return;
+    }
+    if let Some(r) = &plan.recipe {
+        p.spawn((row(16.0), Pickable::IGNORE)).with_children(|p| {
+            p.spawn((Live::Staff, look.strong("", 16.0, INK)));
+            recipe(p, look, r);
+        });
+        if play.world.staff(b.id) == 0 {
+            p.spawn(look.text(lang.get(T::NoWorkers), 15.0, WARN));
+        }
+    }
+    if !plan.trains.is_empty() {
+        p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
+            for (k, kind) in b.queue.iter().enumerate() {
+                let node = Node { width: px(44), height: px(44), ..default() };
+                p.spawn((look.button(node, look.choice(k == 0), Do::Cancel), Hint::new(about::kind(*kind).name, T::QueueHint)))
+                    .with_children(|p| {
+                        p.spawn(look.icon(about::kind(*kind).icon, 22.0, INK));
+                    });
+            }
+            if b.queue.is_empty() {
+                p.spawn(look.text(lang.get(T::QueueEmpty), 16.0, SOFT));
+            } else {
+                gauge(p, px(120), 9.0, look.accent(), Live::Training);
+            }
+        });
+    }
+    if plan.recipe.is_none() && plan.trains.is_empty() {
+        p.spawn(look.text(lang.get(about::make(b.make).hint), 15.0, SOFT));
+    }
+}
+
+fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
+    let state = canvas.session.play.as_ref().and_then(|play| {
+        let world = &play.world;
+        let groups: Vec<usize> = (0..10).map(|g| picked.group(play, g)).collect();
+        let faces = picked.faces(play);
+        let on = one(&picked);
+        let about = match on {
+            Some(Target::Building(id)) => {
+                let b = world.building(id)?;
+                format!("{}{:?}{}", b.done(), b.queue, world.staff(id) == 0)
+            }
+            Some(Target::Unit(id)) => format!("{:?}", world.unit(id)?.carried().map(|c| c.0)),
+            Some(Target::Node(cell)) => format!("{:?}", world.land.good(cell as usize)?),
+            None => String::new(),
+        };
+        let some = on.is_some() || !faces.is_empty() || groups.iter().any(|n| *n > 0);
+        some.then(|| format!("{on:?}{about}{faces:?}{:?}{groups:?}", picked.face(play)))
+    });
+    if !canvas.stale(Zone::Chosen, state) {
+        return;
+    }
+    let lang = canvas.lang();
+    let Canvas { commands, look, session, .. } = &mut canvas;
+    let Some(play) = &session.play else { return };
+    let world = &play.world;
+    let base = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(8), ..default() };
+    commands.spawn((Part(Zone::Chosen), centered(auto(), px(20)), Pickable::IGNORE)).with_children(|p| {
+        p.spawn((base, Pickable::IGNORE)).with_children(|p| {
+            // Les groupes, à portée de clic.
+            p.spawn((row(6.0), Pickable::IGNORE)).with_children(|p| {
+                for g in (1..10).chain([0]) {
+                    let n = picked.group(play, g);
+                    if n == 0 {
+                        continue;
+                    }
+                    let node = Node { padding: UiRect::axes(px(10), px(4)), column_gap: px(7), ..default() };
+                    p.spawn(look.button(node, look.quiet(), Do::Recall(g))).with_children(|p| {
+                        p.spawn(look.strong(&g.to_string(), 15.0, look.accent()));
+                        p.spawn(look.strong(&n.to_string(), 15.0, INK));
+                    });
+                }
+            });
+            let faces = picked.faces(play);
+            let on = one(&picked).and_then(|on| Some((on, portrait(play, on)?)));
+            if on.is_none() && faces.is_empty() {
                 return;
             }
-            for (kind, n) in Kind::ALL.into_iter().zip(counts).filter(|(_, n)| *n > 0) {
-                let (icon, text) = kind_look(kind);
-                let node = Node { padding: UiRect::axes(px(16), px(9)), column_gap: px(12), ..default() };
-                p.spawn(look.button(node, look.quiet(), Act::Keep(kind))).with_children(|p| {
-                    p.spawn(look.icon(icon, 26.0, look.accent()));
-                    p.spawn(look.title(&n.to_string(), 24.0));
-                    p.spawn(look.text(lang.get(text), 17.0, SOFT));
+            let node = Node { padding: UiRect::axes(px(16), px(13)), min_height: px(72), ..row(14.0) };
+            p.spawn((Tray, look.panel(node))).with_children(|p| {
+                let Some((on, Portrait { icon, name, team })) = on else {
+                    let face = picked.face(play);
+                    for (kind, n) in &faces {
+                        let (icon, text) = face_look(*kind);
+                        let node = Node { padding: UiRect::axes(px(15), px(8)), column_gap: px(11), ..default() };
+                        let tone = look.choice(faces.len() > 1 && face == Some(*kind));
+                        p.spawn((look.button(node, tone, Do::Keep(*kind)), Hint::new(text, T::KeepHint))).with_children(|p| {
+                            p.spawn(look.icon(icon, 26.0, look.accent()));
+                            p.spawn(look.title(&n.to_string(), 24.0));
+                            p.spawn(look.text(lang.get(text), 17.0, SOFT));
+                        });
+                    }
+                    return;
+                };
+                let color = team.map_or(look.accent(), |k| TEAMS[k]);
+                let disc = Node {
+                    width: px(56),
+                    height: px(56),
+                    border: px(2).all(),
+                    border_radius: look.theme().corners(0.7),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    flex_shrink: 0.0,
+                    ..default()
+                };
+                let (face, edge) = (BackgroundColor(rgb(color).with_alpha(0.22)), BorderColor::all(rgb(color)));
+                p.spawn((disc, face, edge, Pickable::IGNORE)).with_children(|p| {
+                    p.spawn(look.icon(icon, 32.0, INK));
                 });
-            }
-        });
-    });
-
-    // Les ordres possibles.
-    commands.spawn((Hud, look.panel(Node { padding: px(12).all(), column_gap: px(8), ..corner(false, false) }))).with_children(
-        |p| {
-            if total > 0 {
-                order(p, look, lang, (Icon::Move, T::Move, "M"), look.choice(picked.aiming), Act::Move);
-                order(p, look, lang, (Icon::Stop, T::Stop, "S"), look.quiet(), Act::Stop);
-            }
-            order(p, look, lang, (Icon::All, T::Everyone, "A"), look.quiet(), Act::All);
-        },
-    );
-
-    // Ce qui ne va pas.
-    let trouble = if play.desync {
-        Some((T::Desync, BAD))
-    } else if session.status == Status::Reconnecting {
-        Some((T::Reconnecting, BAD))
-    } else if play.behind() > 30 {
-        Some((T::CatchingUp, INK))
-    } else {
-        None
-    };
-    if let Some((text, color)) = trouble {
-        let top = Node {
-            position_type: PositionType::Absolute,
-            top: px(110),
-            width: percent(100),
-            justify_content: JustifyContent::Center,
-            ..default()
-        };
-        commands.spawn((Hud, top, Pickable::IGNORE)).with_children(|p| {
-            p.spawn(look.panel(Node { padding: UiRect::axes(px(24), px(14)), ..default() })).with_children(|p| {
-                p.spawn(look.strong(lang.get(text), 20.0, color));
+                p.spawn((Node { min_width: px(230), ..column(5.0) }, Pickable::IGNORE)).with_children(|p| {
+                    p.spawn((row(12.0), Pickable::IGNORE)).with_children(|p| {
+                        p.spawn(look.title(lang.get(name), 21.0));
+                        if let Some(k) = team.filter(|k| *k != usize::from(play.me)) {
+                            p.spawn(look.strong(&lang.with(T::Rival, k + 1), 16.0, TEAMS[k]));
+                        }
+                        if let Target::Unit(id) = on
+                            && let Some(u) = world.unit(id)
+                        {
+                            stat(p, look, Icon::Sword, u.kind.trade().damage);
+                            stat(p, look, Icon::Shield, u.kind.trade().armor);
+                        }
+                    });
+                    if let Target::Node(_) = on {
+                        p.spawn((row(6.0), Pickable::IGNORE)).with_children(|p| {
+                            p.spawn(look.text(lang.get(T::LeftHere), 16.0, SOFT));
+                            p.spawn((Live::Left, look.strong("", 16.0, INK)));
+                        });
+                        return;
+                    }
+                    p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
+                        gauge(p, px(170), 10.0, GOOD, Live::Hp);
+                        p.spawn((Live::Hp, look.strong("", 15.0, INK)));
+                        if let Target::Unit(id) = on
+                            && let Some((good, _)) = world.unit(id).and_then(Unit::carried)
+                        {
+                            let (icon, _, color) = about::good(good);
+                            p.spawn(look.icon(icon, 18.0, color));
+                            p.spawn((Live::Load, look.strong("", 15.0, INK)));
+                        }
+                    });
+                    if let Target::Building(id) = on
+                        && let Some(b) = world.building(id).filter(|b| b.owner == play.me)
+                    {
+                        house(p, look, lang, play, b);
+                    }
+                });
             });
         });
+    });
+}
+
+// ------------------------------------------------------------ les ordres
+
+struct Slot {
+    what: Do,
+    icon: Icon,
+    name: T,
+    hint: T,
+    key: String,
+    cost: Stock,
+    on: bool,
+    /// Pourquoi on ne peut pas, pour l'instant.
+    warn: String,
+}
+
+fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
+    let (world, me) = (&play.world, play.me);
+    let slot = |what: Do, icon, (name, hint), key: String| Slot {
+        what,
+        icon,
+        name,
+        hint,
+        key,
+        cost: [0; 6],
+        on: false,
+        warn: String::new(),
+    };
+    let label = |a: Action| map.label(a, lang);
+    let mode = picked.mode;
+    let aim = |how: Walk| match how {
+        Walk::March => Slot {
+            on: mode == Mode::Aim(how),
+            ..slot(Do::Aim(how), Icon::Sword, (T::Attack, T::AttackHint), label(Action::Attack))
+        },
+        Walk::Go => {
+            Slot { on: mode == Mode::Aim(how), ..slot(Do::Aim(how), Icon::Move, (T::Move, T::MoveHint), label(Action::Move)) }
+        }
+        Walk::Patrol => Slot {
+            on: mode == Mode::Aim(how),
+            ..slot(Do::Aim(how), Icon::Patrol, (T::Patrol, T::PatrolHint), label(Action::Patrol))
+        },
+    };
+    let stop = slot(Do::Stop, Icon::Stop, (T::Stop, T::StopHint), label(Action::Stop));
+    let build = slot(Do::Build, Icon::Hammer, (T::Build, T::BuildHint), label(Action::Build));
+    let poor = |cost: &Stock| if world.affords(me, cost) { String::new() } else { lang.get(T::TooPoor).into() };
+    if matches!(mode, Mode::Build | Mode::Place(_)) {
+        let all = Make::BUILDABLE.into_iter().map(|make| {
+            let (about, cost) = (about::make(make), make.plan().cost);
+            let warn = world.knows(me, make).map_or_else(|no| about::no(no, lang), |()| poor(&cost));
+            let on = mode == Mode::Place(make);
+            Slot { cost, on, warn, ..slot(Do::Place(make), about.icon, (about.name, about.hint), about.letter.into()) }
+        });
+        let back = slot(Do::Back, Icon::Back, (T::Back, T::BackHint), lang.get(T::KeyEscape).into());
+        return all.chain([back]).collect();
     }
-    if !paused.0 {
+    match picked.face(play) {
+        None => vec![
+            build,
+            slot(Do::Everyone, Icon::All, (T::Everyone, T::EveryoneHint), label(Action::Everyone)),
+            slot(Do::Army, Icon::Spear, (T::Army, T::ArmyHint), label(Action::Army)),
+        ],
+        Some(Face::Folk(Kind::Settler)) => {
+            let repair = slot(Do::Repair, Icon::Wrench, (T::Repair, T::RepairHint), label(Action::Repair));
+            let repair = Slot { on: mode == Mode::Repair, ..repair };
+            vec![build, repair, aim(Walk::March), aim(Walk::Go), stop]
+        }
+        Some(Face::Folk(_)) => {
+            let hold = slot(Do::Hold, Icon::Shield, (T::Hold, T::HoldHint), label(Action::Hold));
+            vec![aim(Walk::March), aim(Walk::Go), aim(Walk::Patrol), hold, stop]
+        }
+        Some(Face::House(make)) => {
+            let done = |b: &Building| b.make == make && b.done();
+            let ready = picked.buildings.iter().filter_map(|id| world.building(*id)).any(done);
+            if !ready {
+                return vec![slot(Do::Cancel, Icon::Trash, (T::GiveBack, T::GiveBackHint), label(Action::Cancel))];
+            }
+            let trains = make.plan().trains;
+            let (here, coming, room) = world.people(me);
+            let mut all: Vec<Slot> = trains
+                .iter()
+                .map(|&kind| {
+                    let (about, cost) = (about::kind(kind), kind.trade().cost);
+                    let full = here + coming >= room;
+                    let warn = if full { lang.get(T::NoRoom).into() } else { poor(&cost) };
+                    Slot { cost, warn, ..slot(Do::Train(kind), about.icon, (about.name, about.hint), about.letter.into()) }
+                })
+                .collect();
+            if !trains.is_empty() {
+                let rally = slot(Do::Rally, Icon::Flag, (T::Rally, T::RallyHint), label(Action::Repair));
+                all.push(Slot { on: mode == Mode::Rally, ..rally });
+            }
+            if make != Make::Hearth {
+                all.push(slot(Do::Cancel, Icon::Trash, (T::Raze, T::RazeHint), label(Action::Cancel)));
+            }
+            all
+        }
+    }
+}
+
+fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
+    let lang = canvas.lang();
+    let alive = |play: &&Play| !play.world.out[usize::from(play.me)];
+    let slots = canvas.session.play.as_ref().filter(alive).map(|play| slots(play, &picked, &map, lang));
+    let tell = |s: &Slot| format!("{:?}{}{}{}", s.what, s.key, s.on, s.warn);
+    let state = slots.as_ref().map(|all| all.iter().map(tell).collect::<String>());
+    if !canvas.stale(Zone::Card, state) {
         return;
     }
+    let Canvas { commands, look, session, .. } = &mut canvas;
+    let (Some(slots), Some(play)) = (slots, &session.play) else { return };
+    let have = &play.world.stock[usize::from(play.me)];
+    // Trois colonnes, ou quatre quand il y a beaucoup de choix.
+    let columns = if slots.len() > 6 { 3 } else { slots.len().min(3) };
+    let width = columns as f32 * (KEY.x + 8.0) - 8.0 + 26.0;
+    let node = Node {
+        padding: px(12).all(),
+        width: px(width),
+        column_gap: px(8),
+        row_gap: px(8),
+        flex_wrap: FlexWrap::Wrap,
+        ..corner(false, false)
+    };
+    commands.spawn((Part(Zone::Card), Tray, look.panel(node))).with_children(|p| {
+        for s in slots {
+            let node = Node { width: px(KEY.x), height: px(KEY.y), padding: UiRect::new(px(5), px(5), px(12), px(4)), ..column(4.0) };
+            let blocked = !s.warn.is_empty();
+            let tone = if blocked { look.quiet().still() } else { look.choice(s.on) };
+            let ink = if blocked { SOFT } else { INK };
+            let hint = Hint { title: s.name, text: s.hint, key: s.key.clone(), cost: s.cost, warn: s.warn };
+            p.spawn((look.button(node, tone, s.what), hint)).with_children(|p| {
+                p.spawn(look.icon(s.icon, 30.0, if blocked { SOFT } else { look.accent() }));
+                p.spawn(look.strong(lang.get(s.name), 14.0, ink)).insert(TextLayout::new(Justify::Center, LineBreak::WordBoundary));
+                if s.cost.iter().any(|n| *n > 0) {
+                    price(p, look, &s.cost, Some(have), 12.0);
+                }
+                let corner = Node { position_type: PositionType::Absolute, left: px(5), top: px(5), ..default() };
+                p.spawn((corner, Pickable::IGNORE)).with_children(|p| key(p, look, &s.key));
+            });
+        }
+    });
+}
+
+/// Ce que l'on attend de la main : où cliquer, comment tourner, ou pourquoi ce n'est pas possible.
+fn advice(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
+    let lang = canvas.lang();
+    let turn = map.label(Action::Turn, lang);
+    let nothing = picked.units.is_empty() && picked.buildings.is_empty() && picked.look.is_none();
+    let text = canvas.session.play.as_ref().and_then(|play| {
+        let plain = |icon, text: T| Some((icon, lang.get(text).to_string(), INK));
+        match picked.mode {
+            Mode::Aim(Walk::Go) => plain(Icon::Move, T::PickTarget),
+            Mode::Aim(_) => plain(Icon::Sword, T::PickEnemy),
+            Mode::Repair => plain(Icon::Wrench, T::RepairHint),
+            Mode::Rally => plain(Icon::Flag, T::RallyHint),
+            Mode::Place(_) => match picked.ghost.and_then(|g| g.no) {
+                Some(no) => Some((Icon::Stop, about::no(no, lang), BAD)),
+                None => Some((Icon::Hammer, lang.with(T::PlaceHint, &turn), INK)),
+            },
+            Mode::Build => plain(Icon::Hammer, T::BuildHint),
+            Mode::None if nothing && play.seconds() < 45 => plain(Icon::All, T::Nothing),
+            Mode::None => None,
+        }
+    });
+    let state = text.as_ref().map(|t| format!("{t:?}{nothing}"));
+    if !canvas.stale(Zone::Advice, state) {
+        return;
+    }
+    let Canvas { commands, look, .. } = &mut canvas;
+    let Some((icon, text, color)) = text else { return };
+    let up = if nothing { px(20) } else { px(158) };
+    commands.spawn((Part(Zone::Advice), centered(auto(), up), Pickable::IGNORE)).with_children(|p| {
+        let node = Node { padding: UiRect::axes(px(18), px(10)), ..row(11.0) };
+        // Un simple bandeau : on doit pouvoir viser à travers.
+        p.spawn((look.theme().panel(node), Pickable::IGNORE)).with_children(|p| {
+            p.spawn(look.icon(icon, 20.0, if color == BAD { BAD } else { look.accent() }));
+            p.spawn(look.strong(&text, 17.0, color));
+        });
+    });
+}
+
+/// Les nouvelles, sous l'époque. Un clic y mène.
+fn news(mut canvas: Canvas, herald: Res<Herald>) {
+    let state = (!herald.notices.is_empty()).then(|| format!("{:?}", herald.notices.iter().map(|n| n.id).collect::<Vec<_>>()));
+    if !canvas.stale(Zone::News, state) {
+        return;
+    }
+    let Canvas { commands, look, .. } = &mut canvas;
+    let node = Node { position_type: PositionType::Absolute, left: px(20), top: px(112), ..column(7.0) };
+    commands.spawn((Part(Zone::News), node, Pickable::IGNORE)).with_children(|p| {
+        for Notice { icon, text, color, place, .. } in &herald.notices {
+            let node = Node { padding: UiRect::axes(px(14), px(8)), column_gap: px(10), align_items: AlignItems::Center, ..default() };
+            let mut line = |p: &mut ChildSpawnerCommands| {
+                p.spawn(look.icon(*icon, 19.0, *color));
+                p.spawn(look.strong(text, 16.0, INK));
+            };
+            if let Some(place) = place {
+                p.spawn(look.button(node, look.quiet(), Act::Visit(*place))).with_children(&mut line);
+            } else {
+                p.spawn((look.theme().panel(node), Pickable::IGNORE)).with_children(&mut line);
+            }
+        }
+    });
+}
+
+fn trouble(mut canvas: Canvas) {
+    let text = canvas.session.play.as_ref().and_then(|play| {
+        Some(if play.desync {
+            (T::Desync, BAD)
+        } else if canvas.session.status == Status::Reconnecting {
+            (T::Reconnecting, BAD)
+        } else if play.behind() > 30 {
+            (T::CatchingUp, INK)
+        } else {
+            return None;
+        })
+    });
+    if !canvas.stale(Zone::Trouble, text.map(|t| format!("{t:?}"))) {
+        return;
+    }
+    let lang = canvas.lang();
+    let Canvas { commands, look, .. } = &mut canvas;
+    let Some((text, color)) = text else { return };
+    commands.spawn((Part(Zone::Trouble), centered(px(110), auto()), Pickable::IGNORE)).with_children(|p| {
+        p.spawn(look.panel(Node { padding: UiRect::axes(px(24), px(14)), ..default() })).with_children(|p| {
+            p.spawn(look.strong(lang.get(text), 20.0, color));
+        });
+    });
+}
+
+/// La bulle au survol. Elle attend un peu, et se pose hors du panneau.
+#[allow(clippy::too_many_arguments)]
+fn tip(
+    mut canvas: Canvas,
+    time: Res<Time<Real>>,
+    ui: Res<UiScale>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    hints: Query<(Entity, &Hint, &Hovered, &ComputedNode, &UiGlobalTransform)>,
+    parents: Query<&ChildOf>,
+    trays: Query<(&ComputedNode, &UiGlobalTransform), With<Tray>>,
+    mut since: Local<(String, f32)>,
+) {
+    let over = hints.iter().find(|(_, _, hovered, ..)| hovered.get());
+    let what = over.map_or(String::new(), |(_, h, ..)| format!("{:?}{}", h.title, h.key));
+    if since.0 != what {
+        // D'une bulle à sa voisine, on n'attend pas de nouveau.
+        let warm = since.1 > 0.35 && !since.0.is_empty() && !what.is_empty();
+        *since = (what.clone(), if warm { 0.36 } else { 0.0 });
+    }
+    since.1 += time.delta_secs();
+    let over = over.filter(|_| since.1 > 0.35 && canvas.session.play.is_some());
+    let state = over.map(|(e, h, ..)| format!("{e:?}{what}{}", h.warn));
+    if !canvas.stale(Zone::Tip, state) {
+        return;
+    }
+    let (Some((e, hint, _, node, at)), Ok(window)) = (over, window.single()) else { return };
+    let lang = canvas.lang();
+    let Canvas { commands, look, session, .. } = &mut canvas;
+    let k = ui.0 * window.scale_factor();
+    let rect = |node: &ComputedNode, at: &UiGlobalTransform| Rect::from_center_size(at.translation / k, node.size() / k);
+    let near = rect(node, at);
+    let tray = parents.iter_ancestors(e).find_map(|e| trays.get(e).ok()).map_or(near, |(n, t)| rect(n, t));
+    let size = window.size() / ui.0;
+    let left = (near.center().x - TIP / 2.0).clamp(20.0, (size.x - TIP - 20.0).max(20.0));
+    let above = near.center().y > size.y / 2.0;
+    let node = Node {
+        position_type: PositionType::Absolute,
+        left: px(left),
+        width: px(TIP),
+        top: if above { auto() } else { px(tray.max.y + 10.0) },
+        bottom: if above { px(size.y - tray.min.y + 10.0) } else { auto() },
+        padding: UiRect::axes(px(16), px(12)),
+        ..column(6.0)
+    };
+    let have = session.play.as_ref().map(|play| play.world.stock[usize::from(play.me)]);
+    commands.spawn((Part(Zone::Tip), look.theme().panel(node), GlobalZIndex(4), Pickable::IGNORE)).with_children(|p| {
+        p.spawn((Node { justify_content: JustifyContent::SpaceBetween, ..row(10.0) }, Pickable::IGNORE)).with_children(|p| {
+            p.spawn(look.title(lang.get(hint.title), 19.0));
+            if !hint.key.is_empty() {
+                key(p, look, &hint.key);
+            }
+        });
+        p.spawn(look.text(lang.get(hint.text), 16.0, SOFT));
+        if hint.cost.iter().any(|n| *n > 0) {
+            price(p, look, &hint.cost, have.as_ref(), 16.0);
+        }
+        if !hint.warn.is_empty() {
+            p.spawn(look.strong(&hint.warn, 16.0, BAD));
+        }
+    });
+}
+
+// ------------------------------------------------------------ la pause et la fin
+
+/// Ce qui prend tout l'écran.
+fn overlay(mut canvas: Canvas, paused: Res<Paused>, watching: Res<Watching>, fresh: Res<Fresher>) {
+    let update = fresh.0.now();
+    let demo = std::env::args().any(|a| a == "--demo");
+    let end = canvas.session.play.as_ref().filter(|_| !demo && watching.0 != canvas.session.games).and_then(|play| {
+        let world = &play.world;
+        let won = world.winner().map(|w| w == play.me);
+        if world.out[usize::from(play.me)] { Some(false) } else { won }
+    });
+    let shown = canvas.session.play.is_some() && (paused.0 || end.is_some());
+    let state = shown.then(|| format!("{}{end:?}{}", paused.0, if paused.0 { format!("{update:?}") } else { String::new() }));
+    if !canvas.stale(Zone::Overlay, state) {
+        return;
+    }
+    let lang = canvas.lang();
+    let Canvas { commands, look, session, .. } = &mut canvas;
+    let Some(play) = &session.play else { return };
     let veil = Node {
         position_type: PositionType::Absolute,
         width: percent(100),
@@ -298,16 +1034,45 @@ fn draw(
         align_items: AlignItems::Center,
         ..default()
     };
-    commands.spawn((Hud, veil, BackgroundColor(rgb(NIGHT).with_alpha(0.55)), Solid, GlobalZIndex(5))).with_children(|p| {
-        p.spawn(look.panel(Node { width: px(500), padding: px(28).all(), ..column(12.0) })).with_children(|p| {
-            p.spawn(look.title(lang.get(T::Pause), 34.0));
-            for (text, act, tone, color) in
-                [(T::Resume, Act::Resume, look.main(), NIGHT), (T::Leave, Act::Leave, look.quiet(), INK)]
-            {
-                p.spawn(look.button(Node { height: px(54), ..default() }, tone, act)).with_children(|p| {
-                    p.spawn(look.strong(lang.get(text), 21.0, color));
+    let dark = BackgroundColor(rgb(NIGHT).with_alpha(0.55));
+    let choice = |p: &mut ChildSpawnerCommands, first: bool, text: T, act: Act| {
+        let (tone, color) = if first { (look.main(), NIGHT) } else { (look.quiet(), INK) };
+        let mut button = p.spawn(look.button(Node { height: px(54), ..default() }, tone, act));
+        button.with_children(|p| {
+            p.spawn(look.strong(lang.get(text), 21.0, color));
+        });
+        if first {
+            button.insert(First);
+        }
+    };
+    commands.spawn((Part(Zone::Overlay), Modal(1), veil, dark, Solid, GlobalZIndex(5))).with_children(|p| {
+        let node = Node { width: px(500), padding: px(28).all(), ..column(12.0) };
+        p.spawn((look.panel(node), Rise::from(0.0, 26.0))).with_children(|p| {
+            if let Some(won) = end.filter(|_| !paused.0) {
+                let (title, hint, icon) =
+                    if won { (T::Victory, T::VictoryHint, Icon::Eon) } else { (T::Defeat, T::DefeatHint, Icon::Hearth) };
+                p.spawn((Node { justify_content: JustifyContent::Center, ..row(0.0) }, Pickable::IGNORE)).with_children(|p| {
+                    p.spawn(look.icon(icon, 74.0, if won { look.accent() } else { SOFT }));
                 });
+                let middle = TextLayout::new(Justify::Center, LineBreak::WordBoundary);
+                p.spawn(look.title(lang.get(title), 44.0)).insert((middle, Node { align_self: AlignSelf::Center, ..default() }));
+                p.spawn(look.text(lang.get(hint), 19.0, SOFT))
+                    .insert((middle, Node { align_self: AlignSelf::Center, ..default() }));
+                p.spawn(Node { height: px(6), ..default() });
+                if !play.online() {
+                    choice(p, true, T::Again, Act::Again);
+                }
+                choice(p, play.online(), T::Watch, Act::Watch);
+                choice(p, false, T::Leave, Act::Leave);
+                return;
             }
+            p.spawn(look.title(lang.get(T::Pause), 34.0));
+            choice(p, true, T::Resume, Act::Resume);
+            choice(p, false, T::Settings, Act::Settings);
+            if play.world.winner().is_none() && !play.world.out[usize::from(play.me)] {
+                choice(p, false, T::GiveUp, Act::GiveUp);
+            }
+            choice(p, false, T::Leave, Act::Leave);
             p.spawn(Node { height: px(4), ..default() });
             p.spawn(look.strong(lang.get(T::Controls), 16.0, SOFT));
             for text in [T::HelpSelect, T::HelpMove, T::HelpCamera, T::HelpZoom, T::HelpGroups] {
@@ -316,18 +1081,6 @@ fn draw(
             update_chip(p, look, lang, &update);
         });
     });
-}
-
-fn tell(session: Res<Session>, mut clocks: Query<&mut Text, With<Clock>>) {
-    let Some(play) = &session.play else { return };
-    let s = play.seconds();
-    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
-    let text = if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") };
-    for mut clock in &mut clocks {
-        if clock.0 != text {
-            clock.0.clone_from(&text);
-        }
-    }
 }
 
 /// Le cadre de sélection, tant que la souris le tire.
@@ -339,7 +1092,7 @@ fn band(
     mut bands: Query<(Entity, &mut Node), With<Band>>,
 ) {
     let end = window.single().ok().and_then(Window::cursor_position);
-    let area = picked.drag.zip(end).filter(|(a, b)| a.distance(*b) > 6.0).map(|(a, b)| Rect::from_corners(a / ui.0, b / ui.0));
+    let area = picked.drag.zip(end).filter(|(a, b)| a.distance(*b) > CLICK).map(|(a, b)| Rect::from_corners(a / ui.0, b / ui.0));
     let Some(area) = area else {
         for (e, _) in &bands {
             commands.entity(e).despawn();
@@ -368,6 +1121,10 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Paused>().add_observer(act).add_systems(Update, ((keys, draw, tell).chain(), band));
+        let zones = (age, goods, game, chosen, card, advice, news, trouble, tip, overlay);
+        app.init_resource::<Paused>()
+            .init_resource::<Watching>()
+            .add_observer(act)
+            .add_systems(Update, (keys.before(Listened).before(Hand), (zones, tell).chain().after(Hand).before(Steered), band));
     }
 }

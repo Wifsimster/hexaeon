@@ -1,0 +1,131 @@
+//! Le héraut : ce qui arrive loin des yeux, et pourquoi un ordre n'est pas suivi.
+
+use bevy::prelude::*;
+use sim::Event;
+
+use crate::about;
+use crate::game::{Play, Session};
+use crate::icons::Icon;
+use crate::relief::place;
+use crate::settings::Settings;
+use crate::text::{Lang, T};
+use crate::ui::{BAD, GOOD, INK};
+
+/// Le temps qu'une nouvelle reste affichée, et combien on en montre.
+const SHOWN: f32 = 6.0;
+const MOST: usize = 5;
+/// Tant que l'on nous frappe au même endroit, on ne le redit pas avant ce délai.
+const AGAIN: f32 = 12.0;
+const SAME: f32 = 14.0;
+/// Le temps que l'endroit clignote sur la petite carte.
+pub const PULSE: f32 = 4.0;
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Notice {
+    pub id: u32,
+    pub icon: Icon,
+    pub text: String,
+    pub color: u32,
+    pub place: Option<Vec2>,
+    pub age: f32,
+}
+
+#[derive(Resource, Default)]
+pub struct Herald {
+    pub notices: Vec<Notice>,
+    /// La dernière nouvelle qui avait un lieu.
+    pub last: Option<Vec2>,
+    /// Les endroits qui clignotent, et depuis quand.
+    pub pulses: Vec<(Vec2, f32)>,
+    alarms: Vec<(Vec2, f32)>,
+    count: u32,
+    game: u32,
+}
+
+impl Herald {
+    pub fn say(&mut self, icon: Icon, text: String, color: u32, place: Option<Vec2>) {
+        // Répétée, une nouvelle ne prend pas une ligne de plus.
+        if let Some(old) = self.notices.iter_mut().find(|n| n.text == text && n.place.is_none() && place.is_none()) {
+            old.age = 0.0;
+            return;
+        }
+        self.count += 1;
+        self.notices.push(Notice { id: self.count, icon, text, color, place, age: 0.0 });
+        if self.notices.len() > MOST {
+            self.notices.remove(0);
+        }
+        if let Some(place) = place {
+            self.last = Some(place);
+        }
+    }
+
+    pub fn refuse(&mut self, text: String) {
+        self.say(Icon::Stop, text, BAD, None);
+    }
+
+    fn alarm(&mut self, at: Vec2, lang: Lang) {
+        if let Some((_, age)) = self.alarms.iter_mut().find(|(p, age)| p.distance(at) < SAME && *age < AGAIN) {
+            // Un combat qui dure repousse sa propre alarme.
+            *age = age.min(AGAIN / 2.0);
+            return;
+        }
+        self.alarms.push((at, 0.0));
+        self.pulses.push((at, 0.0));
+        self.say(Icon::Bell, lang.get(T::Attacked).into(), BAD, Some(at));
+    }
+
+    fn hear(&mut self, play: &Play, event: &Event, lang: Lang) {
+        let (world, me) = (&play.world, play.me);
+        let at = |x, z| place(&world.map, x, z);
+        match event {
+            Event::Hurt { owner, x, z, .. } if *owner == me => self.alarm(at(*x, *z), lang),
+            Event::Built(id) => {
+                if let Some(b) = world.building(*id).filter(|b| b.owner == me) {
+                    let about = about::make(b.make);
+                    let text = lang.with(T::Finished, lang.get(about.name));
+                    self.say(about.icon, text, GOOD, Some(at(b.x, b.z)));
+                }
+            }
+            // Celui que l'on démolit soi-même n'est pas une nouvelle.
+            Event::Fell(b) if b.owner == me && b.done() && self.near_fight(at(b.x, b.z)) => {
+                let about = about::make(b.make);
+                self.say(about.icon, lang.with(T::Lost, lang.get(about.name)), BAD, Some(at(b.x, b.z)));
+            }
+            Event::Out(who) if *who != me => {
+                let name = lang.with(T::Rival, who + 1);
+                self.say(Icon::Flag, lang.with(T::Defeated, name), INK, None);
+            }
+            _ => {}
+        }
+    }
+
+    fn near_fight(&self, at: Vec2) -> bool {
+        self.alarms.iter().any(|(p, _)| p.distance(at) < SAME)
+    }
+}
+
+fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>, mut herald: ResMut<Herald>) {
+    let herald = herald.bypass_change_detection();
+    if herald.game != session.games || session.play.is_none() {
+        *herald = Herald { game: session.games, count: herald.count, ..default() };
+    }
+    let Some(play) = &session.play else { return };
+    let dt = time.delta_secs();
+    herald.notices.iter_mut().for_each(|n| n.age += dt);
+    herald.notices.retain(|n| n.age < SHOWN);
+    herald.pulses.iter_mut().for_each(|p| p.1 += dt);
+    herald.pulses.retain(|p| p.1 < PULSE);
+    herald.alarms.iter_mut().for_each(|a| a.1 += dt);
+    herald.alarms.retain(|a| a.1 < 3.0 * AGAIN);
+    for event in &play.events {
+        herald.hear(play, event, settings.lang);
+    }
+}
+
+pub struct HeraldPlugin;
+
+impl Plugin for HeraldPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Herald>().add_systems(PreUpdate, listen.after(crate::game::Ran));
+    }
+}

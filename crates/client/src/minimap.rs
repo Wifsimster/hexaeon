@@ -1,44 +1,93 @@
-//! La petite carte, dans un médaillon : le terrain, tout le monde, et ce que la caméra voit. On y clique pour s'y rendre.
+//! La petite carte, dans un médaillon à deux tailles : le terrain, tout le monde, et ce que la caméra voit. On y clique
+//! pour s'y rendre, ou pour y envoyer les siens.
 
+use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiGlobalTransform;
+use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
-use sim::GameMap;
 use sim::grid::HEX;
 use sim::terrain::Deposit;
+use sim::{GameMap, Make};
 
 use crate::eye::{Eye, Posed};
 use crate::game::{Isle, Session};
+use crate::hand::{Hand, Mode, Picked, Tap};
+use crate::herald::{Herald, PULSE};
+use crate::hud::Paused;
+use crate::icons::Icon;
+use crate::keys::{Action, Keys};
+use crate::options::Options;
 use crate::palette::*;
 use crate::relief::{Relief, place};
-use crate::ui::OverUi;
-use crate::units::{Picked, send};
+use crate::settings::Settings;
+use crate::ui::{INK, Look, OverUi};
 
-const W: usize = 280;
-const H: usize = 280;
-/// Du centre au bord, en pixels de l'image ; le trait compris.
-const RADIUS: f32 = 139.0;
+/// Son côté en pixels, petite puis grande.
+const SIDES: [usize; 2] = [280, 470];
+
+/// Tout ce que porte la petite carte.
+#[derive(Component)]
+struct Board;
 
 #[derive(Component)]
 struct Chart;
+
+/// Le bouton qui change sa taille.
+#[derive(Component)]
+struct Resize;
 
 #[derive(Resource)]
 struct Sheet {
     image: Handle<Image>,
     base: Vec<u8>,
-    map: Option<Arc<GameMap>>,
+    /// L'île et la taille pour lesquelles elle est dessinée.
+    map: Option<(Arc<GameMap>, usize)>,
     /// Combien de cases, en rayons, tiennent dans un pixel.
     unit: f32,
+    side: usize,
     wait: f32,
 }
 
-/// De combien un point est à l'intérieur du médaillon, en pixels.
-fn inside(p: Vec2) -> f32 {
-    RADIUS - p.length()
+impl Sheet {
+    /// De combien un point est à l'intérieur du médaillon, en pixels.
+    fn inside(&self, p: Vec2) -> f32 {
+        self.side as f32 / 2.0 - 1.0 - p.length()
+    }
+
+    /// Ce point de l'île, sur l'image.
+    fn spot(&self, p: Vec2) -> Vec2 {
+        p / self.unit + self.side as f32 / 2.0
+    }
+
+    fn dot(&self, data: &mut [u8], (x, y): (i32, i32), c: u32) {
+        if self.inside(vec2(x as f32 + 0.5, y as f32 + 0.5) - self.side as f32 / 2.0) > 3.0 {
+            let k = (y as usize * self.side + x as usize) * 4;
+            data[k..k + 3].copy_from_slice(&c.to_be_bytes()[1..]);
+        }
+    }
+
+    /// Une tache ronde.
+    fn dab(&self, data: &mut [u8], at: Vec2, r: f32, c: u32) {
+        let (from, to) = ((at - r).floor().as_ivec2(), (at + r).ceil().as_ivec2());
+        for (x, y) in (from.y..=to.y).flat_map(|y| (from.x..=to.x).map(move |x| (x, y))) {
+            if vec2(x as f32 + 0.5, y as f32 + 0.5).distance(at) <= r {
+                self.dot(data, (x, y), c);
+            }
+        }
+    }
+
+    fn line(&self, data: &mut [u8], a: Vec2, b: Vec2, c: u32) {
+        let steps = a.distance(b).clamp(1.0, 1500.0) as usize;
+        for s in 0..=steps {
+            let p = a.lerp(b, s as f32 / steps as f32).floor().as_ivec2();
+            self.dot(data, (p.x, p.y), c);
+        }
+    }
 }
 
 /// La couleur du sol, d'après ce que l'on en voit vraiment.
@@ -68,138 +117,165 @@ fn mark(deposit: Deposit) -> Option<u32> {
     })
 }
 
-fn prepare(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    let size = Extent3d { width: W as u32, height: H as u32, depth_or_array_layers: 1 };
+fn picture(side: usize) -> Image {
+    let size = Extent3d { width: side as u32, height: side as u32, depth_or_array_layers: 1 };
     let usages = RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD;
-    let image = Image::new(size, TextureDimension::D2, vec![0; W * H * 4], TextureFormat::Rgba8UnormSrgb, usages);
-    commands.insert_resource(Sheet { image: images.add(image), base: vec![], map: None, unit: 1.0, wait: 0.0 });
+    Image::new(size, TextureDimension::D2, vec![0; side * side * 4], TextureFormat::Rgba8UnormSrgb, usages)
 }
 
-fn trace(sheet: &mut Sheet, map: &Arc<GameMap>, relief: &Relief) {
+fn prepare(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let image = images.add(picture(SIDES[0]));
+    commands.insert_resource(Sheet { image, base: vec![], map: None, unit: 1.0, side: SIDES[0], wait: 0.0 });
+}
+
+/// Le fond : l'île nue.
+fn trace(sheet: &mut Sheet, map: &Arc<GameMap>, relief: &Relief, side: usize) {
     let (w, h) = map.terrain.grid.span();
-    sheet.unit = w.max(h) as f32 / HEX as f32 / (RADIUS * 1.72);
-    sheet.base = (0..W * H)
+    sheet.side = side;
+    sheet.unit = w.max(h) as f32 / HEX as f32 / (side as f32 * 0.854);
+    sheet.base = (0..side * side)
         .flat_map(|k| {
-            let p = vec2((k % W) as f32, (k / W) as f32) + 0.5 - vec2(W as f32, H as f32) / 2.0;
-            let edge = inside(p);
+            let p = vec2((k % side) as f32, (k / side) as f32) + 0.5 - side as f32 / 2.0;
+            let edge = sheet.inside(p);
             let c = if edge < 3.0 { 0x1b2531 } else { color(relief, p * sheet.unit) };
             let [_, r, g, b] = c.to_be_bytes();
             [r, g, b, (edge.clamp(0.0, 1.0) * 255.0) as u8]
         })
         .collect();
-    let t = &map.terrain;
-    for (i, c) in (0..t.grid.len()).filter_map(|i| Some((i, mark(t.deposit[i])?))) {
-        let (x, z) = t.grid.center(i);
-        let at = place(map, x, z) / sheet.unit + vec2(W as f32, H as f32) / 2.0;
-        dab(&mut sheet.base, at, 1, c);
-    }
-    sheet.map = Some(map.clone());
+    sheet.map = Some((map.clone(), side));
 }
 
-fn dab(data: &mut [u8], at: Vec2, reach: i32, c: u32) {
-    let (x, y) = (at.x.round() as i32, at.y.round() as i32);
-    for (px, py) in (-reach..=reach).flat_map(|dy| (-reach..=reach).map(move |dx| (x + dx, y + dy))) {
-        let p = vec2(px as f32 + 0.5, py as f32 + 0.5) - vec2(W as f32, H as f32) / 2.0;
-        if inside(p) > 3.0 {
-            let k = (py as usize * W + px as usize) * 4;
-            data[k..k + 3].copy_from_slice(&c.to_be_bytes()[1..]);
-        }
+fn frame(mut commands: Commands, look: Res<Look>, session: Res<Session>, settings: Res<Settings>, sheet: Res<Sheet>, old: Query<Entity, With<Board>>, mut last: Local<Option<(bool, usize)>>) {
+    let now = session.play.is_some().then_some((settings.map_large, look.age));
+    if *last == now {
+        return;
+    }
+    *last = now;
+    old.iter().for_each(|e| commands.entity(e).despawn());
+    let Some((large, _)) = now else { return };
+    let side = SIDES[usize::from(large)] as f32;
+    let at = |left: Val, bottom: Val, size: f32| Node {
+        position_type: PositionType::Absolute,
+        left,
+        bottom,
+        width: px(size),
+        height: px(size),
+        ..default()
+    };
+    commands.spawn((Board, at(px(20), px(16), side), Pickable::IGNORE)).with_children(|p| {
+        p.spawn((Chart, at(px(0), px(0), side), ImageNode::new(sheet.image.clone()), Pickable::IGNORE));
+        // Au bord du médaillon, en haut à droite.
+        let corner = side / 2.0 + side / 2.0 * 0.707 - 21.0;
+        p.spawn(look.button(at(px(corner), px(corner), 42.0), look.quiet(), Resize)).with_children(|p| {
+            p.spawn(look.icon(if large { Icon::Shrink } else { Icon::Grow }, 22.0, INK));
+        });
+    });
+}
+
+fn resize(on: On<Activate>, buttons: Query<(), With<Resize>>, mut settings: ResMut<Settings>) {
+    if buttons.contains(on.entity) {
+        settings.map_large = !settings.map_large;
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn draw(
-    mut commands: Commands,
     time: Res<Time<Real>>,
-    (session, isle): (Res<Session>, Res<Isle>),
+    (session, isle, herald, settings): (Res<Session>, Res<Isle>, Res<Herald>, Res<Settings>),
     mut sheet: ResMut<Sheet>,
     mut images: ResMut<Assets<Image>>,
     window: Query<&Window, With<PrimaryWindow>>,
     camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
-    charts: Query<Entity, With<Chart>>,
 ) {
-    let (Some(play), Some(relief)) = (&session.play, &isle.relief) else {
-        for e in &charts {
-            commands.entity(e).despawn();
-        }
-        return;
-    };
-    if charts.is_empty() {
-        let node = Node {
-            position_type: PositionType::Absolute,
-            left: px(20),
-            bottom: px(16),
-            width: px(W as f32),
-            height: px(H as f32),
-            ..default()
-        };
-        commands.spawn((Chart, node, ImageNode::new(sheet.image.clone())));
-    }
+    let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
+    let (world, map) = (&play.world, &play.world.map);
+    let side = SIDES[usize::from(settings.map_large)];
     sheet.wait -= time.delta_secs();
-    let map = &play.world.map;
-    let same = sheet.map.as_ref().is_some_and(|m| Arc::ptr_eq(m, map));
+    let same = sheet.map.as_ref().is_some_and(|(m, s)| Arc::ptr_eq(m, map) && *s == side);
     if same && sheet.wait > 0.0 {
         return;
     }
     sheet.wait = 0.06;
     if !same {
-        trace(&mut sheet, map, relief);
+        trace(&mut sheet, map, relief, side);
     }
-    let mut data = sheet.base.clone();
-    let spot = |p: Vec2| p / sheet.unit + vec2(W as f32, H as f32) / 2.0;
-    for (p, &s) in map.starts.iter().enumerate() {
-        let (x, z) = map.terrain.grid.center(s);
-        dab(&mut data, spot(place(map, x, z)), 4, 0xffffff);
-        dab(&mut data, spot(place(map, x, z)), 3, TEAMS[p]);
+    let (sheet, mut data) = (&*sheet, sheet.base.clone());
+    let data = &mut data;
+    // Tout grandit un peu avec la carte.
+    let k = (side as f32 / SIDES[0] as f32).sqrt();
+    let spot = |x: i32, z: i32| sheet.spot(place(map, x, z));
+    let t = &map.terrain;
+    for (i, c) in (0..t.grid.len()).filter(|i| world.land.left[*i] > 0).filter_map(|i| Some((i, mark(t.deposit[i])?))) {
+        let (x, z) = t.grid.center(i);
+        sheet.dab(data, spot(x, z), 1.4 * k, c);
     }
-    for u in &play.world.units {
-        dab(&mut data, spot(place(map, u.x, u.z)), 1, TEAMS[usize::from(u.owner)]);
+    for b in &world.buildings {
+        let r = (2.0 + b.make.plan().radius as f32 / 800.0) * k * if b.make == Make::Hearth { 1.35 } else { 1.0 };
+        sheet.dab(data, spot(b.x, b.z), r + 1.0, 0x1b2531);
+        sheet.dab(data, spot(b.x, b.z), r, TEAMS[usize::from(b.owner)]);
+    }
+    for u in &world.units {
+        sheet.dab(data, spot(u.x, u.z), 1.5 * k, TEAMS[usize::from(u.owner)]);
+    }
+    for (at, age) in &herald.pulses {
+        // Deux ondes qui se resserrent sur l'endroit.
+        let r = (1.0 - (age * 1.6).fract()) * 16.0 * k + 3.0;
+        let ink = if *age < PULSE { 0xff4a3d } else { continue };
+        for turn in 0..90 {
+            let a = turn as f32 / 90.0 * TAU;
+            sheet.dab(data, sheet.spot(*at) + vec2(a.sin(), a.cos()) * r, 1.0, ink);
+        }
     }
     if let (Ok(window), Ok((camera, from))) = (window.single(), camera.single()) {
         let size = window.size();
         let corners = [Vec2::ZERO, vec2(size.x, 0.0), size, vec2(0.0, size.y)];
-        let seen: Vec<Vec2> = corners
-            .iter()
-            .filter_map(|c| {
-                let ray = camera.viewport_to_world(from, *c).ok()?;
-                let far = (0.4 - ray.origin.y) / ray.direction.y;
-                Some(spot((ray.origin + *ray.direction * far).xz()))
-            })
-            .collect();
+        let seen = corners.iter().filter_map(|c| {
+            let ray = camera.viewport_to_world(from, *c).ok()?;
+            let far = (0.4 - ray.origin.y) / ray.direction.y;
+            Some(sheet.spot((ray.origin + *ray.direction * far).xz()))
+        });
+        let seen: Vec<Vec2> = seen.collect();
         for k in 0..seen.len() {
-            let (a, b) = (seen[k], seen[(k + 1) % seen.len()]);
-            let steps = a.distance(b).clamp(1.0, 900.0) as usize;
-            for s in 0..=steps {
-                dab(&mut data, a.lerp(b, s as f32 / steps as f32), 0, 0xffffff);
-            }
+            sheet.line(data, seen[k], seen[(k + 1) % seen.len()], 0xffffff);
         }
     }
     if let Some(mut image) = images.get_mut(&sheet.image) {
-        image.data = Some(data);
+        if image.width() != side as u32 {
+            *image = picture(side);
+        }
+        image.data = Some(std::mem::take(data));
     }
 }
 
 /// Un clic gauche y mène la caméra, un clic droit les unités.
 #[allow(clippy::too_many_arguments)]
 fn point(
-    mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
+    keys: Keys,
     window: Query<&Window, With<PrimaryWindow>>,
     charts: Query<(&ComputedNode, &UiGlobalTransform), With<Chart>>,
     sheet: Res<Sheet>,
-    (mut session, mut picked): (ResMut<Session>, ResMut<Picked>),
-    (mut eye, mut over): (ResMut<Eye>, ResMut<OverUi>),
+    picked: Res<Picked>,
+    (paused, options): (Res<Paused>, Res<Options>),
+    (mut eye, mut over, mut settings): (ResMut<Eye>, ResMut<OverUi>, ResMut<Settings>),
+    mut taps: MessageWriter<Tap>,
     mut held: Local<bool>,
 ) {
     let (Ok(window), Ok((node, at))) = (window.single(), charts.single()) else { return };
+    if paused.0 || options.0 {
+        return;
+    }
+    if keys.just(Action::Map) {
+        settings.map_large = !settings.map_large;
+    }
     let Some(cursor) = window.physical_cursor_position() else { return };
-    let p = (cursor - at.translation) / node.size() * vec2(W as f32, H as f32);
-    let on = inside(p) > 0.0;
-    over.0 |= on;
+    let p = (cursor - at.translation) / node.size() * sheet.side as f32;
+    // Le bouton de taille déborde du médaillon : il garde ses clics.
+    let on = sheet.inside(p) > 0.0 && !over.0;
     let to = p * sheet.unit;
     if buttons.just_pressed(MouseButton::Left) && on {
-        if std::mem::take(&mut picked.aiming) {
-            send(&mut session, &picked, to, &mut commands);
+        if matches!(picked.mode, Mode::Aim(_) | Mode::Rally) {
+            taps.write(Tap(to));
         } else {
             *held = true;
         }
@@ -209,8 +285,9 @@ fn point(
         eye.go(to);
     }
     if buttons.just_pressed(MouseButton::Right) && on {
-        send(&mut session, &picked, to, &mut commands);
+        taps.write(Tap(to));
     }
+    over.0 |= on || *held;
 }
 
 pub struct MinimapPlugin;
@@ -218,6 +295,8 @@ pub struct MinimapPlugin;
 impl Plugin for MinimapPlugin {
     fn build(&self, app: &mut App) {
         // Avant la main : un clic ici ne doit pas aussi choisir ce qui est derrière.
-        app.add_systems(Startup, prepare).add_systems(Update, (point.before(Posed), draw.after(Posed)));
+        app.add_observer(resize)
+            .add_systems(Startup, prepare)
+            .add_systems(Update, (frame, point.before(Hand), draw.after(Posed)));
     }
 }

@@ -226,7 +226,7 @@ fn tread(
             if sky.trail != to {
                 sky.trail = to;
             }
-            images.add(textures::trodden(trails))
+            images.add(textures::trodden(&play.world))
         }
     };
     for handle in paints.all() {

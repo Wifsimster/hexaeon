@@ -62,13 +62,13 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         albedo = mix(albedo, vec3(0.88, 0.93, 1.0), smoothstep(0.28, 0.62, N.y + (n - 0.5) * 0.35) * in.snow);
     }
     var c = lit(albedo, N, in.pos, in.col.a, leaf, in.clip.xy);
-    let glow = i32(in.sway_glow.y * 5.0 + 0.5);
+    let glow = i32(in.sway_glow.y * 3.0 + 0.5);
     if (glow == 1) {
         let V = normalize(view.world_position.xyz - in.pos);
         c += sky.top.rgb * 0.5 * (0.2 + pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0));
     } else if (glow == 2) {
         c = in.col.rgb * 3.4;
-    } else if (glow == 4) {
+    } else if (glow == 3) {
         // Une pierre qui luit de l'intérieur, plus claire sur ses arêtes.
         let V = normalize(view.world_position.xyz - in.pos);
         c += in.col.rgb * (0.4 + 0.9 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0));

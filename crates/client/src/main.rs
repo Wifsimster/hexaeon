@@ -1,13 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod about;
 mod eye;
 mod folk;
 mod game;
+mod hand;
+mod herald;
 mod hud;
 mod icons;
 mod keys;
 mod land;
 mod look;
+mod marks;
 mod menu;
 mod minimap;
 mod options;
@@ -17,6 +21,7 @@ mod script;
 mod settings;
 mod text;
 mod theme;
+mod town;
 mod ui;
 mod units;
 mod vitrine;
@@ -53,6 +58,7 @@ fn main() {
         window::WindowPlugin,
         keys::KeysPlugin,
         options::OptionsPlugin,
+        (marks::MarksPlugin, hand::HandPlugin, town::TownPlugin, herald::HeraldPlugin),
     ));
     if let Some(names) = settings::option("--vitrine") {
         app.add_plugins(vitrine::Vitrine(names));

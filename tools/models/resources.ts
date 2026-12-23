@@ -11,12 +11,9 @@ import { bush } from './lib/assets/nature.ts';
 
 const many = (name: string, n: number, make: (v: number) => MeshData): Record<string, () => MeshData> => Object.fromEntries(Array.from({ length: n }, (_, v) => [`${name}${v}`, () => make(v)]));
 
-/**
- * Le shader lit la lueur par cinquièmes, `Builder` l'écrit par tiers : ces deux valeurs tombent juste.
- * `SHEEN` : le ciel se reflète, comme sur une vitre. `INNER` : la pierre luit du dedans, surtout sur ses bords.
- */
-const SHEEN = 0.6 as Glow;
-const INNER = 2.4 as Glow;
+/** `SHEEN` : le ciel se reflète, comme sur une vitre. `INNER` : la pierre luit du dedans, surtout sur ses bords. */
+const SHEEN: Glow = 1;
+const INNER: Glow = 3;
 
 // ------------------------------------------------------------ tailler
 
