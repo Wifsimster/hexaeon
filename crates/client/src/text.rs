@@ -494,14 +494,15 @@ texts! {
     FireName: "Waking volcano", "Volcan qui se réveille", "Volcán que despierta";
     FireHint: "Every four to five minutes, the volcano spits fire. Flee the red circles, then farm its ash: fields give half as much again.", "Toutes les quatre à cinq minutes, le volcan crache le feu. Fuis les cercles rouges, puis cultive ses cendres : les champs y donnent moitié plus.", "Cada cuatro o cinco minutos, el volcán escupe fuego. Huye de los círculos rojos y luego cultiva su ceniza: los campos dan la mitad más.";
     LongName: "Long winter", "Long hiver", "Largo invierno";
-    LongHint: "Winter comes early here, and lingers. Lay in food and wood before the snow.", "Ici, l'hiver arrive tôt et s'attarde. Garde à manger et du bois avant la neige.", "Aquí el invierno llega pronto y se queda. Guarda comida y leña antes de la nieve.";
+    LongHint: "Winter lasts three minutes instead of two, and in the end every field freezes. Lay in food and wood.", "L'hiver dure trois minutes au lieu de deux, et finit par geler tous les champs. Garde à manger et du bois.", "El invierno dura tres minutos en vez de dos y acaba helando todos los campos. Guarda comida y leña.";
+    DeepComes: "Deep cold is coming: every field will freeze", "Le grand froid arrive : tous les champs vont geler", "Llega el gran frío: todos los campos se helarán";
     TideComes: "The sea is rising: leave the beaches!", "La mer monte : quitte les plages !", "El mar sube: ¡deja las playas!";
     TideHigh: "High tide: the beaches are under water", "Marée haute : les plages sont sous l'eau", "Marea alta: las playas están bajo el agua";
     TideGone: "The sea pulls back: the beaches are clear", "La mer se retire : les plages sont libres", "El mar se retira: las playas quedan libres";
     FireWakes: "The volcano is rumbling: flee the red circles!", "Le volcan gronde : fuis les cercles rouges !", "El volcán ruge: ¡huye de los círculos rojos!";
     FireFalls: "It is raining fire!", "Il pleut du feu !", "¡Llueve fuego!";
     Burned: "The volcano has hit us!", "Le volcan nous a touchés !", "¡El volcán nos ha alcanzado!";
-    AshLies: "The ash feeds the fields around the volcano", "Les cendres nourrissent les champs autour du volcan", "La ceniza alimenta los campos alrededor del volcán";
+    AshLies: "The ash feeds the fields at the foot of the volcano", "Les cendres nourrissent les champs au pied du volcan", "La ceniza alimenta los campos al pie del volcán";
     AshHere: "Ash: half as much food again", "Cendres : moitié plus de nourriture", "Ceniza: la mitad más de comida";
     MistComes: "The mist is closing in behind you", "La brume se referme derrière toi", "La niebla se cierra a tu espalda";
     WildGains: "The forest is gaining ground", "La forêt gagne du terrain", "El bosque gana terreno";

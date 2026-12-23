@@ -2,9 +2,12 @@
 
 use std::sync::Arc;
 
+use sim::season::{DEEP, FAIR, LONG, WINTER};
 use sim::temper::{FLOOD, RUMBLE, SWELL, TIDE};
 use sim::terrain::{Deposit, FAR, Water};
-use sim::{Bot, Event, Fog, GameMap, Good, Kind, Level, Make, MapSize, No, Rules, Save, Setup, Target, Task, Temper, World};
+use sim::{
+    Biome, Bot, Event, Fog, GameMap, Good, Kind, Level, Make, MapSize, No, Rules, Save, Setup, Target, Task, Temper, World,
+};
 use sim::{Command, Order, Walk};
 
 /// La première île de ce caractère.
@@ -32,7 +35,7 @@ fn open(world: &World) -> Vec<usize> {
     (0..world.land.grid().len()).filter(|&i| world.land.terrain.walkable(i)).collect()
 }
 
-/// Chaque caractère a sa part, l'hiver excepté tant qu'il n'est pas là ; et pas de volcan qui gronde sans volcan.
+/// Chaque caractère a sa part ; et pas de volcan qui gronde sans volcan.
 #[test]
 fn every_temper_has_its_share() {
     let mut count = [0; Temper::ALL.len()];
@@ -42,8 +45,7 @@ fn every_temper_has_its_share() {
         assert!(map.temper != Temper::Fire || !map.terrain.craters.is_empty());
         assert_eq!(map.temper == Temper::Tides, map.terrain.low.contains(&true));
     }
-    assert_eq!(count[Temper::Long as usize], 0);
-    assert!(count[..5].iter().all(|n| (36..90).contains(n)), "{count:?}");
+    assert!(count.iter().all(|n| (30..75).contains(n)), "{count:?}");
     assert_eq!((Temper::Mist.under(Fog::Clear), Temper::Mist.under(Fog::Full)), (Temper::Calm, Temper::Mist));
 }
 
@@ -274,10 +276,34 @@ fn a_volcano_warns_then_strikes() {
     assert!(world.ashes(at.0, at.1));
 }
 
+/// La belle saison ne change pas, l'hiver dure plus longtemps, et sa fin gèle tous les champs.
+#[test]
+fn a_long_winter_ends_in_deep_cold() {
+    let (mut long, calm) = (world(Temper::Long, Fog::Clear), world(Temper::Calm, Fog::Clear));
+    assert_eq!((long.year().long, calm.year().long), (FAIR + LONG, FAIR + WINTER));
+    assert_eq!((long.year().left, long.deep(), calm.deep()), (calm.year().left, DEEP, 0));
+    let slept = Biome::INLAND.map(|ground| (long.sleep(ground), calm.sleep(ground)));
+    assert_eq!(slept.map(|s| s.0), Biome::INLAND.map(|g| if g.freezes() { LONG } else { DEEP }));
+    assert_eq!(slept.map(|s| s.1), Biome::INLAND.map(|g| if g.freezes() { WINTER } else { 0 }));
+    long.bots = (0..2).map(|p| Bot::new(p, Level::Normal)).collect();
+    let mut weary = 0;
+    let (mut early, mut late) = (0, 0);
+    while long.tick < FAIR + LONG && long.winner().is_none() {
+        long.step(&[]);
+        weary += u32::from(long.weary(0)) + u32::from(long.weary(1));
+        let asleep = |hardy: bool| long.buildings.iter().filter(|b| b.ground.freezes() != hardy && long.asleep(b)).count();
+        let (day, cold) = (long.year().day, FAIR + LONG - DEEP);
+        assert!(long.winter() || asleep(true) + asleep(false) == 0);
+        if day < cold { early += asleep(true) } else { late += asleep(true) }
+    }
+    assert!(early == 0 && late > 0, "{early} puis {late}");
+    assert!(weary * 10 < long.tick, "{weary} pas sur {}", long.tick);
+}
+
 /// Rangée n'importe quand, une partie revient telle quelle : marée haute, pousses, éruption.
 #[test]
 fn every_temper_is_saved() {
-    for temper in [Temper::Tides, Temper::Wild, Temper::Mist, Temper::Fire] {
+    for temper in [Temper::Tides, Temper::Wild, Temper::Mist, Temper::Fire, Temper::Long] {
         let mut world = world(temper, Fog::Full);
         world.bots = (0..2).map(|p| Bot::new(p, Level::Hard)).collect();
         wait(&mut world, TIDE - FLOOD + 300);

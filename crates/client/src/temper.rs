@@ -30,7 +30,7 @@ use crate::relief::{HIGH, Relief, dice, place, seed_at, smooth, unplace};
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
 use crate::text::{Lang, T, clock};
-use crate::ui::{BAD, INK, Look, Rise, SOFT, column, row};
+use crate::ui::{BAD, INK, Look, NIGHT, Rise, SOFT, column, row};
 use crate::volcano;
 
 const SECOND: u32 = 20;
@@ -120,7 +120,7 @@ pub fn plate(p: &mut ChildSpawnerCommands, look: &Look, studio: &Studio, lang: L
         flex_shrink: 0.0,
         ..column(5.0)
     };
-    p.spawn((node, BackgroundColor(Color::WHITE.with_alpha(0.06)), Pickable::IGNORE)).with_children(|p| {
+    p.spawn((node, BackgroundColor(rgb(NIGHT).with_alpha(0.55)), Pickable::IGNORE)).with_children(|p| {
         let Some(isle) = isle else { return };
         p.spawn(look.title(&christen(&isle.map.setup.seed), 23.0));
         isle.lines(p, (look, studio), lang, (58.0, 17.0, 15.0));
@@ -183,6 +183,7 @@ enum Omen {
     Flood,
     Rumble,
     Salvo,
+    Cold,
 }
 
 impl Omen {
@@ -194,6 +195,10 @@ impl Omen {
                 false if tide.left <= SWELL => (Self::Swell, tide.left),
                 false => (Self::None, 0),
             };
+        }
+        let (year, deep) = (world.year(), world.deep());
+        if deep > 0 && year.winter() && (deep + 1..=deep + SWELL).contains(&year.left) {
+            return (Self::Cold, year.left - deep);
         }
         match world.eruption() {
             Some(e) if world.tick < e.start + RUMBLE => (Self::Rumble, e.start + RUMBLE - world.tick),
@@ -209,6 +214,7 @@ impl Omen {
             Self::Flood => (Icon::Wave, T::TideHigh, INK),
             Self::Rumble => (Icon::Volcano, T::FireWakes, BAD),
             Self::Salvo => (Icon::Volcano, T::FireFalls, BAD),
+            Self::Cold => (Icon::Snow, T::DeepComes, BAD),
         })
     }
 }
@@ -225,14 +231,16 @@ fn announce(
     (session, look, settings): (Res<Session>, Res<Look>, Res<Settings>),
     old: Query<Entity, With<Banner>>,
     mut counts: Query<&mut Text, With<Countdown>>,
-    mut last: Local<Option<(Omen, Lang, usize)>>,
+    mut last: Local<Option<(Omen, bool, Lang, usize)>>,
 ) {
     // Une connexion perdue prend cette place.
     let calm = |s: &Session| s.status != Status::Reconnecting;
     let play = session.play.as_ref().filter(|play| calm(&session) && !play.desync && play.behind() <= 30 && !play.over());
     let (omen, left) = play.map_or_else(Default::default, |play| Omen::of(&play.world));
     let shown = clock(left.div_ceil(SECOND));
-    let now = omen.words().map(|_| (omen, settings.lang, look.age));
+    // Le bandeau de la faim et du froid garde sa place : on se met dessous.
+    let below = play.is_some_and(|play| play.world.weary(play.me));
+    let now = omen.words().map(|_| (omen, below, settings.lang, look.age));
     if *last == now {
         for mut text in counts.iter_mut().filter(|t| t.0 != shown) {
             text.0.clone_from(&shown);
@@ -245,7 +253,7 @@ fn announce(
     let Some((icon, text, color)) = omen.words() else { return };
     let across = Node {
         position_type: PositionType::Absolute,
-        top: px(104),
+        top: px(if below { 150 } else { 104 }),
         width: percent(100),
         justify_content: JustifyContent::Center,
         ..default()
@@ -297,6 +305,7 @@ fn tell(
     match (was, omen) {
         (a, b) if a == b => {}
         (_, Omen::Swell) => sound.play(Noise::Surf),
+        (_, Omen::Cold) => sound.play(Noise::Season),
         (_, Omen::Rumble) => {
             told.growl = 0.0;
             herald.last = craters.clone().next().or(herald.last);
@@ -368,6 +377,7 @@ struct Forge {
     plume: Handle<Mesh>,
     scorch: Handle<Mesh>,
     ember: Handle<StandardMaterial>,
+    blaze: Handle<StandardMaterial>,
     clod: Handle<StandardMaterial>,
     magma: Handle<StandardMaterial>,
     burnt: Handle<StandardMaterial>,
@@ -469,6 +479,7 @@ fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materia
         rock: meshes.add(rock),
         magma,
         ember: haze(Color::linear_rgb(1.35, 0.27, 0.015), true),
+        blaze: haze(Color::linear_rgb(2.4, 1.15, 0.16), true),
         zone: haze(Color::linear_rgba(1.5, 0.1, 0.07, 0.3), true),
         clod: haze(Color::srgb_u8(58, 46, 40), false),
         burnt: haze(Color::srgba_u8(20, 15, 13, 254), true),
@@ -486,8 +497,16 @@ impl Forge {
 
     /// Une bombe touche le sol : un éclair, des braises et des mottes qui retombent, et le sol noirci qui fume.
     fn burst(&self, commands: &mut Commands, paints: &Paints, (at, up): (Vec3, Vec3), seed: u32) {
-        let still = Puff { push: Vec3::ZERO, fall: 0.0, age: 0.0, life: 0.26, size: (0.4, 1.5) };
-        self.puff(commands, &self.ember, at + Vec3::Y * 0.2, still);
+        // Des boules de feu inégales : jaunes au cœur, orange autour.
+        for k in 0..15 {
+            let s = seed.wrapping_mul(31) + k * 7;
+            let (a, core) = ((k as f32 + dice(s)) * 2.4, k < 5);
+            let way = vec3(a.sin(), 0.35 + dice(s + 1) * 1.1, a.cos());
+            let (ink, far, big) = if core { (&self.blaze, 0.22, 0.42) } else { (&self.ember, 0.55, 0.3) };
+            let (life, size) = (0.2 + dice(s + 2) * 0.22, (0.1, big + dice(s + 3) * 0.34));
+            let push = way * if core { 1.6 } else { 2.2 + dice(s + 4) * 1.6 };
+            self.puff(commands, ink, at + way * far, Puff { push, fall: 0.0, age: 0.0, life, size });
+        }
         for k in 0..26 {
             let s = seed.wrapping_mul(97) + k * 5;
             let a = (k as f32 + dice(s)) / 26.0 * TAU * 3.0;

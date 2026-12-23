@@ -16,24 +16,24 @@ fn a_seed_always_gives_the_same_island() {
 }
 
 const GOLDEN: [(MapSize, u8, &str, i32, u32); 18] = [
-    (MapSize::Small, 2, "BRAISE", 0, 64518011),
-    (MapSize::Small, 2, "ATLAS7", 0, 131551255),
-    (MapSize::Small, 2, "K7QF2M", 0, 3611096776),
-    (MapSize::Medium, 2, "BRAISE", 0, 1127547161),
+    (MapSize::Small, 2, "BRAISE", 0, 2241079640),
+    (MapSize::Small, 2, "ATLAS7", 0, 1985930433),
+    (MapSize::Small, 2, "K7QF2M", 0, 1159938872),
+    (MapSize::Medium, 2, "BRAISE", 0, 202261377),
     (MapSize::Medium, 2, "ATLAS7", 2, 1058127598),
-    (MapSize::Medium, 2, "K7QF2M", 1, 3928517847),
+    (MapSize::Medium, 2, "K7QF2M", 1, 1872505321),
     (MapSize::Medium, 3, "BRAISE", 2, 3472761090),
-    (MapSize::Medium, 3, "ATLAS7", 6, 1655899114),
+    (MapSize::Medium, 3, "ATLAS7", 6, 2322940442),
     (MapSize::Medium, 3, "K7QF2M", 6, 2624491225),
-    (MapSize::Large, 2, "BRAISE", 1, 3533881836),
+    (MapSize::Large, 2, "BRAISE", 1, 4129349238),
     (MapSize::Large, 2, "ATLAS7", 0, 791407947),
     (MapSize::Large, 2, "K7QF2M", 1, 2608860076),
-    (MapSize::Large, 3, "BRAISE", 0, 2435928421),
+    (MapSize::Large, 3, "BRAISE", 0, 1602039699),
     (MapSize::Large, 3, "ATLAS7", 1, 1836062186),
     (MapSize::Large, 3, "K7QF2M", 3, 822632510),
     (MapSize::Large, 4, "BRAISE", 20, 2960069107),
-    (MapSize::Large, 4, "ATLAS7", 10, 2857116278),
-    (MapSize::Large, 4, "K7QF2M", 19, 3296330683),
+    (MapSize::Large, 4, "ATLAS7", 10, 2484631573),
+    (MapSize::Large, 4, "K7QF2M", 19, 698533635),
 ];
 
 #[test]

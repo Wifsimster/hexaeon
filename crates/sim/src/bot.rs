@@ -167,11 +167,11 @@ fn store_up(me: u8, w: &World, buildings: &[&Building]) -> Stock {
     let year = w.year();
     let people = w.units.iter().filter(|u| u.owner == me).count() as i32;
     let winter = if year.winter() { year.left } else { year.long - FAIR } as i32;
-    // Ce que rapportent d'ici là les champs qui ne gèlent pas.
-    let fields = buildings.iter().filter(|b| b.done() && b.make == Make::Field && !b.ground.freezes());
+    // Ce que rapportent d'ici là les champs, tant qu'ils ne gèlent pas.
+    let fields = buildings.iter().filter(|b| b.done() && b.make == Make::Field);
     let grown = fields.map(|b| {
         let time = b.form().recipe.as_ref().map_or(1, |r| i32::from(r.time));
-        w.staff(b.id) as i32 * LOAD * winter / (time + ERRAND)
+        w.staff(b.id) as i32 * LOAD * (winter - w.sleep(b.ground) as i32) / (time + ERRAND)
     });
     let (food, wood) = (people * winter / MEAL as i32 - grown.sum::<i32>(), w.fires(me) * LOGS * winter / MEAL as i32);
     // De loin, l'hiver ne presse pas ; pendant, ce qu'il reste à passer suffit.

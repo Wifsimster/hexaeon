@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::grid::{HEX, STEP_X};
+use crate::grid::HEX;
 use crate::land::UNIT_RADIUS;
 use crate::mapgen::{Fog, GameMap, HOME_RADIUS};
 use crate::math::{Rng, around, hash_int, hash_text, length};
@@ -25,20 +25,18 @@ pub enum Temper {
     Mist,
     /// Les volcans se réveillent.
     Fire,
-    /// Long hiver.
+    /// Long hiver, qui finit par tout geler : voir `season`.
     Long,
 }
 
 impl Temper {
     pub const ALL: [Self; 6] = [Self::Calm, Self::Tides, Self::Wild, Self::Mist, Self::Fire, Self::Long];
-    /// Ceux que l'on tire au sort. `Long` s'y ajoute le jour où l'hiver est là : rien d'autre à changer ici.
-    const DRAWN: [Self; 5] = [Self::Calm, Self::Tides, Self::Wild, Self::Mist, Self::Fire];
 
     /// Le même tirage pour toutes les ébauches d'une graine : chaque caractère garde ainsi sa part.
     pub(crate) fn draw(name: &str, volcano: bool) -> Self {
         let mut rng = Rng::new(hash_text(name));
         loop {
-            let temper = Self::DRAWN[rng.below(Self::DRAWN.len())];
+            let temper = Self::ALL[rng.below(Self::ALL.len())];
             if temper != Self::Fire || volcano {
                 return temper;
             }
@@ -207,8 +205,9 @@ const SPARED: i32 = 9 * HEX;
 pub const BLAST: i32 = 1500;
 const BURN: i32 = 18;
 const CRUSH: i32 = 45;
-/// Les cendres : jusqu'où, et combien de temps elles nourrissent les champs.
-pub const ASHES: i32 = 12 * STEP_X;
+/// Les cendres nourrissent les champs là où tombent les bombes, et pas plus loin : né sur le volcan ou non, il faut aller
+/// cultiver à son pied, à ses risques. Et combien de temps.
+pub const ASHES: i32 = FURTHEST;
 pub const FERTILE: u32 = 3600;
 
 /// Une bombe, l'endroit où elle tombe et à quel pas.
