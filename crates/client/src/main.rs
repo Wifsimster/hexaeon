@@ -19,6 +19,7 @@ mod palette;
 mod relief;
 mod script;
 mod settings;
+mod sound;
 mod text;
 mod theme;
 mod town;
@@ -28,7 +29,7 @@ mod vitrine;
 mod window;
 
 use bevy::prelude::*;
-use bevy::window::{PresentMode, WindowResolution};
+use bevy::window::WindowResolution;
 use bevy_embedded_assets::{EmbeddedAssetPlugin, PluginMode};
 
 fn main() {
@@ -38,7 +39,6 @@ fn main() {
         title: "Hexaeon".into(),
         // Une photo a la même taille sur tous les écrans.
         resolution: if script.is_some() { resolution.with_scale_factor_override(1.0) } else { resolution },
-        present_mode: PresentMode::AutoVsync,
         ..default()
     };
     let mut app = App::new();
@@ -57,8 +57,14 @@ fn main() {
         minimap::MinimapPlugin,
         window::WindowPlugin,
         keys::KeysPlugin,
-        options::OptionsPlugin,
-        (marks::MarksPlugin, hand::HandPlugin, town::TownPlugin, herald::HeraldPlugin),
+        (
+            options::OptionsPlugin,
+            sound::SoundPlugin,
+            marks::MarksPlugin,
+            hand::HandPlugin,
+            town::TownPlugin,
+            herald::HeraldPlugin,
+        ),
     ));
     if let Some(names) = settings::option("--vitrine") {
         app.add_plugins(vitrine::Vitrine(names));

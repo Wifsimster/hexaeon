@@ -22,6 +22,7 @@ use crate::menu::{Fresher, update_chip};
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::settings::Settings;
+use crate::sound::{Noise, Sound};
 use crate::text::{Lang, T};
 use crate::ui::*;
 
@@ -282,7 +283,17 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
             let hp = unit.map(|u| (u.hp, u.kind.trade().hp)).or(house.map(|b| (b.hp, b.make.plan().hp)));
             let Some((hp, full)) = hp else { return plain(String::new()) };
             let part = hp as f32 / full as f32;
-            (format!("{hp}/{full}"), part, Some(if part > 0.55 { GOOD } else if part > 0.28 { WARN } else { BAD }))
+            (
+                format!("{hp}/{full}"),
+                part,
+                Some(if part > 0.55 {
+                    GOOD
+                } else if part > 0.28 {
+                    WARN
+                } else {
+                    BAD
+                }),
+            )
         }
         Live::Site => {
             let part = house.map_or(0.0, |b| b.built as f32 / b.whole() as f32);
@@ -306,7 +317,8 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
     }
 }
 
-type Fresh<'a> = (&'a Live, Option<&'a mut Text>, Option<&'a mut TextColor>, Option<&'a mut Node>, Option<&'a mut BackgroundColor>);
+type Fresh<'a> =
+    (&'a Live, Option<&'a mut Text>, Option<&'a mut TextColor>, Option<&'a mut Node>, Option<&'a mut BackgroundColor>);
 
 fn tell(session: Res<Session>, picked: Res<Picked>, settings: Res<Settings>, mut all: Query<Fresh>) {
     let Some(play) = &session.play else { return };
@@ -840,14 +852,16 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
     };
     commands.spawn((Part(Zone::Card), Tray, look.panel(node))).with_children(|p| {
         for s in slots {
-            let node = Node { width: px(KEY.x), height: px(KEY.y), padding: UiRect::new(px(5), px(5), px(12), px(4)), ..column(4.0) };
+            let node =
+                Node { width: px(KEY.x), height: px(KEY.y), padding: UiRect::new(px(5), px(5), px(12), px(4)), ..column(4.0) };
             let blocked = !s.warn.is_empty();
             let tone = if blocked { look.quiet().still() } else { look.choice(s.on) };
             let ink = if blocked { SOFT } else { INK };
             let hint = Hint { title: s.name, text: s.hint, key: s.key.clone(), cost: s.cost, warn: s.warn };
             p.spawn((look.button(node, tone, s.what), hint)).with_children(|p| {
                 p.spawn(look.icon(s.icon, 30.0, if blocked { SOFT } else { look.accent() }));
-                p.spawn(look.strong(lang.get(s.name), 14.0, ink)).insert(TextLayout::new(Justify::Center, LineBreak::WordBoundary));
+                p.spawn(look.strong(lang.get(s.name), 14.0, ink))
+                    .insert(TextLayout::new(Justify::Center, LineBreak::WordBoundary));
                 if s.cost.iter().any(|n| *n > 0) {
                     price(p, look, &s.cost, Some(have), 12.0);
                 }
@@ -906,7 +920,8 @@ fn news(mut canvas: Canvas, herald: Res<Herald>) {
     let node = Node { position_type: PositionType::Absolute, left: px(20), top: px(112), ..column(7.0) };
     commands.spawn((Part(Zone::News), node, Pickable::IGNORE)).with_children(|p| {
         for Notice { icon, text, color, place, .. } in &herald.notices {
-            let node = Node { padding: UiRect::axes(px(14), px(8)), column_gap: px(10), align_items: AlignItems::Center, ..default() };
+            let node =
+                Node { padding: UiRect::axes(px(14), px(8)), column_gap: px(10), align_items: AlignItems::Center, ..default() };
             let mut line = |p: &mut ChildSpawnerCommands| {
                 p.spawn(look.icon(*icon, 19.0, *color));
                 p.spawn(look.strong(text, 16.0, INK));
@@ -1010,7 +1025,14 @@ fn tip(
 // ------------------------------------------------------------ la pause et la fin
 
 /// Ce qui prend tout l'écran.
-fn overlay(mut canvas: Canvas, paused: Res<Paused>, watching: Res<Watching>, fresh: Res<Fresher>) {
+fn overlay(
+    mut canvas: Canvas,
+    paused: Res<Paused>,
+    watching: Res<Watching>,
+    fresh: Res<Fresher>,
+    mut sound: Sound,
+    mut told: Local<u32>,
+) {
     let update = fresh.0.now();
     let demo = std::env::args().any(|a| a == "--demo");
     let end = canvas.session.play.as_ref().filter(|_| !demo && watching.0 != canvas.session.games).and_then(|play| {
@@ -1018,6 +1040,10 @@ fn overlay(mut canvas: Canvas, paused: Res<Paused>, watching: Res<Watching>, fre
         let won = world.winner().map(|w| w == play.me);
         if world.out[usize::from(play.me)] { Some(false) } else { won }
     });
+    if let Some(won) = end.filter(|_| *told != canvas.session.games) {
+        *told = canvas.session.games;
+        sound.play(if won { Noise::Victory } else { Noise::Defeat });
+    }
     let shown = canvas.session.play.is_some() && (paused.0 || end.is_some());
     let state = shown.then(|| format!("{}{end:?}{}", paused.0, if paused.0 { format!("{update:?}") } else { String::new() }));
     if !canvas.stale(Zone::Overlay, state) {
@@ -1042,7 +1068,7 @@ fn overlay(mut canvas: Canvas, paused: Res<Paused>, watching: Res<Watching>, fre
             p.spawn(look.strong(lang.get(text), 21.0, color));
         });
         if first {
-            button.insert(First);
+            button.insert(Lead);
         }
     };
     commands.spawn((Part(Zone::Overlay), Modal(1), veil, dark, Solid, GlobalZIndex(5))).with_children(|p| {

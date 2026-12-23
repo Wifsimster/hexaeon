@@ -135,7 +135,8 @@ fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materia
         (Shape::Card, meshes.add(flat(square.map(|(x, y): (f32, f32)| [x, y, 0.0]).to_vec(), Vec3::Z))),
     ]);
     let teams = (0..TEAMS.len()).map(|k| (Ink::Team(k as u8), TEAMS[k]));
-    let plain = [(Ink::White, 0xffffff), (Ink::Good, 0x5fe06a), (Ink::Bad, 0xff4a3d), (Ink::Warn, 0xffb52e), (Ink::Night, 0x141a20)];
+    let plain =
+        [(Ink::White, 0xffffff), (Ink::Good, 0x5fe06a), (Ink::Bad, 0xff4a3d), (Ink::Warn, 0xffb52e), (Ink::Night, 0x141a20)];
     let mut inks = HashMap::new();
     for (ink, color) in plain.into_iter().chain(teams) {
         for light in [false, true] {

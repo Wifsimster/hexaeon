@@ -1,5 +1,5 @@
 import { Builder, type MeshData } from './lib/engine/mesh.ts';
-import { WOOD, WOOD_DARK } from './lib/assets/homes.ts';
+import { WOOD_DARK } from './lib/assets/homes.ts';
 
 /** Ce que Hexaeon ajoute aux modèles de Petit Peuple, bâti avec les mêmes outils. Les gisements sont dans `resources.ts`. */
 
@@ -18,14 +18,6 @@ const crag = (v: number): MeshData => {
     b.move(Math.sin(a) * far, -0.15, Math.cos(a) * far, () => b.turn(b.random() * 6, () => b.pitch((b.random() - 0.5) * 0.24, () => b.lathe([[r * 1.15, 0], [r, h * 0.36], [r * 0.62, h * 0.72], [0, h]], 7, { smooth: false, rough: 0.16 }))));
   }
   return b.build(0.8);
-};
-
-const spear = (): MeshData => {
-  const b = new Builder(1171);
-  b.use(WOOD, { snow: 0 }).tube([[0, -0.3, 0], [0, 0.3, 0]], 0.013, 6);
-  b.use(WOOD_DARK, { snow: 0 }).tube([[0, 0.25, 0], [0, 0.31, 0]], 0.019, 6);
-  b.use('#c9d0d6', { snow: 0 }).move(0, 0.3, 0, () => b.size(1, 1, 0.45, () => b.lathe([[0.018, 0], [0.036, 0.035], [0, 0.13]], 6, { smooth: false })));
-  return b.build(0);
 };
 
 /** Le fanion d'un joueur : une hampe et une toile à sa couleur. */
@@ -77,7 +69,6 @@ export const EXTRA: Record<string, () => MeshData> = {
   ...many('crag', 3, crag),
   ...many('speckOak', 2, speckOak),
   speckPine,
-  spear,
   flame,
   banner,
 };

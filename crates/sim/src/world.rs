@@ -12,7 +12,7 @@ use crate::walk::{Goal, slots};
 use crate::works::{GOODS, Good, Kind, Make, POP_MAX, QUEUE_MAX, START, Stock};
 
 /// Ce que l'on désigne d'un clic.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Target {
     Unit(u32),
     Building(u32),

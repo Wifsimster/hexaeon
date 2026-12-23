@@ -18,6 +18,7 @@ use crate::look::library::{Library, Model, SIZE, piece, tag};
 use crate::look::{Paint, Paints, Sky};
 use crate::palette::TEAMS;
 use crate::relief::{Relief, dice, place};
+use crate::settings::Settings;
 use crate::town::radius;
 
 /// Un carré du sol fait un seul maillage ; le sol a tant de mailles par rayon d'hexagone.
@@ -28,6 +29,9 @@ const GROVES: u32 = 10;
 const TREES: [f32; 2] = [34.0, 70.0];
 /// Fleurs et champignons ne se voient que de près.
 const SMALL: f32 = 48.0;
+/// Ce que les réglages en font : la part des petites choses que l'on garde, et ces distances étirées ou réduites.
+const SHARE: [f32; 4] = [0.0, 0.35, 0.7, 1.0];
+const STRETCH: [f32; 3] = [0.6, 1.0, 1.4];
 
 const OAKS: [u32; 3] = [0x68b548, 0x57a645, 0x7cbd4c];
 const BIRCHES: [u32; 3] = [0x8ecb58, 0x82c254, 0x9ed464];
@@ -66,6 +70,14 @@ impl Flame {
 /// Ce qui se récolte dans chaque case, et si on le montre déjà entamé.
 #[derive(Resource, Default)]
 struct Crops(HashMap<u32, (Vec<Entity>, bool)>);
+
+/// Ce qui ne se voit qu'entre deux distances, et son rang quand les réglages éclaircissent les petites choses.
+#[derive(Component)]
+struct Seen {
+    from: f32,
+    to: f32,
+    rank: f32,
+}
 
 /// Les modèles composés d'avance ; les autres viennent de la bibliothèque.
 #[derive(Resource)]
@@ -179,7 +191,8 @@ impl Gardener<'_, '_, '_> {
     fn small(&mut self, name: &str, p: Vec2, turn: f32, size: f32, tint: u32) {
         // La seconde teinte noire dit au shader que les pas l'effacent.
         let fragile = tag(tint, 0);
-        self.put(name, p, 0.0, turn, size * SIZE, tint).insert((fragile, VisibilityRange::abrupt(0.0, SMALL), NotShadowCaster));
+        let rank = dice((p.x * 977.0) as i32 as u32 ^ (p.y * 1013.0) as i32 as u32);
+        self.put(name, p, 0.0, turn, size * SIZE, tint).insert((fragile, Seen { from: 0.0, to: SMALL, rank }, NotShadowCaster));
     }
 
     fn cell(&mut self, map: &GameMap, i: usize, p: Vec2) {
@@ -336,7 +349,7 @@ fn plant(
                     let ranges = [(0.0, TREES[0]), (TREES[0], TREES[1]), (TREES[1], 1e5)];
                     for (mesh, (from, to)) in kinds.iter().zip(ranges) {
                         let look = piece(&paints, mesh.clone(), 0xff_ffff, 0xff_ffff);
-                        all.push(gardener.commands.spawn((Grown, look, foot, VisibilityRange::abrupt(from, to))).id());
+                        all.push(gardener.commands.spawn((Grown, look, foot, Seen { from, to, rank: 0.0 })).id());
                     }
                     crops.0.insert(seed, (all, false));
                 }
@@ -402,7 +415,7 @@ fn harvest(
                     let p = p + vec2(a.sin(), a.cos()) * (0.4 + dice(cell * 7 + k) * 0.2);
                     let foot = at(p.x, relief.height(p) - 0.02, p.y, a * 3.0, SIZE * (0.6 + dice(cell + k) * 0.3));
                     let look = piece(&paints, library.mesh(&format!("stump{k}"), &mut meshes), 0xff_ffff, 0);
-                    commands.spawn((Grown, Loose, look, foot, VisibilityRange::abrupt(0.0, SMALL)));
+                    commands.spawn((Grown, Loose, look, foot, Seen { from: 0.0, to: SMALL, rank: 0.0 }));
                 }
             }
             Event::Placed(id) => {
@@ -451,6 +464,28 @@ fn topple(mut commands: Commands, time: Res<Time<Real>>, mut all: Query<(Entity,
     }
 }
 
+/// Règle les distances et la densité : tout quand les réglages changent, sinon ce qui vient de pousser.
+fn tend(
+    mut commands: Commands,
+    settings: Res<Settings>,
+    fresh: Query<(Entity, &Seen), Added<Seen>>,
+    all: Query<(Entity, &Seen)>,
+    mut last: Local<[u8; 2]>,
+) {
+    let now = [settings.details.grass, settings.details.reach];
+    let (share, k) = (SHARE[usize::from(now[0])], STRETCH[usize::from(now[1])]);
+    let mut set = |(e, s): (Entity, &Seen)| {
+        let seen = if s.rank < share || s.rank == 0.0 { Visibility::Inherited } else { Visibility::Hidden };
+        commands.entity(e).insert((VisibilityRange::abrupt(s.from * k, s.to * k), seen));
+    };
+    if *last == now {
+        fresh.iter().for_each(&mut set);
+    } else {
+        *last = now;
+        all.iter().for_each(&mut set);
+    }
+}
+
 fn flicker(time: Res<Time>, mut flames: Query<(&Flame, &mut Transform)>) {
     let t = time.elapsed_secs();
     for (Flame(k, size), mut at) in &mut flames {
@@ -466,6 +501,6 @@ impl Plugin for LandPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Crops>()
             .add_systems(Startup, prepare)
-            .add_systems(Update, ((raise, plant, harvest).chain(), topple, flicker));
+            .add_systems(Update, ((raise, plant, harvest, tend).chain(), topple, flicker));
     }
 }

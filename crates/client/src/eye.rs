@@ -1,18 +1,19 @@
 //! La caméra : elle tourne lentement autour de l'île dans le menu, et survole le jeu ensuite. Le soleil et la brume suivent.
 
-use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::Hdr;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
-use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap};
-use bevy::post_process::bloom::Bloom;
+use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use sim::GameMap;
 
 use crate::game::{Isle, Session};
+use crate::keys::{Action, Keys};
 use crate::look::{self, Grade, Sky};
+use crate::options::Options;
 use crate::relief::place;
+use crate::settings::Settings;
 use crate::ui::OverUi;
 
 const NEAR: f32 = 9.0;
@@ -36,11 +37,16 @@ impl Eye {
     pub fn go(&mut self, to: Vec2) {
         self.to = to;
     }
+
+    /// Du plus près, 0, au plus loin, 1.
+    pub fn zoom(&self) -> f32 {
+        ((self.far - NEAR) / (FAR - NEAR)).clamp(0.0, 1.0)
+    }
 }
 
-/// Jusqu'où l'on voyait, pour savoir quand les ombres et la brume doivent changer.
+/// Jusqu'où l'on voyait et la finesse des ombres, pour savoir quand elles doivent changer, et la brume avec.
 #[derive(Default)]
-struct Reach(f32);
+struct Reach(f32, u8);
 
 fn half(map: &GameMap) -> Vec2 {
     let (w, h) = map.terrain.grid.span();
@@ -51,12 +57,9 @@ fn open(mut commands: Commands) {
     commands.spawn((
         Camera3d::default(),
         Hdr,
-        // L'image passe par notre propre étalonnage.
+        // L'image passe par notre propre étalonnage. Le lissage et le halo sont dans `look::detail`.
         Tonemapping::None,
         DebandDither::Disabled,
-        Msaa::Off,
-        Fxaa::default(),
-        Bloom { intensity: 0.12, ..Bloom::NATURAL },
         Grade::default(),
         Projection::Perspective(PerspectiveProjection { fov: FOV, near: 0.5, far: 2000.0, ..default() }),
     ));
@@ -81,7 +84,7 @@ fn drive(
     isle: Res<Isle>,
     over: Res<OverUi>,
     window: Query<&Window, With<PrimaryWindow>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    (settings, options, keys): (Res<Settings>, Res<Options>, Keys),
     buttons: Res<ButtonInput<MouseButton>>,
     (motion, wheel): (Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>),
     mut eye: ResMut<Eye>,
@@ -97,15 +100,21 @@ fn drive(
         (eye.playing, eye.to, eye.to_far) = (true, place(map, x, z), 21.0);
         (eye.at, eye.far) = (eye.to, 40.0);
     }
-    let held = |k: KeyCode| f32::from(u8::from(keys.pressed(k)));
-    let mut way = vec2(held(KeyCode::ArrowRight) - held(KeyCode::ArrowLeft), held(KeyCode::ArrowDown) - held(KeyCode::ArrowUp));
-    if let Some(at) = window.cursor_position().filter(|_| window.focused) {
-        let size = window.size();
-        way.x += f32::from(u8::from(at.x > size.x - EDGE)) - f32::from(u8::from(at.x < EDGE));
-        way.y += f32::from(u8::from(at.y > size.y - EDGE)) - f32::from(u8::from(at.y < EDGE));
+    // Les réglages sont ouverts : la main n'est plus au jeu.
+    if options.0 {
+        return;
     }
-    let pace = eye.far * 0.95;
-    eye.to += way.clamp_length_max(1.0) * pace * dt;
+    let pace = |percent: u16| eye.far * 0.95 * f32::from(percent) / 100.0 * dt;
+    let held = |a: Action| f32::from(u8::from(keys.held(a)));
+    let way = vec2(held(Action::CameraRight) - held(Action::CameraLeft), held(Action::CameraDown) - held(Action::CameraUp));
+    let mut by = way.clamp_length_max(1.0) * pace(settings.pan_keys);
+    if let Some(at) = window.cursor_position().filter(|_| settings.edges && window.focused) {
+        let is = |on: bool| f32::from(u8::from(on));
+        let size = window.size();
+        let way = vec2(is(at.x > size.x - EDGE) - is(at.x < EDGE), is(at.y > size.y - EDGE) - is(at.y < EDGE));
+        by += way.clamp_length_max(1.0) * pace(settings.pan_edges);
+    }
+    eye.to += by;
     if buttons.pressed(MouseButton::Middle) {
         // Le sol suit la main.
         let by = motion.delta / window.size().y * eye.far * 2.0 * (FOV / 2.0).tan();
@@ -114,6 +123,7 @@ fn drive(
     }
     if !over.0 && wheel.delta.y != 0.0 {
         let notch = if wheel.unit == MouseScrollUnit::Line { wheel.delta.y } else { wheel.delta.y / 60.0 };
+        let notch = notch * f32::from(settings.wheel) / 100.0 * if settings.flip_zoom { -1.0 } else { 1.0 };
         eye.to_far = (eye.to_far * (-0.14 * notch).exp()).clamp(NEAR, FAR);
     }
     let bound = half(map);
@@ -123,7 +133,7 @@ fn drive(
 #[allow(clippy::too_many_arguments)]
 fn pose(
     time: Res<Time<Real>>,
-    isle: Res<Isle>,
+    (isle, settings): (Res<Isle>, Res<Settings>),
     mut eye: ResMut<Eye>,
     mut camera: Query<&mut Transform, With<Camera3d>>,
     mut sun: Query<&mut CascadeShadowConfig>,
@@ -138,7 +148,7 @@ fn pose(
         eye.at = eye.at.lerp(to, by);
         eye.far += (to_far - eye.far) * by * 0.6;
         // De près on voit les visages, de loin on voit la carte.
-        let zoom = (eye.far - NEAR) / (FAR - NEAR);
+        let zoom = eye.zoom();
         let pitch = 0.68f32.lerp(1.0, zoom);
         let look = vec3(eye.at.x, 0.6, eye.at.y);
         *at = Transform::from_translation(look + vec3(0.0, pitch.sin(), pitch.cos()) * eye.far).looking_at(look, Vec3::Y);
@@ -151,14 +161,15 @@ fn pose(
         let from = look + turn * vec3(0.0, 0.62f32.sin(), 0.62f32.cos()) * wide * 2.75;
         *at = Transform::from_translation(from).looking_at(look, Vec3::Y);
     }
-    if (last.0 - reach).abs() < 0.5 {
+    let fine = settings.details.shadows;
+    if (last.0 - reach).abs() < 0.5 && last.1 == fine {
         return;
     }
-    last.0 = reach;
+    *last = Reach(reach, fine);
     sky.clear_until(reach * 1.1);
     for mut config in &mut sun {
         *config = CascadeShadowConfigBuilder {
-            num_cascades: 3,
+            num_cascades: if fine < 2 { 2 } else { 3 },
             first_cascade_far_bound: reach * 0.45,
             maximum_distance: reach * 1.6,
             ..default()
@@ -177,7 +188,6 @@ impl Plugin for EyePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Eye { at: Vec2::ZERO, far: 40.0, to: Vec2::ZERO, to_far: 21.0, playing: false })
             .insert_resource(ClearColor(look::haze()))
-            .insert_resource(DirectionalLightShadowMap { size: 4096 })
             .add_systems(Startup, open)
             .add_systems(Update, (drive, pose).chain().in_set(Posed));
     }

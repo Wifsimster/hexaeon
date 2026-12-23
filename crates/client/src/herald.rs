@@ -8,6 +8,7 @@ use crate::game::{Play, Session};
 use crate::icons::Icon;
 use crate::relief::place;
 use crate::settings::Settings;
+use crate::sound::{Noise, Sound};
 use crate::text::{Lang, T};
 use crate::ui::{BAD, GOOD, INK};
 
@@ -40,6 +41,7 @@ pub struct Herald {
     alarms: Vec<(Vec2, f32)>,
     count: u32,
     game: u32,
+    refused: bool,
 }
 
 impl Herald {
@@ -60,10 +62,11 @@ impl Herald {
     }
 
     pub fn refuse(&mut self, text: String) {
+        self.refused = true;
         self.say(Icon::Stop, text, BAD, None);
     }
 
-    fn alarm(&mut self, at: Vec2, lang: Lang) {
+    fn alarm(&mut self, at: Vec2, lang: Lang, sound: &mut Sound) {
         if let Some((_, age)) = self.alarms.iter_mut().find(|(p, age)| p.distance(at) < SAME && *age < AGAIN) {
             // Un combat qui dure repousse sa propre alarme.
             *age = age.min(AGAIN / 2.0);
@@ -71,18 +74,32 @@ impl Herald {
         }
         self.alarms.push((at, 0.0));
         self.pulses.push((at, 0.0));
+        sound.play(Noise::Alert);
         self.say(Icon::Bell, lang.get(T::Attacked).into(), BAD, Some(at));
     }
 
-    fn hear(&mut self, play: &Play, event: &Event, lang: Lang) {
+    fn hear(&mut self, play: &Play, event: &Event, lang: Lang, sound: &mut Sound) {
         let (world, me) = (&play.world, play.me);
         let at = |x, z| place(&world.map, x, z);
         match event {
-            Event::Hurt { owner, x, z, .. } if *owner == me => self.alarm(at(*x, *z), lang),
+            Event::Hurt { owner, x, z, .. } => {
+                sound.play_at(Noise::Hit, at(*x, *z));
+                if *owner == me {
+                    self.alarm(at(*x, *z), lang, sound);
+                }
+            }
+            Event::Died(u) => sound.play_at(Noise::Fall, at(u.x, u.z)),
+            Event::Placed(id) => {
+                if let Some(b) = world.building(*id) {
+                    sound.play_at(Noise::Placed, at(b.x, b.z));
+                }
+            }
+            Event::Trained(id) if world.unit(*id).is_some_and(|u| u.owner == me) => sound.play(Noise::Ready),
             Event::Built(id) => {
                 if let Some(b) = world.building(*id).filter(|b| b.owner == me) {
                     let about = about::make(b.make);
                     let text = lang.with(T::Finished, lang.get(about.name));
+                    sound.play(Noise::Built);
                     self.say(about.icon, text, GOOD, Some(at(b.x, b.z)));
                 }
             }
@@ -104,13 +121,16 @@ impl Herald {
     }
 }
 
-fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>, mut herald: ResMut<Herald>) {
+fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>, mut herald: ResMut<Herald>, mut sound: Sound) {
     let herald = herald.bypass_change_detection();
     if herald.game != session.games || session.play.is_none() {
         *herald = Herald { game: session.games, count: herald.count, ..default() };
     }
     let Some(play) = &session.play else { return };
     let dt = time.delta_secs();
+    if std::mem::take(&mut herald.refused) {
+        sound.play(Noise::Refused);
+    }
     herald.notices.iter_mut().for_each(|n| n.age += dt);
     herald.notices.retain(|n| n.age < SHOWN);
     herald.pulses.iter_mut().for_each(|p| p.1 += dt);
@@ -118,7 +138,7 @@ fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>,
     herald.alarms.iter_mut().for_each(|a| a.1 += dt);
     herald.alarms.retain(|a| a.1 < 3.0 * AGAIN);
     for event in &play.events {
-        herald.hear(play, event, settings.lang);
+        herald.hear(play, event, settings.lang, &mut sound);
     }
 }
 

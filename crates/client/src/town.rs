@@ -75,7 +75,6 @@ fn model(b: &Building) -> String {
 #[derive(Component)]
 struct House {
     id: u32,
-    owner: u8,
     model: String,
     light: bool,
     /// Depuis quand il a cette forme : il s'étire un peu en la prenant.
@@ -224,7 +223,13 @@ fn raise(
                     let a = dice(s) * std::f32::consts::TAU;
                     let far = 0.2 + dice(s + 1) * 0.28;
                     let spot = Transform::from_xyz(a.sin() * far, high * (0.45 + dice(s + 2) * 0.3), a.cos() * far);
-                    p.spawn((Blaze, Flame::new(s as f32, 1.0), piece(&paints, flame.clone(), WHITE, WHITE), spot, NotShadowCaster));
+                    p.spawn((
+                        Blaze,
+                        Flame::new(s as f32, 1.0),
+                        piece(&paints, flame.clone(), WHITE, WHITE),
+                        spot,
+                        NotShadowCaster,
+                    ));
                 }
             });
         }
@@ -237,7 +242,7 @@ fn raise(
         if fresh {
             dust(&mut commands, &stuff, at.translation, radius(b.make), 12);
         }
-        let house = House { id: b.id, owner: b.owner, model, light, age: if fresh { 0.0 } else { 1.0 }, blaze: 0 };
+        let house = House { id: b.id, model, light, age: if fresh { 0.0 } else { 1.0 }, blaze: 0 };
         let look = piece(&paints, shape, TEAMS[usize::from(b.owner)], WHITE);
         let mut house = commands.spawn((house, look, at));
         if b.make == Make::Hearth {
@@ -255,7 +260,11 @@ fn raise(
         if b.done() {
             let size = SIZE * radius(b.make) / 0.95;
             let shape = mesh(&format!("ruin{}", b.id % 2), false);
-            commands.spawn((Ruin(0.0), piece(&paints, shape, TEAMS[usize::from(b.owner)], WHITE), at.with_scale(Vec3::splat(size))));
+            commands.spawn((
+                Ruin(0.0),
+                piece(&paints, shape, TEAMS[usize::from(b.owner)], WHITE),
+                at.with_scale(Vec3::splat(size)),
+            ));
         }
     }
 }

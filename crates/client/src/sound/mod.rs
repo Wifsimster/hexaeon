@@ -1,0 +1,261 @@
+//! Les sons. Tous sont calculés au démarrage, en arrière-plan, pendant que le menu s'affiche.
+//!
+//! Pour en jouer un, depuis n'importe quel système : `mut sound: Sound`, puis `sound.play(Noise::Built)`, ou
+//! `sound.play_at(Noise::Hit, place)` pour ce qui se passe quelque part sur l'île.
+
+mod air;
+mod noises;
+mod synth;
+
+use std::collections::HashMap;
+use std::sync::{Mutex, mpsc};
+
+use bevy::audio::Volume;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy::ui_widgets::Activate;
+use bevy::window::PrimaryWindow;
+
+pub use noises::Noise;
+
+use crate::eye::Eye;
+use crate::settings::{Settings, option};
+
+/// Un bruit demandé, partout ou à un endroit du sol.
+#[derive(Message, Clone, Copy)]
+pub struct Play(Noise, Option<Vec2>);
+
+#[derive(SystemParam)]
+pub struct Sound<'w>(MessageWriter<'w, Play>);
+
+impl Sound<'_> {
+    pub fn play(&mut self, noise: Noise) {
+        self.0.write(Play(noise, None));
+    }
+
+    /// Un bruit que l'on entend moins de loin, et plus du tout hors de l'écran.
+    // Les combats et les chantiers s'en serviront.
+    #[allow(dead_code)]
+    pub fn play_at(&mut self, noise: Noise, place: Vec2) {
+        self.0.write(Play(noise, Some(place)));
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Track {
+    Noise(Noise),
+    Sea,
+    Wind,
+    Song(usize),
+}
+
+/// Ce que chaque curseur règle.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Bus {
+    Clicks,
+    /// Les bruits du monde, la mer et le vent compris.
+    Effects,
+    Music,
+}
+
+/// Un son en cours, et sa force avant les réglages.
+#[derive(Component)]
+struct Voice {
+    bus: Bus,
+    loud: f32,
+}
+
+/// Au-delà, les bruits se couvrent les uns les autres.
+const VOICES: usize = 24;
+/// Deux fois le même bruit en même temps ne sonne pas deux fois mieux.
+const GAP: f32 = 0.055;
+
+type Baked = (Track, Vec<Vec<u8>>);
+
+/// Ce qui est prêt, et ce qui arrive encore de l'atelier.
+#[derive(Resource)]
+struct Bank {
+    waits: Mutex<mpsc::Receiver<Baked>>,
+    ready: HashMap<Track, Vec<Handle<AudioSource>>>,
+}
+
+impl Bank {
+    fn one(&self, track: Track) -> Option<Handle<AudioSource>> {
+        self.ready.get(&track)?.first().cloned()
+    }
+}
+
+/// La force du tout, de 0 à 1 : elle baisse quand la fenêtre n'est plus devant.
+#[derive(Resource)]
+struct Hush(f32);
+
+fn make(track: Track) -> Vec<Vec<u8>> {
+    match track {
+        Track::Noise(noise) => noise.takes(),
+        Track::Sea => vec![synth::wav(&air::sea(), 2)],
+        Track::Wind => vec![synth::wav(&air::wind(), 2)],
+        Track::Song(k) => vec![synth::wav(&air::song(k), 2)],
+    }
+}
+
+/// Lance l'atelier : l'interface d'abord, puis ce que l'on entend dans le menu, puis le reste.
+fn bake() -> Bank {
+    let (send, waits) = mpsc::channel();
+    // Un script n'a pas d'oreilles, sauf s'il le demande.
+    if option("--script").is_none() || std::env::args().any(|a| a == "--son") {
+        std::thread::spawn(move || {
+            let noises = Noise::ALL.map(Track::Noise);
+            for track in noises.into_iter().chain([Track::Song(0), Track::Sea, Track::Wind, Track::Song(1)]) {
+                // Plus personne n'écoute : le jeu se ferme.
+                if send.send((track, make(track))).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+    Bank { waits: Mutex::new(waits), ready: HashMap::new() }
+}
+
+fn stock(mut bank: ResMut<Bank>, mut sources: ResMut<Assets<AudioSource>>) {
+    let done: Vec<Baked> = bank.waits.lock().map(|w| w.try_iter().collect()).unwrap_or_default();
+    for (track, takes) in done {
+        debug!("son prêt : {track:?}");
+        let takes = takes.into_iter().map(|bytes| sources.add(AudioSource { bytes: bytes.into() })).collect();
+        bank.ready.insert(track, takes);
+    }
+}
+
+/// D'un réglage en centièmes à l'amplitude : l'oreille compte en rapports, pas en différences.
+fn gain(settings: &Settings, bus: Bus) -> f32 {
+    let one = |percent: u16| (f32::from(percent) / 100.0).powf(1.7);
+    let own = match bus {
+        Bus::Clicks => settings.clicks,
+        Bus::Effects => settings.effects,
+        Bus::Music => settings.music,
+    };
+    one(settings.volume) * one(own)
+}
+
+/// Ce qu'il reste d'un bruit à cet endroit, pour cet œil.
+fn nearby(place: Vec2, at: Vec2, far: f32) -> f32 {
+    let edge = far * 0.75;
+    let close = 1.0 - (place.distance(at) / edge - 0.5).clamp(0.0, 1.0);
+    // De haut, on entend tout, mais de plus loin.
+    close * (1.15 - far * 0.014)
+}
+
+fn emit(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    (bank, eye, settings, hush): (Res<Bank>, Res<Eye>, Res<Settings>, Res<Hush>),
+    mut asked: MessageReader<Play>,
+    voices: Query<(), With<Voice>>,
+    mut last: Local<HashMap<Noise, (f32, usize)>>,
+) {
+    let now = time.elapsed_secs();
+    let mut free = VOICES.saturating_sub(voices.iter().count());
+    for &Play(noise, place) in asked.read() {
+        let loud = place.map_or(1.0, |p| nearby(p, eye.at, eye.far));
+        let full = loud * gain(&settings, noise.bus()) * hush.0;
+        let (when, take) = last.get(&noise).copied().unwrap_or((f32::MIN, 0));
+        if full < 0.004 || free == 0 || now - when < GAP {
+            continue;
+        }
+        let Some(all) = bank.ready.get(&Track::Noise(noise)) else { continue };
+        // Jamais deux fois de suite la même prise.
+        let take = (take + 1) % all.len();
+        last.insert(noise, (now, take));
+        free -= 1;
+        let how = PlaybackSettings::DESPAWN.with_volume(Volume::Linear(full));
+        commands.spawn((Voice { bus: noise.bus(), loud }, AudioPlayer(all[take].clone()), how));
+    }
+}
+
+/// Tout ce qui sonne suit les curseurs, même en cours de route.
+fn mix(
+    time: Res<Time<Real>>,
+    settings: Res<Settings>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    mut hush: ResMut<Hush>,
+    mut voices: Query<(&Voice, &mut AudioSink)>,
+) {
+    let away = settings.hush && window.single().is_ok_and(|w| !w.focused);
+    let step = time.delta_secs() / 0.35;
+    hush.0 = (hush.0 + if away { -step } else { step }).clamp(0.0, 1.0);
+    for (voice, mut sink) in &mut voices {
+        let loud = voice.loud.max(0.0) * gain(&settings, voice.bus) * hush.0;
+        sink.set_volume(Volume::Linear(loud));
+    }
+}
+
+/// Tous les boutons du jeu font le même petit bruit.
+fn click(_: On<Activate>, mut sound: Sound) {
+    sound.play(Noise::Click);
+}
+
+pub struct SoundPlugin;
+
+impl Plugin for SoundPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<Play>()
+            .insert_resource(bake())
+            .insert_resource(Hush(1.0))
+            .add_observer(click)
+            .add_systems(PostUpdate, (stock, air::around, air::conduct, emit, mix).chain());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn volumes_multiply() {
+        let settings = |volume, effects| Settings { volume, effects, ..default() };
+        assert_eq!(gain(&settings(100, 100), Bus::Effects), 1.0);
+        assert_eq!(gain(&settings(0, 100), Bus::Effects) + gain(&settings(100, 0), Bus::Effects), 0.0);
+        assert!(gain(&settings(80, 80), Bus::Effects) < gain(&settings(100, 80), Bus::Effects));
+    }
+
+    #[test]
+    fn far_noises_fade_away() {
+        let at = |x: f32| nearby(vec2(x, 0.0), Vec2::ZERO, 20.0);
+        assert!(at(2.0) > 0.8 && at(2.0) > at(14.0) && at(14.0) > at(18.0) && at(40.0) == 0.0);
+    }
+
+    fn samples(wav: &[u8]) -> Vec<f32> {
+        wav[44..].chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0).collect()
+    }
+
+    #[test]
+    fn noises_are_clean_and_measured() {
+        for noise in Noise::ALL {
+            for take in noise.takes() {
+                let all = samples(&take);
+                let top = all.iter().fold(0.0_f32, |a, v| a.max(v.abs()));
+                assert!((0.15..0.6).contains(&top), "{noise:?} : crête {top}");
+                let ends = all[0].abs().max(all[all.len() - 1].abs());
+                assert!(ends < 0.02, "{noise:?} claque : {ends}");
+            }
+        }
+    }
+
+    /// `cargo test --release -p hexaeon sons -- --ignored --nocapture` : écrit tous les sons, pour les écouter.
+    #[test]
+    #[ignore = "écrit des fichiers"]
+    fn sons() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/atelier/sons");
+        std::fs::create_dir_all(&folder).unwrap();
+        let all = Noise::ALL.map(Track::Noise);
+        for track in all.into_iter().chain([Track::Sea, Track::Wind, Track::Song(0), Track::Song(1)]) {
+            for (k, bytes) in make(track).into_iter().enumerate() {
+                let name = format!("{track:?}-{k}").replace(['(', ')'], "-");
+                let data = samples(&bytes);
+                let top = data.iter().fold(0.0_f32, |a, v| a.max(v.abs()));
+                let force = (data.iter().map(|v| v * v).sum::<f32>() / data.len() as f32).sqrt();
+                println!("{name:18} crête {top:.2}  force {force:.3}  octets {}", bytes.len());
+                std::fs::write(folder.join(format!("{name}.wav")), bytes).unwrap();
+            }
+        }
+    }
+}

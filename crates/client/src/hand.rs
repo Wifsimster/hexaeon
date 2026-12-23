@@ -20,6 +20,7 @@ use crate::marks::{Ink, Marks};
 use crate::options::Options;
 use crate::relief::{Relief, place, unplace};
 use crate::settings::Settings;
+use crate::sound::{Noise, Sound};
 use crate::text::T;
 use crate::town::{radius, tall};
 use crate::ui::OverUi;
@@ -601,7 +602,7 @@ fn touch(
     settings: Res<Settings>,
     buttons: Res<ButtonInput<MouseButton>>,
     (over, paused, options): (Res<OverUi>, Res<Paused>, Res<Options>),
-    mut taps: MessageReader<Tap>,
+    (mut taps, mut sound): (MessageReader<Tap>, Sound),
     (mut session, mut picked, mut herald): (ResMut<Session>, ResMut<Picked>, ResMut<Herald>),
 ) {
     let Session { play: Some(play), games, .. } = &*session else {
@@ -633,12 +634,10 @@ fn touch(
         if keys.just(Action::Turn) {
             picked.turn = picked.turn.wrapping_add(if shift { 240 } else { 16 });
         }
-        let mut found = Err(No::Water);
         if picked.anchor.is_none()
             && let Some(at) = ground
         {
-            let spot;
-            (spot, found) = settle(world, make, unplace(&world.map, at));
+            let (spot, found) = settle(world, make, unplace(&world.map, at));
             if left {
                 picked.anchor = Some(spot);
             } else {
@@ -646,7 +645,7 @@ fn touch(
             }
         }
         if let Some((x, z)) = picked.anchor {
-            found = world.can_place(me, make, x, z);
+            let found = world.can_place(me, make, x, z);
             if let Some(way) = ground.map(|g| g - place(&world.map, x, z)).filter(|w| w.length() > radius(make) * 0.75) {
                 picked.turn = turn_to(way);
             }
@@ -683,8 +682,10 @@ fn touch(
                 picked.ping(at, if how == Walk::Go { Ink::Good } else { Ink::Bad });
             }
             Mode::Repair => {
-                let hurt = |on: &Target| matches!(on, Target::Building(id) if world.building(*id)
-                    .is_some_and(|b| b.owner == me && (!b.done() || b.hp < b.make.plan().hp)));
+                let hurt = |on: &Target| {
+                    matches!(on, Target::Building(id) if world.building(*id)
+                    .is_some_and(|b| b.owner == me && (!b.done() || b.hp < b.make.plan().hp)))
+                };
                 if let Some(on) = picked.over.filter(hurt) {
                     let units = picked.settlers(world).map(|u| u.id).collect();
                     orders.push(Command::Use { units, on, after: shift });
@@ -788,6 +789,9 @@ fn touch(
         if !found && !shift {
             picked.look = look;
         }
+    }
+    if orders.iter().any(|o| !matches!(o, Command::Build { .. })) {
+        sound.play(Noise::Order);
     }
     if !play.desync {
         orders.into_iter().for_each(|order| session.command(order));

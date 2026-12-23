@@ -145,7 +145,15 @@ fn trace(sheet: &mut Sheet, map: &Arc<GameMap>, relief: &Relief, side: usize) {
     sheet.map = Some((map.clone(), side));
 }
 
-fn frame(mut commands: Commands, look: Res<Look>, session: Res<Session>, settings: Res<Settings>, sheet: Res<Sheet>, old: Query<Entity, With<Board>>, mut last: Local<Option<(bool, usize)>>) {
+fn frame(
+    mut commands: Commands,
+    look: Res<Look>,
+    session: Res<Session>,
+    settings: Res<Settings>,
+    sheet: Res<Sheet>,
+    old: Query<Entity, With<Board>>,
+    mut last: Local<Option<(bool, usize)>>,
+) {
     let now = session.play.is_some().then_some((settings.map_large, look.age));
     if *last == now {
         return;

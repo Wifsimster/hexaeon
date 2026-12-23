@@ -19,12 +19,19 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 
 use crate::game::{Isle, Session};
+use crate::relief::place;
 use crate::settings::option;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
     Wait(f32),
     Click(MouseButton, Vec2),
+    /// Un clic sur l'île, à cette distance du foyer, en rayons d'hexagone.
+    Ground(MouseButton, Vec2),
+    /// Lance une partie seul sur cette île, dès qu'elle est prête.
+    Start(String),
+    /// Joue d'un coup tant de secondes.
+    Skip(f32),
     Drag(Vec2, Vec2),
     Hold(KeyCode, f32),
     /// Une lettre ou un chiffre, avec ou sans Ctrl.
@@ -39,6 +46,8 @@ enum Step {
     Read(String),
     /// Attend qu'il y ait tant de joueurs au salon.
     Seats(usize),
+    /// Donne cette taille à la fenêtre.
+    Resize(Vec2),
     /// Attend ce tour, puis note l'empreinte de la partie.
     Mark(u32),
 }
@@ -54,6 +63,10 @@ fn code(name: &str) -> Option<KeyCode> {
         "Gauche" => ArrowLeft,
         "Droite" => ArrowRight,
         "Retour" => Backspace,
+        "Tab" => Tab,
+        "Suppr" => Delete,
+        "F6" => F6,
+        "F11" => F11,
         _ => return None,
     })
 }
@@ -66,6 +79,10 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
         Some(match what {
             "attend" => Step::Wait(rest.parse().ok()?),
             "clique" => Step::Click(MouseButton::Left, place()?),
+            "sol" => Step::Ground(MouseButton::Left, place()?),
+            "soldroit" => Step::Ground(MouseButton::Right, place()?),
+            "partie" => Step::Start(rest.into()),
+            "saute" => Step::Skip(rest.parse().ok()?),
             "clicdroit" => Step::Click(MouseButton::Right, place()?),
             "glisse" if numbers.len() == 4 => Step::Drag(vec2(numbers[0], numbers[1]), vec2(numbers[2], numbers[3])),
             "tiens" => {
@@ -81,6 +98,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "cadence" => Step::Pace(rest.parse().ok()?),
             "dit-le-code" => Step::Tell(rest.into()),
             "lit-le-code" => Step::Read(rest.into()),
+            "fenetre" => Step::Resize(place()?),
             "joueurs" => Step::Seats(rest.parse().ok()?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
             _ => return None,
@@ -158,7 +176,8 @@ fn play(
     ),
     (mut typed, mut pointer, mut wheel): (MessageWriter<KeyboardInput>, MessageWriter<WindowEvent>, MessageWriter<MouseWheel>),
     mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
-    (lit, isle, session): (Res<Lit>, Res<Isle>, Res<Session>),
+    (lit, mut isle, mut session): (Res<Lit>, ResMut<Isle>, ResMut<Session>),
+    camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     photos: Query<(), With<Screenshot>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -172,13 +191,24 @@ fn play(
     let begun = std::mem::replace(&mut script.begun, true);
     script.spent += dt;
     let spent = script.spent;
-    let Some(step) = script.left.front().cloned() else {
+    let Some(mut step) = script.left.front().cloned() else {
         if spent > 1.0 && photos.is_empty() {
             exit.write(AppExit::Success);
         }
         return;
     };
     let size = window.size();
+    // Un clic sur l'île devient un clic à l'écran, là où cet endroit se voit.
+    if let Step::Ground(button, away) = step {
+        let seen = session.play.as_ref().zip(isle.relief.as_ref()).and_then(|(play, relief)| {
+            let map = &play.world.map;
+            let (x, z) = map.terrain.grid.center(map.starts[usize::from(play.me)]);
+            let at = place(map, x, z) + away;
+            let (camera, from) = camera.single().ok()?;
+            camera.world_to_viewport(from, vec3(at.x, relief.floor(at), at.y)).ok()
+        });
+        step = Step::Click(button, seen.unwrap_or_default() / size * 100.0);
+    }
     let mut go = |at: Vec2, window: &mut Window| {
         let position = at / 100.0 * size;
         window.set_cursor_position(Some(position));
@@ -196,6 +226,22 @@ fn play(
     let mut press = None;
     let over = match step {
         Step::Wait(s) => spent >= s,
+        Step::Ground(..) => true,
+        Step::Start(seed) => {
+            if isle.wanted.seed != seed {
+                isle.wanted.seed = seed;
+            }
+            let map = isle.chosen().filter(|_| isle.relief.is_some());
+            let ready = map.is_some();
+            map.into_iter().for_each(|map| session.solo(map));
+            ready
+        }
+        Step::Skip(seconds) => {
+            if let Some(play) = session.play.as_mut() {
+                play.skip(seconds);
+            }
+            true
+        }
         Step::Click(button, at) => {
             // On se pose, on appuie un instant plus tard, on lâche.
             go(at, &mut window);
@@ -227,11 +273,17 @@ fn play(
                     KeyCode::Enter => Key::Enter,
                     KeyCode::Escape => Key::Escape,
                     KeyCode::Backspace => Key::Backspace,
+                    KeyCode::Tab => Key::Tab,
+                    KeyCode::Delete => Key::Delete,
+                    KeyCode::F6 => Key::F6,
+                    KeyCode::F11 => Key::F11,
+                    KeyCode::ArrowUp => Key::ArrowUp,
+                    KeyCode::ArrowDown => Key::ArrowDown,
+                    KeyCode::ArrowLeft => Key::ArrowLeft,
+                    KeyCode::ArrowRight => Key::ArrowRight,
                     _ => Key::Space,
                 };
-                if matches!(k, KeyCode::Enter | KeyCode::Escape | KeyCode::Backspace) {
-                    typed.write(KeyboardInput { key_code: k, logical_key, ..letter(' ', screen) });
-                }
+                typed.write(KeyboardInput { key_code: k, logical_key, ..letter(' ', screen) });
             }
             if spent >= s {
                 keys.release(k);
@@ -305,6 +357,10 @@ fn play(
                 typed.write(letter(c, screen));
             });
             !code.is_empty()
+        }
+        Step::Resize(to) => {
+            window.resolution.set(to.x, to.y);
+            true
         }
         Step::Seats(n) => session.room.as_ref().is_some_and(|r| r.seats.len() >= n),
         Step::Mark(tick) => {
