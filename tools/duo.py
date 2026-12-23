@@ -15,7 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EXE = ".exe" if os.name == "nt" else ""
 RELAY, PROXY = 18787, 18788
-CUT_AT, CUT_FOR = 9.0, 4.0
+CUT_AT, CUT_FOR = 12.0, 4.0
+END = 600
 TEMP = ROOT / "captures" / "duo"
 lines, closed = [], threading.Event()
 
@@ -77,17 +78,18 @@ try:
     host = play(
         "hote",
         RELAY,
-        f"clique 15,53; attend 0.4; photo duo-multi; tape Entree; dit-le-code {code}; joueurs 2; attend 1; photo duo-salon; "
-        "tape Entree; empreinte 40; touche a; clicdroit 70,30; empreinte 200; clicdroit 30,60; empreinte 400; photo duo-hote; attend 2",
+        f"clique 15,53; attend 0.4; photo duo-multi; clique 20,56; dit-le-code {code}; joueurs 2; attend 1; photo duo-salon; "
+        f"tape Entree; empreinte 40; tape F4; clicdroit 70,30; empreinte 200; clicdroit 30,60; empreinte {END}; photo duo-hote; attend 2",
     )
+    # Une fenêtre qui s'ouvre par-dessus l'autre lui ferait perdre un clic.
+    while not code.exists() and host.poll() is None:
+        time.sleep(0.1)
     guest = play(
         "invite",
         PROXY,
         f"clique 15,53; attend 0.4; clique 14,65.5; lit-le-code {code}; tape Entree; joueurs 2; attend 1; photo duo-invite-salon; "
-        "empreinte 40; touche a; clicdroit 35,35; empreinte 120; attend 2; photo duo-coupure; empreinte 400; photo duo-invite; attend 2",
+        f"empreinte 40; tape F4; clicdroit 35,35; empreinte 120; attend 2; photo duo-coupure; empreinte {END}; photo duo-invite; attend 2",
     )
-    while not code.exists():
-        time.sleep(0.1)
     time.sleep(CUT_AT)
     cut()
     outs = [p.communicate(timeout=90)[0] for p in (host, guest)]
@@ -96,6 +98,7 @@ finally:
 marks = [re.findall(r"empreinte au pas (\d+) : (\w+), écart signalé : (\w+)", out) for out in outs]
 for who, out, mark in zip(("hôte", "invité"), outs, marks):
     print(who, *(l for l in out.splitlines() if "allocator" not in l), sep="\n  ")
-common = dict(m[:2] for m in marks[0]).items() & dict(m[:2] for m in marks[1]).items()
-print("empreintes communes :", sorted(common))
-sys.exit(not common or any(m[2] == "true" for mark in marks for m in mark))
+# Le relais compare les deux parties toutes les deux secondes : chacune doit arriver au bout sans qu'il ait rien trouvé.
+fine = all(mark and int(mark[-1][0]) >= END and all(m[2] == "false" for m in mark) for mark in marks)
+print("les deux parties sont les mêmes" if fine else "ÉCHEC")
+sys.exit(not fine)

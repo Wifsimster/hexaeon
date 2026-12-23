@@ -6,7 +6,9 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use half::f16;
 
-use sim::trails::{FULL, Trails};
+use sim::World;
+use sim::math::length;
+use sim::trails::{BEFORE, FULL, MESH};
 
 use crate::relief::dice;
 
@@ -166,12 +168,26 @@ pub fn chart(data: &[[f32; 4]], n: usize) -> Image {
     image
 }
 
-/// Les chemins, de l'herbe intacte à la terre battue.
-pub fn trodden(trails: &Trails) -> Image {
+/// Les chemins, de l'herbe intacte à la terre battue. Au pied des bâtiments, plus rien ne pousse.
+pub fn trodden(world: &World) -> Image {
+    let trails = &world.trails;
+    let mut worn: Vec<u8> = trails.worn.iter().map(|&v| (u32::from(v) * 255 / u32::from(FULL)) as u8).collect();
+    for b in &world.buildings {
+        let r = b.make.plan().radius;
+        // Le milieu d'une maille, compté depuis le premier point des mesures.
+        let cell = |v: i32| (v + BEFORE - MESH / 2) / MESH;
+        for (i, j) in (cell(b.z - r)..=cell(b.z + r) + 1).flat_map(|j| (cell(b.x - r)..=cell(b.x + r) + 1).map(move |i| (i, j))) {
+            let away = length(i * MESH + MESH / 2 - BEFORE - b.x, j * MESH + MESH / 2 - BEFORE - b.z);
+            if away < r && (0..trails.w as i32).contains(&i) && (0..trails.h as i32).contains(&j) {
+                let at = &mut worn[j as usize * trails.w + i as usize];
+                *at = (*at).max(200);
+            }
+        }
+    }
     let mut image = Image::new(
         Extent3d { width: trails.w as u32, height: trails.h as u32, depth_or_array_layers: 1 },
         TextureDimension::D2,
-        trails.worn.iter().map(|&v| (u32::from(v) * 255 / u32::from(FULL)) as u8).collect(),
+        worn,
         TextureFormat::R8Unorm,
         RenderAssetUsages::RENDER_WORLD,
     );

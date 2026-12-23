@@ -1,26 +1,36 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod about;
 mod eye;
 mod folk;
 mod game;
+mod hand;
+mod herald;
 mod hud;
 mod icons;
+mod keys;
 mod land;
 mod look;
+mod marks;
 mod menu;
 mod minimap;
+mod options;
 mod palette;
 mod relief;
 mod script;
 mod settings;
+mod sound;
+mod talk;
 mod text;
 mod theme;
+mod town;
 mod ui;
 mod units;
+mod vitrine;
 mod window;
 
 use bevy::prelude::*;
-use bevy::window::{PresentMode, WindowResolution};
+use bevy::window::WindowResolution;
 use bevy_embedded_assets::{EmbeddedAssetPlugin, PluginMode};
 
 fn main() {
@@ -30,7 +40,6 @@ fn main() {
         title: "Hexaeon".into(),
         // Une photo a la même taille sur tous les écrans.
         resolution: if script.is_some() { resolution.with_scale_factor_override(1.0) } else { resolution },
-        present_mode: PresentMode::AutoVsync,
         ..default()
     };
     let mut app = App::new();
@@ -48,7 +57,20 @@ fn main() {
         hud::HudPlugin,
         minimap::MinimapPlugin,
         window::WindowPlugin,
+        keys::KeysPlugin,
+        (
+            options::OptionsPlugin,
+            sound::SoundPlugin,
+            marks::MarksPlugin,
+            hand::HandPlugin,
+            town::TownPlugin,
+            herald::HeraldPlugin,
+            talk::TalkPlugin,
+        ),
     ));
+    if let Some(names) = settings::option("--vitrine") {
+        app.add_plugins(vitrine::Vitrine(names));
+    }
     let search = script.is_none() && app.world().resource::<settings::Settings>().updates;
     app.insert_resource(menu::Fresher(net::update::update(settings::VERSION, search)));
     if let Some(script) = script {

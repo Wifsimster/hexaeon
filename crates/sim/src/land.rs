@@ -1,0 +1,441 @@
+//! Le sol tel qu'il est en ce moment : l'île, moins ce que l'on y a pris, plus ce que l'on y a bâti.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use crate::grid::{Grid, HEX, STEP_X};
+use crate::math::{around, length};
+use crate::terrain::{Deposit, FAR, MOUNTAIN, SHUT, Terrain, Water};
+use crate::works::{BERRY_CELL, Good, Make, ROCK_CELL, WOOD_CELL};
+
+pub const UNIT_RADIUS: i32 = 230;
+/// Entre deux bâtiments, de quoi passer à pied.
+pub const LANE: i32 = 560;
+/// On longe un mur d'un peu plus près que l'on ne trace son chemin : personne ne reste accroché.
+const TOUCH: i32 = 200;
+const SIGHT: i32 = 170;
+/// Au-delà, un bâtiment ne gêne plus personne dans une case.
+const AROUND: i32 = 2 * STEP_X;
+/// On accepte de rendre inaccessibles quelques coins perdus.
+const LOST: usize = 3;
+const FLOWS_KEPT: usize = 256;
+const FLOWS_A_TICK: usize = 4;
+/// Un chemin qui ne sert plus depuis ce temps n'est pas refait.
+const FORGOTTEN: u32 = 60;
+/// Jusqu'où l'on calcule les chemins d'une poursuite.
+const CHASE: i32 = 220;
+
+/// L'emprise d'un bâtiment.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Disc {
+    id: u32,
+    x: i32,
+    z: i32,
+    r: i32,
+}
+
+/// Là où mène un chemin partagé.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Spot {
+    Cell(u32),
+    /// Au pied d'une case où l'on ne marche pas.
+    Beside(u32),
+    Building(u32),
+    /// Une cible qui bouge : on ne cherche qu'autour d'elle.
+    Prey(u32),
+}
+
+/// Pourquoi on ne peut pas bâtir ici.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum No {
+    Poor,
+    Needs(Make),
+    Water,
+    Rock,
+    Trees,
+    Deposit,
+    Crowded,
+    /// Cela couperait l'île en deux.
+    Path,
+}
+
+struct Flow {
+    used: u32,
+    version: u32,
+    dist: Arc<Vec<i32>>,
+}
+
+pub struct Land {
+    pub terrain: Terrain,
+    /// Ce qu'il reste à prendre dans chaque case.
+    pub left: Vec<u16>,
+    regions: Vec<u32>,
+    main: (u32, usize),
+    all: BTreeMap<u32, Disc>,
+    discs: Vec<Vec<Disc>>,
+    /// Change avec les passages.
+    version: u32,
+    flows: BTreeMap<Spot, Flow>,
+}
+
+/// La région la plus vaste, et son nombre de cases.
+fn largest(regions: &[u32]) -> (u32, usize) {
+    let mut count = vec![0; regions.iter().max().map_or(0, |m| *m as usize) + 1];
+    for &r in regions.iter().filter(|r| **r != 0) {
+        count[r as usize] += 1;
+    }
+    (0..count.len()).map(|r| (r as u32, count[r])).max_by_key(|(r, n)| (*n, u32::MAX - r)).unwrap_or((0, 0))
+}
+
+impl Land {
+    pub fn new(terrain: &Terrain, starts: &[usize]) -> Self {
+        let mut terrain = terrain.clone();
+        for &s in starts {
+            terrain.blocked[s] = false;
+        }
+        let left = (0..terrain.grid.len()).map(|i| match terrain.deposit[i] {
+            Deposit::None if terrain.forest[i] => WOOD_CELL,
+            Deposit::None => 0,
+            Deposit::Berries => BERRY_CELL,
+            _ => ROCK_CELL,
+        });
+        let (left, n) = (left.collect(), terrain.grid.len());
+        let mut land = Self {
+            terrain,
+            left,
+            regions: vec![],
+            main: (0, 0),
+            all: BTreeMap::new(),
+            discs: vec![Vec::new(); n],
+            version: 0,
+            flows: BTreeMap::new(),
+        };
+        land.changed();
+        land
+    }
+
+    pub fn grid(&self) -> &Grid {
+        &self.terrain.grid
+    }
+
+    pub fn cell(&self, x: i32, z: i32) -> Option<usize> {
+        self.terrain.grid.cell_at(x, z)
+    }
+
+    fn changed(&mut self) {
+        self.regions = self.terrain.regions();
+        self.main = largest(&self.regions);
+        self.version += 1;
+    }
+
+    /// Ce que l'on trouve dans cette case.
+    pub fn good(&self, cell: usize) -> Option<Good> {
+        let t = &self.terrain;
+        match t.deposit.get(cell)? {
+            _ if self.left[cell] == 0 => None,
+            Deposit::None => t.forest[cell].then_some(Good::Wood),
+            deposit => Good::of(*deposit),
+        }
+    }
+
+    /// Prend une unité dans la case. Rend `true` si c'était la dernière.
+    pub fn take(&mut self, cell: usize) -> bool {
+        self.left[cell] = self.left[cell].saturating_sub(1);
+        if self.left[cell] > 0 {
+            return false;
+        }
+        self.terrain.forest[cell] = false;
+        if std::mem::replace(&mut self.terrain.deposit[cell], Deposit::None) != Deposit::None {
+            self.changed();
+        }
+        true
+    }
+
+    pub fn add(&mut self, id: u32, make: Make, x: i32, z: i32) {
+        let disc = Disc { id, x, z, r: make.plan().radius };
+        self.all.insert(id, disc);
+        if make.solid() {
+            for cell in self.touched(disc) {
+                self.discs[cell].push(disc);
+            }
+            self.rewall(disc);
+        }
+    }
+
+    pub fn remove(&mut self, id: u32) {
+        let Some(disc) = self.all.remove(&id) else { return };
+        self.flows.remove(&Spot::Building(id));
+        let cells = self.touched(disc);
+        if cells.iter().any(|&c| self.discs[c].contains(&disc)) {
+            for cell in cells {
+                self.discs[cell].retain(|d| d.id != id);
+            }
+            self.rewall(disc);
+        }
+    }
+
+    /// Les cases dont un bâtiment ferme peut-être un passage.
+    fn touched(&self, disc: Disc) -> Vec<usize> {
+        let grid = self.grid();
+        let Some(cell) = self.cell(disc.x, disc.z) else { return vec![] };
+        let mut cells = grid.within(cell, 4);
+        cells.retain(|&i| {
+            let (x, z) = grid.center(i);
+            length(x - disc.x, z - disc.z) < disc.r + AROUND
+        });
+        cells
+    }
+
+    fn rewall(&mut self, disc: Disc) {
+        for cell in self.touched(disc) {
+            self.terrain.walls[cell] = self.walls(cell, &self.discs[cell]);
+        }
+        self.changed();
+    }
+
+    /// Les côtés d'une case que ferment ces bâtiments.
+    fn walls(&self, cell: usize, discs: &[Disc]) -> u8 {
+        let grid = self.grid();
+        let (x, z) = grid.center(cell);
+        let mut walls = 0;
+        for d in discs {
+            let r = d.r + UNIT_RADIUS;
+            if length(x - d.x, z - d.z) < r {
+                return SHUT;
+            }
+            for (k, side) in grid.sides(cell).into_iter().enumerate() {
+                let Some((sx, sz)) = side.map(|j| grid.center(j)) else { continue };
+                let along = i64::from(d.x - x) * i64::from(sx - x) + i64::from(d.z - z) * i64::from(sz - z);
+                let whole = i64::from(sx - x).pow(2) + i64::from(sz - z).pow(2);
+                let at = |a: i32, b: i32| a + (i64::from(b - a) * along.clamp(0, whole) / whole) as i32;
+                if length(at(x, sx) - d.x, at(z, sz) - d.z) < r {
+                    walls |= 1 << k;
+                }
+            }
+        }
+        walls
+    }
+
+    /// Le bâtiment où l'on se cognerait en se tenant là.
+    fn against(&self, cell: usize, x: i32, z: i32, margin: i32) -> Option<Disc> {
+        self.discs[cell].iter().find(|d| length(x - d.x, z - d.z) < d.r + margin).copied()
+    }
+
+    /// Peut-on se tenir là ?
+    pub fn free(&self, x: i32, z: i32) -> bool {
+        self.cell(x, z).is_some_and(|c| self.terrain.walkable(c) && self.against(c, x, z, UNIT_RADIUS).is_none())
+    }
+
+    /// Peut-on aller tout droit de l'un à l'autre ?
+    pub fn clear(&self, (x, z): (i32, i32), (tx, tz): (i32, i32)) -> bool {
+        let t = &self.terrain;
+        let steps = length(tx - x, tz - z) / 300 + 1;
+        let Some(mut from) = self.cell(x, z) else { return false };
+        for s in 1..=steps {
+            let at = |a: i32, b: i32| a + (i64::from(b - a) * i64::from(s) / i64::from(steps)) as i32;
+            let (px, pz) = (at(x, tx), at(z, tz));
+            let Some(to) = self.cell(px, pz) else { return false };
+            if to != from && !(t.grid.near(from).any(|j| j == to) && t.linked(from, to)) {
+                return false;
+            }
+            if self.against(to, px, pz, SIGHT).is_some() {
+                return false;
+            }
+            from = to;
+        }
+        true
+    }
+
+    /// Le pas que l'on fait vraiment, de `at` vers `to` : on longe les bâtiments. `None` : c'est bouché.
+    pub fn slide(&self, at: (i32, i32), to: (i32, i32), way: (i32, i32)) -> Option<(i32, i32)> {
+        let t = &self.terrain;
+        let from = self.cell(at.0, at.1)?;
+        let mut to = to;
+        for _ in 0..3 {
+            let cell = self.cell(to.0, to.1)?;
+            if cell != from && !t.linked(from, cell) {
+                return None;
+            }
+            let Some(d) = self.against(cell, to.0, to.1, TOUCH) else { return Some(to) };
+            let (ox, oz) = (at.0 - d.x, at.1 - d.z);
+            let out = length(ox, oz).max(1);
+            let step = length(to.0 - at.0, to.1 - at.1).max(40);
+            // Déjà trop près : on commence par s'écarter.
+            if out < d.r + TOUCH - 40 {
+                return Some((at.0 + ox * step / out, at.1 + oz * step / out));
+            }
+            // Le long du mur, du côté qui rapproche du but.
+            let side = i64::from(-oz) * i64::from(way.0 - at.0) + i64::from(ox) * i64::from(way.1 - at.1);
+            let side = if side < 0 { -1 } else { 1 };
+            let (nx, nz) = (ox - side * oz * step / out, oz + side * ox * step / out);
+            let far = length(nx, nz).max(1);
+            let r = d.r + TOUCH + 2;
+            to = (
+                d.x + (i64::from(nx) * i64::from(r) / i64::from(far)) as i32,
+                d.z + (i64::from(nz) * i64::from(r) / i64::from(far)) as i32,
+            );
+        }
+        None
+    }
+
+    /// Qui se trouve sur un chantier s'en écarte : de combien, et vers où.
+    pub fn repel(&self, cell: usize, x: i32, z: i32) -> (i32, i32) {
+        let Some(d) = self.against(cell, x, z, TOUCH) else { return (0, 0) };
+        let (ox, oz) = (x - d.x, z - d.z);
+        let out = length(ox, oz);
+        if out == 0 {
+            return (120, 0);
+        }
+        let push = (d.r + TOUCH - out).clamp(8, 120);
+        (ox * push / out, oz * push / out)
+    }
+
+    /// La région où l'on se trouve, même dans l'angle d'un mur.
+    pub fn region(&self, x: i32, z: i32) -> Option<u32> {
+        let cell = self.cell(x, z)?;
+        self.grid().within(cell, 3).into_iter().map(|c| self.regions[c]).find(|r| *r != 0)
+    }
+
+    /// Le point accessible le plus proche de celui que l'on vise.
+    pub fn landing(&self, x: i32, z: i32, region: u32) -> Option<(usize, i32, i32)> {
+        let grid = self.grid();
+        let aimed = self.cell(x, z)?;
+        if self.regions[aimed] == region && self.against(aimed, x, z, UNIT_RADIUS).is_none() {
+            return Some((aimed, x, z));
+        }
+        let near = grid.within(aimed, 14).into_iter().filter(|&i| self.regions[i] == region);
+        let best = near.min_by_key(|&i| {
+            let (cx, cz) = grid.center(i);
+            (length(cx - x, cz - z), i)
+        })?;
+        let (cx, cz) = grid.center(best);
+        Some((best, cx, cz))
+    }
+
+    fn targets(&self, spot: Spot) -> Vec<usize> {
+        let t = &self.terrain;
+        match spot {
+            Spot::Cell(c) | Spot::Prey(c) => vec![c as usize],
+            Spot::Beside(c) => t.grid.near(c as usize).filter(|&j| t.walkable(j) && t.walls[j] != SHUT).collect(),
+            Spot::Building(id) => {
+                let Some(&d) = self.all.get(&id) else { return vec![] };
+                let Some(cell) = self.cell(d.x, d.z) else { return vec![] };
+                let mut doors = t.grid.within(cell, 3);
+                doors.retain(|&i| {
+                    let (x, z) = t.grid.center(i);
+                    let far = length(x - d.x, z - d.z);
+                    let r = d.r + UNIT_RADIUS + 20;
+                    if !t.walkable(i) || t.walls[i] == SHUT || !(r..r + STEP_X).contains(&far) {
+                        return false;
+                    }
+                    self.clear((x, z), (d.x + (x - d.x) * r / far, d.z + (z - d.z) * r / far))
+                });
+                doors
+            }
+        }
+    }
+
+    /// Ce qu'il en coûte d'aller là de chaque case. Un chemin déjà calculé reste bon quelques instants après un
+    /// changement : `refresh` les refait peu à peu.
+    pub fn flow(&mut self, spot: Spot, tick: u32) -> Arc<Vec<i32>> {
+        if let Some(flow) = self.flows.get_mut(&spot) {
+            flow.used = tick;
+            return flow.dist.clone();
+        }
+        if self.flows.len() >= FLOWS_KEPT
+            && let Some(oldest) = self.flows.iter().min_by_key(|(s, f)| (f.used, **s)).map(|(s, _)| *s)
+        {
+            self.flows.remove(&oldest);
+        }
+        self.trace(spot, tick)
+    }
+
+    fn trace(&mut self, spot: Spot, used: u32) -> Arc<Vec<i32>> {
+        let limit = if matches!(spot, Spot::Prey(_)) { CHASE } else { FAR };
+        let dist = Arc::new(self.terrain.flow_within(&self.targets(spot), limit));
+        self.flows.insert(spot, Flow { used, version: self.version, dist: dist.clone() });
+        dist
+    }
+
+    pub fn refresh(&mut self, tick: u32) {
+        let version = self.version;
+        self.flows.retain(|s, f| f.version == version || (!matches!(s, Spot::Prey(_)) && f.used + FORGOTTEN > tick));
+        let stale: Vec<(Spot, u32)> =
+            self.flows.iter().filter(|(_, f)| f.version != version).map(|(s, f)| (*s, f.used)).take(FLOWS_A_TICK).collect();
+        for (spot, used) in stale {
+            self.trace(spot, used);
+        }
+    }
+
+    /// Ce qu'il en coûte d'aller d'ici jusque-là, même de l'angle d'un mur.
+    pub fn cost(&mut self, spot: Spot, cell: usize, tick: u32) -> i32 {
+        let flow = self.flow(spot, tick);
+        if flow[cell] < FAR { flow[cell] } else { self.grid().near(cell).map(|j| flow[j]).min().unwrap_or(FAR) }
+    }
+
+    /// Le terrain se prête-t-il à ce bâtiment, à cet endroit ? Rien n'impose d'alignement, et la pente n'empêche rien :
+    /// on y taille un replat.
+    pub fn fits(&self, make: Make, x: i32, z: i32) -> Result<(), No> {
+        let t = &self.terrain;
+        let r = make.plan().radius;
+        let check = |px: i32, pz: i32, under: bool| {
+            let i = self.cell(px, pz).ok_or(No::Water)?;
+            match () {
+                () if t.water[i] != Water::Land => Err(No::Water),
+                () if t.level[i] >= MOUNTAIN => Err(No::Rock),
+                () if t.deposit[i] != Deposit::None => Err(No::Deposit),
+                () if under && t.forest[i] => Err(No::Trees),
+                () => Ok(()),
+            }
+        };
+        check(x, z, true)?;
+        for (far, under) in [(r / 2, true), (r, true), (r + UNIT_RADIUS * 2, false)] {
+            for a in 0..24 {
+                let (px, pz) = around(x, z, a, far);
+                check(px, pz, under)?;
+            }
+        }
+        for d in self.all.values() {
+            if length(x - d.x, z - d.z) < r + d.r + LANE {
+                return Err(No::Crowded);
+            }
+        }
+        if make.solid() { self.passable(Disc { id: u32::MAX, x, z, r }) } else { Ok(()) }
+    }
+
+    /// Peut-on encore aller partout une fois ce bâtiment posé ?
+    fn passable(&self, disc: Disc) -> Result<(), No> {
+        let mut after = self.terrain.walls.clone();
+        let mut filled = 0;
+        for cell in self.touched(disc) {
+            after[cell] |= self.walls(cell, &[disc]);
+            filled += usize::from(after[cell] == SHUT && self.regions[cell] == self.main.0);
+        }
+        let reached = self.terrain.spread(self.main.0, &self.regions, &after);
+        if reached + filled + LOST < self.main.1 { Err(No::Path) } else { Ok(()) }
+    }
+
+    /// Le chemin jusqu'à cette case, vu de `at` : les prochaines cases à traverser.
+    pub fn path(&self, flow: &[i32], at: usize, ahead: usize) -> Vec<(i32, i32)> {
+        let mut path = Vec::with_capacity(ahead);
+        let mut c = at;
+        while path.len() < ahead
+            && let Some(j) = self.terrain.open(c).min_by_key(|&j| (flow[j], j))
+            && flow[j] < flow[c]
+        {
+            path.push(self.grid().center(j));
+            c = j;
+        }
+        path
+    }
+
+    /// Pris dans l'angle d'un mur : la case par où retrouver son chemin.
+    pub fn way_out(&self, flow: &[i32], at: usize, x: i32, z: i32) -> Option<(i32, i32)> {
+        let grid = self.grid();
+        let out = grid.within(at, 3).into_iter().filter(|&j| flow[j] < FAR).min_by_key(|&j| {
+            let c = grid.center(j);
+            (!self.clear((x, z), c), flow[j] + length(c.0 - x, c.1 - z) * 10 / HEX, j)
+        });
+        out.map(|j| grid.center(j))
+    }
+}

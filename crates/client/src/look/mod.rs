@@ -1,5 +1,6 @@
 //! La matière du monde, celle de Petit Peuple : une lumière d'après-midi, des coups de pinceau, de l'herbe et du vent.
 
+mod detail;
 pub mod grass;
 pub mod library;
 mod textures;
@@ -165,9 +166,18 @@ pub struct Grade {
     lens: Vec4,
 }
 
+const EXPOSURE: f32 = 0.72;
+
+impl Grade {
+    /// Éclaircit ou assombrit toute l'image ; 1 : telle qu'elle est faite.
+    fn brighten(&mut self, k: f32) {
+        self.tint.w = EXPOSURE * k;
+    }
+}
+
 impl Default for Grade {
     fn default() -> Self {
-        Self { tint: vec4(0.94, 0.97, 1.11, 0.72), warm: vec4(1.03, 1.0, 0.95, 1.03), lens: vec4(0.24, 0.0, 0.0, 0.0) }
+        Self { tint: vec4(0.94, 0.97, 1.11, EXPOSURE), warm: vec4(1.03, 1.0, 0.95, 1.03), lens: vec4(0.24, 0.0, 0.0, 0.0) }
     }
 }
 
@@ -226,7 +236,7 @@ fn tread(
             if sky.trail != to {
                 sky.trail = to;
             }
-            images.add(textures::trodden(trails))
+            images.add(textures::trodden(&play.world))
         }
     };
     for handle in paints.all() {
@@ -275,6 +285,7 @@ impl Plugin for LookPlugin {
         app.init_resource::<Sky>()
             .init_resource::<library::Library>()
             .add_systems(PreStartup, mix)
+            .add_plugins(detail::DetailPlugin)
             .add_systems(Update, (grass::grow, tread))
             .add_systems(PostUpdate, spread);
     }

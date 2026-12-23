@@ -9,11 +9,11 @@ use bevy::prelude::*;
 use net::link::{Link, News};
 use net::{CHECK_EVERY, Entry, FromRelay, Refusal, Room, Ticket, ToRelay};
 use sim::mapgen::seed_from;
-use sim::{Command, GameMap, MapSize, Order, Setup, TICK_MS, TICKS_PER_TURN, World};
+use sim::{Bot, Command, Event, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, World};
 
 use crate::relief::Relief;
 use crate::settings::{Settings, VERSION};
-use crate::text::T;
+use crate::text::{Lang, T};
 
 /// L'île que l'on voudrait voir, et celle que l'on voit. La seconde rejoint la première en arrière-plan.
 #[derive(Resource)]
@@ -27,7 +27,16 @@ pub struct Isle {
 
 impl Isle {
     pub fn ready(&self) -> Option<&Arc<GameMap>> {
-        self.map.as_ref().filter(|m| m.setup == self.wanted)
+        self.map.as_ref().filter(|m| m.setup.same_island(&self.wanted))
+    }
+
+    /// Cette île, avec les règles que l'on vient de choisir : elles ne la font pas redessiner.
+    pub fn chosen(&self) -> Option<Arc<GameMap>> {
+        let map = self.ready()?;
+        if map.setup == self.wanted {
+            return Some(map.clone());
+        }
+        Some(Arc::new(GameMap { setup: self.wanted.clone(), ..GameMap::clone(map) }))
     }
 }
 
@@ -43,7 +52,7 @@ fn shape(mut isle: ResMut<Isle>) {
         isle.relief = Some(Arc::new(relief));
     }
     let wanted = isle.wanted.clone();
-    if isle.coming.is_none() && isle.map.as_ref().is_none_or(|m| m.setup != wanted) {
+    if isle.coming.is_none() && isle.map.as_ref().is_none_or(|m| !m.setup.same_island(&wanted)) {
         let (tell, map) = channel();
         let setup = wanted.clone();
         std::thread::spawn(move || {
@@ -66,8 +75,10 @@ struct Net {
 pub struct Play {
     pub world: World,
     pub me: u8,
-    /// Où étaient les unités au pas précédent, pour glisser de l'un à l'autre à l'écran.
-    pub before: Vec<(i32, i32)>,
+    /// Où étaient les unités au pas précédent, par identifiant, pour glisser de l'un à l'autre à l'écran.
+    before: Vec<(u32, i32, i32)>,
+    /// Ce qui s'est passé depuis l'image précédente.
+    pub events: Vec<Event>,
     /// La part du pas en cours déjà écoulée, de 0 à 1.
     pub part: f32,
     pub speed: u8,
@@ -79,10 +90,32 @@ pub struct Play {
 
 impl Play {
     fn new(map: Arc<GameMap>, me: u8, online: bool) -> Self {
-        let world = World::on(map);
-        let before = world.units.iter().map(|u| (u.x, u.z)).collect();
+        let rules = map.setup.rules;
+        let mut world = World::on(map, rules);
+        if !online {
+            // `--demo` : l'ordinateur joue aussi pour la personne, qui regarde.
+            let first = u8::from(!std::env::args().any(|a| a == "--demo"));
+            world.bots = (first..world.out.len() as u8).map(|p| Bot::new(p, rules.level)).collect();
+        }
         let net = online.then(|| Net { turns: VecDeque::new(), next: 0 });
-        Self { world, me, before, part: 0.0, speed: 1, paused: false, pending: Vec::new(), net, desync: false }
+        Self {
+            world,
+            me,
+            before: Vec::new(),
+            events: Vec::new(),
+            part: 0.0,
+            speed: 1,
+            paused: false,
+            pending: Vec::new(),
+            net,
+            desync: false,
+        }
+    }
+
+    /// Où était cette unité au pas précédent.
+    pub fn was(&self, id: u32) -> Option<(i32, i32)> {
+        let k = self.before.binary_search_by_key(&id, |b| b.0).ok()?;
+        Some((self.before[k].1, self.before[k].2))
     }
 
     pub fn online(&self) -> bool {
@@ -110,8 +143,9 @@ impl Play {
             None => std::mem::take(&mut self.pending),
         };
         self.before.clear();
-        self.before.extend(self.world.units.iter().map(|u| (u.x, u.z)));
+        self.before.extend(self.world.units.iter().map(|u| (u.id, u.x, u.z)));
         self.world.step(&orders);
+        self.events.append(&mut self.world.events);
         let turn = self.world.tick / TICKS_PER_TURN;
         if let Some(link) = link
             && self.world.tick.is_multiple_of(TICKS_PER_TURN * CHECK_EVERY)
@@ -121,8 +155,17 @@ impl Play {
         true
     }
 
+    /// Saute en avant, seul : pour vérifier la suite d'une partie sans l'attendre.
+    pub fn skip(&mut self, seconds: f32) {
+        for _ in 0..(seconds * 1000.0 / TICK_MS as f32) as u32 {
+            if !self.online() {
+                self.tick(None);
+            }
+        }
+    }
+
     fn advance(&mut self, dt: f32, link: Option<&Link>) {
-        if self.paused {
+        if self.paused && !self.online() {
             return;
         }
         let behind = self.behind();
@@ -137,7 +180,9 @@ impl Play {
         }
         // Un tour d'avance absorbe les retards du réseau ; au-delà, on presse un peu le pas.
         let hurry = 1.0 + 0.12 * behind.saturating_sub(2) as f32;
-        let pace = f32::from(self.speed) * hurry * 1000.0 / TICK_MS as f32;
+        // La vitesse et la pause ne se règlent que seul : en ligne, c'est le relais qui donne le rythme.
+        let speed = if self.online() { 1.0 } else { f32::from(self.speed) };
+        let pace = speed * hurry * 1000.0 / TICK_MS as f32;
         self.part += dt.min(0.25) * pace;
         while self.part >= 1.0 {
             if !self.tick(link) {
@@ -158,10 +203,21 @@ pub enum Status {
     Reconnecting,
 }
 
+/// Un mot dit au salon. Le nom y reste, même si son auteur est parti.
+pub struct Said {
+    pub seat: usize,
+    pub name: String,
+    pub words: String,
+}
+
 #[derive(Resource)]
 pub struct Session {
     pub play: Option<Play>,
+    /// Combien de parties ont commencé : l'île est refaite à neuf à chacune.
+    pub games: u32,
     pub room: Option<Room>,
+    /// Tout ce qui s'est dit au salon.
+    pub said: Vec<Said>,
     pub status: Status,
     pub error: Option<T>,
     /// Derrière un verrou : Bevy veut pouvoir partager la ressource entre fils d'exécution.
@@ -176,7 +232,9 @@ impl Default for Session {
     fn default() -> Self {
         Self {
             play: None,
+            games: 0,
             room: None,
+            said: Vec::new(),
             status: Status::Idle,
             error: None,
             link: None,
@@ -192,7 +250,12 @@ const GIVE_UP: Duration = Duration::from_secs(60);
 impl Session {
     pub fn solo(&mut self, map: Arc<GameMap>) {
         self.leave();
-        self.play = Some(Play::new(map, 0, false));
+        self.begin(Play::new(map, 0, false));
+    }
+
+    fn begin(&mut self, play: Play) {
+        self.play = Some(play);
+        self.games += 1;
     }
 
     pub fn enter(&mut self, settings: &Settings, name: &str, entry: Entry) {
@@ -202,11 +265,17 @@ impl Session {
     }
 
     pub fn leave(&mut self) {
-        *self = Self::default();
+        *self = Self { games: self.games, ..Self::default() };
     }
 
     pub fn host(&self) -> bool {
         self.room.as_ref().is_some_and(|r| r.you == 0)
+    }
+
+    /// Son nom au salon ; seul, un numéro suffit.
+    pub fn name(&self, player: u8, lang: Lang) -> String {
+        let seat = self.room.as_ref().and_then(|r| r.seats.get(usize::from(player)));
+        seat.map_or_else(|| lang.with(T::Rival, player + 1), |s| s.name.clone())
     }
 
     pub fn tell(&self, message: ToRelay) {
@@ -238,6 +307,12 @@ impl Session {
                 self.room = Some(room);
                 self.status = Status::Seated;
                 self.lost = None;
+            }
+            FromRelay::Said { player, words } => {
+                let seat = usize::from(player);
+                if let Some(who) = self.room.as_ref().and_then(|r| r.seats.get(seat)) {
+                    self.said.push(Said { seat, name: who.name.clone(), words });
+                }
             }
             FromRelay::Start(setup) => {
                 if self.play.is_none() {
@@ -303,10 +378,10 @@ impl Session {
 fn run(time: Res<Time<Real>>, mut session: ResMut<Session>, mut isle: ResMut<Isle>, settings: Res<Settings>) {
     // L'île doit être prête avant les tours : tant qu'elle se dessine, les messages attendent dans le lien.
     if session.starting
-        && let Some(map) = isle.ready()
+        && let Some(map) = isle.chosen()
     {
         let me = session.room.as_ref().map_or(0, |r| r.you);
-        session.play = Some(Play::new(map.clone(), me, true));
+        session.begin(Play::new(map, me, true));
         session.starting = false;
     }
     while !session.starting {
@@ -325,18 +400,23 @@ fn run(time: Res<Time<Real>>, mut session: ResMut<Session>, mut isle: ResMut<Isl
     }
     let Session { play, link, .. } = &mut *session;
     if let Some(play) = play {
+        play.events.clear();
         let link = link.as_mut().and_then(|l| l.get_mut().ok());
         play.advance(time.delta_secs(), link.as_deref());
     }
 }
 
+/// La partie a avancé pour cette image, et l'on sait ce qui s'y est passé.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Ran;
+
 pub struct GamePlugin;
 
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
-        let wanted = Setup { seed: new_seed(), size: MapSize::Medium, players: 2 };
+        let wanted = app.world().resource::<Settings>().setup(new_seed());
         app.insert_resource(Isle { wanted, map: None, relief: None, coming: None })
             .init_resource::<Session>()
-            .add_systems(PreUpdate, (shape, run).chain());
+            .add_systems(PreUpdate, (shape, run).chain().in_set(Ran));
     }
 }

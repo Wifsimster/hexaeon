@@ -14,14 +14,14 @@ Un jeu de stratégie en temps réel, seul ou de 2 à 4 joueurs. Windows, en fran
 
 </div>
 
-> Le jeu commence tout juste. On peut choisir une île, s'y promener avec sa tribu et y tracer des sentiers.
-> Récolter, bâtir et se battre arrivent ensuite : voir [le plan](tasks/todo.md).
+> L'âge de pierre se joue déjà : récolter, bâtir, forger, se battre, seul contre l'ordinateur ou à plusieurs.
+> Les cinq époques suivantes arrivent : voir [le plan](tasks/todo.md).
 
-| L'interface change d'habit à chaque époque | Les sentiers naissent sous les pas |
+| On pose les bâtiments où l'on veut, dans le sens que l'on veut | Les chemins naissent sous les pas |
 | :-: | :-: |
-| ![Les six interfaces](docs/epoques.jpg) | ![Un sentier dans l'herbe](docs/sentier.jpg) |
-| **On choisit son île avant de partir** | |
-| ![Le menu et son île](docs/menu.jpg) | |
+| ![Un champ que l'on place au bord du village](docs/pose.jpg) | ![Des sentiers entre les huttes](docs/sentier.jpg) |
+| **On se bat pour son foyer** | **On règle tout** |
+| ![Une attaque sur un village](docs/combat.jpg) | ![La page des réglages](docs/reglages.jpg) |
 
 ## Installer
 
@@ -30,14 +30,28 @@ confirmation la première fois. Ensuite, il se met à jour tout seul.
 
 ## Jouer
 
+Les colons récoltent, bâtissent et travaillent. Les huttes logent de nouveaux habitants, les dépôts raccourcissent les trajets, les
+champs nourrissent tout le monde. La pierre et le bois font des outils à l'atelier ; le minerai devient du métal à la fonderie ; outils
+et métal arment les guerriers. On gagne quand il ne reste plus un foyer en face.
+
 | Pour | Faire |
 | --- | --- |
-| choisir | clic, ou glisser autour du groupe |
-| envoyer | clic droit |
-| se déplacer sur l'île | flèches, bords de l'écran, molette |
-| retrouver un groupe | Ctrl + chiffre pour le former, le chiffre pour y revenir |
+| choisir | clic, glisser autour du groupe, double clic pour tous les mêmes, Maj pour ajouter |
+| donner un ordre | clic droit : aller, récolter, bâtir, réparer ou attaquer selon ce que l'on vise ; Maj pour enchaîner |
+| bâtir | B, puis la lettre du bâtiment ; clic pour poser, glisser ou T pour tourner, Maj pour en poser plusieurs |
+| commander | A attaquer, M déplacer, P patrouiller, H tenir, S arrêter, R réparer |
+| retrouver ses gens | F1 un colon sans travail, F3 tous, F2 l'armée, F4 tout le monde |
+| former un groupe | Ctrl + chiffre, puis le chiffre ; deux fois pour y aller |
+| se déplacer sur l'île | flèches, bords de l'écran, clic molette, molette pour le zoom, Espace pour la dernière alerte |
+| la petite carte | N pour l'agrandir ou la réduire |
+| le temps, seul | Pause, + et − |
 
-Chaque île a une **graine**, à copier pour la rejouer ou la partager, et trois tailles.
+Un bâtiment se pose aussi à flanc de colline : le sol s'aplanit dessous. À plusieurs, on peut se parler au salon en attendant le
+départ ; un mot, ou un numéro…
+
+![Le salon, en attendant le départ](docs/salon.jpg)
+
+Toutes les touches se changent dans les réglages. Chaque île a une **graine**, à copier pour la rejouer ou la partager, et trois tailles.
 
 ## Fabriquer
 

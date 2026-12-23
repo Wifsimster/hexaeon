@@ -13,34 +13,53 @@ use super::Paints;
 use crate::eye::Eye;
 use crate::game::Isle;
 use crate::relief::{Relief, dice, smooth, value};
+use crate::settings::Settings;
 
 const SIDE: f32 = 8.0;
-/// Jusqu'où elle pousse autour du regard, et à quelle distance de l'œil elle s'efface.
-const REACH: f32 = 30.0;
-const FADE: f32 = 44.0;
+/// Jusqu'où elle pousse autour du regard, et à quelle distance de l'œil elle s'efface, selon le réglage.
+const REACH: [(f32, f32); 3] = [(20.0, 30.0), (30.0, 44.0), (38.0, 58.0)];
 /// Touffes par carré de côté 1.
-const DENSE: f32 = 24.0;
+const DENSE: [f32; 4] = [0.0, 8.0, 16.0, 24.0];
 
 pub enum Patch {
     Growing(Task<Option<Mesh>>),
     There(Option<Entity>),
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn grow(
     mut commands: Commands,
-    paints: Res<Paints>,
+    (paints, settings): (Res<Paints>, Res<Settings>),
     isle: Res<Isle>,
     eye: Res<Eye>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut patches: Local<HashMap<IVec2, Patch>>,
-    mut grown: Local<Option<Arc<Relief>>>,
+    mut grown: Local<Option<(Arc<Relief>, [u8; 2])>>,
 ) {
     let Some(relief) = &isle.relief else { return };
-    let other = grown.as_ref().is_none_or(|g| !Arc::ptr_eq(g, relief));
-    if other {
-        *grown = Some(relief.clone());
+    let look = [settings.details.grass, settings.details.reach];
+    let (dense, (reach, fade)) = (DENSE[usize::from(look[0])], REACH[usize::from(look[1])]);
+    let reach = if eye.playing && eye.far < fade && dense > 0.0 { reach } else { -SIDE * 2.0 };
+    // Le même sol, où l'on vient peut-être de bâtir : l'herbe se refait là où il a bougé, sur-le-champ.
+    let cut = grown.as_ref().filter(|(_, was)| *was == look).and_then(|(g, _)| relief.since(g));
+    for (c, patch) in patches.iter_mut().filter(|_| cut.is_some_and(|pads| !pads.is_empty())) {
+        let lo = c.as_vec2() * SIDE;
+        if !cut.is_some_and(|pads| pads.iter().any(|pad| pad.touches(Rect::from_corners(lo, lo + SIDE)))) {
+            continue;
+        }
+        if let Patch::There(Some(e)) = patch
+            && let Some(mesh) = sow(relief, *c, dense, fade)
+        {
+            commands.entity(*e).insert(Mesh3d(meshes.add(mesh)));
+        } else if let Patch::Growing(task) = patch {
+            let (relief, c) = (relief.clone(), *c);
+            *task = AsyncComputeTaskPool::get().spawn(async move { sow(&relief, c, dense, fade) });
+        }
     }
-    let reach = if eye.playing && eye.far < FADE { REACH } else { -SIDE * 2.0 };
+    let other = cut.is_none();
+    if grown.as_ref().is_none_or(|(g, was)| !Arc::ptr_eq(g, relief) || *was != look) {
+        *grown = Some((relief.clone(), look));
+    }
     let near = |c: IVec2| {
         let lo = c.as_vec2() * SIDE;
         eye.at.distance(eye.at.clamp(lo, lo + SIDE))
@@ -56,7 +75,7 @@ pub fn grow(
     for c in (lo.y..=hi.y).flat_map(|j| (lo.x..=hi.x).map(move |i| IVec2::new(i, j))) {
         if near(c) < reach && !patches.contains_key(&c) {
             let relief = relief.clone();
-            patches.insert(c, Patch::Growing(AsyncComputeTaskPool::get().spawn(async move { sow(&relief, c) })));
+            patches.insert(c, Patch::Growing(AsyncComputeTaskPool::get().spawn(async move { sow(&relief, c, dense, fade) })));
         }
     }
     let mut budget = 6;
@@ -73,7 +92,7 @@ pub fn grow(
     }
 }
 
-fn sow(relief: &Relief, c: IVec2) -> Option<Mesh> {
+fn sow(relief: &Relief, c: IVec2, dense: f32, fade: f32) -> Option<Mesh> {
     let mut seed = (c.x as u32).wrapping_mul(7919) ^ (c.y as u32).wrapping_mul(104_729);
     let mut next = || {
         seed = seed.wrapping_add(1);
@@ -81,7 +100,7 @@ fn sow(relief: &Relief, c: IVec2) -> Option<Mesh> {
     };
     let (mut pos, mut nrm, mut uv, mut idx) = (vec![], vec![], vec![], vec![]);
     let corner = c.as_vec2() * SIDE;
-    for _ in 0..(SIDE * SIDE * DENSE) as usize {
+    for _ in 0..(SIDE * SIDE * dense) as usize {
         let p = corner + vec2(next(), next()) * SIDE;
         let (roll, own, size) = (next(), next(), next());
         if relief.coast(p) < 0.25 {
@@ -100,7 +119,7 @@ fn sow(relief: &Relief, c: IVec2) -> Option<Mesh> {
         }
         let foot = [p.x, relief.height(p), p.y];
         // Plus loin, il reste moins de touffes, mais chacune garde sa taille.
-        let fade = FADE * (0.4 + 0.6 * size.powf(0.8));
+        let fade = fade * (0.4 + 0.6 * size.powf(0.8));
         for b in 0..3 {
             let first = pos.len() as u32;
             for v in [[-1.0, 0.0], [1.0, 0.0], [-0.55, 0.55], [0.55, 0.55], [0.0, 1.0]] {

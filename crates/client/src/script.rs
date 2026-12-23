@@ -7,24 +7,37 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use bevy::diagnostic::DiagnosticsStore;
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy::input::touch::TouchPhase;
 use bevy::prelude::*;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::render_resource::PipelineCache;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
+use bevy::winit::WinitSettings;
 
 use crate::game::{Isle, Session};
+use crate::options::Options;
+use crate::relief::place;
 use crate::settings::option;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
     Wait(f32),
     Click(MouseButton, Vec2),
+    /// Un clic sur l'île, à cette distance du foyer, en rayons d'hexagone.
+    Ground(MouseButton, Vec2),
+    /// Pose le pointeur sur l'île, à cette distance du foyer.
+    Aim(Vec2),
+    /// Lance une partie seul sur cette île, dès qu'elle est prête.
+    Start(String),
+    /// Joue d'un coup tant de secondes.
+    Skip(f32),
     Drag(Vec2, Vec2),
     Hold(KeyCode, f32),
     /// Une lettre ou un chiffre, avec ou sans Ctrl.
@@ -39,6 +52,10 @@ enum Step {
     Read(String),
     /// Attend qu'il y ait tant de joueurs au salon.
     Seats(usize),
+    /// Ouvre les réglages, comme le fait la pause.
+    Options,
+    /// Donne cette taille à la fenêtre.
+    Resize(Vec2),
     /// Attend ce tour, puis note l'empreinte de la partie.
     Mark(u32),
 }
@@ -54,6 +71,13 @@ fn code(name: &str) -> Option<KeyCode> {
         "Gauche" => ArrowLeft,
         "Droite" => ArrowRight,
         "Retour" => Backspace,
+        "Tab" => Tab,
+        "Suppr" => Delete,
+        "F2" => F2,
+        "F3" => F3,
+        "F4" => F4,
+        "F6" => F6,
+        "F11" => F11,
         _ => return None,
     })
 }
@@ -66,6 +90,11 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
         Some(match what {
             "attend" => Step::Wait(rest.parse().ok()?),
             "clique" => Step::Click(MouseButton::Left, place()?),
+            "sol" => Step::Ground(MouseButton::Left, place()?),
+            "soldroit" => Step::Ground(MouseButton::Right, place()?),
+            "vise" => Step::Aim(place()?),
+            "partie" => Step::Start(rest.into()),
+            "saute" => Step::Skip(rest.parse().ok()?),
             "clicdroit" => Step::Click(MouseButton::Right, place()?),
             "glisse" if numbers.len() == 4 => Step::Drag(vec2(numbers[0], numbers[1]), vec2(numbers[2], numbers[3])),
             "tiens" => {
@@ -81,6 +110,8 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "cadence" => Step::Pace(rest.parse().ok()?),
             "dit-le-code" => Step::Tell(rest.into()),
             "lit-le-code" => Step::Read(rest.into()),
+            "reglages" => Step::Options,
+            "fenetre" => Step::Resize(place()?),
             "joueurs" => Step::Seats(rest.parse().ok()?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
             _ => return None,
@@ -125,7 +156,8 @@ fn watch(cache: Res<PipelineCache>, lit: Res<Lit>) {
 impl Plugin for ScriptPlugin {
     fn build(&self, app: &mut App) {
         let lit = Lit::default();
-        app.insert_resource(lit.clone());
+        // Sans cela, une fenêtre qui n'est pas devant ralentit, et la mesure est fausse.
+        app.insert_resource(lit.clone()).insert_resource(WinitSettings::continuous()).add_plugins(RenderDiagnosticsPlugin);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(lit).add_systems(Render, watch.in_set(RenderSystems::Cleanup));
         }
@@ -158,7 +190,14 @@ fn play(
     ),
     (mut typed, mut pointer, mut wheel): (MessageWriter<KeyboardInput>, MessageWriter<WindowEvent>, MessageWriter<MouseWheel>),
     mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
-    (lit, isle, session): (Res<Lit>, Res<Isle>, Res<Session>),
+    (lit, costs, mut isle, mut session, mut options): (
+        Res<Lit>,
+        Res<DiagnosticsStore>,
+        ResMut<Isle>,
+        ResMut<Session>,
+        ResMut<Options>,
+    ),
+    camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     photos: Query<(), With<Screenshot>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -172,18 +211,31 @@ fn play(
     let begun = std::mem::replace(&mut script.begun, true);
     script.spent += dt;
     let spent = script.spent;
-    let Some(step) = script.left.front().cloned() else {
+    let Some(mut step) = script.left.front().cloned() else {
         if spent > 1.0 && photos.is_empty() {
             exit.write(AppExit::Success);
         }
         return;
     };
     let size = window.size();
+    // Un clic sur l'île devient un clic à l'écran, là où cet endroit se voit.
+    if let Step::Ground(_, away) | Step::Aim(away) = step {
+        let seen = session.play.as_ref().zip(isle.relief.as_ref()).and_then(|(play, relief)| {
+            let map = &play.world.map;
+            let (x, z) = map.terrain.grid.center(map.starts[usize::from(play.me)]);
+            let at = place(map, x, z) + away;
+            let (camera, from) = camera.single().ok()?;
+            camera.world_to_viewport(from, vec3(at.x, relief.floor(at), at.y)).ok()
+        });
+        let at = seen.unwrap_or_default() / size * 100.0;
+        step = if let Step::Ground(button, _) = step { Step::Click(button, at) } else { Step::Aim(at) };
+    }
     let mut go = |at: Vec2, window: &mut Window| {
         let position = at / 100.0 * size;
         window.set_cursor_position(Some(position));
         pointer.write(WindowEvent::CursorMoved(CursorMoved { window: screen, position, delta: None }));
     };
+    let held = mouse.pressed(MouseButton::Left);
     let mut push = |button: MouseButton, down: bool| {
         if down {
             mouse.press(button);
@@ -196,6 +248,26 @@ fn play(
     let mut press = None;
     let over = match step {
         Step::Wait(s) => spent >= s,
+        Step::Ground(..) => true,
+        Step::Aim(at) => {
+            go(at, &mut window);
+            spent > 0.2
+        }
+        Step::Start(seed) => {
+            if isle.wanted.seed != seed {
+                isle.wanted.seed = seed;
+            }
+            let map = isle.chosen().filter(|_| isle.relief.is_some());
+            let ready = map.is_some();
+            map.into_iter().for_each(|map| session.solo(map));
+            ready
+        }
+        Step::Skip(seconds) => {
+            if let Some(play) = session.play.as_mut() {
+                play.skip(seconds);
+            }
+            true
+        }
         Step::Click(button, at) => {
             // On se pose, on appuie un instant plus tard, on lâche.
             go(at, &mut window);
@@ -213,10 +285,11 @@ fn play(
         Step::Drag(from, to) => {
             go(from.lerp(to, ((spent - 0.15) / 0.5).clamp(0.0, 1.0)), &mut window);
             if begun && spent > 0.1 && spent < 0.8 {
-                push(MouseButton::Left, true);
+                let down = push(MouseButton::Left, true);
+                press = (!held).then_some(down);
             }
             if spent >= 0.8 {
-                push(MouseButton::Left, false);
+                press = Some(push(MouseButton::Left, false));
             }
             spent >= 0.8
         }
@@ -227,11 +300,17 @@ fn play(
                     KeyCode::Enter => Key::Enter,
                     KeyCode::Escape => Key::Escape,
                     KeyCode::Backspace => Key::Backspace,
+                    KeyCode::Tab => Key::Tab,
+                    KeyCode::Delete => Key::Delete,
+                    KeyCode::F6 => Key::F6,
+                    KeyCode::F11 => Key::F11,
+                    KeyCode::ArrowUp => Key::ArrowUp,
+                    KeyCode::ArrowDown => Key::ArrowDown,
+                    KeyCode::ArrowLeft => Key::ArrowLeft,
+                    KeyCode::ArrowRight => Key::ArrowRight,
                     _ => Key::Space,
                 };
-                if matches!(k, KeyCode::Enter | KeyCode::Escape | KeyCode::Backspace) {
-                    typed.write(KeyboardInput { key_code: k, logical_key, ..letter(' ', screen) });
-                }
+                typed.write(KeyboardInput { key_code: k, logical_key, ..letter(' ', screen) });
             }
             if spent >= s {
                 keys.release(k);
@@ -258,12 +337,16 @@ fn play(
         }
         Step::Write(text) => {
             text.chars().for_each(|c| {
-                typed.write(letter(c, screen));
+                let key = letter(c, screen);
+                typed.write(key.clone());
+                typed.write(KeyboardInput { state: ButtonState::Released, ..key });
             });
             true
         }
         Step::Wheel(y) => {
-            wheel.write(MouseWheel { unit: MouseScrollUnit::Line, x: 0.0, y, window: screen, phase: TouchPhase::Moved });
+            let turn = MouseWheel { unit: MouseScrollUnit::Line, x: 0.0, y, window: screen, phase: TouchPhase::Moved };
+            wheel.write(turn);
+            pointer.write(WindowEvent::MouseWheel(turn));
             true
         }
         Step::Photo(name) => {
@@ -289,6 +372,11 @@ fn play(
                     1.0 / mean,
                     1.0 / all[all.len() * 99 / 100]
                 );
+                // Ce que coûte chaque passe, en millisecondes.
+                let costs = costs.iter().filter_map(|d| Some((d.path().as_str(), d.average().filter(|ms| *ms > 0.05)?)));
+                let mut costs: Vec<_> = costs.filter(|(path, _)| path.contains("elapsed")).collect();
+                costs.sort_by(|a, b| b.1.total_cmp(&a.1));
+                costs.iter().take(24).for_each(|(path, ms)| info!("  {ms:.2} {path}"));
             }
             over
         }
@@ -305,6 +393,14 @@ fn play(
                 typed.write(letter(c, screen));
             });
             !code.is_empty()
+        }
+        Step::Options => {
+            options.0 = true;
+            true
+        }
+        Step::Resize(to) => {
+            window.resolution.set(to.x, to.y);
+            true
         }
         Step::Seats(n) => session.room.as_ref().is_some_and(|r| r.seats.len() >= n),
         Step::Mark(tick) => {

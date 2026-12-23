@@ -3227,6 +3227,7 @@ dependencies = [
  "serde_json",
  "sim",
  "sys-locale",
+ "wgpu-types",
  "winit",
  "winresource",
 ]

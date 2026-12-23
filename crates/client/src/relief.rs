@@ -1,6 +1,9 @@
 //! Le relief : la simulation ne connaît que des hexagones à quatre niveaux ; ici ils deviennent une côte qui serpente,
 //! des plages, des collines et des montagnes. Le milieu de chaque case garde toujours la nature que la règle lui donne.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use bevy::prelude::*;
 use sim::GameMap;
 use sim::grid::HEX;
@@ -49,14 +52,46 @@ pub fn value(p: Vec2, seed: u32) -> f32 {
     at(0, 0).lerp(at(1, 0), f.x).lerp(at(0, 1).lerp(at(1, 1), f.x), f.y)
 }
 
+/// La largeur du talus autour d'un replat, et la marge que l'on laisse aux voisins.
+const BANK: f32 = 1.3;
+const SPARE: f32 = 0.4;
+/// Les replats sont rangés par carrés de ce côté.
+const DRAWER: f32 = 8.0;
+
+/// Ce que l'on taille dans la pente pour bâtir.
+pub struct Pad {
+    at: Vec2,
+    radius: f32,
+    y: f32,
+    /// Les bâtiments déjà là : leur sol à eux ne bouge pas.
+    spared: Vec<(Vec2, f32)>,
+}
+
+impl Pad {
+    /// Jusqu'où il déforme le sol.
+    pub fn touches(&self, area: Rect) -> bool {
+        self.at.distance(self.at.clamp(area.min, area.max)) < self.radius + BANK
+    }
+
+    /// Sa part dans la hauteur du sol : tout sous le bâtiment, plus rien au bout du talus.
+    fn grip(&self, p: Vec2) -> f32 {
+        let own = 1.0 - smooth(self.radius, self.radius + BANK, self.at.distance(p));
+        self.spared.iter().fold(own, |grip, (at, r)| grip * smooth(*r, r + SPARE, at.distance(p)))
+    }
+}
+
+#[derive(Clone)]
 pub struct Relief {
     /// Demi-côté du carré mesuré, et nombre de points par côté.
     pub half: f32,
     pub n: usize,
     /// Distance à la côte (négative en mer), part de sable, hauteur, part de forêt.
-    pub shape: Vec<[f32; 4]>,
+    pub shape: Arc<Vec<[f32; 4]>>,
     /// Route, terre battue, montagne, gué.
-    pub ways: Vec<[f32; 4]>,
+    pub ways: Arc<Vec<[f32; 4]>>,
+    /// Tous les replats, dans l'ordre où ils ont été taillés, puis les mêmes rangés par endroits.
+    pads: Vec<Arc<Pad>>,
+    drawers: HashMap<IVec2, Vec<Arc<Pad>>>,
 }
 
 /// Le carré de la distance de chaque point au plus proche point de l'autre sorte (Felzenszwalb et Huttenlocher).
@@ -197,7 +232,28 @@ impl Relief {
             let worn = homes.iter().map(|h| 1.0 - smooth(0.6, 2.9, h.distance(p))).fold(0.0, f32::max);
             ways[k] = [0.0, worn, smooth(0.35, 0.7, peak), ford];
         }
-        Self { half, n, shape, ways }
+        Self { half, n, shape: Arc::new(shape), ways: Arc::new(ways), pads: Vec::new(), drawers: HashMap::new() }
+    }
+
+    /// Le même sol, avant que l'on y bâtisse.
+    pub fn bare(&self) -> Self {
+        Self { pads: Vec::new(), drawers: HashMap::new(), ..self.clone() }
+    }
+
+    /// Aplanit le sol à cet endroit, à la hauteur de son milieu.
+    pub fn level(&mut self, at: Vec2, radius: f32, neighbors: impl Iterator<Item = (Vec2, f32)>) {
+        let spared = neighbors.filter(|(p, r)| p.distance(at) < radius + BANK + r + SPARE).collect();
+        let pad = Arc::new(Pad { at, radius, y: self.height(at), spared });
+        let (lo, hi) = [-1.0, 1.0].map(|s| ((at + s * (radius + BANK)) / DRAWER).floor().as_ivec2()).into();
+        for c in (lo.y..=hi.y).flat_map(|j| (lo.x..=hi.x).map(move |i| IVec2::new(i, j))) {
+            self.drawers.entry(c).or_default().push(pad.clone());
+        }
+        self.pads.push(pad);
+    }
+
+    /// Les replats taillés depuis cet état du même sol. Rien si ce n'est pas le même, ou s'il a été remis à nu.
+    pub fn since(&self, old: &Self) -> Option<&[Arc<Pad>]> {
+        self.pads.get(old.pads.len()..).filter(|_| Arc::ptr_eq(&self.shape, &old.shape))
     }
 
     fn read(&self, p: Vec2, layer: usize) -> f32 {
@@ -218,7 +274,11 @@ impl Relief {
     }
     /// La hauteur du sol, sous l'eau comprise.
     pub fn height(&self, p: Vec2) -> f32 {
-        self.read(p, 2)
+        let wild = self.read(p, 2);
+        let Some(pads) = self.drawers.get(&(p / DRAWER).floor().as_ivec2()) else { return wild };
+        // La mer reste où elle est.
+        let shore = smooth(0.0, 0.35, self.coast(p));
+        pads.iter().fold(wild, |y, pad| y.lerp(pad.y, pad.grip(p) * shore))
     }
     pub fn way(&self, p: Vec2) -> [f32; 4] {
         let q = ((p + self.half) * FINE).clamp(Vec2::ZERO, Vec2::splat(self.n as f32 - 1.0)).as_uvec2();
@@ -266,12 +326,38 @@ impl Relief {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::{MapSize, Setup};
+    use sim::{MapSize, Rules, Setup};
+
+    #[test]
+    fn a_building_stands_on_flat_ground_and_leaves_its_neighbors_alone() {
+        let map = GameMap::generate(&Setup { size: MapSize::Small, seed: "BOUCLE".into(), players: 2, rules: Rules::default() });
+        let wild = Relief::new(&map);
+        // Une vraie pente, loin de la mer.
+        let spots = (-30..30).flat_map(|j| (-30..30).map(move |i| vec2(i as f32, j as f32)));
+        let slope = |p: &Vec2| if wild.coast(*p) > 3.0 && wild.height(*p) < 1.2 { 1.0 - wild.normal(*p).y } else { 0.0 };
+        let at = spots.max_by(|a, b| slope(a).total_cmp(&slope(b))).unwrap();
+        let around = |p: Vec2, r: f32| (0..24).map(move |k| p + Vec2::from_angle(k as f32 * 0.262) * r);
+        let gap = |relief: &Relief, p: Vec2, r: f32| {
+            around(p, r).map(|q| (relief.height(q) - relief.height(p)).abs()).fold(0.0, f32::max)
+        };
+        assert!(gap(&wild, at, 1.0) > 0.2);
+        let mut one = wild.clone();
+        one.level(at, 1.0, std::iter::empty());
+        assert!(gap(&one, at, 1.0) < 1e-3 && one.height(at) == wild.height(at));
+        assert!(around(at, 2.35).all(|q| one.height(q) == wild.height(q)));
+        // Le suivant s'installe juste à côté.
+        let next = at + vec2(1.1 + 1.0 + 0.55, 0.0);
+        let mut two = one.clone();
+        two.level(next, 1.1, [(at, 1.0)].into_iter());
+        assert!(gap(&two, at, 1.0) < 1e-3 && gap(&two, next, 1.1) < 1e-3);
+        assert_eq!(two.since(&one).map(<[_]>::len), Some(1));
+        assert!(wild.since(&two).is_none() && two.bare().height(next) == wild.height(next));
+    }
 
     #[test]
     fn nobody_ever_walks_on_water() {
         for size in [MapSize::Small, MapSize::Medium] {
-            let map = GameMap::generate(&Setup { size, seed: "HEXAEO".into(), players: 2 });
+            let map = GameMap::generate(&Setup { size, seed: "HEXAEO".into(), players: 2, rules: Rules::default() });
             let relief = Relief::new(&map);
             for i in 0..map.terrain.grid.len() {
                 let (x, z) = map.terrain.grid.center(i);

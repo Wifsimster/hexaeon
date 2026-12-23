@@ -1,9 +1,9 @@
 use sim::mapgen::{clean_seed, seed_from};
 use sim::terrain::Deposit;
-use sim::{GameMap, MapSize, Setup};
+use sim::{GameMap, MapSize, Rules, Setup};
 
 fn setup(seed: &str, size: MapSize, players: u8) -> Setup {
-    Setup { seed: seed.into(), size, players }
+    Setup { seed: seed.into(), size, players, rules: Rules::default() }
 }
 
 /// Ces empreintes ne changent qu'avec `GENERATOR` : sinon, une graine notée par un joueur donnerait une autre île.
