@@ -7,6 +7,7 @@ use crate::grid::HEX;
 use crate::land::{Land, No, Spot, UNIT_RADIUS};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
+use crate::season::Home;
 use crate::sight::Sight;
 use crate::tale::Tale;
 use crate::terrain::Biome;
@@ -276,6 +277,8 @@ pub struct World {
     pub stock: Vec<Stock>,
     /// La réserve à partir de laquelle les ateliers de chacun s'arrêtent.
     pub enough: Vec<Stock>,
+    /// Ce que chacun mange et brûle, et ce qui lui en manque.
+    pub(crate) homes: Vec<Home>,
     pub out: Vec<bool>,
     pub trails: Trails,
     pub(crate) sight: Sight,
@@ -323,6 +326,7 @@ impl World {
             arrows: Vec::new(),
             stock: vec![stock; players],
             enough: vec![Good::ALL.map(|g| if g.crafted() { ENOUGH } else { i32::MAX }); players],
+            homes: vec![Home::default(); players],
             out: vec![false; players],
             bots: Vec::new(),
             events: Vec::new(),
@@ -367,6 +371,7 @@ impl World {
         }
         self.bots = bots;
         self.land.refresh(self.tick);
+        self.live();
         self.toil();
         self.produce();
         self.shoot();
@@ -407,6 +412,9 @@ impl World {
         }
         for s in self.stock.iter().chain(&self.enough) {
             add(s);
+        }
+        for home in &self.homes {
+            home.digits().for_each(|v| add(&[v]));
         }
         for pair in self.land.left.chunks(2) {
             add(&[pair.iter().fold(0, |all, w| all << 16 | i32::from(*w))]);
@@ -527,8 +535,8 @@ impl World {
 
     /// Le chantier avance, et ses murs se renforcent d'autant.
     pub(crate) fn raise(&mut self, id: u32) {
-        let pace = u32::from(self.pace);
-        let Some(b) = self.building_mut(id).filter(|b| b.hp > 0) else { return };
+        let pace = self.building(id).map_or(0, |b| u32::from(self.pace(b.owner)));
+        let Some(b) = self.building_mut(id).filter(|b| b.hp > 0 && pace > 0) else { return };
         let (whole, full) = (b.whole(), i64::from(b.make.plan().hp));
         let first = full / i64::from(GROUNDWORK);
         let standing = |built: u32| first + (full - first) * i64::from(built) / i64::from(whole);
@@ -682,6 +690,8 @@ impl World {
         }
         u.next.clear();
         u.habit = match (task, u.task) {
+            // L'hiver, on reste attendu à son champ, quoi que l'on fasse d'ici là.
+            (Task::Build(_) | Task::Mend(_) | Task::Haul, Task::Gather(..)) if matches!(u.habit, Some(Task::Work(_))) => u.habit,
             // On quitte sa récolte pour un chantier ou le dépôt : on y reviendra.
             (Task::Build(_) | Task::Mend(_) | Task::Haul, was @ (Task::Gather(..) | Task::Work(_))) => Some(was),
             (Task::Build(_) | Task::Mend(_) | Task::Haul, _) => u.habit,

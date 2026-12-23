@@ -195,9 +195,10 @@ fn ore_becomes_a_warrior() {
     assert!(metal >= 15 && tools >= 20 && ore < 200 && stone < 200 && wood < 400, "{:?}", world.stock[0]);
     let barracks = build(&mut world, crew.clone(), Make::Barracks);
     finish(&mut world, barracks);
-    world.stock[0] = [50, 0, 0, 0, 10, 15];
+    // De quoi manger le temps de le former : un village affamé ne forme personne.
+    world.stock[0] = [150, 0, 0, 0, 10, 15];
     order(&mut world, Command::Train { building: barracks, kind: Kind::Warrior });
-    assert_eq!(world.stock[0], [0; 6]);
+    assert_eq!(world.stock[0], [100, 0, 0, 0, 0, 0]);
     wait(&mut world, 400);
     assert_eq!(world.units.iter().filter(|u| u.kind == Kind::Warrior).count(), 1);
 }
@@ -230,9 +231,9 @@ fn a_workshop_stops_when_the_reserve_is_full() {
     wait(&mut world, 6000);
     let full = tools(&world);
     assert!((20..=30).contains(&full), "{full}");
-    let wood = world.stock[0][Good::Wood as usize];
+    let stone = world.stock[0][Good::Stone as usize];
     wait(&mut world, 1000);
-    assert_eq!((tools(&world), world.stock[0][Good::Wood as usize]), (full, wood));
+    assert_eq!((tools(&world), world.stock[0][Good::Stone as usize]), (full, stone));
     // On en dépense : le travail reprend tout seul.
     world.stock[0][Good::Tools as usize] = 0;
     wait(&mut world, 1500);
@@ -425,6 +426,6 @@ fn peat_is_wood() {
     order(&mut world, Command::Use { units: crew, on, after: false });
     wait(&mut world, 1500);
     assert!(
-        world.stock[0][Good::Wood as usize] > before[Good::Wood as usize] && world.stock[0][Good::Food as usize] == before[0]
+        world.stock[0][Good::Wood as usize] > before[Good::Wood as usize] && world.stock[0][Good::Food as usize] <= before[0]
     );
 }

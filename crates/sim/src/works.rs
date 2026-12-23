@@ -51,7 +51,7 @@ pub const ENOUGH: i32 = 200;
 pub const ENOUGH_STEP: i32 = 50;
 pub const ENOUGH_MAX: i32 = 1000;
 
-pub const START: Stock = [150, 200, 60, 0, 0, 0];
+pub const START: Stock = [250, 200, 60, 0, 0, 0];
 /// Personne ne dépasse ce nombre d'habitants, quel que soit son logement.
 pub const POP_MAX: usize = 150;
 pub const QUEUE_MAX: usize = 5;
@@ -210,12 +210,12 @@ static HUT: Forms = [built(50, 0), built(40, 0), built(45, 0), built(15, 35), bu
 static STORE: Forms = [built(60, 0), built(50, 0), built(55, 0), built(20, 45), built(10, 55), built(50, 0)];
 /// Au champ il faut plus de bras ; la pêche et les chèvres nourrissent autant avec moins de monde.
 static FIELD: Forms = [
-    food(50, 0, 3, 175),
-    food(35, 0, 3, 180),
-    food(45, 0, 2, 160),
-    food(20, 35, 2, 175),
-    food(10, 55, 3, 205),
-    food(45, 0, 2, 165),
+    food(50, 0, 3, 121),
+    food(35, 0, 3, 131),
+    food(45, 0, 2, 131),
+    food(20, 35, 2, 138),
+    food(10, 55, 3, 202),
+    food(45, 0, 2, 137),
 ];
 static WORKSHOP: Forms = [
     tools(80, 30, (5, 5), 150),

@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 use crate::grid::{HEX, STEP_X};
 use crate::mapgen::Level;
 use crate::math::{HASH, around, hash_int, length};
+use crate::season::{FAIR, LOGS, MEAL};
 use crate::terrain::Biome;
-use crate::works::{GOODS, Good, Kind, Make, Stock};
+use crate::works::{GOODS, Good, Kind, LOAD, Make, Stock};
 use crate::world::{Building, Command, Target, Task, Unit, Walk, World};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -65,6 +66,10 @@ const REACH: i32 = 26 * HEX;
 /// Une récolte à cette distance de tout dépôt en mérite un, tant que l'on n'en a pas déjà trop.
 const REMOTE: i32 = 11 * HEX;
 const STORES: usize = 6;
+/// Il remplit sa réserve d'hiver à partir de ce moment, et la veut complète un peu avant la neige.
+const PUT_BY: (u32, u32) = (3000, 400);
+/// Du champ au dépôt et retour, à peu près.
+const ERRAND: i32 = 80;
 
 impl Bot {
     pub fn new(player: u8, level: Level) -> Self {
@@ -155,11 +160,35 @@ impl Bot {
     }
 }
 
+/// Ce que l'on garde pour vivre : une demi-minute de repas, et de quoi passer l'hiver quand il approche.
+fn store_up(me: u8, w: &World, buildings: &[&Building]) -> Stock {
+    let year = w.year();
+    let people = w.units.iter().filter(|u| u.owner == me).count() as i32;
+    let winter = if year.winter() { year.left } else { year.long - FAIR } as i32;
+    // Ce que rapportent d'ici là les champs qui ne gèlent pas.
+    let fields = buildings.iter().filter(|b| b.done() && b.make == Make::Field && !b.ground.freezes());
+    let grown = fields.map(|b| {
+        let time = b.form().recipe.as_ref().map_or(1, |r| i32::from(r.time));
+        w.staff(b.id) as i32 * LOAD * winter / (time + ERRAND)
+    });
+    let (food, wood) = (people * winter / MEAL as i32 - grown.sum::<i32>(), w.fires(me) * LOGS * winter / MEAL as i32);
+    // De loin, l'hiver ne presse pas ; pendant, ce qu'il reste à passer suffit.
+    let (from, full) = PUT_BY;
+    let near = if year.winter() { from - full } else { from.saturating_sub(year.left.max(full)) } as i32;
+    let part = |n: i32| n.max(0) * near / (from - full) as i32;
+    let mut keep = [0; GOODS];
+    keep[Good::Food as usize] = part(food).max(people * 3);
+    keep[Good::Wood as usize] = part(wood);
+    keep
+}
+
 /// Un coup d'œil sur la partie, et les ordres qui en sortent.
 struct Turn<'a> {
     me: u8,
     w: &'a World,
+    /// Ce que l'on peut dépenser, une fois mis de côté de quoi vivre.
     stock: Stock,
+    keep: Stock,
     settlers: Vec<&'a Unit>,
     buildings: Vec<&'a Building>,
     hearth: Option<&'a Building>,
@@ -169,10 +198,13 @@ struct Turn<'a> {
 impl<'a> Turn<'a> {
     fn new(me: u8, w: &'a World) -> Self {
         let buildings: Vec<&Building> = w.buildings.iter().filter(|b| b.owner == me).collect();
+        let keep = store_up(me, w, &buildings);
+        let stock = std::array::from_fn(|g| w.stock[me as usize][g] - keep[g]);
         Self {
             me,
             w,
-            stock: w.stock[me as usize],
+            stock,
+            keep,
             settlers: w.units.iter().filter(|u| u.owner == me && !u.kind.soldier()).collect(),
             hearth: buildings.iter().copied().find(|b| b.make == Make::Hearth),
             buildings,
@@ -240,7 +272,10 @@ impl<'a> Turn<'a> {
         // Quand la réserve déborde, on voit plus grand.
         let rich = [Good::Food, Good::Wood, Good::Stone].iter().all(|&g| self.have(g) > 250);
         let size = self.settlers.len() + if rich { 12 } else { 0 };
-        let wish = WISHES.iter().find(|(make, n, from)| size >= *from && self.count(*make) < *n);
+        // Là où l'hiver arrête les champs, il en faut plus aux beaux jours.
+        let short = self.hearth.is_some_and(|b| b.ground.freezes());
+        let most = |make: Make, n: usize| if make == Make::Field && short { n + n / 2 } else { n };
+        let wish = WISHES.iter().find(|(make, n, from)| size >= *from && self.count(*make) < most(*make, *n));
         if let Some((make, ..)) = wish {
             let need = make.plan().needs;
             // Ce qu'il faut avoir d'abord, si on l'a perdu.
@@ -308,22 +343,21 @@ impl<'a> Turn<'a> {
             }
             _ => (hearth.x, hearth.z, 3300),
         };
-        for ring in 0..14 {
-            for k in 0..24 {
-                let a = luck as i32 % 24 + k * 7;
-                let (x, z) = around(cx, cz, a, from + ring * 700);
-                if self.w.fits(self.me, make, x, z).is_ok() {
-                    // Face au foyer, à peu près.
-                    let face = (0..24).min_by_key(|&a| {
-                        let (px, pz) = around(x, z, a, HEX);
-                        (length(hearth.x - px, hearth.z - pz), a)
-                    });
-                    let turn = face.unwrap_or(0) * 256 / 24 + (luck >> 8) as i32 % 21 - 10;
-                    return Some((x, z, turn.rem_euclid(256) as u8));
-                }
-            }
-        }
-        None
+        let ring = |(cx, cz): (i32, i32), far: i32| (0..24).map(move |k| around(cx, cz, luck as i32 % 24 + k * 7, far));
+        let fits = |(x, z): &(i32, i32)| self.w.fits(self.me, make, *x, *z).is_ok();
+        // Là où l'on gèle, un champ se pose d'abord sur un sol qui nourrit toute l'année, s'il y en a près d'un dépôt.
+        let picky = make == Make::Field && hearth.ground.freezes();
+        let depots = self.buildings.iter().filter(|b| picky && b.make.depot());
+        let hardy = depots.flat_map(|b| (0..7).flat_map(|k| ring((b.x, b.z), 2000 + k * 700)));
+        let hardy = hardy.filter(|(x, z)| !self.w.land.ground(*x, *z).freezes()).find(fits);
+        let (x, z) = hardy.or_else(|| (0..14).flat_map(|k| ring((cx, cz), from + k * 700)).find(fits))?;
+        // Face au foyer, à peu près.
+        let face = (0..24).min_by_key(|&a| {
+            let (px, pz) = around(x, z, a, HEX);
+            (length(hearth.x - px, hearth.z - pz), a)
+        });
+        let turn = face.unwrap_or(0) * 256 / 24 + (luck >> 8) as i32 % 21 - 10;
+        Some((x, z, turn.rem_euclid(256) as u8))
     }
 
     /// Le milieu de la case la plus proche où l'on trouve ceci, hors de portée des dépôts existants.
@@ -362,7 +396,7 @@ impl<'a> Turn<'a> {
         // Les ateliers d'abord : sans outils ni métal, pas de guerriers.
         let shops: Vec<&Building> = self.buildings.iter().copied().filter(|b| b.done() && b.make.works()).collect();
         for shop in shops {
-            let Some(recipe) = &shop.form().recipe else { continue };
+            let Some(recipe) = shop.form().recipe.as_ref().filter(|_| !self.w.asleep(shop)) else { continue };
             if self.w.full(self.me, recipe.gives.0) {
                 // La réserve est pleine : ses ouvriers ont mieux à faire.
                 let staff = self.settlers.iter().filter(|u| u.task == Task::Work(shop.id) && u.carried().is_none());
@@ -370,7 +404,8 @@ impl<'a> Turn<'a> {
                 continue;
             }
             let vacant = shop.form().seats.saturating_sub(self.w.staff(shop.id));
-            let plenty = self.w.stock[self.me as usize][recipe.gives.0 as usize] > 150;
+            let gives = recipe.gives.0 as usize;
+            let plenty = self.w.stock[self.me as usize][gives] > 150 + self.keep[gives];
             if vacant == 0 || plenty {
                 continue;
             }
@@ -388,9 +423,10 @@ impl<'a> Turn<'a> {
         // Là où l'on bâtit en pierre, elle prend la place du bois.
         let (wood, stone) = if self.hearth.is_some_and(|b| b.ground.stony()) { (22, 25) } else { (36, 11) };
         let shares: [i32; GOODS] = if forge { [38, wood, stone + 2, 13, 0, 0] } else { [38, wood, stone - 2, 0, 0, 0] };
-        let stock = self.w.stock[self.me as usize];
+        let stock: Stock = std::array::from_fn(|g| self.w.stock[self.me as usize][g] - self.keep[g]);
         // Trop de l'un et plus rien de l'autre : quelqu'un change de métier.
-        let used: Vec<usize> = (0..4).filter(|&g| shares[g] > 0).collect();
+        // L'hiver, les baies ne donnent rien.
+        let used: Vec<usize> = (0..4).filter(|&g| shares[g] > 0 && !(g == 0 && self.w.winter())).collect();
         let rich = used.iter().copied().filter(|&g| hands[g] > 2).max_by_key(|&g| stock[g]);
         let poor = used.iter().map(|&g| stock[g]).min().unwrap_or(0);
         if let Some(rich) = rich.filter(|&g| stock[g] > 300 && (poor < 100 || stock[g] > 3 * poor))
@@ -402,7 +438,7 @@ impl<'a> Turn<'a> {
         for u in idle {
             // Le partage idéal, corrigé par ce que l'on a déjà en réserve.
             let lack = |g: usize| (shares[g] * 1000 / (hands[g] + 1)) * 100 / (100 + stock[g].max(0));
-            let mut goods: Vec<usize> = (0..4).filter(|&g| shares[g] > 0).collect();
+            let mut goods = used.clone();
             goods.sort_by_key(|&g| (-lack(g), g));
             let found = goods.into_iter().find_map(|g| {
                 let good = Good::ALL[g];
