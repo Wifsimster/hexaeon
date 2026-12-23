@@ -254,12 +254,17 @@ fn develop(
     studio.count = 0;
     studio.taken.extend_from_slice(&film.data);
     let next = studio.taken.len() / film.data.len();
+    if next == 1 || next == dyes.len() {
+        // Les siennes d'abord : on les voit dès l'accueil, sans attendre celles des autres.
+        let mut sheet = studio.taken.clone();
+        sheet.resize(film.data.len() * dyes.len(), 0);
+        images.insert(studio.sheet.id(), printed(sheet)).ok();
+    }
     if let Some(dye) = dyes.get(next) {
         sitters.iter_mut().for_each(|(mut t, sitter)| *t = tag(*dye, sitter.0));
         return;
     }
-    let sheet = printed(std::mem::take(&mut studio.taken));
-    images.insert(studio.sheet.id(), sheet).ok();
+    studio.taken = Vec::new();
     props.iter().for_each(|e| commands.entity(e).despawn());
 }
 

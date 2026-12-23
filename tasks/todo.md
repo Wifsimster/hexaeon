@@ -25,7 +25,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **1. Le socle** : île, déplacements, sentiers, deux joueurs synchronisés, menus, six habits, installeur, mise à jour
 - [x] **2. La première boucle** : récolter, bâtir en pose libre, se battre ; la chaîne du minerai à l'arme
 - [ ] **3. Les six époques** : passage au Foyer, savoir et découvertes, frise, lignées, branches, recettes, voisinages
-- [ ] **4. Seul** : adversaire qui part en éclaireur au lieu de tout savoir, tutoriel, sauvegarde, vitesses
+- [ ] **4. Seul** : adversaire qui part en éclaireur au lieu de tout savoir, tutoriel ; sauvegarde et vitesses faites
 - [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
 - [ ] **6. Finitions** : sons, équilibre, vitesse
 
@@ -67,7 +67,7 @@ Mesuré sur cinq îles, ordinateur contre ordinateur, et en jouant le début.
 
 - [x] Réserves : un atelier s'arrête quand la réserve est pleine (200, réglable sur sa carte), et repart seul. Avant : 2 120 outils et plus une pierre.
 - [x] Adversaire : les assauts partent groupés et les renforts attendent le suivant. Avant : 137 soldats formés, 135 morts un par un. Il dépense ce qu'il a et bâtit un dépôt quand la forêt s'éloigne. Contre l'ancien, sur 24 parties, il en gagne 23 en facile et en normal, 18 en difficile.
-- [ ] Reprendre une partie : elle s'enregistre toute seule ; « Continuer » à l'accueil.
+- [x] Reprendre une partie : seul, elle s'enregistre toutes les minutes et en partant ; « Continuer » à l'accueil la reprend avec sa caméra et ses groupes. F5, ou la pause, garde un moment à part. Une page les liste, pour reprendre ou supprimer. Une partie finie s'efface. Avant : fermer la fenêtre perdait tout.
 - [ ] Premiers pas : la première partie dit quoi faire, une chose à la fois, et se tait ensuite.
 - [ ] Bilan : ce qui s'est passé, pour chacun, quand la partie est finie.
 

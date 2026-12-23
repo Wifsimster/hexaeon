@@ -23,9 +23,10 @@ use crate::menu::{Fresher, update_chip};
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::pose;
+use crate::saves::Shelf;
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
-use crate::text::{Lang, T};
+use crate::text::{Lang, T, clock};
 use crate::ui::*;
 
 const SPEEDS: [u8; 3] = [1, 2, 3];
@@ -55,6 +56,7 @@ enum Act {
     Open,
     Resume,
     Settings,
+    Save,
     GiveUp,
     Leave,
     Watch,
@@ -163,6 +165,7 @@ fn act(
     mut session: ResMut<Session>,
     mut eye: ResMut<crate::eye::Eye>,
     (mut paused, mut options, mut watching): (ResMut<Paused>, ResMut<Options>, ResMut<Watching>),
+    (mut shelf, picked): (ResMut<Shelf>, Res<Picked>),
 ) {
     if let Ok(what) = does.get(on.entity) {
         asks.write(Ask(*what));
@@ -177,12 +180,14 @@ fn act(
         Act::Open => paused.0 = true,
         Act::Resume => paused.0 = false,
         Act::Settings => options.0 = true,
+        Act::Save => shelf.put(play, &eye, &picked, true),
         Act::GiveUp => {
             paused.0 = false;
             session.command(Command::GiveUp);
         }
         Act::Leave => {
             paused.0 = false;
+            shelf.put(play, &eye, &picked, false);
             session.leave();
         }
         Act::Watch => watching.0 = games,
@@ -198,6 +203,7 @@ fn keys(
     keys: Keys,
     options: Res<Options>,
     (mut session, mut picked, mut paused): (ResMut<Session>, ResMut<Picked>, ResMut<Paused>),
+    (mut shelf, eye, settings, mut herald): (ResMut<Shelf>, Res<crate::eye::Eye>, Res<Settings>, ResMut<Herald>),
     mut was: Local<bool>,
 ) {
     let Some(play) = &mut session.play else {
@@ -228,6 +234,10 @@ fn keys(
     }
     if paused.0 {
         return;
+    }
+    if keys.just(Action::Save) && !play.over() {
+        shelf.put(play, &eye, &picked, true);
+        herald.say(Icon::Save, settings.lang.get(T::Saved).into(), GOOD, None);
     }
     if keys.just(Action::Pause) {
         play.paused = !play.paused;
@@ -286,11 +296,7 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
     let house = on.and_then(|on| if let Target::Building(id) = on { play.building(id) } else { None });
     let plain = |text: String| (text, 0.0, None);
     match live {
-        Live::Clock => {
-            let s = play.seconds();
-            let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
-            plain(if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") })
-        }
+        Live::Clock => plain(clock(play.seconds())),
         Live::Stock(good) => plain(world.stock[usize::from(play.me)][good as usize].to_string()),
         Live::Crew(good) => {
             let n = mine(play).filter(|u| makes(play, u) == Some(good)).count();
@@ -1160,7 +1166,7 @@ fn overlay(
     mut canvas: Canvas,
     paused: Res<Paused>,
     watching: Res<Watching>,
-    fresh: Res<Fresher>,
+    (fresh, shelf): (Res<Fresher>, Res<Shelf>),
     mut sound: Sound,
     mut told: Local<u32>,
 ) {
@@ -1176,7 +1182,11 @@ fn overlay(
         sound.play(if won { Noise::Victory } else { Noise::Defeat });
     }
     let shown = canvas.session.play.is_some() && (paused.0 || end.is_some());
-    let state = shown.then(|| format!("{}{end:?}{}", paused.0, if paused.0 { format!("{update:?}") } else { String::new() }));
+    let kept = canvas.session.play.as_ref().is_some_and(|play| shelf.holds(play));
+    let state = shown.then(|| {
+        let more = if paused.0 { format!("{update:?}{kept}") } else { String::new() };
+        format!("{}{end:?}{more}", paused.0)
+    });
     if !canvas.stale(Zone::Overlay, state) {
         return;
     }
@@ -1227,10 +1237,16 @@ fn overlay(
             p.spawn(look.title(lang.get(if play.online() { T::Menu } else { T::Pause }), 34.0));
             choice(p, true, T::Resume, Act::Resume);
             choice(p, false, T::Settings, Act::Settings);
-            if play.world.winner().is_none() && !play.world.out[usize::from(play.me)] {
+            if !play.online() && !play.over() {
+                choice(p, false, if kept { T::Saved } else { T::SaveGame }, Act::Save);
+            }
+            if !play.over() {
                 choice(p, false, T::GiveUp, Act::GiveUp);
             }
             choice(p, false, T::Leave, Act::Leave);
+            if !play.online() && !play.over() {
+                p.spawn(look.text(lang.get(T::SavesItself), 16.0, SOFT));
+            }
             p.spawn(Node { height: px(4), ..default() });
             p.spawn(look.strong(lang.get(T::Controls), 16.0, SOFT));
             for text in [T::HelpSelect, T::HelpMove, T::HelpCamera, T::HelpZoom, T::HelpGroups] {

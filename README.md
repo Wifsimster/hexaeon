@@ -51,6 +51,7 @@ il ne reste plus un foyer en face.
 | se déplacer sur l'île | flèches, bords de l'écran, clic molette, molette pour le zoom, Espace pour la dernière alerte |
 | la petite carte | N pour l'agrandir ou la réduire |
 | le temps, seul | Pause, + et − |
+| garder ce moment, seul | F5 |
 
 L'île est couverte de brume, et chacun n'en voit que ce qui entoure les siens : un chasseur voit plus loin qu'un colon, une tour plus
 loin encore. Là où l'on est passé, on se rappelle le terrain et les bâtiments, mais plus ce qui s'y passe. Avant la partie, on peut
@@ -59,6 +60,11 @@ choisir une île connue d'avance, ou pas de brouillard du tout.
 Un bâtiment trouve tout seul la place libre la plus proche de la souris, et tourne sa façade vers le chemin. On peut aussi garder le
 clic enfoncé et tirer pour choisir où elle regarde. À flanc de colline, le sol s'aplanit dessous. S'il ne peut pas aller là, il
 rougit et dit pourquoi. Réparer coûte la moitié du prix.
+
+Seul, la partie s'enregistre toute seule : « Continuer », à l'accueil, la reprend là où on l'a laissée. F5 garde un moment à part, que
+la suite n'efface pas.
+
+![La liste des parties enregistrées](docs/parties.jpg)
 
 À plusieurs, on peut se parler au salon en attendant le
 départ ; un mot, ou un numéro…

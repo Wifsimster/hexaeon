@@ -102,9 +102,11 @@ fn drive(
     };
     let dt = time.delta_secs().min(0.1);
     if !eye.playing {
-        // On arrive de haut, sur son foyer.
+        // On arrive de haut, sur son foyer, ou là où l'on en était.
         let (x, z) = map.terrain.grid.center(map.starts[usize::from(play.me)]);
-        (eye.playing, eye.to, eye.to_far) = (true, place(map, x, z), 21.0);
+        let home = (place(map, x, z), 21.0);
+        (eye.to, eye.to_far) = play.desk.eye.map_or(home, |(x, y, far)| (vec2(x, y), far.clamp(NEAR, FAR)));
+        eye.playing = true;
         (eye.at, eye.far) = (eye.to, 40.0);
     }
     // Les réglages sont ouverts : la main n'est plus au jeu.

@@ -14,9 +14,9 @@ const WATCH: u32 = 5;
 pub struct Sight {
     /// Un bit par joueur et par case : ce qu'il voit en ce moment, et ce qu'il a déjà vu.
     now: Vec<u8>,
-    ever: Vec<u8>,
+    pub(crate) ever: Vec<u8>,
     /// Par joueur, les bâtiments des autres tels qu'il les a vus la dernière fois.
-    memory: Vec<Vec<Building>>,
+    pub(crate) memory: Vec<Vec<Building>>,
 }
 
 impl Sight {
@@ -43,9 +43,15 @@ fn disc(grid: &Grid, (x, z): (i32, i32), r: i32, mut each: impl FnMut(usize)) {
 }
 
 impl World {
-    /// Les yeux font le tour de l'île. Un bâtiment que l'on revoit est tel qu'il est ; s'il n'est plus là, on l'oublie.
     pub(crate) fn watch(&mut self) {
-        if self.rules.fog == Fog::Clear || !self.tick.is_multiple_of(WATCH) {
+        if self.tick.is_multiple_of(WATCH) {
+            self.look_around();
+        }
+    }
+
+    /// Les yeux font le tour de l'île. Un bâtiment que l'on revoit est tel qu'il est ; s'il n'est plus là, on l'oublie.
+    pub(crate) fn look_around(&mut self) {
+        if self.rules.fog == Fog::Clear {
             return;
         }
         let grid = self.land.grid();

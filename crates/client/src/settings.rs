@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -203,9 +203,20 @@ pub fn option(name: &str) -> Option<String> {
     args.next().and_then(|_| args.next())
 }
 
-fn file() -> Option<PathBuf> {
+const NAME: &str = "settings.json";
+
+/// Un fichier du dossier de la personne.
+pub fn file(name: &str) -> Option<PathBuf> {
     let home = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
-    Some(PathBuf::from(home).join("Hexaeon").join("settings.json"))
+    Some(PathBuf::from(home).join("Hexaeon").join(name))
+}
+
+/// Écrit à côté puis remplace : une coupure de courant ne laisse jamais un fichier à moitié écrit.
+pub fn write(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    fs::create_dir_all(file.parent().unwrap_or(file))?;
+    let fresh = file.with_extension("tmp");
+    fs::write(&fresh, bytes)?;
+    fs::rename(fresh, file)
 }
 
 /// Une seule valeur de travers ne doit pas coûter tout le reste : elle seule revient au départ.
@@ -228,7 +239,7 @@ fn read(text: &str) -> Option<Settings> {
 
 impl Settings {
     fn load() -> Self {
-        let Some((file, text)) = file().and_then(|f| fs::read_to_string(&f).ok().map(|t| (f, t))) else {
+        let Some((file, text)) = file(NAME).and_then(|f| fs::read_to_string(&f).ok().map(|t| (f, t))) else {
             return Self { first: true, ..Self::default() };
         };
         read(&text).unwrap_or_else(|| {
@@ -299,8 +310,7 @@ struct Saved {
     calm: f32,
 }
 
-/// Écrit à côté puis remplace : une coupure de courant ne laisse jamais un fichier à moitié écrit. Un curseur que l'on
-/// tire n'écrit qu'une fois, quand il s'arrête.
+/// Un curseur que l'on tire n'écrit qu'une fois, quand il s'arrête.
 fn save(settings: Res<Settings>, time: Res<Time<Real>>, quit: MessageReader<AppExit>, mut saved: Local<Option<Saved>>) {
     let new = || Saved { disk: settings.clone(), next: settings.clone(), calm: 0.0 };
     let saved = saved.get_or_insert_with(new);
@@ -315,14 +325,9 @@ fn save(settings: Res<Settings>, time: Res<Time<Real>>, quit: MessageReader<AppE
         return;
     }
     saved.disk = settings.clone();
-    let Some(file) = file() else { return };
-    let write = || -> std::io::Result<()> {
-        fs::create_dir_all(file.parent().unwrap_or(&file))?;
-        let fresh = file.with_extension("tmp");
-        fs::write(&fresh, serde_json::to_vec_pretty(&*settings)?)?;
-        fs::rename(fresh, &file)
-    };
-    if let Err(e) = write() {
+    let Some(file) = file(NAME) else { return };
+    let text = serde_json::to_vec_pretty(&*settings);
+    if let Err(e) = text.map_err(Into::into).and_then(|text| write(&file, &text)) {
         warn!("réglages non enregistrés : {e}");
     }
 }
