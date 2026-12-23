@@ -3,9 +3,10 @@
 //! La simulation compte par cases ; ici, un cercle suit chacun au fil de sa marche, et ses bords sont flous.
 
 use bevy::prelude::*;
-use sim::Fog;
 use sim::grid::HEX;
+use sim::temper::FADE;
 use sim::trails::{BEFORE, MESH};
+use sim::{Fog, Temper};
 
 use super::{Paint, Paints, Sky, textures};
 use crate::game::{Play, Session};
@@ -22,6 +23,11 @@ const EDGE: f32 = 3.4;
 const OVER: f32 = 0.8;
 /// La partie a sauté en avant de plus que cela : on relit tout ce que l'on connaît.
 const LEAP: u32 = 40;
+/// Là où la brume revient : tout pâlit ces dernières secondes, puis se couvre en ce temps-là.
+const WANES: f32 = 25.0;
+const CLOSES: f32 = 3.5;
+/// On le dit ces secondes-là avant.
+const SOON: u8 = 15;
 
 #[derive(Resource, Default)]
 pub struct Veil {
@@ -35,6 +41,11 @@ pub struct Veil {
     now: Vec<f32>,
     ever: Vec<f32>,
     worn: Vec<u8>,
+    /// Là où la brume revient, ce qu'elle laisse encore, et le pas où on l'a relu.
+    left: Vec<f32>,
+    read: u32,
+    /// Elle va reprendre quelque chose que l'on ne regarde plus.
+    pub closing: bool,
 }
 
 impl Veil {
@@ -50,11 +61,22 @@ impl Veil {
         (self.aim, self.now, self.ever, self.worn) = (vec![0.0; w * h], vec![0.0; w * h], vec![known; w * h], vec![0; w * h]);
     }
 
-    /// Après un saut ou un retour en ligne : ce que l'on connaît, relu case par case, puis adouci.
-    fn recollect(&mut self, play: &Play) {
-        let (w, h) = (self.w, self.h);
+    fn middle(&self, k: usize) -> (i32, i32) {
         let middle = |k: usize| k as i32 * MESH + MESH / 2 - BEFORE;
-        let known = |k: usize| f32::from(u8::from(play.world.explored(play.me, middle(k % w), middle(k / w))));
+        (middle(k % self.w), middle(k / self.w))
+    }
+
+    /// Ce que l'on connaît, relu case par case, puis adouci. Ce que la brume va reprendre pâlit d'abord.
+    fn known(&self, play: &Play) -> Vec<f32> {
+        let (w, h) = (self.w, self.h);
+        let known = |k: usize| {
+            let (x, z) = self.middle(k);
+            if !play.world.explored(play.me, x, z) {
+                return 0.0;
+            }
+            let left = f32::from(FADE.saturating_sub(play.world.unseen(play.me, x, z)));
+            0.72 + 0.28 * (left / WANES).min(1.0)
+        };
         let mut all: Vec<f32> = (0..w * h).map(known).collect();
         for step in [1, w, 1, w] {
             let was = all.clone();
@@ -63,7 +85,32 @@ impl Veil {
             }
         }
         // Le bord d'une case dépasse du cercle d'où on l'a vue.
-        self.ever.iter_mut().zip(all).for_each(|(ever, all)| *ever = ever.max((all * 1.6 - 0.6).max(0.0)));
+        all.iter_mut().for_each(|v| *v = (*v * 1.6 - 0.6).max(0.0));
+        all
+    }
+
+    /// Après un saut ou un retour en ligne.
+    fn recollect(&mut self, play: &Play) {
+        let (all, back) = (self.known(play), play.world.temper() == Temper::Mist);
+        self.ever.iter_mut().zip(all).for_each(|(ever, all)| *ever = if back { all } else { ever.max(all) });
+    }
+
+    /// La brume se referme derrière soi, jamais là où l'on regarde.
+    fn close(&mut self, play: &Play, dt: f32) {
+        let tick = play.world.tick;
+        if self.left.is_empty() || tick.abs_diff(self.read) >= 15 {
+            (self.left, self.read) = (self.known(play), tick);
+            self.closing = (0..self.left.len()).any(|k| {
+                let (x, z) = self.middle(k);
+                play.world.unseen(play.me, x, z) >= FADE - SOON && play.world.explored(play.me, x, z)
+            });
+        }
+        for (ever, (now, left)) in self.ever.iter_mut().zip(self.now.iter().zip(&self.left)) {
+            let least = now.max(*left);
+            if *ever > least {
+                *ever = (*ever - dt / CLOSES).max(least);
+            }
+        }
     }
 
     fn look_from(&mut self, (x, z): (f32, f32), view: i32) {
@@ -112,6 +159,9 @@ impl Veil {
             if *now > 0.5 {
                 self.worn[k] = trodden[k];
             }
+        }
+        if world.temper() == Temper::Mist && !open {
+            self.close(play, dt);
         }
     }
 

@@ -108,7 +108,15 @@ Quatre livraisons, chacune jouable seule.
   - L'hiver, les gens des champs et des baies vont au bois ou à la pierre ; leur place les attend au printemps.
   - Ordinateur contre ordinateur, 40 parties par paire : chaque terrain gagne de 45 à 54 % des siennes, en 12 à 13 minutes.
   - Le temps qu'il fait se déduit du pas de simulation (`look/snow.rs`) : une partie reprise en plein hiver est blanche tout de suite.
-- [ ] **Le caractère de l'île.** Une règle tirée de la graine et annoncée au départ : marées, long hiver, forêt envahissante, brume qui revient, volcan qui se réveille, île paisible. La forêt repousse là où on la laisse tranquille.
+- [x] **Le caractère de l'île.** Une règle tirée de la graine, la même pour tous, annoncée au départ. La forêt repousse partout où on la laisse tranquille, en quatre à six minutes. Tout est dans `temper.rs`, côté simulation et côté écran.
+  - **Grandes marées** : toutes les trois minutes, la mer couvre les plages quarante secondes. À marée basse, un rocher de pierre ou de minerai au large de chacun, à la même distance.
+  - **Forêt envahissante** : elle repousse en une minute et gagne les terrains vides ; bâtir, marcher ou couper l'arrête.
+  - **Brume qui revient** : ce que l'on ne regarde plus se couvre en une minute et demie. Sans brouillard, l'île est paisible.
+  - **Volcan qui se réveille** : toutes les quatre à cinq minutes, vingt-cinq secondes de cercles rouges, puis quatorze bombes par volcan. Les cendres font pousser les champs moitié plus vite pendant trois minutes, mais seulement là où tombent les bombes : plus loin, elles avantageaient celui qui naît sur le volcan (67 % de victoires).
+  - **Long hiver** : trois minutes au lieu de deux, dont cinquante secondes de grand froid qui gèlent tous les champs. Sans ce grand froid, seules la prairie et la forêt payaient (moins de 30 % de victoires).
+  - **Île paisible** : rien de plus.
+  - Une carte au départ dit le nom de l'île, le terrain où l'on naît et son caractère ; la même au menu et dans la pause. Chaque événement s'annonce, avec un compte à rebours et son bruit.
+  - Ordinateur contre ordinateur : de 47 à 52 % en tout (300 parties par paire), de 42 à 55 % caractère par caractère (120 par paire). Une moyenne juste cache une règle injuste : mesurer chaque caractère à part, `duels -- 120 Fire`.
 
 L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, chaque terrain contre chaque autre.
 

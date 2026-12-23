@@ -26,6 +26,8 @@ struct Sky {
     trail: vec4<f32>,     // où commence la carte des pas et du brouillard, puis une unité dans cette carte
     wash: vec4<f32>,      // un voile de couleur sur les choses, et sa force
     frost: vec4<f32>,     // neige, automne, flocons
+    tide: vec4<f32>,      // la hauteur de la mer, et jusqu'où elle monte
+    ash: array<vec4<f32>, 4>, // un volcan : sa place, la force de ses cendres, et jusqu'où elles vont
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -139,6 +141,17 @@ fn hazed(lit: vec3<f32>, P: vec3<f32>) -> vec3<f32> {
 // La part de chaque région : marais, cendre (au-delà de 1, elle brûle), roche, sous-bois. Le reste est un pré.
 fn soil_at(p: vec2<f32>) -> vec4<f32> { return textureSampleLevel(soil_map, clamped, map_at(p), 0.0); }
 fn shore_at(p: vec2<f32>) -> f32 { return textureSampleLevel(ways_map, clamped, map_at(p), 0.0).r; }
+// La couche de cendres à cet endroit, de 0 à 1 : par plaques, plus rares au loin.
+fn ash_at(p: vec2<f32>) -> f32 {
+    var all = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let v = sky.ash[k];
+        if (v.z > 0.0) { all = max(all, v.z * (1.0 - smoothstep(v.w * 0.62, v.w, distance(p, v.xy)))); }
+    }
+    if (all <= 0.0) { return 0.0; }
+    let n = noise0(p * 0.09 + 0.6).r * 0.6 + noise0(p * 0.31).g * 0.4;
+    return smoothstep(0.62, 0.3, n + 0.42 - all * 0.5) * all;
+}
 
 // La couleur d'un pré : de grands lavis, des taches, puis un grain fin.
 fn meadow(q: vec2<f32>) -> vec3<f32> {

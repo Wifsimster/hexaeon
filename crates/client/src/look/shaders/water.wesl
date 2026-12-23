@@ -6,8 +6,9 @@ struct Out {
 @vertex
 fn vertex(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) -> Out {
     var out: Out;
-    out.pos = position;
-    out.clip = position_world_to_clip(position);
+    // Toute la nappe monte avec la marée.
+    out.pos = position + vec3(0.0, sky.tide.x, 0.0);
+    out.clip = position_world_to_clip(out.pos);
     return out;
 }
 
@@ -22,14 +23,26 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let t = globals.time;
     // L'eau d'un marais dort : ni vague, ni écume, ni fond.
     let inside = step(length(edge), 0.0);
-    let sea = smoothstep(0.3, 0.7, shore_at(P.xz));
+    // Une plage couverte par la marée, c'est encore la mer ; une mare qui déborde reste une mare.
+    let near = shore_at(P.xz);
+    let sea = max(smoothstep(0.3, 0.7, near), smoothstep(0.0, 0.05, sky.tide.x) * step(0.0, coast) * smoothstep(0.08, 0.3, near));
     let still = smoothstep(0.3, 0.6, soil_at(P.xz).x) * inside * (1.0 - sea);
     // Une rivière n'a qu'un mince liseré, et l'eau y paraît tout de suite profonde.
     let brook = (1.0 - sea) * (1.0 - still) * inside;
     let n1 = noise(p * 0.11 + vec2(t * 0.008, t * 0.005)).r;
     let n2 = noise(p * 0.27 - vec2(t * 0.013, -t * 0.009)).g;
     let swash = sin(t * 0.55 + n1 * 5.0) * 0.09 * (1.0 - still);
-    let d = -coast + swash - 0.06;
+    var d = -coast + swash - 0.06;
+    if (sky.tide.x > 0.0) {
+        // À marée haute, l'eau gagne tout ce qui est plus bas qu'elle. La pente dit à quelle distance est le bord : sur une
+        // plage presque plate, l'écume ne couvre pas tout.
+        let step = 0.25 / sky.deep.w * 0.5;
+        let hx = textureSampleLevel(shape_map, clamped, uv + vec2(step, 0.0), 0.0).b;
+        let hz = textureSampleLevel(shape_map, clamped, uv + vec2(0.0, step), 0.0).b;
+        let slope = length(vec2(hx, hz) - shape.b) / 0.25;
+        let over = (sky.tide.x - max(shape.b, 0.0)) / clamp(slope, 0.16, 0.6) * TILE + swash * 0.7 - 0.05;
+        d = mix(d, max(d, over), smoothstep(0.0, 0.05, sky.tide.x));
+    }
 
     let e = vec2(0.012, 0.0);
     let qa = p * 0.19 + vec2(t * 0.017, t * 0.011);

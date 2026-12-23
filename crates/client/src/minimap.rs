@@ -12,7 +12,7 @@ use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
 use sim::grid::HEX;
 use sim::terrain::Deposit;
-use sim::{Fog, GameMap, Make};
+use sim::{Fog, GameMap, Make, Temper};
 
 use crate::eye::{Eye, Lens, Posed};
 use crate::game::{Isle, Session};
@@ -24,7 +24,7 @@ use crate::keys::{Action, Keys};
 use crate::look::veil::{self, Veil};
 use crate::options::Options;
 use crate::palette::*;
-use crate::relief::{Relief, place};
+use crate::relief::{HIGH, Relief, place};
 use crate::settings::Settings;
 use crate::ui::{INK, Look, OverUi};
 
@@ -63,6 +63,8 @@ struct Sheet {
     base: Vec<u8>,
     /// La maille de sol que montre chaque pixel du médaillon, pour y poser le brouillard.
     cells: Vec<Option<usize>>,
+    /// Les pixels que la mer couvre à marée haute.
+    strand: Vec<usize>,
     /// L'île et la taille pour lesquelles elle est dessinée.
     map: Option<(Arc<GameMap>, usize)>,
     /// Combien de cases, en rayons, tiennent dans un pixel.
@@ -158,7 +160,16 @@ fn picture(side: usize) -> Image {
 
 fn prepare(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = images.add(picture(SIDES[0]));
-    commands.insert_resource(Sheet { image, base: vec![], cells: vec![], map: None, unit: 1.0, side: SIDES[0], wait: 0.0 });
+    commands.insert_resource(Sheet {
+        image,
+        base: vec![],
+        cells: vec![],
+        strand: vec![],
+        map: None,
+        unit: 1.0,
+        side: SIDES[0],
+        wait: 0.0,
+    });
 }
 
 /// Le fond : l'île nue.
@@ -183,6 +194,10 @@ fn trace(sheet: &mut Sheet, map: &Arc<GameMap>, relief: &Relief, side: usize) {
         sheet.dab(&mut base, at, 2.9 * k, LAVA);
     }
     sheet.base = base;
+    let low = |p: Vec2| relief.coast(p) >= 0.0 && relief.height(p) < HIGH;
+    let spot = |k: usize| (vec2((k % side) as f32, (k / side) as f32) + 0.5 - side as f32 / 2.0) * sheet.unit;
+    let all = 0..if map.temper == Temper::Tides { side * side } else { 0 };
+    sheet.strand = all.filter(|&k| low(spot(k)) && sheet.inside(spot(k) / sheet.unit) >= 3.0).collect();
     sheet.map = Some((map.clone(), side));
 }
 
@@ -265,6 +280,10 @@ fn draw(
     }
     let (sheet, mut data) = (&*sheet, sheet.base.clone());
     let data = &mut data;
+    if world.tide().is_some_and(|t| t.high) {
+        let [_, sea @ ..] = WATER.to_be_bytes();
+        sheet.strand.iter().for_each(|k| data[k * 4..k * 4 + 3].copy_from_slice(&sea));
+    }
     // Tout grandit un peu avec la carte.
     let k = (side as f32 / SIDES[0] as f32).sqrt();
     let spot = |x: i32, z: i32| sheet.spot(place(map, x, z));

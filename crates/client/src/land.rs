@@ -27,6 +27,8 @@ const PATCH: f32 = 16.0;
 const MESH: usize = 3;
 /// Combien de bosquets différents par région.
 const GROVES: u32 = 7;
+/// Ce qui flotte dépasse à peine de l'eau.
+pub const FLOATS: f32 = 0.015;
 /// Un arbre a trois versions : de près, à mi-distance, et de loin.
 const TREES: [f32; 2] = [34.0, 70.0];
 /// Fleurs et champignons ne se voient que de près.
@@ -64,6 +66,14 @@ struct Grown;
 /// Ce que l'on ôte pour bâtir.
 #[derive(Component)]
 struct Loose;
+
+/// Ce qui flotte monte et descend avec la mer.
+#[derive(Component)]
+pub struct Afloat;
+
+/// Une souche, et sa case.
+#[derive(Component)]
+struct Stump(u32);
 
 /// Un arbre que l'on vient d'abattre : comment il se tenait, l'axe autour duquel il bascule, et son avancée.
 #[derive(Component)]
@@ -177,6 +187,22 @@ fn charred(mut mesh: Mesh) -> Mesh {
     mesh
 }
 
+/// Le bosquet de cette case, dans ses trois versions.
+fn thicket(
+    commands: &mut Commands,
+    (props, paints): (&Props, &Paints),
+    land: Biome,
+    (cell, foot): (u32, Transform),
+) -> Vec<Entity> {
+    let kinds = &props.groves[land as usize][(dice(cell) * GROVES as f32) as usize];
+    let ranges = [(0.0, TREES[0]), (TREES[0], TREES[1]), (TREES[1], 1e5)];
+    let one = |(mesh, (from, to)): (&Handle<Mesh>, (f32, f32))| {
+        let look = piece(paints, mesh.clone(), 0xff_ffff, 0xff_ffff);
+        commands.spawn((Grown, look, foot, Seen { from, to, rank: 0.0 })).id()
+    };
+    kinds.iter().zip(ranges).map(one).collect()
+}
+
 /// Trois buissons couverts de baies, ou presque nus.
 fn berries(library: &Library, variant: u32, full: bool) -> Model {
     let mut all = Model::default();
@@ -277,7 +303,7 @@ impl Gardener<'_, '_, '_> {
         let mesh = self.library.mesh(name, self.meshes);
         let look = piece(self.paints, mesh, 0xff_ffff, 0);
         let seen = Seen { from: 0.0, to: SMALL, rank: dice(seed_at(p)) };
-        self.commands.spawn((Grown, look, at(p.x, 0.015, p.y, turn, size * SIZE), seen, NotShadowCaster));
+        self.commands.spawn((Grown, Afloat, look, at(p.x, FLOATS, p.y, turn, size * SIZE), seen, NotShadowCaster));
     }
 
     fn cell(&mut self, map: &GameMap, i: usize, p: Vec2) {
@@ -599,13 +625,8 @@ fn plant(
         let name = match t.deposit[i] {
             Deposit::None => {
                 if t.forest[i] {
-                    let kinds = &props.groves[t.biome[i] as usize][(dice(seed) * GROVES as f32) as usize];
-                    let ranges = [(0.0, TREES[0]), (TREES[0], TREES[1]), (TREES[1], 1e5)];
-                    for (mesh, (from, to)) in kinds.iter().zip(ranges) {
-                        let look = piece(&paints, mesh.clone(), 0xff_ffff, 0xff_ffff);
-                        all.push(gardener.commands.spawn((Grown, look, foot, Seen { from, to, rank: 0.0 })).id());
-                    }
-                    crops.0.insert(seed, (all, false));
+                    let wood = thicket(&mut gardener.commands, (&props, &paints), t.biome[i], (seed, foot));
+                    crops.0.insert(seed, (wood, false));
                 }
                 continue;
             }
@@ -661,6 +682,8 @@ fn harvest(
     // Ce que l'on ne voit pas disparaître, on le constate en y revenant.
     let spent = play.events.iter().filter_map(|e| if let Event::Spent(cell) = e { Some(*cell) } else { None });
     later.extend(spent);
+    // Coupé puis repoussé sans que l'on en voie rien.
+    later.retain(|&cell| world.land.left[cell as usize] == 0);
     let seen = |cell: u32| {
         let (x, z) = t.grid.center(cell as usize);
         if anew { play.knows(x, z) } else { play.sees(x, z) }
@@ -690,7 +713,7 @@ fn harvest(
             }
             let foot = at(p.x, relief.height(p) - 0.02, p.y, a * 3.0, SIZE * (0.6 + dice(cell + k) * 0.3));
             let look = piece(&paints, library.mesh(&format!("stump{k}"), &mut meshes), 0xff_ffff, 0);
-            commands.spawn((Grown, Loose, look, foot, Seen { from: 0.0, to: SMALL, rank: 0.0 }));
+            commands.spawn((Grown, Loose, Stump(cell), look, foot, Seen { from: 0.0, to: SMALL, rank: 0.0 }));
         }
     }
     for b in play.buildings() {
@@ -736,6 +759,98 @@ fn harvest(
             }
         }
     }
+}
+
+/// Les pousses que l'on voit, case par case, et leur taille du moment.
+#[derive(Default)]
+struct Sprouts {
+    game: u32,
+    wait: f32,
+    all: HashMap<u32, (Vec<Entity>, f32)>,
+}
+
+/// La taille d'une pousse qui vient de sortir, puis celle qu'elle a juste avant de compter comme un bois.
+const SHOOT: (f32, f32) = (0.16, 0.6);
+
+/// La forêt revient : une pousse grandit, se fait piétiner, ou devient un bois comme les autres.
+#[allow(clippy::too_many_arguments)]
+fn sprout(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    (session, isle): (Res<Session>, Res<Isle>),
+    (props, paints): (Res<Props>, Res<Paints>),
+    mut crops: ResMut<Crops>,
+    stumps: Query<(Entity, &Stump)>,
+    mut places: Query<&mut Transform, With<Grown>>,
+    mut sprouts: Local<Sprouts>,
+) {
+    let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
+    let (world, dt) = (&play.world, time.delta_secs().min(0.1));
+    let anew = sprouts.game != session.games;
+    if anew {
+        *sprouts = Sprouts { game: session.games, ..default() };
+    }
+    let grid = &world.map.terrain.grid;
+    let stands = |cell: u32| world.land.terrain.forest[cell as usize] && world.land.left[cell as usize] > 0;
+    let sees = |cell: u32| {
+        let (x, z) = grid.center(cell as usize);
+        if anew { play.knows(x, z) } else { play.sees(x, z) }
+    };
+    let foot = |cell: u32, size: f32| {
+        let (x, z) = grid.center(cell as usize);
+        let p = place(&world.map, x, z);
+        at(p.x, relief.height(p), p.y, dice(cell + 9) * TAU, size)
+    };
+    sprouts.wait -= dt;
+    if sprouts.wait <= 0.0 {
+        sprouts.wait = 0.5;
+        let young = world.saplings.iter().map(|s| (s.cell, SHOOT.0 * 0.4));
+        let wild = (0..grid.len() as u32).filter(|&c| stands(c)).map(|c| (c, if anew { 1.0 } else { SHOOT.1 }));
+        for (cell, size) in young.chain(wild) {
+            if !crops.0.contains_key(&cell) && !sprouts.all.contains_key(&cell) && sees(cell) {
+                // Sur la cendre, ce qui repousse est vert : seuls les vieux troncs ont brûlé.
+                let land = match world.map.terrain.biome[cell as usize] {
+                    Biome::Volcano => Biome::Mountain,
+                    land => land,
+                };
+                let wood = thicket(&mut commands, (&props, &paints), land, (cell, foot(cell, size)));
+                sprouts.all.insert(cell, (wood, size));
+            }
+        }
+    }
+    let fate = |cell: u32| {
+        let known = world.saplings.binary_search_by_key(&cell, |s| s.cell);
+        match known {
+            _ if stands(cell) => 1.0,
+            Ok(k) => SHOOT.0 + (SHOOT.1 - SHOOT.0) * world.saplings[k].grown(world.tick) as f32 / 1000.0,
+            Err(_) => 0.0,
+        }
+    };
+    sprouts.all.retain(|&cell, (entities, size)| {
+        if !sees(cell) {
+            return true;
+        }
+        let to = fate(cell);
+        let step = (to - *size).clamp(-dt * 0.9, dt * 0.35);
+        if step != 0.0 {
+            *size += step;
+            for &e in entities.iter() {
+                if let Ok(mut at) = places.get_mut(e) {
+                    at.scale = Vec3::splat(*size);
+                }
+            }
+        }
+        if *size <= 0.0 {
+            entities.iter().for_each(|&e| commands.entity(e).despawn());
+            return false;
+        }
+        if *size >= 1.0 {
+            stumps.iter().filter(|(_, s)| s.0 == cell).for_each(|(e, _)| commands.entity(e).despawn());
+            crops.0.insert(cell, (std::mem::take(entities), false));
+            return false;
+        }
+        true
+    });
 }
 
 /// L'arbre bascule de plus en plus vite, puis on l'emporte.
@@ -788,6 +903,6 @@ impl Plugin for LandPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Crops>()
             .add_systems(Startup, prepare)
-            .add_systems(Update, ((raise, settle, plant, harvest, tend).chain(), topple, flicker));
+            .add_systems(Update, ((raise, settle, plant, harvest, sprout, tend).chain(), topple, flicker));
     }
 }

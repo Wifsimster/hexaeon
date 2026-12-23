@@ -31,10 +31,15 @@ pub enum Noise {
     Defeat,
     /// L'hiver approche, ou s'en va.
     Season,
+    /// Le volcan gronde, puis ses bombes éclatent.
+    Rumble,
+    Blast,
+    /// La mer monte ou se retire.
+    Surf,
 }
 
 impl Noise {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 16] = [
         Self::Click,
         Self::Tick,
         Self::Refused,
@@ -48,6 +53,9 @@ impl Noise {
         Self::Victory,
         Self::Defeat,
         Self::Season,
+        Self::Rumble,
+        Self::Blast,
+        Self::Surf,
     ];
 
     pub fn bus(self) -> Bus {
@@ -57,7 +65,7 @@ impl Noise {
     /// Ceux que l'on entend sans cesse ont plusieurs prises : deux fois la même de suite sonne faux.
     pub fn takes(self) -> Vec<Vec<u8>> {
         let count = match self {
-            Self::Click | Self::Order | Self::Placed => 3,
+            Self::Click | Self::Order | Self::Placed | Self::Blast => 3,
             Self::Hit | Self::Fall => 4,
             _ => 1,
         };
@@ -190,6 +198,37 @@ impl Noise {
                     d = d.tone((2.0, 3.0), 0.16, Reed, move |_| f, breath);
                 }
                 (d.tone((2.0, 0.7), 0.7, Sine, |u| 78.0 * 0.6_f32.powf(u), ping).dark(2600.0).room(0.45, 2.2), 0.45)
+            }
+            // Sous les pieds : un roulement qui enfle, et des pierres qui dévalent.
+            Self::Rumble => {
+                let roll = |u: f32| breath(u) * (0.7 + 0.3 * (u * 61.0).sin() * (u * 23.0).cos());
+                let mut r = c(5.0)
+                    .hiss((0.0, 4.8), 1.0, |u| (88.0 + 30.0 * (u * 17.0).sin(), 0.8), roll)
+                    .hiss((0.2, 4.4), 0.5, |u| (190.0 - 60.0 * u, 0.7), roll)
+                    .grains((0.8, 3.2), 0.3, 26, 0.05, (160.0, 700.0));
+                for (at, f) in [(0.1, 57.0), (0.9, 49.0), (2.0, 53.0)] {
+                    r = r.tone((at, 2.6), 0.5, Tri, move |u| f * (1.0 - 0.12 * u), swell);
+                }
+                (r.dark(900.0).room(0.3, 1.6), 0.55)
+            }
+            Self::Blast => (
+                c(1.9)
+                    .tone((0.0, 0.7), 1.3, Sine, slide(118.0, 34.0), ping)
+                    .hiss((0.0, 0.5), 1.0, move |u| (1100.0 * k * (1.0 - 0.8 * u), 0.6), ping)
+                    .hiss((0.05, 1.4), 0.45, |u| (260.0 - 120.0 * u, 0.7), ping)
+                    .grains((0.18, 0.9), 0.35, 24, 0.03, (400.0, 2100.0))
+                    .dark(3200.0)
+                    .room(0.3, 1.4),
+                0.55,
+            ),
+            // Une longue vague qui monte, se casse, et repart entre les galets.
+            Self::Surf => {
+                let climb = |u: f32| if u < 0.4 { (u / 0.4).powi(2) } else { (1.0 - (u - 0.4) / 0.6).powf(1.6) };
+                let s = c(5.4)
+                    .hiss((0.0, 5.2), 1.0, |u| (300.0 + 560.0 * swell(u), 0.6), climb)
+                    .hiss((1.9, 3.2), 0.3, |u| (2700.0 - 1200.0 * u, 0.7), |u| swell(u.sqrt()) * (1.0 - u))
+                    .grains((2.6, 2.2), 0.1, 40, 0.02, (1200.0, 3400.0));
+                (s.dark(4600.0).room(0.15, 1.0), 0.45)
             }
         };
         level(&mut clip.data, peak);

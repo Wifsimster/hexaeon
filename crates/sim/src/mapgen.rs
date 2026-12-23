@@ -2,10 +2,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::{Grid, STEP_X};
 use crate::math::{HASH, Rng, cos, fbm, hash_int, hash_text, length};
+use crate::temper::{Temper, strand};
 use crate::terrain::{Biome, Deposit, FAR, MOUNTAIN, Terrain, Water};
 
 /// À augmenter dès que la même graine donnerait une autre île.
-pub const GENERATOR: u32 = 2;
+pub const GENERATOR: u32 = 3;
 pub const SEED_MAX: usize = 16;
 pub const HOME_RADIUS: i32 = 3;
 const ATTEMPTS: i32 = 400;
@@ -36,6 +37,11 @@ impl MapSize {
 
     fn rivers(self) -> usize {
         [2, 4, 6][self as usize]
+    }
+
+    /// Combien de bancs de sable à marée basse, au plus.
+    fn spits(self) -> usize {
+        [2, 3, 5][self as usize]
     }
 
     /// Combien de terrains en plus de ceux des départs.
@@ -168,6 +174,7 @@ pub struct GameMap {
     pub setup: Setup,
     pub starts: Vec<usize>,
     pub attempt: i32,
+    pub temper: Temper,
 }
 
 /// La valeur que dépasse la part restante, en centièmes.
@@ -650,6 +657,7 @@ fn try_map(setup: &Setup, attempt: i32) -> Option<GameMap> {
         deposit: vec![Deposit::None; n],
         biome,
         craters,
+        low: vec![false; n],
         blocked: vec![false; n],
         walls: vec![0; n],
     };
@@ -671,10 +679,14 @@ fn try_map(setup: &Setup, attempt: i32) -> Option<GameMap> {
         }
     }
     let mut terrain = work.terrain;
+    let temper = Temper::draw(&format!("{name}:temper"), !terrain.craters.is_empty());
+    if temper == Temper::Tides {
+        strand(&mut terrain, &starts, setup.size.spits(), &mut rng)?;
+    }
     for &s in &starts {
         terrain.blocked[s] = true;
     }
-    Some(GameMap { terrain, setup: setup.clone(), starts, attempt })
+    Some(GameMap { terrain, setup: setup.clone(), starts, attempt, temper })
 }
 
 fn pairs(n: usize) -> impl Iterator<Item = (usize, usize)> {
@@ -706,8 +718,14 @@ impl GameMap {
     pub fn generate(setup: &Setup) -> Self {
         (0..ATTEMPTS)
             .filter_map(|attempt| try_map(setup, attempt))
-            .find(|map| map.balance().is_some_and(|b| b.fair()))
+            .find(Self::fair)
             .unwrap_or_else(|| panic!("aucune île équitable pour {setup:?}"))
+    }
+
+    /// À marée haute aussi, là où la mer monte.
+    fn fair(&self) -> bool {
+        let fair = |map: &Self| map.balance().is_some_and(|b| b.fair());
+        fair(self) && (self.temper != Temper::Tides || fair(&self.flooded()))
     }
 
     /// Le terrain où ce joueur commence.
@@ -760,6 +778,7 @@ impl GameMap {
         h = t.deposit.iter().fold(h, |h, &d| hash_int(h, d as i32));
         h = t.biome.iter().fold(h, |h, &b| hash_int(h, b as i32));
         h = t.craters.iter().fold(h, |h, &c| hash_int(h, c as i32));
+        h = t.low.iter().fold(hash_int(h, self.temper as i32), |h, &l| hash_int(h, i32::from(l)));
         t.blocked.iter().fold(h, |h, &b| hash_int(h, i32::from(b)))
     }
 }

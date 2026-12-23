@@ -4,11 +4,14 @@ use std::sync::Arc;
 
 use sim::season::{FAIR, LOGS, MEAL, WINTER};
 use sim::terrain::Deposit;
-use sim::{Biome, Bot, Command, GameMap, Good, Kind, Level, Make, MapSize, Order, Save, Season, Setup, Target, Task, World};
+use sim::{
+    Biome, Bot, Command, GameMap, Good, Kind, Level, Make, MapSize, Order, Save, Season, Setup, Target, Task, Temper, World,
+};
 
+/// Une île paisible : l'hiver y est celui de tout le monde.
 fn born_in(home: Biome, seed: &str) -> World {
-    let worlds = (0..200).map(|k| World::new(&Setup::new(format!("{seed}{k}"), MapSize::Small, 2)));
-    worlds.into_iter().find(|w| w.map.home(0) == home).expect("un départ sur ce terrain")
+    let worlds = (0..400).map(|k| World::new(&Setup::new(format!("{seed}{k}"), MapSize::Small, 2)));
+    worlds.into_iter().find(|w| w.map.home(0) == home && w.map.temper == Temper::Calm).expect("un départ sur ce terrain")
 }
 
 fn order(world: &mut World, command: Command) {
@@ -43,17 +46,16 @@ fn farm(world: &mut World) -> u32 {
     world.buildings.last().unwrap().id
 }
 
-/// Combien d'arbres, à six, en tant de temps.
+/// Combien de bois à six, en tant de temps.
 fn chopped(world: &mut World, ticks: u32) -> i32 {
     let grid = world.land.grid();
     let home = world.map.starts[0];
     let trees = (0..grid.len()).filter(|&c| world.land.good(c) == Some(Good::Wood));
     let on = Target::Node(trees.min_by_key(|&c| grid.distance(c, home)).unwrap() as u32);
     order(world, Command::Use { units: settlers(world), on, after: false });
-    let left = |w: &World| w.land.left.iter().map(|n| i32::from(*n)).sum::<i32>();
-    let before = left(world);
+    let before = world.tales[0].gathered;
     wait(world, ticks);
-    before - left(world)
+    world.tales[0].gathered - before
 }
 
 #[test]

@@ -22,10 +22,14 @@ fn again(world: &World) -> World {
 #[test]
 fn a_saved_game_comes_back_as_it_was() {
     // En pleine bataille, entre deux coups d'œil.
-    let world = played(7203);
+    let mut world = played(7203);
+    let fights = |w: &World| w.arrows.len() + w.units.iter().filter(|u| u.foe.is_some()).count() > 0;
+    while !(fights(&world) && world.tick % 10 == 3) && world.tick < 15_000 {
+        world.step(&[]);
+    }
     let mut back = again(&world);
     assert_eq!((back.tick, back.hash()), (world.tick, world.hash()));
-    assert!(world.arrows.len() + world.units.iter().filter(|u| u.foe.is_some()).count() > 0, "personne ne se bat");
+    assert!(fights(&world), "personne ne se bat");
     assert!(back.tales == world.tales && !world.tales[0].marks.is_empty());
     assert!(world.land.left.contains(&0) && world.trails.worn.iter().any(|w| *w > 0));
     let t = &back.land.terrain;

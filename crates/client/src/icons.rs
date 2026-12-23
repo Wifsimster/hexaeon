@@ -47,10 +47,15 @@ pub enum Icon {
     Save,
     Check,
     Close,
+    Calm,
+    Wave,
+    Tree,
+    Cloud,
+    Volcano,
     Snow,
 }
 
-const EVERY: [Icon; 40] = [
+const EVERY: [Icon; 45] = [
     Icon::User,
     Icon::Users,
     Icon::Power,
@@ -90,6 +95,11 @@ const EVERY: [Icon; 40] = [
     Icon::Save,
     Icon::Check,
     Icon::Close,
+    Icon::Calm,
+    Icon::Wave,
+    Icon::Tree,
+    Icon::Cloud,
+    Icon::Volcano,
     Icon::Snow,
 ];
 const SIDE: usize = 96;
@@ -276,6 +286,36 @@ fn lines(icon: Icon) -> Vec<Line> {
             })
             .collect(),
         Icon::Undo => vec![arc(12.5, 13.0, 7.0, -0.2, 0.55), line(&[(3.5, 7.0), (5.4, 11.4), (10.2, 10.4)])],
+        // Le soleil se lève sur une mer plate.
+        Icon::Calm => vec![
+            arc(12.0, 16.0, 5.0, -0.25, 0.25),
+            line(&[(3.0, 16.0), (21.0, 16.0)]),
+            line(&[(7.0, 20.0), (17.0, 20.0)]),
+            line(&[(12.0, 4.5), (12.0, 7.5)]),
+            line(&[(4.8, 8.8), (6.8, 10.8)]),
+            line(&[(19.2, 8.8), (17.2, 10.8)]),
+        ],
+        Icon::Wave => [7.0, 12.5, 18.0]
+            .map(|y| (0..=32).map(|k| k as f32 / 32.0).map(|t| vec2(3.0 + t * 18.0, y - (t * TAU * 2.0).sin() * 1.9)).collect())
+            .into(),
+        Icon::Tree => vec![
+            line(&[(12.0, 2.5), (7.5, 9.0), (10.0, 9.0), (5.0, 16.5), (19.0, 16.5), (14.0, 9.0), (16.5, 9.0), (12.0, 2.5)]),
+            line(&[(12.0, 16.5), (12.0, 21.5)]),
+        ],
+        Icon::Cloud => vec![
+            arc(8.0, 11.5, 4.0, -0.42, 0.06),
+            arc(13.5, 9.5, 5.0, -0.17, 0.27),
+            arc(18.0, 13.0, 2.8, 0.0, 0.5),
+            line(&[(6.0, 15.8), (18.0, 15.8)]),
+            line(&[(4.0, 19.8), (15.0, 19.8)]),
+        ],
+        Icon::Volcano => vec![
+            line(&[(2.5, 21.0), (8.5, 11.0), (15.5, 11.0), (21.5, 21.0), (2.5, 21.0)]),
+            line(&[(9.8, 11.0), (11.0, 14.5), (12.6, 12.6), (14.0, 15.5), (15.0, 11.0)]),
+            line(&[(12.0, 7.5), (12.0, 3.0)]),
+            line(&[(8.6, 7.6), (6.2, 4.6)]),
+            line(&[(15.4, 7.6), (17.8, 4.6)]),
+        ],
     }
 }
 

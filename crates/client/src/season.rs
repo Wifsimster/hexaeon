@@ -131,11 +131,11 @@ pub fn rate(n: i32, lang: Lang) -> String {
 /// vivres à prévoir.
 pub fn reserves(play: &Play) -> Stock {
     let world = &play.world;
-    let meals = ((world.year().long - FAIR) / MEAL) as i32;
+    let meals = |ticks: u32| (ticks / MEAL) as i32;
     let eaters = world.units.iter().filter(|u| u.owner == play.me).count() as i32;
     let mut all = Stock::default();
-    all[Good::Food as usize] = if play.home().freezes() { eaters * meals } else { 0 };
-    all[Good::Wood as usize] = world.fires(play.me) * LOGS * meals;
+    all[Good::Food as usize] = eaters * meals(world.sleep(play.home()));
+    all[Good::Wood as usize] = world.fires(play.me) * LOGS * meals(world.year().long - FAIR);
     all
 }
 
@@ -170,7 +170,8 @@ fn announce(session: Res<Session>, settings: Res<Settings>, mut herald: ResMut<H
         return;
     }
     if now.near && !was.near {
-        let (text, color) = if play.home().warm() { (T::WinterNearWarm, INK) } else { (T::WinterNear, WARN) };
+        let (text, color) =
+            if play.home().warm() && world.deep() == 0 { (T::WinterNearWarm, INK) } else { (T::WinterNear, WARN) };
         herald.say(Icon::Snow, lang.with(text, seconds(year.left)), color, None);
         sound.play(Noise::Season);
     }
