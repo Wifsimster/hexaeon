@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use sim::grid::HEX;
 use sim::{Biome, Building, Event, Make, Target};
@@ -12,6 +13,7 @@ use crate::game::{Isle, Play, Session};
 use crate::hand::{Hand, Mode, Picked, facing};
 use crate::land::Flame;
 use crate::look::library::{Library, SIZE, piece, tag};
+use crate::look::snow::coat;
 use crate::look::{Paint, Paints};
 use crate::marks::{Ink, Marks, health};
 use crate::palette::TEAMS;
@@ -196,7 +198,7 @@ fn raise(
     (isle, eye, stuff, paints): (Res<Isle>, Res<Eye>, Res<Dust>, Res<Paints>),
     mut library: ResMut<Library>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut houses: Query<(Entity, &mut House, &mut Mesh3d, &mut Transform)>,
+    mut houses: Query<(Entity, &mut House, &mut Mesh3d, &mut Transform, &mut MeshTag)>,
     blazes: Query<(Entity, &ChildOf), With<Blaze>>,
     remains: Query<Entity, Or<(With<Ruin>, With<Puff>)>>,
     mut game: Local<u32>,
@@ -214,12 +216,13 @@ fn raise(
     }
     let mut mesh = |model: &str, light: bool| library.mesh(&format!("{model}{}", if light { "~" } else { "" }), &mut meshes);
     let mut known = Vec::with_capacity(world.buildings.len());
-    for (e, mut house, mut shape, mut at) in &mut houses {
+    for (e, mut house, mut shape, mut at, mut dye) in &mut houses {
         let Some(b) = play.building(house.id) else {
             commands.entity(e).despawn();
             continue;
         };
         known.push(b.id);
+        dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(world, b)));
         let now = model(b);
         if now != house.model {
             dust(&mut commands, &stuff, at.translation, radius(b.make), 9);
@@ -271,7 +274,7 @@ fn raise(
             dust(&mut commands, &stuff, at.translation, radius(b.make), 12);
         }
         let house = House { id: b.id, model, light, age: if fresh { 0.0 } else { 1.0 }, blaze: 0 };
-        let look = piece(&paints, shape, TEAMS[usize::from(b.owner)], WHITE);
+        let look = piece(&paints, shape, TEAMS[usize::from(b.owner)], coat(world, b));
         let mut house = commands.spawn((house, look, at));
         if b.make == Make::Hearth {
             let flame = mesh("flame", false);

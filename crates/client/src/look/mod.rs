@@ -3,6 +3,7 @@
 mod detail;
 pub mod grass;
 pub mod library;
+pub mod snow;
 pub mod studio;
 mod textures;
 pub mod veil;
@@ -38,6 +39,7 @@ pub struct Sky {
     deep: Vec4,
     trail: Vec4,
     wash: Vec4,
+    frost: Vec4,
 }
 
 /// Une couleur de la palette, en lumière.
@@ -86,6 +88,7 @@ impl Default for Sky {
             deep: tone(0x1a72a4, 0.8, 1.0),
             trail: Vec4::ZERO,
             wash: Vec4::ZERO,
+            frost: Vec4::ZERO,
         }
     }
 }
@@ -113,6 +116,8 @@ pub enum Kind {
     Grass,
     Water,
     Smoke,
+    /// Les flocons, et la fumée des toits.
+    Air,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
@@ -157,11 +162,11 @@ impl Material for Paint {
         ShaderRef::Handle(shader_of(Kind::Thing))
     }
     fn alpha_mode(&self) -> AlphaMode {
-        if matches!(self.kind, Kind::Water | Kind::Smoke) { AlphaMode::Blend } else { AlphaMode::Opaque }
+        if matches!(self.kind, Kind::Water | Kind::Smoke | Kind::Air) { AlphaMode::Blend } else { AlphaMode::Opaque }
     }
-    /// La fumée se dessine après la mer, dont le milieu est parfois plus près de l'œil.
+    /// Fumées et flocons se dessinent après la mer, dont le milieu est parfois plus près de l'œil.
     fn depth_bias(&self) -> f32 {
-        if self.kind == Kind::Smoke { 4000.0 } else { 0.0 }
+        if matches!(self.kind, Kind::Smoke | Kind::Air) { 4000.0 } else { 0.0 }
     }
     fn specialize(
         _: &MaterialPipeline,
@@ -175,7 +180,7 @@ impl Material for Paint {
             if let Some(f) = &mut descriptor.fragment {
                 f.shader = shader_of(key.bind_group_data);
             }
-            if key.bind_group_data == Kind::Grass {
+            if matches!(key.bind_group_data, Kind::Grass | Kind::Air) {
                 descriptor.primitive.cull_mode = None;
             }
         }
@@ -227,6 +232,7 @@ pub struct Paints {
     pub grass: Handle<Paint>,
     pub water: Handle<Paint>,
     pub smoke: Handle<Paint>,
+    pub air: Handle<Paint>,
     /// Le bâtiment que l'on s'apprête à poser : là où il tient, et là où il ne tient pas.
     pub ghost: [Handle<Paint>; 2],
     /// Celle des choses, sans vent ni nuages ni brouillard, où que l'on soit : pour les photos.
@@ -234,9 +240,9 @@ pub struct Paints {
 }
 
 impl Paints {
-    fn all(&self) -> [&Handle<Paint>; 7] {
+    fn all(&self) -> [&Handle<Paint>; 8] {
         let [good, bad] = &self.ghost;
-        [&self.thing, &self.ground, &self.grass, &self.water, &self.smoke, good, bad]
+        [&self.thing, &self.ground, &self.grass, &self.water, &self.smoke, &self.air, good, bad]
     }
 
     /// Une autre île : toutes les matières lisent ses cartes.
@@ -260,10 +266,10 @@ fn mix(mut commands: Commands, sky: Res<Sky>, mut images: ResMut<Assets<Image>>,
         paints.add(Paint { sky, noise, shape, ways, cobble, trail, soil, kind })
     };
     let still = make(sky.still(), Kind::Thing);
-    let [thing, ground, grass, water, smoke] =
-        [Kind::Thing, Kind::Ground, Kind::Grass, Kind::Water, Kind::Smoke].map(|kind| make(*sky, kind));
+    let [thing, ground, grass, water, smoke, air] =
+        [Kind::Thing, Kind::Ground, Kind::Grass, Kind::Water, Kind::Smoke, Kind::Air].map(|kind| make(*sky, kind));
     let ghost = [vec4(0.72, 1.0, 0.76, 0.2), vec4(1.0, 0.13, 0.07, 0.8)].map(|wash| make(Sky { wash, ..*sky }, Kind::Thing));
-    commands.insert_resource(Paints { thing, ground, grass, water, smoke, ghost, still });
+    commands.insert_resource(Paints { thing, ground, grass, water, smoke, air, ghost, still });
 }
 
 fn spread(sky: Res<Sky>, paints: Res<Paints>, mut all: ResMut<Assets<Paint>>) {
@@ -288,6 +294,7 @@ impl Plugin for LookPlugin {
             (Kind::Grass, "grass", include_str!("shaders/grass.wesl")),
             (Kind::Water, "water", include_str!("shaders/water.wesl")),
             (Kind::Smoke, "smoke", include_str!("shaders/smoke.wesl")),
+            (Kind::Air, "air", include_str!("shaders/air.wesl")),
         ] {
             let source = format!("{}\n{own}", include_str!("shaders/common.wesl"));
             let _ = shaders.insert(&shader_of(kind), Shader::from_wesl(source, format!("embedded://hexaeon/{name}.wesl")));
@@ -296,7 +303,7 @@ impl Plugin for LookPlugin {
             .init_resource::<library::Library>()
             .init_resource::<veil::Veil>()
             .add_systems(PreStartup, mix)
-            .add_plugins((detail::DetailPlugin, studio::StudioPlugin))
+            .add_plugins((detail::DetailPlugin, studio::StudioPlugin, snow::SnowPlugin))
             .add_systems(Update, (grass::grow, veil::lift))
             .add_systems(PostUpdate, spread);
     }

@@ -25,6 +25,7 @@ use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::pose;
 use crate::saves::Shelf;
+use crate::season;
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
 use crate::tale::{Curve, Show};
@@ -32,7 +33,9 @@ use crate::text::{Lang, T, clock};
 use crate::ui::*;
 
 const SPEEDS: [u8; 3] = [1, 2, 3];
-const WARN: u32 = 0xffc04a;
+pub const WARN: u32 = 0xffc04a;
+/// Sous le panneau de l'époque et de la saison : les premiers pas, puis les nouvelles.
+pub const UNDER: f32 = 154.0;
 /// La taille d'un ordre, dans la grille en bas à droite, et celle de ce que l'on bâtit ou que l'on forme.
 const KEY: Vec2 = vec2(112.0, 104.0);
 const TALL: Vec2 = vec2(142.0, 154.0);
@@ -302,10 +305,16 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
     let plain = |text: String| (text, 0.0, None);
     match live {
         Live::Clock => plain(clock(play.seconds())),
-        Live::Stock(good) => plain(world.stock[usize::from(play.me)][good as usize].to_string()),
+        Live::Stock(good) => (world.stock[usize::from(play.me)][good as usize].to_string(), 0.0, Some(season::alarm(play, good))),
+        // Ce que le village consomme : gagne-t-on plus que l'on ne mange ou ne brûle ?
+        Live::Crew(good) if season::net(play, good).is_some() => {
+            let alarm = season::alarm(play, good);
+            let color = if alarm == INK { SOFT } else { alarm };
+            (season::rate(season::net(play, good).unwrap_or_default(), lang), 0.0, Some(color))
+        }
         Live::Crew(good) => {
             let n = mine(play).filter(|u| makes(play, u) == Some(good)).count();
-            (if n > 0 { format!("+{n}") } else { "–".into() }, 0.0, None)
+            (if n > 0 { format!("+{n}") } else { "–".into() }, 0.0, Some(SOFT))
         }
         Live::People => {
             let (here, coming, room) = world.people(play.me);
@@ -340,7 +349,9 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
         Live::Staff => {
             let seats = house.map_or(0, |b| b.form().seats);
             let n = house.map_or(0, |b| world.staff(b.id));
-            let text = lang.with(T::Workers, format!("{n}/{seats}"));
+            // L'hiver, les places d'un champ sont gardées : personne n'y travaille.
+            let word = if house.is_some_and(|b| world.asleep(b)) { T::BackInSpring } else { T::Workers };
+            let text = lang.with(word, format!("{n}/{seats}"));
             (text, 0.0, Some(if n == 0 { WARN } else { INK }))
         }
         Live::Reserve(good) => {
@@ -441,23 +452,32 @@ pub fn draw(p: &mut ChildSpawnerCommands, look: &Look, studio: &Studio, sign: Si
 // ------------------------------------------------------------ en haut
 
 fn age(mut canvas: Canvas, isle: Res<Isle>) {
-    let state = canvas.session.play.is_some().then(|| isle.wanted.seed.clone());
+    let year = canvas.session.play.as_ref().map(|play| play.world.year());
+    let state = year.map(|year| format!("{}{}", isle.wanted.seed, year.long));
     if !canvas.stale(Zone::Age, state) {
         return;
     }
     let lang = canvas.lang();
     let Canvas { commands, look, .. } = &mut canvas;
+    let Some(year) = year else { return };
     let pad = UiRect::axes(px(20), px(12));
-    let node = Node { padding: pad, column_gap: px(16), align_items: AlignItems::Center, ..corner(true, true) };
-    commands.spawn((Part(Zone::Age), look.panel(node))).with_children(|p| {
-        p.spawn(look.icon(Icon::Eon, 40.0, look.accent()));
-        p.spawn(column(0.0)).with_children(|p| {
-            p.spawn(look.title(lang.get(T::AGES[look.age]), 24.0));
-            p.spawn(row(8.0)).with_children(|p| {
-                p.spawn(look.icon(Icon::Clock, 15.0, SOFT));
-                p.spawn((Live::Clock, look.strong("0:00", 16.0, SOFT)));
-                p.spawn(look.text(&isle.wanted.seed, 16.0, SOFT));
+    let node =
+        Node { padding: pad, row_gap: px(7), flex_direction: FlexDirection::Column, min_width: px(292), ..corner(true, true) };
+    commands.spawn((Part(Zone::Age), Tray, look.panel(node))).with_children(|p| {
+        p.spawn((row(16.0), Pickable::IGNORE)).with_children(|p| {
+            p.spawn(look.icon(Icon::Eon, 40.0, look.accent()));
+            p.spawn(column(0.0)).with_children(|p| {
+                p.spawn(look.title(lang.get(T::AGES[look.age]), 24.0));
+                p.spawn(row(8.0)).with_children(|p| {
+                    p.spawn(look.icon(Icon::Clock, 15.0, SOFT));
+                    p.spawn((Live::Clock, look.strong("0:00", 16.0, SOFT)));
+                    p.spawn(look.text(&isle.wanted.seed, 16.0, SOFT));
+                });
             });
+        });
+        let node = Node { padding: UiRect::left(px(3)), ..row(13.0) };
+        p.spawn((node, Hovered::default(), Hint::new(T::Seasons, T::SeasonsHint))).with_children(|p| {
+            season::wheel(p, look, year);
         });
     });
 }
@@ -490,9 +510,15 @@ fn goods(mut canvas: Canvas, map: Res<Keymap>) {
         p.spawn((Tray, look.panel(Node { padding: pad, min_height: px(62), ..row(2.0) }))).with_children(|p| {
             let cell = Node { padding: UiRect::axes(px(8), px(2)), ..row(8.0) };
             for good in Good::ALL.into_iter().filter(|g| known(play, *g)) {
-                p.spawn((cell.clone(), Hovered::default(), Hint::new(about::good(good), T::GoodHint))).with_children(|p| {
+                // Ce qui se consomme montre un nombre plus large : la barre garde sa place quand il change.
+                let (hint, wide) = match good {
+                    Good::Food => (T::FoodHint, 58),
+                    Good::Wood => (T::WoodHint, 58),
+                    _ => (T::GoodHint, 40),
+                };
+                p.spawn((cell.clone(), Hovered::default(), Hint::new(about::good(good), hint))).with_children(|p| {
                     p.spawn(studio.good(good, GOOD_SIZE));
-                    let number = Node { min_width: px(40), ..column(-3.0) };
+                    let number = Node { min_width: px(wide), ..column(-3.0) };
                     p.spawn((number, Pickable::IGNORE)).with_children(|p| {
                         p.spawn((Live::Stock(good), look.title("0", 21.0)));
                         p.spawn((Live::Crew(good), look.strong("", 13.0, SOFT)));
@@ -623,7 +649,9 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             recipe(p, (look, studio), r);
         });
         let good = r.gives.0;
-        if play.world.staff(b.id) == 0 {
+        if play.world.asleep(b) {
+            p.spawn(look.strong(lang.get(T::Asleep), 15.0, season::COLD));
+        } else if play.world.staff(b.id) == 0 {
             p.spawn(look.text(lang.get(T::NoWorkers), 15.0, WARN));
         } else if play.world.full(play.me, good) {
             p.spawn(look.text(lang.get(T::ReserveFull), 15.0, SOFT));
@@ -659,6 +687,9 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
                 gauge(p, px(120), 9.0, look.accent(), Live::Training);
             }
         });
+        if !b.queue.is_empty() && play.world.weary(play.me) {
+            p.spawn(look.strong(lang.get(T::NoTraining), 15.0, BAD));
+        }
     }
     if !b.make.works() && plan.trains.is_empty() {
         p.spawn(look.text(lang.get(about::make(b.make, b.ground).hint), 15.0, SOFT));
@@ -675,10 +706,11 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
             Some(Target::Building(id)) => {
                 let b = play.building(id)?;
                 let full = b.form().recipe.as_ref().is_some_and(|r| world.full(play.me, r.gives.0));
-                format!("{}{:?}{}{full}", b.done(), b.queue, world.staff(id) == 0)
+                let halt = (world.asleep(b), !b.queue.is_empty() && world.weary(play.me));
+                format!("{}{:?}{}{full}{halt:?}", b.done(), b.queue, world.staff(id) == 0)
             }
             Some(Target::Unit(id)) => format!("{:?}", play.unit(id)?.carried().map(|c| c.0)),
-            Some(Target::Node(cell)) => format!("{:?}", world.land.good(cell as usize)?),
+            Some(Target::Node(cell)) => format!("{:?}{}", world.land.good(cell as usize)?, world.winter()),
             None => String::new(),
         };
         let some = on.is_some() || !faces.is_empty() || groups.iter().any(|n| *n > 0);
@@ -762,7 +794,10 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                             stat(p, look, Icon::Shield, u.kind.trade().armor);
                         }
                     });
-                    if let Target::Node(_) = on {
+                    if let Target::Node(cell) = on {
+                        if play.world.land.good(cell as usize).is_some_and(|good| season::frozen(play, good)) {
+                            p.spawn(look.strong(lang.get(T::Asleep), 15.0, season::COLD));
+                        }
                         p.spawn((row(6.0), Pickable::IGNORE)).with_children(|p| {
                             p.spawn(look.text(lang.get(T::LeftHere), 16.0, SOFT));
                             p.spawn((Live::Left, look.strong("", 16.0, INK)));
@@ -1101,7 +1136,7 @@ fn news(mut canvas: Canvas, herald: Res<Herald>, guide: Res<Guide>) {
     let node = Node {
         position_type: PositionType::Absolute,
         left: px(20),
-        top: px(112.0 + guide.tall),
+        top: px(UNDER + guide.tall),
         align_items: AlignItems::FlexStart,
         ..column(7.0)
     };

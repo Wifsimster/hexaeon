@@ -58,7 +58,7 @@ pub fn make(make: Make, ground: Biome) -> About {
         Make::Hearth => (T::Hearth, T::HearthHint),
         Make::Hut => {
             let names = [T::Hut, T::HutForest, T::HutMarsh, T::HutMountain, T::HutVolcano, T::HutCoast];
-            (names[ground as usize], T::HutHint)
+            (names[ground as usize], if ground.warm() { T::HutVolcanoHint } else { T::HutHint })
         }
         Make::Store => (T::Store, T::StoreHint),
         Make::Field => [

@@ -47,9 +47,10 @@ pub enum Icon {
     Save,
     Check,
     Close,
+    Snow,
 }
 
-const EVERY: [Icon; 39] = [
+const EVERY: [Icon; 40] = [
     Icon::User,
     Icon::Users,
     Icon::Power,
@@ -89,6 +90,7 @@ const EVERY: [Icon; 39] = [
     Icon::Save,
     Icon::Check,
     Icon::Close,
+    Icon::Snow,
 ];
 const SIDE: usize = 96;
 const STROKE: f32 = 1.0;
@@ -263,6 +265,16 @@ fn lines(icon: Icon) -> Vec<Line> {
             .collect(),
         Icon::Check => vec![line(&[(4.5, 12.5), (10.0, 18.0), (19.5, 6.5)])],
         Icon::Close => vec![line(&[(5.5, 5.5), (18.5, 18.5)]), line(&[(18.5, 5.5), (5.5, 18.5)])],
+        // Un flocon : trois branches, et leurs barbes.
+        Icon::Snow => (0..6)
+            .flat_map(|k| {
+                let at = |far: f32, turn: f32| {
+                    let a = (k as f32 / 6.0 + turn) * TAU;
+                    (12.0 + a.sin() * far, 12.0 - a.cos() * far)
+                };
+                [line(&[(12.0, 12.0), at(9.5, 0.0)]), line(&[at(8.6, -0.055), at(5.8, 0.0), at(8.6, 0.055)])]
+            })
+            .collect(),
         Icon::Undo => vec![arc(12.5, 13.0, 7.0, -0.2, 0.55), line(&[(3.5, 7.0), (5.4, 11.4), (10.2, 10.4)])],
     }
 }

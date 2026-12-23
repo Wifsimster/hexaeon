@@ -16,7 +16,13 @@ fn vertex(v: Vertex) -> Out {
     let tag = mesh_functions::get_tag(v.instance_index);
     // Fleurs et fougères (seconde teinte noire) ne poussent pas sous les pas.
     var alive = 1.0;
-    if ((tag >> 16u) == 0u) { alive = 1.0 - smoothstep(0.2, 0.45, trail_at(m[3].xz)); }
+    let coat = tag >> 16u;
+    let cover = snow_at(m[3].xz);
+    if (coat == 0u) {
+        alive = 1.0 - smoothstep(0.2, 0.45, trail_at(m[3].xz));
+        // Et la neige les recouvre.
+        alive *= 1.0 - 0.95 * cover;
+    }
     var P = (m * vec4(v.position * alive, 1.0)).xyz;
     let size = length(m[0].xyz);
     let seed = fract(m[3].x * 0.137 + m[3].z * 0.291);
@@ -40,18 +46,34 @@ fn vertex(v: Vertex) -> Out {
     if (which > 0.25) {
         tint = vec3(f32(raw >> 11u) / 31.0, f32((raw >> 5u) & 63u) / 63.0, f32(raw & 31u) / 31.0);
     }
-    out.col = vec4(lin(v.color.rgb) * lin(tint), v.color.a);
+    // Un champ endormi est couvert de neige et de paille ; celui qui donne encore s'en dégage. Voir `snow::coat`.
+    let asleep = coat == 0xfffeu;
+    var hue = v.color.rgb;
+    // Une fougère porte sa couleur dans sa teinte ; un étendard, celle de son peuple, que rien ne change.
+    let wild = coat == 0u;
+    if (wild) { hue *= tint; tint = vec3(1.0); }
+    if ((which < 0.25 || wild) && sway > 0.0) {
+        // L'automne dore les feuillages, sauf ceux des pins.
+        let leafy = smoothstep(0.04, 0.12, hue.g - max(hue.r, hue.b)) * smoothstep(0.62, 0.5, hue.b / max(hue.g, 0.01));
+        let gold = mix(vec3(0.98, 0.72, 0.24), vec3(0.87, 0.45, 0.2), smoothstep(0.42, 0.6, noise0(P.xz * 0.21).r));
+        let faded = mix(gold, vec3(0.7, 0.52, 0.36), 0.75 * sky.frost.x);
+        hue = mix(hue, faded * (0.35 + hue.g * 0.95), leafy * sky.frost.y * 0.8);
+        if (asleep) { hue = mix(hue, vec3(0.74, 0.62, 0.42) * (0.4 + hue.g * 0.7), 0.85); }
+    }
+    out.col = vec4(lin(hue) * lin(tint), v.color.a);
     out.sway_glow = v.uv;
-    // La neige ne tient qu'en altitude, jamais sur un volcan.
-    out.snow = v.uv_b.y * smoothstep(2.4, 3.0, m[3].y);
+    // La neige tient en altitude, jamais sur un volcan, et partout l'hiver.
+    let winter = cover * select(select(1.0, 0.12, coat == 0xfffdu), 1.35, asleep);
+    var high = smoothstep(2.4, 3.0, m[3].y);
     out.heat = 0.0;
     if (m[3].y > 2.4) {
         let ash = soil_at(m[3].xz).y;
-        out.snow *= 1.0 - min(ash, 1.0);
+        high *= 1.0 - min(ash, 1.0);
         // Ce qui entoure la lave rougeoie du côté du feu.
         let fire = m[3].xyz - P;
         out.heat = clamp(ash - 1.0, 0.0, 1.0) * clamp(dot(out.nrm, normalize(fire)) + 0.1, 0.0, 1.0) * smoothstep(1.0, -0.3, (P.y - m[3].y) / size * 1.6);
     }
+    out.snow = clamp(v.uv_b.y * max(high, winter), 0.0, 1.0);
     out.clip = position_world_to_clip(P);
     return out;
 }
@@ -68,7 +90,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let leaf = clamp(in.sway_glow.x * 8.0, 0.0, 1.0);
     albedo *= mix(0.78 + 0.36 * n + 0.08 * fine, 1.0, leaf * 0.7);
     if (in.snow > 0.0) {
-        albedo = mix(albedo, vec3(0.88, 0.93, 1.0), smoothstep(0.28, 0.62, N.y + (n - 0.5) * 0.35) * in.snow);
+        // Sur un feuillage, elle ne se pose que sur le dessus.
+        let flat = N.y + (n - 0.5) * 0.35 - 0.3 * leaf;
+        albedo = mix(albedo, vec3(0.8, 0.86, 0.95), smoothstep(0.28, 0.62, flat) * in.snow * (1.0 - 0.12 * leaf));
     }
     var c = lit(albedo, N, in.pos, in.col.a, leaf, in.clip.xy);
     c += vec3(1.5, 0.36, 0.05) * in.heat;

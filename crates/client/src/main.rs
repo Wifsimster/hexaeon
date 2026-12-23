@@ -21,6 +21,7 @@ mod pose;
 mod relief;
 mod saves;
 mod script;
+mod season;
 mod settings;
 mod sound;
 mod tale;
@@ -72,6 +73,7 @@ fn main() {
             town::TownPlugin,
             herald::HeraldPlugin,
             talk::TalkPlugin,
+            season::SeasonPlugin,
         ),
     ));
     if let Some(names) = settings::option("--vitrine") {

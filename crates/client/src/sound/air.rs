@@ -8,6 +8,7 @@ use super::synth::{Clip, Dice, Room, Wave, breath, hz, level, ping, string, swel
 use super::{Bank, Bus, Track, Voice};
 use crate::eye::Eye;
 use crate::game::{Isle, Session};
+use crate::look::snow::Weather;
 use crate::relief::smooth;
 
 /// Deux prises différentes, une par oreille.
@@ -69,6 +70,19 @@ pub fn wind() -> Vec<f32> {
                 move |u| 0.55 + 0.25 * turn(u, 4.0) + 0.2 * turn(u, 9.0),
             )
             .hiss((0.0, 29.0), 0.35, move |u| (820.0 + 200.0 * turn(u, 5.0), 2.6), move |u| (0.4 + 0.6 * turn(u, 6.0)).max(0.0))
+            .looped(4.0)
+    };
+    stereo(one, 0.4)
+}
+
+/// Le vent d'hiver : plus sourd, il enfle et retombe lentement, avec un filet de voix dans les creux.
+pub fn frost() -> Vec<f32> {
+    let one = |seed| {
+        let turn = move |u: f32, k: f32| ((u * k + seed as f32 * 0.07) * std::f32::consts::TAU).sin();
+        Clip::new(31.0, seed * 43)
+            .hiss((0.0, 31.0), 1.0, move |u| (190.0 + 60.0 * turn(u, 2.0), 1.1), move |u| 0.6 + 0.4 * turn(u, 3.0))
+            .hiss((0.0, 31.0), 0.12, move |u| (430.0 + 90.0 * turn(u, 5.0), 7.0), move |u| (0.3 + 0.7 * turn(u, 3.0)).max(0.0))
+            .dark(900.0)
             .looped(4.0)
     };
     stereo(one, 0.4)
@@ -221,22 +235,23 @@ pub fn song(which: usize) -> Vec<f32> {
 #[derive(Component)]
 pub struct Loop(Track);
 
-/// La mer s'entend près des côtes, le vent d'en haut. Dans le menu, on est loin de tout.
-fn strength(track: Track, coast: f32, zoom: f32, playing: bool) -> f32 {
+/// La mer s'entend près des côtes, le vent d'en haut, celui de l'hiver avec la neige. Dans le menu, on est loin de tout.
+fn strength(track: Track, coast: f32, zoom: f32, snow: f32, playing: bool) -> f32 {
     match track {
+        Track::Frost => snow * (0.34 + 0.16 * zoom),
         _ if !playing => 0.3,
         Track::Sea => (0.06 + 0.7 * (1.0 - smooth(-1.0, 13.0, coast))) * (1.0 - 0.35 * zoom),
-        _ => 0.1 + 0.34 * zoom,
+        _ => (0.1 + 0.34 * zoom) * (1.0 - 0.6 * snow),
     }
 }
 
 pub fn around(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    (eye, isle, bank): (Res<Eye>, Res<Isle>, Res<Bank>),
+    (eye, isle, bank, weather): (Res<Eye>, Res<Isle>, Res<Bank>, Res<Weather>),
     mut all: Query<(&Loop, &mut Voice)>,
 ) {
-    for track in [Track::Sea, Track::Wind] {
+    for track in [Track::Sea, Track::Wind, Track::Frost] {
         if let Some(source) = bank.one(track)
             && !all.iter().any(|(l, _)| l.0 == track)
         {
@@ -247,7 +262,7 @@ pub fn around(
     let ease = 1.0 - (-1.6 * time.delta_secs()).exp();
     let coast = isle.relief.as_ref().map_or(0.0, |r| r.coast(eye.at));
     for (l, mut voice) in &mut all {
-        let to = strength(l.0, coast, eye.zoom(), eye.playing);
+        let to = strength(l.0, coast, eye.zoom(), weather.snow, eye.playing);
         voice.loud += (to - voice.loud) * ease;
     }
 }
@@ -310,9 +325,10 @@ mod tests {
 
     #[test]
     fn the_sea_is_for_the_shore_and_the_wind_for_the_sky() {
-        let at = |track, coast, zoom| strength(track, coast, zoom, true);
+        let at = |track, coast, zoom| strength(track, coast, zoom, 0.0, true);
         assert!(at(Track::Sea, 0.0, 0.3) > 4.0 * at(Track::Sea, 20.0, 0.3));
         assert!(at(Track::Wind, 9.0, 1.0) > 2.0 * at(Track::Wind, 9.0, 0.0));
+        assert_eq!(at(Track::Frost, 9.0, 1.0), 0.0);
     }
 
     #[test]

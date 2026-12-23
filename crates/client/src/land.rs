@@ -275,7 +275,7 @@ impl Gardener<'_, '_, '_> {
     /// Posé sur l'eau.
     fn float(&mut self, name: &str, p: Vec2, turn: f32, size: f32) {
         let mesh = self.library.mesh(name, self.meshes);
-        let look = piece(self.paints, mesh, 0xff_ffff, 0xff_ffff);
+        let look = piece(self.paints, mesh, 0xff_ffff, 0);
         let seen = Seen { from: 0.0, to: SMALL, rank: dice(seed_at(p)) };
         self.commands.spawn((Grown, look, at(p.x, 0.015, p.y, turn, size * SIZE), seen, NotShadowCaster));
     }
@@ -646,6 +646,7 @@ fn harvest(
     loose: Query<(Entity, &Transform), With<Loose>>,
     mut shapes: Query<(&mut Mesh3d, &Transform)>,
     (mut wait, mut later, mut cleared): (Local<f32>, Local<Vec<u32>>, Local<(u32, HashSet<u32>)>),
+    mut frozen: Local<bool>,
 ) {
     let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
     let world = &play.world;
@@ -702,6 +703,18 @@ fn harvest(
         return;
     }
     *wait = 0.5;
+    // L'hiver, les buissons sont nus.
+    if *frozen != world.winter() || anew {
+        *frozen = world.winter();
+        for (&cell, (all, _)) in crops.0.iter().filter(|(c, (_, low))| t.deposit[**c as usize] == Deposit::Berries && !low) {
+            let kinds = if *frozen { &props.picked } else { &props.berries };
+            for e in all {
+                if let Ok((mut shape, _)) = shapes.get_mut(*e) {
+                    shape.0 = kinds[cell as usize % 3].clone();
+                }
+            }
+        }
+    }
     for (&cell, (all, low)) in crops.0.iter_mut().filter(|(cell, (_, low))| !low && seen(**cell)) {
         let (deposit, left) = (t.deposit[cell as usize], f32::from(world.land.left[cell as usize]));
         let mesh = match deposit {

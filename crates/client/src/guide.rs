@@ -7,18 +7,20 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use sim::{Building, Good, Kind, Make, Task, Unit, Walk};
+use sim::season::{FAIR, NOTICE};
+use sim::{Building, Good, Kind, Make, Stock, Task, Unit, Walk};
 
 use crate::about::{self, Sign};
 use crate::eye::{Eye, Lens};
 use crate::game::{Isle, Play, Session};
 use crate::hand::{Do, Face, Hand, Mode, Picked};
-use crate::hud::draw;
+use crate::hud::{UNDER, draw};
 use crate::icons::Icon;
 use crate::keys::{Action, Keymap};
 use crate::look::studio::{Shot, Studio};
 use crate::marks::{Ink, Marks};
 use crate::relief::place;
+use crate::season;
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
 use crate::text::T;
@@ -36,11 +38,13 @@ enum Step {
     /// Que quelqu'un occupe toutes ses places.
     Fill(Make),
     Attack,
+    /// Que l'on ait de quoi passer le premier hiver. Cette étape passe devant les autres quand il approche.
+    Winter,
     /// À la personne de jouer.
     Free,
 }
 
-const STEPS: [(Step, T); 13] = [
+const STEPS: [(Step, T); 14] = [
     (Step::Gather(Good::Wood), T::StepWood),
     (Step::Train(Kind::Settler, 7), T::StepSettler),
     (Step::Build(Make::Hut), T::StepHut),
@@ -53,16 +57,21 @@ const STEPS: [(Step, T); 13] = [
     (Step::Build(Make::Barracks), T::StepBarracks),
     (Step::Train(Kind::Warrior, 3), T::StepWarriors),
     (Step::Attack, T::StepAttack),
+    (Step::Winter, T::StepWinter),
     (Step::Free, T::StepFree),
 ];
 /// Le temps de voir que c'est fait, et celui de lire le mot de la fin.
 const CHEER: f32 = 1.5;
+/// La place de l'étape de l'hiver.
+const WINTER: usize = STEPS.len() - 2;
 const FAREWELL: f32 = 12.0;
 
 #[derive(Resource, Default)]
 pub struct Guide {
     game: u32,
     at: usize,
+    /// Où reprendre, une fois l'hiver préparé.
+    back: usize,
     /// L'étape est faite, depuis tant de secondes.
     won: Option<f32>,
     /// L'endroit de l'île dont on parle. On le cherche de temps en temps.
@@ -94,6 +103,12 @@ fn people(play: &Play, kind: Kind) -> usize {
     mine(play).filter(|u| u.kind == kind).count() + coming
 }
 
+/// De quoi manger et se chauffer tout un hiver.
+fn ready(play: &Play) -> bool {
+    let have = &play.world.stock[usize::from(play.me)];
+    season::reserves(play).iter().zip(have).all(|(need, have)| have >= need)
+}
+
 impl Step {
     fn done(self, play: &Play) -> bool {
         match self {
@@ -105,8 +120,14 @@ impl Step {
             Self::Build(make) => owned(play).any(|b| b.make == make),
             Self::Fill(make) => owned(play).any(|b| b.make == make && play.world.staff(b.id) >= b.form().seats),
             Self::Attack => mine(play).any(|u| u.kind.soldier() && matches!(u.task, Task::March(_) | Task::Attack(_))),
+            Self::Winter => play.world.tick >= FAIR || self.due(play) && ready(play),
             Self::Free => true,
         }
+    }
+
+    /// Le moment d'en parler est venu.
+    fn due(self, play: &Play) -> bool {
+        self != Self::Winter || play.world.tick + NOTICE >= FAIR
     }
 
     fn sign(self, play: &Play) -> Sign {
@@ -116,6 +137,7 @@ impl Step {
             Self::Train(kind, _) => photo(Shot::Folk(kind)),
             Self::Build(make) | Self::Fill(make) => photo(Shot::House(make, play.home())),
             Self::Attack => Icon::Sword.into(),
+            Self::Winter => Icon::Snow.into(),
             Self::Free => Icon::Eon.into(),
         }
     }
@@ -127,7 +149,7 @@ impl Step {
             Self::Train(kind, _) => vec![about::kind(kind).letter.into()],
             Self::Build(make) => vec![label(Action::Build), about::letter(make).into()],
             Self::Attack => vec![label(Action::Army), label(Action::Attack)],
-            Self::Gather(_) | Self::Fill(_) | Self::Free => vec![],
+            Self::Gather(_) | Self::Fill(_) | Self::Winter | Self::Free => vec![],
         }
     }
 
@@ -147,7 +169,7 @@ impl Step {
             }
             Self::Train(kind, _) => owned(play).find(|b| b.done() && b.make.plan().trains.contains(&kind)).map(house),
             Self::Fill(make) => owned(play).find(|b| b.make == make).map(house),
-            Self::Build(_) | Self::Attack | Self::Free => None,
+            Self::Build(_) | Self::Attack | Self::Winter | Self::Free => None,
         }
     }
 }
@@ -193,13 +215,19 @@ fn follow(
     };
     let guide = &mut *guide;
     // Ce que l'on a déjà fait de soi-même ne s'explique plus.
-    let ahead = |at: usize| (at..STEPS.len() - 1).find(|k| !STEPS[*k].0.done(play)).unwrap_or(STEPS.len() - 1);
+    let wanted = |k: usize| STEPS[k].0.due(play) && !STEPS[k].0.done(play);
+    let ahead = |at: usize| (at..STEPS.len() - 1).find(|k| wanted(*k)).unwrap_or(STEPS.len() - 1);
     if guide.game != session.games {
         *guide = Guide { game: session.games, at: ahead(0), ..default() };
+    }
+    if guide.at < WINTER && guide.won.is_none() && wanted(WINTER) {
+        *guide = Guide { at: WINTER, back: guide.at, look: 0.0, spot: None, ..*guide };
     }
     let (step, _) = guide.step();
     let dt = time.delta_secs();
     match &mut guide.won {
+        // L'hiver est là avant que l'on soit prêt : on passe à la suite, sans fêter.
+        None if step == Step::Winter && step.done(play) && !ready(play) => guide.won = Some(CHEER),
         None if step.done(play) => {
             guide.won = Some(0.0);
             if step != Step::Free {
@@ -212,7 +240,8 @@ fn follow(
             if step == Step::Free && *age > FAREWELL {
                 settings.guide = false;
             } else if step != Step::Free && *age > CHEER {
-                *guide = Guide { at: ahead(guide.at), look: 0.0, won: None, spot: None, ..*guide };
+                let from = if step == Step::Winter { guide.back } else { guide.at };
+                *guide = Guide { at: ahead(from), look: 0.0, won: None, spot: None, ..*guide };
             }
         }
     }
@@ -300,9 +329,10 @@ fn card(
     };
     // Ce qu'il manque pour le payer, et combien on en a déjà formé.
     let lacks = play.map_or(vec![], |play| {
-        let cost = match step {
-            Step::Build(make) => &make.form(play.home()).cost,
-            Step::Train(kind, _) => &kind.trade().cost,
+        let cost: Stock = match step {
+            Step::Build(make) => make.form(play.home()).cost,
+            Step::Train(kind, _) => kind.trade().cost,
+            Step::Winter => season::reserves(play),
             _ => return vec![],
         };
         let have = &play.world.stock[usize::from(play.me)];
@@ -324,7 +354,7 @@ fn card(
     let node = Node {
         position_type: PositionType::Absolute,
         left: px(20),
-        top: px(112),
+        top: px(UNDER),
         width: px(372),
         padding: UiRect::new(px(14), px(10), px(10), px(12)),
         align_items: AlignItems::FlexStart,
@@ -346,8 +376,8 @@ fn card(
         p.spawn((body, Pickable::IGNORE)).with_children(|p| {
             p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
                 p.spawn(look.strong(lang.get(T::FirstSteps), 14.0, look.accent()));
-                if step != Step::Free {
-                    p.spawn(look.text(&format!("{} / {}", guide.at + 1, STEPS.len() - 1), 14.0, SOFT));
+                if guide.at < WINTER {
+                    p.spawn(look.text(&format!("{} / {WINTER}", guide.at + 1), 14.0, SOFT));
                 }
                 p.spawn((Node { flex_grow: 1.0, ..default() }, Pickable::IGNORE));
                 let small = Node { width: px(28), height: px(26), ..default() };
