@@ -1,7 +1,7 @@
 //! Le héraut : ce qui arrive loin des yeux, et pourquoi un ordre n'est pas suivi.
 
 use bevy::prelude::*;
-use sim::{Building, Event, Make};
+use sim::{Building, Event};
 
 use crate::about::{self, Sign};
 use crate::game::{Play, Session};
@@ -67,7 +67,7 @@ impl Herald {
         self.say(Icon::Stop, text, BAD, None);
     }
 
-    fn alarm(&mut self, at: Vec2, lang: Lang, sound: &mut Sound) {
+    fn alarm(&mut self, at: Vec2, text: &str, sound: &mut Sound) {
         if let Some((_, age)) = self.alarms.iter_mut().find(|(p, age)| p.distance(at) < SAME && *age < AGAIN) {
             // Un combat qui dure repousse sa propre alarme.
             *age = age.min(AGAIN / 2.0);
@@ -76,7 +76,7 @@ impl Herald {
         self.alarms.push((at, 0.0));
         self.pulses.push((at, 0.0));
         sound.play(Noise::Alert);
-        self.say(Icon::Bell, lang.get(T::Attacked).into(), BAD, Some(at));
+        self.say(Icon::Bell, text.into(), BAD, Some(at));
     }
 
     fn hear(&mut self, (session, play): (&Session, &Play), event: &Event, lang: Lang, sound: &mut Sound) {
@@ -89,7 +89,10 @@ impl Herald {
                     sound.play_at(Noise::Hit, at(*x, *z));
                 }
                 if *owner == me {
-                    self.alarm(at(*x, *z), lang, sound);
+                    // Le feu du volcan n'est la faute de personne.
+                    let near = |e: &Event| matches!(e, Event::Blast { x: bx, z: bz } if at(*bx, *bz).distance(at(*x, *z)) < 4.0);
+                    let text = if play.events.iter().any(near) { T::Burned } else { T::Attacked };
+                    self.alarm(at(*x, *z), lang.get(text), sound);
                 }
             }
             Event::Died(u) if u.owner == me || play.sees(u.x, u.z) => sound.play_at(Noise::Fall, at(u.x, u.z)),
@@ -128,13 +131,6 @@ fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>,
     let herald = herald.bypass_change_detection();
     if herald.game != session.games || session.play.is_none() {
         *herald = Herald { game: session.games, count: herald.count, ..default() };
-        // Au tout début, on dit où l'on est né.
-        if let Some(play) = session.play.as_ref().filter(|play| play.world.tick < 40) {
-            let (home, lang) = (play.home(), settings.lang);
-            let (name, hint) = about::ground(home);
-            let sign = Sign::Photo(Shot::House(Make::Hearth, home), usize::from(play.me));
-            herald.say(sign, format!("{}. {}", lang.get(name), lang.get(hint)), INK, None);
-        }
     }
     let Some(play) = &session.play else { return };
     let dt = time.delta_secs();

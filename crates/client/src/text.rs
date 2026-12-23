@@ -265,6 +265,7 @@ texts! {
     OnTrees: "Trees are in the way", "Des arbres gênent", "Hay árboles en medio";
     OnDeposit: "Too close to a deposit", "Trop près d'un gisement", "Demasiado cerca de un yacimiento";
     TooClose: "Leave room to walk between buildings", "Laisse passer les gens entre les bâtiments", "Deja paso entre los edificios";
+    OnStrand: "The tide covers this place", "La marée recouvre cet endroit", "La marea cubre este lugar";
     NotSeenYet: "Explore this place first", "Explore d'abord cet endroit", "Explora antes este lugar";
     BlocksPath: "This would block the way", "Cela fermerait le passage", "Esto cerraría el paso";
     PlaceTurn: "Turn", "Tourner", "Girar";
@@ -481,6 +482,29 @@ texts! {
     Pop: "Population limit", "Population maximale", "Población máxima";
     Fast: "Fast game", "Partie rapide", "Partida rápida";
     FastHint: "Gathering, building and training, 1.5 times faster", "Récolte, chantiers et recrutement, 1,5 fois plus vite", "Recolección, obras y reclutamiento, 1,5 veces más rápido";
+    // L'île, son caractère, et ce qui l'annonce.
+    CalmName: "Quiet island", "Île paisible", "Isla apacible";
+    CalmHint: "Nothing stirs here but you and your rivals. Build in peace.", "Ici, rien ne bouge que toi et tes rivaux. Bâtis en paix.", "Aquí solo os movéis tú y tus rivales. Construye en paz.";
+    TidesName: "Great tides", "Grandes marées", "Grandes mareas";
+    TidesHint: "Every three minutes, the sea covers the beaches for a while. At low tide, go and cut the rock out at sea.", "Toutes les trois minutes, la mer recouvre les plages un moment. À marée basse, va tailler le rocher du large.", "Cada tres minutos, el mar cubre las playas un rato. Con la marea baja, ve a picar la roca de mar adentro.";
+    WildName: "Rampant forest", "Forêt envahissante", "Bosque invasor";
+    WildHint: "The forest gains ground everywhere and grows back fast. Walk, build and fell, or it will close in on you.", "La forêt gagne partout et repousse vite. Marche, bâtis, coupe, ou elle se refermera sur toi.", "El bosque avanza por todas partes y rebrota deprisa. Camina, construye y tala, o se cerrará sobre ti.";
+    MistName: "Returning mist", "Brume qui revient", "Niebla que vuelve";
+    MistHint: "What you stop watching goes back into the mist after a minute and a half. Keep an eye on what matters.", "Ce que tu ne regardes plus retourne à la brume en une minute et demie. Garde un œil sur ce qui compte.", "Lo que dejas de mirar vuelve a la niebla en un minuto y medio. No pierdas de vista lo importante.";
+    FireName: "Waking volcano", "Volcan qui se réveille", "Volcán que despierta";
+    FireHint: "Every four to five minutes, the volcano spits fire. Flee the red circles, then farm its ash: fields give half as much again.", "Toutes les quatre à cinq minutes, le volcan crache le feu. Fuis les cercles rouges, puis cultive ses cendres : les champs y donnent moitié plus.", "Cada cuatro o cinco minutos, el volcán escupe fuego. Huye de los círculos rojos y luego cultiva su ceniza: los campos dan la mitad más.";
+    LongName: "Long winter", "Long hiver", "Largo invierno";
+    LongHint: "Winter comes early here, and lingers. Lay in food and wood before the snow.", "Ici, l'hiver arrive tôt et s'attarde. Garde à manger et du bois avant la neige.", "Aquí el invierno llega pronto y se queda. Guarda comida y leña antes de la nieve.";
+    TideComes: "The sea is rising: leave the beaches!", "La mer monte : quitte les plages !", "El mar sube: ¡deja las playas!";
+    TideHigh: "High tide: the beaches are under water", "Marée haute : les plages sont sous l'eau", "Marea alta: las playas están bajo el agua";
+    TideGone: "The sea pulls back: the beaches are clear", "La mer se retire : les plages sont libres", "El mar se retira: las playas quedan libres";
+    FireWakes: "The volcano is rumbling: flee the red circles!", "Le volcan gronde : fuis les cercles rouges !", "El volcán ruge: ¡huye de los círculos rojos!";
+    FireFalls: "It is raining fire!", "Il pleut du feu !", "¡Llueve fuego!";
+    Burned: "The volcano has hit us!", "Le volcan nous a touchés !", "¡El volcán nos ha alcanzado!";
+    AshLies: "The ash feeds the fields around the volcano", "Les cendres nourrissent les champs autour du volcan", "La ceniza alimenta los campos alrededor del volcán";
+    AshHere: "Ash: half as much food again", "Cendres : moitié plus de nourriture", "Ceniza: la mitad más de comida";
+    MistComes: "The mist is closing in behind you", "La brume se referme derrière toi", "La niebla se cierra a tu espalda";
+    WildGains: "The forest is gaining ground", "La forêt gagne du terrain", "El bosque gana terreno";
 }
 
 impl T {

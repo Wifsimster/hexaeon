@@ -37,6 +37,7 @@ fn vertex(@location(0) foot3: vec3<f32>, @location(1) blade: vec3<f32>, @locatio
     let shape = textureSampleLevel(shape_map, clamped, map_at(foot), 0.0);
     var base = turf(foot, soil, shore);
     base = mix(base, base * vec3(0.72, 0.78, 0.62), smoothstep(0.1, 0.9, shape.a) * 0.8);
+    base = mix(base, vec3(0.1, 0.096, 0.092), ash_at(foot) * 0.6);
     var tip = base * 1.42 + vec3(0.012, 0.016, 0.0);
     tip = mix(tip, sky.grass_c.rgb * mix(vec3(1.35), vec3(0.5, 0.55, 0.45), soil.x), step(0.8, fract(s * 31.7)) * 0.7 * (1.0 - 0.8 * soil.w));
     // Un jonc finit en épi brun.

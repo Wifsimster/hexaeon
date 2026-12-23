@@ -197,7 +197,7 @@ const ERUPTION: u32 = 5400;
 const WHIM: u32 = 600;
 /// Le volcan gronde, puis les bombes tombent l'une après l'autre.
 pub const RUMBLE: u32 = 500;
-const SALVO: u32 = 260;
+pub const SALVO: u32 = 260;
 const BOMBS: u32 = 14;
 /// Où elles tombent, compté du milieu du volcan ; et jamais aussi près d'un foyer.
 const NEAR: i32 = 5 * HEX;
@@ -209,7 +209,7 @@ const BURN: i32 = 18;
 const CRUSH: i32 = 45;
 /// Les cendres : jusqu'où, et combien de temps elles nourrissent les champs.
 pub const ASHES: i32 = 12 * STEP_X;
-const FERTILE: u32 = 3600;
+pub const FERTILE: u32 = 3600;
 
 /// Une bombe, l'endroit où elle tombe et à quel pas.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

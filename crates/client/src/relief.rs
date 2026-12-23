@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use sim::GameMap;
 use sim::grid::HEX;
 use sim::terrain::{Biome, Deposit, MOUNTAIN, Water};
+use sim::{GameMap, Temper};
 
 /// Points de mesure par rayon d'hexagone.
 const FINE: f32 = 5.0;
@@ -25,6 +25,10 @@ const DEEP: f32 = 0.5;
 pub const FOOT: f32 = 6.4;
 /// Le point le plus haut de l'île, roches comprises.
 const CEILING: f32 = 7.5;
+/// Là où il y a des marées, la mer haute vient jusque-là. Ce qu'elle couvre reste bien en dessous, le reste au-dessus.
+pub const HIGH: f32 = 0.34;
+const SUNK: f32 = HIGH - 0.16;
+const DRY: f32 = HIGH + 0.12;
 
 /// De la simulation à l'écran : un rayon d'hexagone vaut 1, et le milieu de l'île est à l'origine.
 pub fn place(map: &GameMap, x: i32, z: i32) -> Vec2 {
@@ -214,6 +218,8 @@ impl Relief {
         let mut dry = vec![0.0_f32; n * n];
         let mut mix = vec![[0.0, 0.0, 0.0, 0.0, 0.0, 1.0_f32]; n * n];
         let craters: Vec<Vec2> = t.craters.iter().map(|&c| spots[c]).collect();
+        let mut strand = vec![[0.0_f32; 2]; n * n];
+        let tides = map.temper == Temper::Tides;
         for k in 0..n * n {
             let p = at(k);
             // Les bords ondulent : rien ne laisse deviner un hexagone.
@@ -242,12 +248,21 @@ impl Relief {
                     g * (LEVELS[usize::from(level.min(MOUNTAIN))] + if level == MOUNTAIN { dice(j as u32) * 1.7 } else { 0.0 });
                 sum[3] += if level == MOUNTAIN { g } else { 0.0 };
                 sum[4] += if t.water[j] == Water::Ford { g } else { 0.0 };
+                strand[k][usize::from(!t.low[j])] += if tides { g } else { 0.0 };
             }
+            let shore = strand[k][0] + strand[k][1];
+            strand[k] = strand[k].map(|g| g / shore.max(0.001));
             let (x, z) = unplace(map, p);
             if let Some(own) = t.grid.cell_at(x, z) {
                 let near = (-spots[own].distance_squared(p) / 0.22).exp();
                 let sure = if matches!(t.water[own], Water::Land | Water::Ford) { 0.85 } else { 0.12 };
                 dry[k] = (land / all).lerp(sure, near);
+                // De même pour ce que la mer couvre : la règle l'emporte au milieu de chaque case.
+                if sure > 0.5 && tides {
+                    let near = (-spots[own].distance_squared(p) / 0.35).exp();
+                    let own = if t.low[own] { [1.0, 0.0] } else { [0.0, 1.0] };
+                    strand[k] = [0, 1].map(|n| strand[k][n].lerp(own[n], near));
+                }
             }
             // La hauteur se partage entre les terres seulement : une rive ne s'affaisse pas à cause de l'eau voisine.
             let salt = sea / (all - land).max(0.001);
@@ -322,6 +337,13 @@ impl Relief {
                 (y, bare, ash) = (y.lerp(high, grip), bare.lerp(ridge, grip), ash.max(smooth(0.08, 0.4, grip)));
                 heat = heat.max(1.0 - smooth(1.2, 3.6, r));
             }
+            let [low, firm] = strand[k];
+            let y = if s < 0.0 || !tides {
+                y
+            } else {
+                let y = y.lerp(y.min(SUNK + ((y - SUNK) * 0.25).min(0.08)), smooth(0.3, 0.44, low));
+                y + (DRY - y).max(0.0) * smooth(0.5, 0.64, firm) * smooth(0.0, 0.3, s)
+            };
             shape[k] = [s, sandy, y, (wood * 1.15).min(1.0)];
             let worn = homes.iter().map(|h| 1.0 - smooth(0.6, 2.9, h.distance(p)));
             // Autour d'une tourbière, le sol est retourné : aucune herbe ne pousse à travers.
@@ -528,6 +550,22 @@ mod tests {
                     assert!(sure && near, "{seed}, case {i} à {far} : {part} de {land:?} au lieu de {:?}", t.biome[i]);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_high_sea_covers_the_beaches_and_nothing_else() {
+        for seed in ["ILE2", "ILE11", "ILE14", "ILE30"] {
+            let map = GameMap::generate(&Setup::new(seed, MapSize::Small, 2));
+            assert_eq!(map.temper, Temper::Tides, "{seed}");
+            let (relief, t) = (Relief::new(&map), &map.terrain);
+            let mut worst = [0.0_f32, 9.0];
+            for i in (0..t.grid.len()).filter(|&i| t.walkable(i)) {
+                let (x, z) = t.grid.center(i);
+                let y = relief.height(place(&map, x, z));
+                worst = if t.low[i] { [worst[0].max(y), worst[1]] } else { [worst[0], worst[1].min(y)] };
+            }
+            assert!(worst[0] < HIGH - 0.04 && worst[1] > HIGH + 0.02, "{seed} : {worst:?}");
         }
     }
 

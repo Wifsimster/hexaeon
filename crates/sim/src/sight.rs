@@ -114,6 +114,13 @@ impl World {
         self.marked(&self.sight.ever, player, x, z)
     }
 
+    /// Depuis combien de secondes il ne voit plus cet endroit, là où la brume revient : à `FADE`, elle l'a repris.
+    pub fn unseen(&self, player: u8, x: i32, z: i32) -> u8 {
+        let grid = self.land.grid();
+        let known = |c: usize| self.sight.unseen.get(usize::from(player) * grid.len() + c).copied();
+        grid.cell_at(x, z).and_then(known).unwrap_or(0)
+    }
+
     /// Voit-il ce bâtiment, au moins par un côté ?
     pub fn watches(&self, player: u8, b: &Building) -> bool {
         b.owner == player || spotted(self.land.grid(), &self.sight.now, player, b)

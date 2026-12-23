@@ -176,6 +176,10 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         N = normalize(N - vec3(hx, 0.0, hz) * 0.5 * way * paved);
     }
 
+    // Les cendres d'une éruption : grises, plus épaisses dans les creux.
+    let fell = ash_at(P.xz);
+    if (fell > 0.0) { c = mix(c, vec3(0.115, 0.108, 0.112) * (0.75 + 0.7 * n3), fell * (0.5 + 0.35 * n4) * smoothstep(0.35, 0.8, N.y)); }
+
     // La neige tient sur les sommets, bleue dans les creux.
     var snow = smoothstep(2.75, 3.15, P.y + (n1 - 0.5) * 0.9) * (1.0 - ash);
     // L'hiver, partout, mais fondue au bord de l'eau et tassée là où l'on passe.
@@ -200,7 +204,14 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // Le rivage : sable mouillé, puis le fond de l'eau.
     let wet = smoothstep(0.55, 0.02, coast + (n1 - 0.5) * 0.12);
     c *= mix(vec3(1.0), vec3(0.68, 0.64, 0.6), wet * smoothstep(-0.3, 0.1, coast));
-    let under = max(-P.y * 0.55, 0.0);
+    if (sky.tide.y > 0.0) {
+        // Ce que la marée recouvre reste sombre et humide, bordé d'algues : on voit où ne pas bâtir.
+        let brink = sky.tide.y - P.y + (n1 - 0.5) * 0.08 + (n4 - 0.5) * 0.04;
+        c *= mix(vec3(1.0), vec3(0.74, 0.72, 0.7), smoothstep(-0.01, 0.05, brink) * smoothstep(-0.1, 0.1, coast));
+        let wrack = smoothstep(0.05, 0.015, abs(brink - 0.02)) * smoothstep(0.42, 0.6, noise(p * 0.83).g) * sandy;
+        c = mix(c, vec3(0.1, 0.11, 0.05) * (0.7 + 0.8 * n2), wrack * 0.8);
+    }
+    let under = max((sky.tide.x - P.y) * 0.55, 0.0);
     if (under > 0.0) {
         let deep = clamp(under, 0.0, 1.0);
         c = mix(c, sand, 0.6) * mix(vec3(0.82, 0.92, 0.86), vec3(0.3, 0.66, 0.66), smoothstep(0.02, 0.4, deep));

@@ -11,7 +11,6 @@ use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, WORDS_MAX, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
 use sim::{Fog, Homes, Level, Make, MapSize, Rules, Setup, Wealth};
 
-use crate::about;
 use crate::game::{Isle, Session, Status, new_seed};
 use crate::icons::Icon;
 use crate::look::studio::{Shot, Studio};
@@ -20,6 +19,7 @@ use crate::palette::{TEAMS, rgb};
 use crate::saves::{Shelf, now};
 use crate::settings::{Settings, VERSION};
 use crate::talk;
+use crate::temper::{Isleland, plate};
 use crate::text::{Lang, T, clock};
 use crate::ui::*;
 
@@ -474,28 +474,9 @@ impl Draw<'_> {
         });
         let hint = if self.copied { (T::Copied, GOOD) } else { (T::SeedHint, SOFT) };
         p.spawn(self.look.text(self.t(hint.0), 15.0, hint.1));
-        self.home_land(p);
-    }
-
-    /// Le terrain où l'on naîtrait sur cette île. La place reste prise pendant qu'elle se dessine.
-    fn home_land(&self, p: &mut ChildSpawnerCommands) {
         let me = self.session.room.as_ref().map_or(0, |r| usize::from(r.you));
-        let node = Node {
-            min_height: px(86),
-            padding: UiRect::axes(px(14), px(6)),
-            border_radius: BorderRadius::all(px(10)),
-            flex_shrink: 0.0,
-            ..row(16.0)
-        };
-        p.spawn((node, BackgroundColor(Color::WHITE.with_alpha(0.06)))).with_children(|p| {
-            let Some(home) = self.isle.ready().filter(|map| me < map.starts.len()).map(|map| map.home(me)) else { return };
-            let (name, hint) = about::ground(home);
-            p.spawn(self.studio.photo(Shot::House(Make::Hearth, home), me, 74.0, 1.0));
-            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
-                p.spawn(self.look.strong(&self.lang.with(T::BornIn, self.t(name).to_lowercase()), 19.0, INK));
-                p.spawn(self.look.text(self.t(hint), 15.0, SOFT));
-            });
-        });
+        let map = self.isle.ready().filter(|map| me < map.starts.len());
+        plate(p, self.look, self.studio, self.lang, map.map(|map| Isleland { map, fog: self.isle.wanted.rules.fog, me }));
     }
 
     /// Une règle de la partie : son nom, puis ses choix. Qui ne choisit pas lit seulement ce qui est retenu.
