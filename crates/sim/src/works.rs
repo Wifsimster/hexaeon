@@ -56,8 +56,11 @@ pub struct Trade {
     pub speed: i32,
     pub hp: i32,
     pub damage: i32,
+    /// Ce que le même coup enlève à un bâtiment.
+    pub raze: i32,
     /// Retiré de chaque coup reçu.
     pub armor: i32,
+    /// L'allonge, comptée de bord à bord.
     pub range: i32,
     /// Entre deux coups.
     pub rest: u16,
@@ -75,6 +78,7 @@ impl Kind {
                 speed: 105,
                 hp: 40,
                 damage: 3,
+                raze: 2,
                 armor: 0,
                 range: 350,
                 rest: 24,
@@ -86,6 +90,7 @@ impl Kind {
                 speed: 135,
                 hp: 55,
                 damage: 7,
+                raze: 2,
                 armor: 0,
                 range: 4400,
                 rest: 32,
@@ -97,6 +102,7 @@ impl Kind {
                 speed: 115,
                 hp: 130,
                 damage: 14,
+                raze: 8,
                 armor: 3,
                 range: 380,
                 rest: 22,
@@ -224,9 +230,19 @@ impl Make {
     pub fn solid(self) -> bool {
         self != Self::Field
     }
+
+    /// Les traits que tirent ses guetteurs.
+    pub fn guard(self) -> Option<&'static Guard> {
+        match self {
+            Self::Tower => Some(&Guard { damage: 9, range: 6200, rest: 26 }),
+            Self::Hearth => Some(&Guard { damage: 5, range: 5200, rest: 34 }),
+            _ => None,
+        }
+    }
 }
 
-/// Les traits de la tour de guet.
-pub const TOWER_DAMAGE: i32 = 9;
-pub const TOWER_RANGE: i32 = 6200;
-pub const TOWER_REST: u16 = 26;
+pub struct Guard {
+    pub damage: i32,
+    pub range: i32,
+    pub rest: u16,
+}

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sim::{Command, Order, Setup};
 
 /// À augmenter dès que les messages changent.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 pub const NAME_MAX: usize = 16;
 /// Un ordre à quatre cents unités tient largement dedans.
 pub const MESSAGE_MAX: usize = 8 << 10;

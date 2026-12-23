@@ -60,3 +60,23 @@ pub fn fbm(seed: u32, x: i32, y: i32, period: i32, octaves: u32) -> i32 {
     }
     (sum / weight) as i32
 }
+
+/// La distance entre deux points dont on connaît l'écart.
+pub fn length(dx: i32, dz: i32) -> i32 {
+    (i64::from(dx) * i64::from(dx) + i64::from(dz) * i64::from(dz)).isqrt() as i32
+}
+
+const COS: [i32; 24] = [
+    1024, 989, 887, 724, 512, 265, 0, -265, -512, -724, -887, -989, -1024, -989, -887, -724, -512, -265, 0, 265, 512, 724, 887,
+    989,
+];
+
+/// Un tour se fait en vingt-quatre pas ; le résultat est en 1024e.
+pub fn cos(a: i32) -> i32 {
+    COS[a.rem_euclid(24) as usize]
+}
+
+/// Le point à cette distance, dans cette direction.
+pub fn around(x: i32, z: i32, a: i32, far: i32) -> (i32, i32) {
+    (x + cos(a) * far / 1024, z + cos(a - 6) * far / 1024)
+}

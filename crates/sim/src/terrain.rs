@@ -76,6 +76,11 @@ impl Terrain {
 
     /// Ce qu'il en coûte d'aller de chaque case jusqu'à la plus proche de celles-ci. `FAR` : impossible.
     pub fn flow_to(&self, targets: &[usize]) -> Vec<i32> {
+        self.flow_within(targets, FAR)
+    }
+
+    /// Le même calcul, arrêté à cette distance.
+    pub fn flow_within(&self, targets: &[usize], limit: i32) -> Vec<i32> {
         let mut dist = vec![FAR; self.grid.len()];
         let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); RING];
         for &target in targets.iter().filter(|&&t| self.walkable(t)) {
@@ -84,7 +89,7 @@ impl Terrain {
         }
         let mut open = buckets[0].len();
         let mut d = 0;
-        while open > 0 {
+        while open > 0 && d <= limit {
             for i in std::mem::take(&mut buckets[d as usize % RING]) {
                 open -= 1;
                 if dist[i] != d {
@@ -125,5 +130,32 @@ impl Terrain {
             }
         }
         label
+    }
+
+    /// Combien de cases de cette région restent d'un seul tenant avec ces murs-là.
+    pub fn spread(&self, region: u32, regions: &[u32], walls: &[u8]) -> usize {
+        let mut seen: Vec<bool> = (0..self.grid.len()).map(|i| regions[i] != region || walls[i] == SHUT).collect();
+        let mut best = 0;
+        for s in 0..seen.len() {
+            if std::mem::replace(&mut seen[s], true) {
+                continue;
+            }
+            let (mut count, mut stack) = (0, vec![s]);
+            while let Some(i) = stack.pop() {
+                count += 1;
+                for (k, j) in self.grid.sides(i).into_iter().enumerate() {
+                    if let Some(j) = j
+                        && walls[i] >> k & 1 == 0
+                        && !seen[j]
+                        && self.linked(i, j)
+                    {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                }
+            }
+            best = best.max(count);
+        }
+        best
     }
 }

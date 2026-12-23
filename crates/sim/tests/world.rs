@@ -1,8 +1,12 @@
 use sim::math::Rng;
-use sim::{Command, GameMap, MapSize, Order, Rules, Setup, World};
+use sim::{Command, GameMap, Kind, Make, MapSize, Order, Rules, Setup, Target, Walk, World};
 
 fn setup() -> Setup {
     Setup { seed: "BRAISE".into(), size: MapSize::Large, players: 4, rules: Rules::default() }
+}
+
+fn go(units: Vec<u32>, x: i32, z: i32) -> Command {
+    Command::Move { units, x, z, how: Walk::Go, after: false }
 }
 
 fn everyone(world: &World, player: u8) -> Vec<u32> {
@@ -16,11 +20,29 @@ fn chaos(rng: &mut Rng, world: &World) -> Vec<Order> {
         return vec![];
     }
     let player = rng.below(5) as u8;
-    let units = (0..rng.below(12)).map(|_| rng.below(50) as u32).collect();
-    let command = match rng.below(6) {
+    let units: Vec<u32> = (0..rng.below(12)).map(|_| rng.below(50) as u32).collect();
+    let after = rng.below(4) == 0;
+    let (x, z) = (rng.below(w as usize) as i32, rng.below(h as usize) as i32);
+    let id = rng.below(60) as u32;
+    let command = match rng.below(16) {
         0 => Command::Stop { units },
-        1 => Command::Move { units, x: i32::MAX, z: i32::MIN },
-        _ => Command::Move { units, x: rng.below(w as usize) as i32, z: rng.below(h as usize) as i32 },
+        1 => go(units, i32::MAX, i32::MIN),
+        2 => Command::Hold { units },
+        3 => Command::Move { units, x, z, how: Walk::March, after },
+        4 => Command::Move { units, x, z, how: Walk::Patrol, after },
+        5 => Command::Use { units, on: Target::Unit(id), after },
+        6 | 7 => Command::Use { units, on: Target::Building(id), after },
+        8..=10 => Command::Use { units, on: Target::Node((x + z) as u32 % 10_000), after },
+        11 | 12 => {
+            // Près de quelqu'un, pour que le bâtiment ait une chance de tenir.
+            let near = &world.units[rng.below(world.units.len())];
+            let make = Make::ALL[rng.below(Make::ALL.len())];
+            let (x, z) = (near.x + x % 5000, near.z + z % 5000);
+            Command::Build { units, make, x, z, turn: id as u8, after }
+        }
+        13 => Command::Train { building: id, kind: Kind::ALL[rng.below(3)] },
+        14 => Command::Untrain { building: id },
+        _ => Command::Raze { building: id },
     };
     vec![Order { player, command }]
 }
@@ -36,7 +58,7 @@ fn same_orders_same_game() {
         assert_eq!(a.hash(), b.hash(), "au pas {tick}");
         for u in &a.units {
             let cell = a.map.terrain.grid.cell_at(u.x, u.z).expect("sur la carte");
-            assert!(a.map.terrain.walkable(cell), "l'unité {} marche où elle ne peut pas", u.id);
+            assert!(a.land.terrain.walkable(cell), "l'unité {} marche où elle ne peut pas", u.id);
         }
     }
 }
@@ -53,13 +75,14 @@ fn the_same_game_on_every_machine() {
     assert_eq!(world.hash(), REPLAY);
 }
 
-const REPLAY: u32 = 1226751530;
+const REPLAY: u32 = 1980404156;
 
 #[test]
 fn a_different_order_changes_the_hash() {
     let (mut a, mut b) = (World::new(&setup()), World::new(&setup()));
     let (x, z) = a.map.terrain.grid.center(a.map.starts[1]);
-    a.step(&[Order { player: 0, command: Command::Move { units: vec![0], x, z } }]);
+    let first = everyone(&a, 0)[0];
+    a.step(&[Order { player: 0, command: go(vec![first], x, z) }]);
     b.step(&[]);
     assert_ne!(a.hash(), b.hash());
 }
@@ -70,10 +93,13 @@ fn a_group_crosses_the_island_and_stands_apart() {
         for k in 0..25 {
             let seed = format!("MARCHE{k}");
             let map = GameMap::generate(&Setup { seed: seed.clone(), size, players, rules: Rules::default() });
-            let mut world = World::on(map.into());
+            let mut world = World::on(map.into(), Rules::default());
+            // Personne en face : on ne regarde que la marche.
+            let gone: Vec<Order> = (1..players).map(|player| Order { player, command: Command::GiveUp }).collect();
+            world.step(&gone);
             let units = everyone(&world, 0);
             let (x, z) = world.map.terrain.grid.center(world.map.door(1).unwrap());
-            world.step(&[Order { player: 0, command: Command::Move { units: units.clone(), x, z } }]);
+            world.step(&[Order { player: 0, command: go(units.clone(), x, z) }]);
             let mut ticks = 0;
             while world.units.iter().any(|u| u.goal.is_some()) {
                 world.step(&[]);
@@ -84,7 +110,7 @@ fn a_group_crosses_the_island_and_stands_apart() {
                 world.step(&[]);
             }
             for &id in &units {
-                let u = &world.units[id as usize];
+                let u = world.unit(id).unwrap();
                 let d = f64::from(u.x - x).hypot(f64::from(u.z - z));
                 assert!(d < 4200.0, "{seed} {size:?} : l'unité {id} s'est arrêtée à {d}");
             }
@@ -103,7 +129,7 @@ fn nobody_moves_the_units_of_another() {
     let mut world = World::new(&setup());
     let before = world.units.clone();
     let units = everyone(&world, 1);
-    world.step(&[Order { player: 0, command: Command::Move { units, x: 50_000, z: 50_000 } }]);
+    world.step(&[Order { player: 0, command: go(units, 50_000, 50_000) }]);
     assert_eq!(world.units, before);
 }
 
@@ -115,15 +141,16 @@ fn an_impossible_target_leads_nearby() {
     let blocked: Vec<usize> =
         (0..t.grid.len()).filter(|&i| !t.walkable(i) && t.grid.within(i, 6).iter().any(|&j| t.walkable(j))).step_by(37).collect();
     for cell in blocked {
-        let mut world = World::on(world.map.clone());
+        let mut world = World::on(world.map.clone(), Rules::default());
         let (x, z) = world.map.terrain.grid.center(cell);
-        world.step(&[Order { player: 0, command: Command::Move { units: vec![0], x, z } }]);
-        assert!(world.units[0].goal.is_some(), "case {cell}");
+        let first = everyone(&world, 0)[0];
+        world.step(&[Order { player: 0, command: go(vec![first], x, z) }]);
+        assert!(world.unit(first).unwrap().goal.is_some(), "case {cell}");
     }
 }
 
 fn walk_to(world: &mut World, units: &[u32], (x, z): (i32, i32)) {
-    world.step(&[Order { player: 0, command: Command::Move { units: units.to_vec(), x, z } }]);
+    world.step(&[Order { player: 0, command: go(units.to_vec(), x, z) }]);
     while world.units.iter().any(|u| u.goal.is_some()) {
         world.step(&[]);
     }
@@ -138,13 +165,14 @@ fn a_path_is_born_from_footsteps_and_fades() {
     let door = grid.center(world.map.door(1).unwrap());
     // Un rendez-vous à mi-chemin, accessible à coup sûr.
     let mid = ((camp.0 * 2 + door.0) / 3, (camp.1 * 2 + door.1) / 3);
+    let walkers = everyone(&world, 0)[..3].to_vec();
     let deepest = |w: &World| w.trails.worn.iter().copied().max().unwrap();
-    walk_to(&mut world, &[0, 1, 2], mid);
+    walk_to(&mut world, &walkers, mid);
     let first = deepest(&world);
     assert!(first > 0 && first < 300, "un seul passage ne fait pas un chemin ({first})");
     for _ in 0..12 {
-        walk_to(&mut world, &[0, 1, 2], camp);
-        walk_to(&mut world, &[0, 1, 2], mid);
+        walk_to(&mut world, &walkers, camp);
+        walk_to(&mut world, &walkers, mid);
     }
     let much = deepest(&world);
     assert!(much > 500, "un chemin aurait dû se creuser ({much})");

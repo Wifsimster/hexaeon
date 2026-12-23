@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::grid::{Grid, STEP_X};
-use crate::math::{HASH, Rng, fbm, hash_int, hash_text};
+use crate::math::{HASH, Rng, cos, fbm, hash_int, hash_text};
 use crate::terrain::{Deposit, FAR, MOUNTAIN, Terrain, Water};
 
 /// À augmenter dès que la même graine donnerait une autre île.
@@ -125,15 +125,6 @@ pub struct GameMap {
     pub setup: Setup,
     pub starts: Vec<usize>,
     pub attempt: i32,
-}
-
-const COS: [i32; 24] = [
-    1024, 989, 887, 724, 512, 265, 0, -265, -512, -724, -887, -989, -1024, -989, -887, -724, -512, -265, 0, 265, 512, 724, 887,
-    989,
-];
-
-fn cos(a: i32) -> i32 {
-    COS[a.rem_euclid(24) as usize]
 }
 
 /// La valeur que dépasse la part restante, en centièmes.

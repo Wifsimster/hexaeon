@@ -1,19 +1,93 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::bot::Bot;
 use crate::grid::HEX;
-use crate::mapgen::{GameMap, Setup};
-use crate::math::{HASH, hash_int};
-use crate::terrain::{FAR, Water};
-use crate::trails::{FULL, Trails};
-use crate::works::Kind;
+use crate::land::{Land, No, Spot, UNIT_RADIUS};
+use crate::mapgen::{GameMap, Rules, Setup, Wealth};
+use crate::math::{HASH, around, hash_int, length};
+use crate::trails::Trails;
+use crate::walk::{Goal, slots};
+use crate::works::{GOODS, Good, Kind, Make, POP_MAX, QUEUE_MAX, START, Stock};
 
+/// Ce que l'on désigne d'un clic.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Target {
+    Unit(u32),
+    Building(u32),
+    /// Une case de forêt ou de gisement.
+    Node(u32),
+}
+
+/// Comment on s'y rend.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Walk {
+    /// Tout droit, sans se battre.
+    Go,
+    /// En attaquant ce que l'on croise.
+    March,
+    /// Aller et retour, en attaquant ce que l'on croise.
+    Patrol,
+}
+
+/// Où vont ceux qui sortent d'un bâtiment, et ce qu'ils y font.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Rally {
+    pub x: i32,
+    pub z: i32,
+    pub on: Option<Target>,
+}
+
+/// `after` : une fois fini ce que l'on fait déjà.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Command {
-    Move { units: Vec<u32>, x: i32, z: i32 },
-    Stop { units: Vec<u32> },
+    Move {
+        units: Vec<u32>,
+        x: i32,
+        z: i32,
+        how: Walk,
+        after: bool,
+    },
+    /// Récolter, bâtir, travailler, déposer ou attaquer, selon la cible.
+    Use {
+        units: Vec<u32>,
+        on: Target,
+        after: bool,
+    },
+    Stop {
+        units: Vec<u32>,
+    },
+    /// Se battre sans quitter sa place.
+    Hold {
+        units: Vec<u32>,
+    },
+    Build {
+        units: Vec<u32>,
+        make: Make,
+        x: i32,
+        z: i32,
+        /// Son orientation, en 256e de tour.
+        turn: u8,
+        after: bool,
+    },
+    Train {
+        building: u32,
+        kind: Kind,
+    },
+    /// Retire le dernier de la file, et rend son prix.
+    Untrain {
+        building: u32,
+    },
+    Rally {
+        buildings: Vec<u32>,
+        to: Rally,
+    },
+    /// Abandonne un chantier, dont le prix est rendu, ou démolit un bâtiment.
+    Raze {
+        building: u32,
+    },
+    GiveUp,
 }
 
 /// Un ordre et le joueur qui l'a donné.
@@ -23,26 +97,29 @@ pub struct Order {
     pub command: Command,
 }
 
-/// Après avoir buté contre un coin, on passe par le centre de la case, d'où la suivante est toujours accessible.
+/// Un endroit où aller, et la case qui y mène.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Detour {
-    None,
-    ToCenter,
-    ToNext,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Goal {
+pub struct Place {
     pub x: i32,
     pub z: i32,
-    /// La case visée, commune à tout le groupe.
-    cell: usize,
-    way: (i32, i32),
-    /// La case d'où `way` a été choisi.
-    seen: Option<usize>,
-    detour: Detour,
-    closest: i32,
-    stuck: u8,
+    pub(crate) cell: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Task {
+    #[default]
+    Idle,
+    Hold,
+    Go(Place),
+    March(Place),
+    /// Le second endroit est celui d'où l'on vient.
+    Patrol(Place, Place),
+    Build(u32),
+    Gather(u32, Good),
+    Work(u32),
+    /// Porter au dépôt ce que l'on a dans les bras.
+    Haul,
+    Attack(Target),
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -52,79 +129,387 @@ pub struct Unit {
     pub kind: Kind,
     pub x: i32,
     pub z: i32,
+    pub hp: i32,
     pub goal: Option<Goal>,
+    pub task: Task,
+    /// Ce que l'on fera ensuite.
+    pub next: Vec<Task>,
+    /// Le travail que l'on reprend après un chantier.
+    pub habit: Option<Task>,
+    pub load: Stock,
+    /// Où en est le travail en cours.
+    pub wait: u16,
+    /// Avant le prochain coup.
+    pub cool: u16,
+    /// L'ennemi que l'on a repéré.
+    pub foe: Option<Target>,
+    /// Combien de fois de suite on n'a pas pu arriver.
+    pub lost: u8,
+    /// Vrai pendant que les mains travaillent ou frappent.
+    pub busy: bool,
 }
 
-pub const UNIT_RADIUS: i32 = 230;
-/// L'écart entre deux places d'un groupe à l'arrêt.
-const SPACING: i32 = 540;
-const PUSH: i32 = 45;
-const PATIENCE: u8 = 30;
+impl Unit {
+    /// Ce que l'on porte le plus, et combien en tout.
+    pub fn carried(&self) -> Option<(Good, i32)> {
+        let best = Good::ALL.into_iter().rev().max_by_key(|&g| self.load[g as usize])?;
+        Some((best, self.load.iter().sum())).filter(|(_, n)| *n > 0)
+    }
+
+    pub fn idle(&self) -> bool {
+        self.task == Task::Idle && self.goal.is_none() && self.foe.is_none()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Building {
+    pub id: u32,
+    pub owner: u8,
+    pub make: Make,
+    pub x: i32,
+    pub z: i32,
+    pub turn: u8,
+    pub hp: i32,
+    /// Le travail déjà fourni, jusqu'à `whole`.
+    pub built: u32,
+    pub queue: Vec<Kind>,
+    pub made: u16,
+    pub rally: Option<Rally>,
+    pub cool: u16,
+}
+
+impl Building {
+    pub fn whole(&self) -> u32 {
+        2 * self.make.plan().work
+    }
+
+    pub fn done(&self) -> bool {
+        self.built >= self.whole()
+    }
+
+    /// Où en est celui que l'on forme, en millièmes.
+    pub fn progress(&self) -> i32 {
+        self.queue.first().map_or(0, |k| i32::from(self.made) * 1000 / (2 * i32::from(k.trade().time)))
+    }
+}
+
+/// Un trait en vol. Il touche toujours sa cible.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Arrow {
+    pub from: (i32, i32),
+    pub on: Target,
+    /// Qui l'a tiré : d'une tour, il part de plus haut.
+    pub by: Target,
+    pub damage: i32,
+    pub raze: i32,
+    pub start: u32,
+    pub land: u32,
+}
+
+/// Ce qui vient de se passer, pour les images et les sons. Ne compte pas dans l'empreinte.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Event {
+    Died(Unit),
+    Fell(Building),
+    Placed(u32),
+    Built(u32),
+    Trained(u32),
+    /// Il ne reste rien dans cette case.
+    Spent(u32),
+    /// Un coup porté, et à qui.
+    Hurt {
+        owner: u8,
+        on: Target,
+        x: i32,
+        z: i32,
+    },
+    Out(u8),
+}
+
 const GROUP_MAX: usize = 400;
-const FLOWS_KEPT: usize = 48;
-const LOOK_AHEAD: usize = 7;
+const NEXT_MAX: usize = 12;
+/// La part de ses points qu'a un chantier avant le premier coup de marteau.
+const GROUNDWORK: i32 = 10;
 
 /// La partie entière, avancée d'un pas à la fois.
 pub struct World {
     pub map: Arc<GameMap>,
     pub tick: u32,
+    pub land: Land,
+    /// Rangés par identifiant, comme les bâtiments.
     pub units: Vec<Unit>,
+    pub buildings: Vec<Building>,
+    pub arrows: Vec<Arrow>,
+    pub stock: Vec<Stock>,
+    pub out: Vec<bool>,
     pub trails: Trails,
-    regions: Vec<u32>,
-    /// Les chemins déjà calculés. Déduits de la carte, donc absents de l'empreinte.
-    flows: BTreeMap<usize, (u32, Arc<Vec<i32>>)>,
-}
-
-fn length(dx: i32, dz: i32) -> i32 {
-    (i64::from(dx) * i64::from(dx) + i64::from(dz) * i64::from(dz)).isqrt() as i32
+    /// Les joueurs que tient l'ordinateur. Ils jouent pareil partout.
+    pub bots: Vec<Bot>,
+    pub events: Vec<Event>,
+    pub rules: Rules,
+    /// La vitesse du travail : deux d'ordinaire, trois en partie rapide.
+    pub(crate) pace: u16,
+    next_id: u32,
 }
 
 impl World {
     pub fn new(setup: &Setup) -> Self {
-        Self::on(Arc::new(GameMap::generate(setup)))
+        Self::on(Arc::new(GameMap::generate(setup)), setup.rules)
     }
 
-    pub fn on(map: Arc<GameMap>) -> Self {
-        let mut units = Vec::new();
-        for (p, &s) in map.starts.iter().enumerate() {
-            for (k, cell) in map.terrain.grid.within(s, 2).into_iter().skip(1).take(10).enumerate() {
-                let (x, z) = map.terrain.grid.center(cell);
-                let kind = if k < 6 { Kind::Settler } else { Kind::Hunter };
-                units.push(Unit { id: units.len() as u32, owner: p as u8, kind, x, z, goal: None });
-            }
+    pub fn on(map: Arc<GameMap>, rules: Rules) -> Self {
+        let players = map.starts.len();
+        let stock = START.map(|v| match rules.wealth {
+            Wealth::Low => v * 2 / 3,
+            Wealth::Normal => v,
+            Wealth::High => v * 5 / 2,
+        });
+        let mut world = Self {
+            land: Land::new(&map.terrain, &map.starts),
+            trails: Trails::new(&map.terrain.grid),
+            map,
+            tick: 0,
+            units: Vec::new(),
+            buildings: Vec::new(),
+            arrows: Vec::new(),
+            stock: vec![stock; players],
+            out: vec![false; players],
+            bots: Vec::new(),
+            events: Vec::new(),
+            rules,
+            pace: if rules.fast { 3 } else { 2 },
+            next_id: 0,
+        };
+        for p in 0..players {
+            world.settle(p as u8);
         }
-        let regions = map.terrain.regions();
-        let trails = Trails::new(&map.terrain.grid);
-        Self { map, tick: 0, units, trails, regions, flows: BTreeMap::new() }
+        world.events.clear();
+        world
+    }
+
+    /// Un foyer déjà bâti, tourné vers le milieu de l'île, et les premiers habitants autour.
+    fn settle(&mut self, player: u8) {
+        let start = self.map.starts[player as usize];
+        let (x, z) = self.land.grid().center(start);
+        let (w, h) = self.land.grid().span();
+        let away = |a: i32| {
+            let (ax, az) = around(x, z, a, 4 * HEX);
+            (length(w / 2 - ax, h / 2 - az), a)
+        };
+        let turn = (0..24).min_by_key(|&a| away(a)).unwrap_or(0) * 32 / 3;
+        self.found(player, Make::Hearth, x, z, turn as u8);
+        let hearth = self.buildings.last_mut().expect("le foyer que l'on vient de poser");
+        hearth.built = hearth.whole();
+        hearth.hp = hearth.make.plan().hp;
+        let cells: Vec<usize> = self.land.grid().within(start, 2).into_iter().skip(1).take(8).collect();
+        for (k, cell) in cells.into_iter().enumerate() {
+            let (x, z) = self.land.grid().center(cell);
+            self.born(player, if k < 6 { Kind::Settler } else { Kind::Hunter }, x, z);
+        }
     }
 
     pub fn step(&mut self, orders: &[Order]) {
+        self.events.clear();
         for order in orders {
             self.obey(order);
         }
+        let mut bots = std::mem::take(&mut self.bots);
+        for bot in &mut bots {
+            for command in bot.think(self) {
+                self.obey(&Order { player: bot.player, command });
+            }
+        }
+        self.bots = bots;
+        self.land.refresh(self.tick);
+        self.toil();
+        self.produce();
+        self.shoot();
         self.walk();
         self.spread_out();
+        self.bury();
         self.trails.regrow(self.tick);
         self.tick += 1;
     }
 
     /// Deux ordinateurs qui jouent la même partie trouvent le même nombre.
     pub fn hash(&self) -> u32 {
-        let mut h = hash_int(HASH, self.tick as i32);
+        let mut h = hash_int(hash_int(HASH, self.tick as i32), self.next_id as i32);
+        let mut add = |values: &[i32]| h = values.iter().fold(h, |h, v| hash_int(h, *v));
         for u in &self.units {
-            for v in [u.id as i32, i32::from(u.owner), u.kind as i32, u.x, u.z] {
-                h = hash_int(h, v);
-            }
+            add(&[u.id as i32, i32::from(u.owner), u.kind as i32, u.x, u.z, u.hp, i32::from(u.wait), i32::from(u.cool)]);
+            add(&u.load);
+            add(&[i32::from(u.lost), i32::from(u.busy), u.next.len() as i32]);
+            add(&u.task.digits());
+            add(&u.habit.map_or([0; 4], Task::digits));
+            add(&u.foe.map_or([0; 2], Target::digits));
             if let Some(g) = &u.goal {
-                for v in [g.x, g.z, g.cell as i32, g.way.0, g.way.1, g.detour as i32, g.closest, i32::from(g.stuck)] {
-                    h = hash_int(h, v);
-                }
+                add(&g.digits());
             }
+        }
+        for b in &self.buildings {
+            add(&[b.id as i32, i32::from(b.owner), b.make as i32, b.x, b.z, i32::from(b.turn), b.hp, b.built as i32]);
+            add(&[i32::from(b.made), i32::from(b.cool), b.queue.len() as i32]);
+            if let Some(r) = b.rally {
+                add(&[r.x, r.z]);
+            }
+        }
+        for a in &self.arrows {
+            add(&a.on.digits());
+            add(&[a.damage, a.land as i32]);
+        }
+        for s in &self.stock {
+            add(s);
+        }
+        for pair in self.land.left.chunks(2) {
+            add(&[pair.iter().fold(0, |all, w| all << 16 | i32::from(*w))]);
         }
         self.trails.hash(h)
     }
 
-    /// Les unités de ce joueur parmi celles demandées, sans doublon. `units` reste trié par identifiant.
+    pub fn unit(&self, id: u32) -> Option<&Unit> {
+        self.units.binary_search_by_key(&id, |u| u.id).ok().map(|k| &self.units[k])
+    }
+
+    pub fn building(&self, id: u32) -> Option<&Building> {
+        self.buildings.binary_search_by_key(&id, |b| b.id).ok().map(|k| &self.buildings[k])
+    }
+
+    pub(crate) fn building_mut(&mut self, id: u32) -> Option<&mut Building> {
+        self.buildings.binary_search_by_key(&id, |b| b.id).ok().map(|k| &mut self.buildings[k])
+    }
+
+    /// Le propriétaire, la place et la taille de ce que l'on vise.
+    pub fn locate(&self, target: Target) -> Option<(u8, i32, i32, i32)> {
+        match target {
+            Target::Unit(id) => self.unit(id).filter(|u| u.hp > 0).map(|u| (u.owner, u.x, u.z, UNIT_RADIUS)),
+            Target::Building(id) => self.building(id).filter(|b| b.hp > 0).map(|b| (b.owner, b.x, b.z, b.make.plan().radius)),
+            Target::Node(_) => None,
+        }
+    }
+
+    /// Les habitants, ceux que l'on forme, et la place pour les loger.
+    pub fn people(&self, player: u8) -> (usize, usize, usize) {
+        let (mut coming, mut room) = (0, 0);
+        for b in self.buildings.iter().filter(|b| b.owner == player && b.done()) {
+            coming += usize::from(b.made > 0);
+            room += b.make.plan().room;
+        }
+        let here = self.units.iter().filter(|u| u.owner == player).count();
+        (here, coming, room.min(POP_MAX).min(usize::from(self.rules.pop)))
+    }
+
+    /// Combien de personnes travaillent dans ce bâtiment, même parties un moment sur un chantier.
+    pub fn staff(&self, shop: u32) -> usize {
+        let job = Task::Work(shop);
+        self.units.iter().filter(|u| u.task == job || u.habit == Some(job)).count()
+    }
+
+    /// Le dernier joueur debout.
+    pub fn winner(&self) -> Option<u8> {
+        let mut left = (0..self.out.len()).filter(|&p| !self.out[p]);
+        let first = left.next()?;
+        (self.out.len() > 1 && left.next().is_none()).then_some(first as u8)
+    }
+
+    pub fn affords(&self, player: u8, cost: &Stock) -> bool {
+        self.stock.get(player as usize).is_some_and(|s| s.iter().zip(cost).all(|(have, need)| have >= need))
+    }
+
+    pub(crate) fn pay(&mut self, player: u8, cost: &Stock) -> bool {
+        let enough = self.affords(player, cost);
+        if enough {
+            self.earn(player, &cost.map(|v| -v));
+        }
+        enough
+    }
+
+    pub(crate) fn earn(&mut self, player: u8, goods: &Stock) {
+        for (have, more) in self.stock[player as usize].iter_mut().zip(goods) {
+            *have += more;
+        }
+    }
+
+    /// A-t-il ce qu'il faut avoir bâti avant ?
+    pub fn knows(&self, player: u8, make: Make) -> Result<(), No> {
+        let has = |need| self.buildings.iter().any(|b| b.owner == player && b.make == need && b.done());
+        match make.plan().needs {
+            Some(need) if !has(need) => Err(No::Needs(need)),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn can_place(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
+        self.knows(player, make)?;
+        self.land.fits(make, x, z)?;
+        if self.affords(player, &make.plan().cost) { Ok(()) } else { Err(No::Poor) }
+    }
+
+    fn new_id(&mut self) -> u32 {
+        self.next_id += 1;
+        self.next_id - 1
+    }
+
+    fn found(&mut self, owner: u8, make: Make, x: i32, z: i32, turn: u8) -> u32 {
+        let id = self.new_id();
+        let hp = make.plan().hp / GROUNDWORK;
+        self.buildings.push(Building {
+            id,
+            owner,
+            make,
+            x,
+            z,
+            turn,
+            hp,
+            built: 0,
+            queue: Vec::new(),
+            made: 0,
+            rally: None,
+            cool: 0,
+        });
+        self.land.add(id, make, x, z);
+        self.events.push(Event::Placed(id));
+        id
+    }
+
+    /// Le chantier avance, et ses murs se renforcent d'autant.
+    pub(crate) fn raise(&mut self, id: u32) {
+        let pace = u32::from(self.pace);
+        let Some(b) = self.building_mut(id).filter(|b| b.hp > 0) else { return };
+        let (whole, full) = (b.whole(), i64::from(b.make.plan().hp));
+        let first = full / i64::from(GROUNDWORK);
+        let standing = |built: u32| first + (full - first) * i64::from(built) / i64::from(whole);
+        let after = (b.built + pace).min(whole);
+        b.hp += (standing(after) - standing(b.built)) as i32;
+        b.built = after;
+        if after == whole {
+            self.events.push(Event::Built(id));
+        }
+    }
+
+    pub(crate) fn born(&mut self, owner: u8, kind: Kind, x: i32, z: i32) -> usize {
+        let id = self.new_id();
+        self.units.push(Unit {
+            id,
+            owner,
+            kind,
+            x,
+            z,
+            hp: kind.trade().hp,
+            goal: None,
+            task: Task::Idle,
+            next: Vec::new(),
+            habit: None,
+            load: [0; GOODS],
+            wait: 0,
+            cool: 0,
+            foe: None,
+            lost: 0,
+            busy: false,
+        });
+        self.units.len() - 1
+    }
+
+    /// Les unités de ce joueur parmi celles demandées, sans doublon.
     fn owned(&self, player: u8, ids: &[u32]) -> Vec<usize> {
         let known = ids.iter().take(GROUP_MAX).filter_map(|id| self.units.binary_search_by_key(id, |u| u.id).ok());
         let mut found: Vec<usize> = known.filter(|&k| self.units[k].owner == player).collect();
@@ -133,235 +518,214 @@ impl World {
         found
     }
 
+    fn mine(&mut self, player: u8, id: u32) -> Option<&mut Building> {
+        self.building_mut(id).filter(|b| b.owner == player)
+    }
+
+    fn on_map(&self, x: i32, z: i32) -> bool {
+        let (w, h) = self.land.grid().span();
+        (-HEX..=w + HEX).contains(&x) && (-HEX..=h + HEX).contains(&z)
+    }
+
     /// Les ordres viennent du réseau : un ordre impossible ne fait rien, partout de la même façon.
     fn obey(&mut self, order: &Order) {
+        let p = order.player;
+        if self.out.get(p as usize) != Some(&false) {
+            return;
+        }
         match &order.command {
             Command::Stop { units } => {
-                for k in self.owned(order.player, units) {
-                    self.units[k].goal = None;
+                for k in self.owned(p, units) {
+                    self.give(k, Task::Idle, false);
                 }
             }
-            Command::Move { units, x, z } => {
-                let (w, h) = self.map.terrain.grid.span();
-                if (-HEX..=w + HEX).contains(x) && (-HEX..=h + HEX).contains(z) {
-                    self.send(self.owned(order.player, units), *x, *z);
+            Command::Hold { units } => {
+                for k in self.owned(p, units) {
+                    let hold = if self.units[k].kind.soldier() { Task::Hold } else { Task::Idle };
+                    self.give(k, hold, false);
                 }
             }
+            Command::Move { units, x, z, how, after } => {
+                if self.on_map(*x, *z) {
+                    self.send(self.owned(p, units), *x, *z, *how, *after);
+                }
+            }
+            Command::Use { units, on, after } => self.employ(self.owned(p, units), *on, *after),
+            Command::Build { units, make, x, z, turn, after } => {
+                let mut units = self.owned(p, units);
+                units.retain(|&k| !self.units[k].kind.soldier());
+                let can = Make::BUILDABLE.contains(make) && self.on_map(*x, *z) && self.can_place(p, *make, *x, *z).is_ok();
+                if units.is_empty() || !can || !self.pay(p, &make.plan().cost) {
+                    return;
+                }
+                let site = self.found(p, *make, *x, *z, *turn);
+                for k in units {
+                    self.give(k, Task::Build(site), *after);
+                }
+            }
+            Command::Train { building, kind } => {
+                let cost = kind.trade().cost;
+                let rich = self.affords(p, &cost);
+                let Some(b) = self.mine(p, *building) else { return };
+                if rich && b.done() && b.make.plan().trains.contains(kind) && b.queue.len() < QUEUE_MAX {
+                    b.queue.push(*kind);
+                    self.pay(p, &cost);
+                }
+            }
+            Command::Untrain { building } => {
+                let Some(b) = self.mine(p, *building) else { return };
+                if let Some(kind) = b.queue.pop() {
+                    if b.queue.is_empty() {
+                        b.made = 0;
+                    }
+                    self.earn(p, &kind.trade().cost);
+                }
+            }
+            Command::Rally { buildings, to } => {
+                if !self.on_map(to.x, to.z) {
+                    return;
+                }
+                for id in buildings.iter().take(GROUP_MAX) {
+                    if let Some(b) = self.mine(p, *id).filter(|b| !b.make.plan().trains.is_empty()) {
+                        b.rally = Some(*to);
+                    }
+                }
+            }
+            Command::Raze { building } => {
+                // Personne ne perd la partie sur un clic de trop.
+                let Some(b) = self.mine(p, *building).filter(|b| b.make != Make::Hearth && b.hp > 0) else { return };
+                let refund = if b.done() { [0; GOODS] } else { b.make.plan().cost };
+                b.hp = 0;
+                self.earn(p, &refund);
+            }
+            Command::GiveUp => self.leave(p),
         }
     }
 
-    fn cell(&self, x: i32, z: i32) -> Option<usize> {
-        self.map.terrain.grid.cell_at(x, z)
+    /// Ce joueur n'est plus de la partie, ni rien de ce qu'il avait.
+    fn leave(&mut self, player: u8) {
+        self.out[player as usize] = true;
+        self.events.push(Event::Out(player));
+        self.units.iter_mut().filter(|u| u.owner == player).for_each(|u| u.hp = 0);
+        self.buildings.iter_mut().filter(|b| b.owner == player).for_each(|b| b.hp = 0);
     }
 
-    /// Le point accessible le plus proche de celui que l'on vise.
-    fn landing(&self, x: i32, z: i32, region: u32) -> Option<(usize, i32, i32)> {
-        let grid = &self.map.terrain.grid;
-        let aimed = self.cell(x, z)?;
-        if self.regions[aimed] == region {
-            return Some((aimed, x, z));
+    /// Confie une tâche à quelqu'un, tout de suite ou après ce qu'il a déjà à faire.
+    pub(crate) fn give(&mut self, k: usize, task: Task, after: bool) {
+        let u = &mut self.units[k];
+        if after && u.task != Task::Idle {
+            if u.next.len() < NEXT_MAX {
+                u.next.push(task);
+            }
+            return;
         }
-        let near = grid.within(aimed, 14).into_iter().filter(|&i| self.regions[i] == region);
-        let best = near.min_by_key(|&i| {
-            let (cx, cz) = grid.center(i);
-            (length(cx - x, cz - z), i)
-        })?;
-        let (cx, cz) = grid.center(best);
-        Some((best, cx, cz))
+        u.next.clear();
+        u.habit = match (task, u.task) {
+            // On quitte sa récolte pour un chantier ou le dépôt : on y reviendra.
+            (Task::Build(_) | Task::Haul, was @ (Task::Gather(..) | Task::Work(_))) => Some(was),
+            (Task::Build(_) | Task::Haul, _) => u.habit,
+            _ => None,
+        };
+        self.begin(k, task);
+    }
+
+    pub(crate) fn begin(&mut self, k: usize, task: Task) {
+        let u = &mut self.units[k];
+        (u.task, u.goal, u.foe, u.wait, u.lost) = (task, None, None, 0, 0);
+    }
+
+    /// La suite : ce qui était prévu, sinon le travail d'avant, sinon rien.
+    pub(crate) fn finish(&mut self, k: usize) {
+        let u = &mut self.units[k];
+        let task = if u.next.is_empty() { u.habit.take().unwrap_or_default() } else { u.next.remove(0) };
+        self.begin(k, task);
     }
 
     /// Donne à chacun sa place autour du point visé, la plus proche de lui parmi celles qui restent.
-    fn send(&mut self, mut group: Vec<usize>, x: i32, z: i32) {
+    pub(crate) fn send(&mut self, mut group: Vec<usize>, x: i32, z: i32, how: Walk, after: bool) {
         let Some(&first) = group.first() else { return };
-        let Some(region) = self.cell(self.units[first].x, self.units[first].z).map(|c| self.regions[c]) else { return };
-        let Some((cell, x, z)) = self.landing(x, z, region) else { return };
-        let flow = self.flow(cell);
+        let Some(region) = self.land.region(self.units[first].x, self.units[first].z) else { return };
+        let Some((cell, x, z)) = self.land.landing(x, z, region) else { return };
+        let flow = self.land.flow(Spot::Cell(cell as u32), self.tick);
+        // Les places déjà prises par ceux qui ne bougent pas.
+        let near = |u: &Unit| u.goal.is_none() && length(u.x - x, u.z - z) < 12 * HEX;
+        let still = self.units.iter().enumerate().filter(|(k, u)| near(u) && !group.contains(k));
+        let taken: Vec<(i32, i32)> = still.map(|(_, u)| (u.x, u.z)).collect();
         for ring in 0..24 {
             for (sx, sz) in slots(ring) {
                 let (px, pz) = (x + sx, z + sz);
-                let Some(at) = self.cell(px, pz) else { continue };
-                if flow[at] > 30 + ring * 14 {
+                let Some(at) = self.land.cell(px, pz) else { continue };
+                if flow[at] > 30 + ring * 14
+                    || !self.land.free(px, pz)
+                    || taken.iter().any(|(tx, tz)| length(px - tx, pz - tz) < 300)
+                {
                     continue;
                 }
                 let away = |k: usize| (length(self.units[k].x - px, self.units[k].z - pz), k);
                 let Some(best) = (0..group.len()).min_by_key(|&g| away(group[g])) else { return };
-                let goal =
-                    Goal { x: px, z: pz, cell, way: (px, pz), seen: None, detour: Detour::None, closest: i32::MAX, stuck: 0 };
-                self.units[group.swap_remove(best)].goal = Some(goal);
-            }
-        }
-    }
-
-    fn flow(&mut self, cell: usize) -> Arc<Vec<i32>> {
-        if let Some((used, flow)) = self.flows.get_mut(&cell) {
-            *used = self.tick;
-            return flow.clone();
-        }
-        if self.flows.len() >= FLOWS_KEPT
-            && let Some(oldest) = self.flows.iter().min_by_key(|(c, (used, _))| (*used, **c)).map(|(c, _)| *c)
-        {
-            self.flows.remove(&oldest);
-        }
-        let flow = Arc::new(self.map.terrain.flow_to(&[cell]));
-        self.flows.insert(cell, (self.tick, flow.clone()));
-        flow
-    }
-
-    /// Peut-on aller tout droit de l'un à l'autre ?
-    fn clear(&self, x: i32, z: i32, tx: i32, tz: i32) -> bool {
-        let t = &self.map.terrain;
-        let steps = length(tx - x, tz - z) / 300 + 1;
-        let Some(mut from) = self.cell(x, z) else { return false };
-        for s in 1..=steps {
-            let at = |a: i32, b: i32| a + (i64::from(b - a) * i64::from(s) / i64::from(steps)) as i32;
-            let Some(to) = self.cell(at(x, tx), at(z, tz)) else { return false };
-            if to != from && !(t.grid.near(from).any(|j| j == to) && t.linked(from, to)) {
-                return false;
-            }
-            from = to;
-        }
-        true
-    }
-
-    /// Le point le plus lointain du chemin que l'on voit d'ici.
-    fn waypoint(&mut self, x: i32, z: i32, at: usize, goal: &Goal) -> Option<(i32, i32)> {
-        let free = goal.detour == Detour::None;
-        let visible = length(goal.x - x, goal.z - z) < 12 * HEX && self.clear(x, z, goal.x, goal.z);
-        if visible && (free || self.cell(goal.x, goal.z) == Some(at)) {
-            return Some((goal.x, goal.z));
-        }
-        let flow = self.flow(goal.cell);
-        let t = &self.map.terrain;
-        let mut path = Vec::with_capacity(LOOK_AHEAD);
-        let mut c = at;
-        while path.len() < LOOK_AHEAD
-            && let Some(j) = t.grid.near(c).filter(|&j| t.linked(c, j)).min_by_key(|&j| (flow[j], j))
-            && flow[j] < flow[c]
-            && flow[j] < FAR
-        {
-            path.push(t.grid.center(j));
-            c = j;
-        }
-        let farthest = path.iter().rev().find(|(px, pz)| free && self.clear(x, z, *px, *pz));
-        farthest.or(path.first()).copied()
-    }
-
-    fn walk(&mut self) {
-        let map = self.map.clone();
-        let t = &map.terrain;
-        for k in 0..self.units.len() {
-            let Unit { x, z, kind, goal: Some(mut goal), .. } = self.units[k] else { continue };
-            let Some(at) = self.cell(x, z) else { continue };
-            let (cx, cz) = t.grid.center(at);
-            if goal.seen != Some(at) {
-                goal.detour = Detour::None;
-            }
-            let centered = goal.detour == Detour::ToCenter && length(cx - x, cz - z) <= UNIT_RADIUS;
-            if centered {
-                goal.detour = Detour::ToNext;
-            }
-            if centered || goal.seen != Some(at) || (x, z) == goal.way {
-                let Some(way) = self.waypoint(x, z, at, &goal) else {
-                    self.units[k].goal = None;
-                    continue;
+                let k = group.swap_remove(best);
+                let place = Place { x: px, z: pz, cell: cell as u32 };
+                let u = &self.units[k];
+                let task = match how {
+                    Walk::March if u.kind.soldier() => Task::March(place),
+                    Walk::Patrol if u.kind.soldier() => {
+                        let here = self.land.landing(u.x, u.z, region).map_or(place.cell, |(c, ..)| c as u32);
+                        Task::Patrol(place, Place { x: u.x, z: u.z, cell: here })
+                    }
+                    _ => Task::Go(place),
                 };
-                goal.way = way;
-                goal.seen = Some(at);
+                self.give(k, task, after);
             }
-            let speed = match (t.water[at], t.forest[at]) {
-                (Water::Ford, _) => kind.trade().speed * 5 / 9,
-                (_, true) => kind.trade().speed * 5 / 8,
-                _ => kind.trade().speed,
-            };
-            // Sur un sentier bien tassé, on va un quart plus vite.
-            let speed = speed + speed * self.trails.at(x, z) / (4 * i32::from(FULL));
-            let (dx, dz) = (goal.way.0 - x, goal.way.1 - z);
-            let d = length(dx, dz);
-            let (nx, nz) = if d <= speed {
-                goal.way
-            } else {
-                let mut by = (dx * speed / d, dz * speed / d);
-                // Près du but, ou coincé contre un angle, on ne se laisse plus détourner.
-                if d > 2 * HEX && goal.detour == Detour::None && goal.stuck == 0 {
-                    by = self.trails.lean(x, z, by, speed);
-                }
-                (x + by.0, z + by.1)
-            };
-            let left = length(goal.x - x, goal.z - z);
-            let near = left < 4 * HEX;
-            let progress = if near { left } else { 4 * HEX + self.flow(goal.cell)[at] };
-            if progress < goal.closest {
-                goal.closest = progress;
-                goal.stuck = 0;
-            } else {
-                goal.stuck += 1;
-            }
-            let u = &mut self.units[k];
-            if t.grid.cell_at(nx, nz).is_some_and(|to| to == at || t.linked(at, to)) {
-                (u.x, u.z) = (nx, nz);
-            } else {
-                goal.detour = Detour::ToCenter;
-                goal.way = (cx, cz);
-            }
-            let (x, z) = (u.x, u.z);
-            let there = (x, z) == (goal.x, goal.z);
-            let gave_up = goal.stuck > if near { PATIENCE } else { 6 * PATIENCE };
-            u.goal = (!there && !gave_up).then_some(goal);
-            self.trails.tread(x, z);
         }
     }
 
-    /// Deux unités ne tiennent pas au même endroit : elles se poussent doucement.
-    fn spread_out(&mut self) {
-        let map = self.map.clone();
-        let t = &map.terrain;
-        let cells: Vec<Option<usize>> = self.units.iter().map(|u| self.cell(u.x, u.z)).collect();
-        let mut crowd: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for (k, c) in cells.iter().enumerate() {
-            if let Some(c) = c {
-                crowd.entry(*c).or_default().push(k);
+    /// Enlève les morts et les ruines.
+    fn bury(&mut self) {
+        for p in 0..self.out.len() {
+            let stands = |b: &Building| b.owner == p as u8 && b.make == Make::Hearth && b.hp > 0;
+            if !self.out[p] && !self.buildings.iter().any(stands) {
+                self.leave(p as u8);
             }
         }
-        let mut push = vec![(0i32, 0i32); self.units.len()];
-        for (k, c) in cells.iter().enumerate() {
-            let Some(c) = *c else { continue };
-            let u = &self.units[k];
-            for cell in std::iter::once(c).chain(t.grid.near(c)) {
-                for &o in crowd.get(&cell).into_iter().flatten().filter(|&&o| o != k) {
-                    let v = &self.units[o];
-                    let (mut dx, mut dz) = (u.x - v.x, u.z - v.z);
-                    let mut d = length(dx, dz);
-                    if d >= 2 * UNIT_RADIUS {
-                        continue;
-                    }
-                    if d == 0 {
-                        (dx, dz, d) = (if k < o { 1 } else { -1 }, 0, 1);
-                    }
-                    let force = ((2 * UNIT_RADIUS - d) / 4).clamp(1, PUSH);
-                    push[k].0 += dx * force / d;
-                    push[k].1 += dz * force / d;
-                }
-            }
+        if self.units.iter().any(|u| u.hp <= 0) {
+            let (alive, dead) = std::mem::take(&mut self.units).into_iter().partition(|u| u.hp > 0);
+            self.units = alive;
+            self.events.extend(Vec::into_iter(dead).map(Event::Died));
         }
-        for (k, (px, pz)) in push.into_iter().enumerate() {
-            let Some(at) = cells[k] else { continue };
-            let u = &mut self.units[k];
-            let (nx, nz) = (u.x + px.clamp(-PUSH, PUSH), u.z + pz.clamp(-PUSH, PUSH));
-            if t.grid.cell_at(nx, nz).is_some_and(|to| to == at || t.linked(at, to)) {
-                (u.x, u.z) = (nx, nz);
+        if self.buildings.iter().any(|b| b.hp <= 0) {
+            let (up, down) = std::mem::take(&mut self.buildings).into_iter().partition(|b| b.hp > 0);
+            self.buildings = up;
+            for b in Vec::into_iter(down) {
+                self.land.remove(b.id);
+                self.events.push(Event::Fell(b));
             }
         }
     }
 }
 
-/// Les places d'un groupe à l'arrêt, anneau par anneau autour du point visé.
-fn slots(ring: i32) -> impl Iterator<Item = (i32, i32)> {
-    (-ring..=ring)
-        .flat_map(move |q| (-ring..=ring).map(move |r| (q, r)))
-        .filter(move |(q, r)| q.abs().max(r.abs()).max((q + r).abs()) == ring)
-        .map(|(q, r)| {
-            // Un peu à côté de sa place : une foule, pas un damier.
-            let aside = |salt: i32| hash_int(hash_int(HASH, q * 31 + salt), r) as i32 % 90;
-            (SPACING * q + SPACING * r / 2 + aside(1), SPACING * 887 / 1024 * r + aside(2))
-        })
+impl Target {
+    fn digits(self) -> [i32; 2] {
+        match self {
+            Self::Unit(id) => [1, id as i32],
+            Self::Building(id) => [2, id as i32],
+            Self::Node(cell) => [3, cell as i32],
+        }
+    }
+}
+
+impl Task {
+    fn digits(self) -> [i32; 4] {
+        match self {
+            Self::Idle => [0; 4],
+            Self::Hold => [1, 0, 0, 0],
+            Self::Go(p) => [2, p.x, p.z, p.cell as i32],
+            Self::March(p) => [3, p.x, p.z, p.cell as i32],
+            Self::Patrol(p, _) => [4, p.x, p.z, p.cell as i32],
+            Self::Build(site) => [5, site as i32, 0, 0],
+            Self::Gather(cell, good) => [6, cell as i32, good as i32, 0],
+            Self::Work(shop) => [7, shop as i32, 0, 0],
+            Self::Haul => [8, 0, 0, 0],
+            Self::Attack(on) => [9, on.digits()[0], on.digits()[1], 0],
+        }
+    }
 }

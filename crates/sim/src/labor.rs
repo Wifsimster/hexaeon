@@ -1,0 +1,431 @@
+//! Les métiers : récolter, porter, transformer, bâtir, et former les nouveaux venus.
+
+use std::collections::BTreeMap;
+
+use crate::grid::HEX;
+use crate::land::{Spot, UNIT_RADIUS};
+use crate::math::{around, length};
+use crate::terrain::{Deposit, FAR};
+use crate::walk::Goal;
+use crate::works::{GATHER, GOODS, Good, Kind, LOAD, Make};
+use crate::world::{Building, Event, Target, Task, Walk, World};
+
+/// À cette distance du bord d'un bâtiment, on y travaille.
+pub(crate) const ARM: i32 = UNIT_RADIUS + 30;
+/// Bousculé d'autant, on travaille encore.
+const SLACK: i32 = 300;
+/// Du milieu d'un gisement à qui le creuse.
+const FACE: i32 = 1300;
+/// Au bout de tant d'essais, on renonce.
+const TRIES: u8 = 4;
+/// Combien de personnes tiennent autour d'une case de forêt, et d'un gisement.
+const CREW: [u8; 2] = [3, 5];
+/// En cases : jusqu'où l'on cherche seul la suite de son travail.
+const SEARCH: i32 = 16;
+const NEARBY: i32 = 16 * HEX;
+/// Un ouvrier rend un point sur tant à un bâtiment abîmé, tous les dix pas.
+const MEND: i32 = 80;
+
+#[derive(PartialEq, Eq)]
+enum Step {
+    Walking,
+    There,
+    Lost,
+}
+
+impl World {
+    /// Chacun à sa tâche, le combat d'abord.
+    pub(crate) fn toil(&mut self) {
+        for k in 0..self.units.len() {
+            let u = &mut self.units[k];
+            u.busy = false;
+            u.cool = u.cool.saturating_sub(1);
+            if u.hp <= 0 || self.fight(k) {
+                continue;
+            }
+            match self.units[k].task {
+                Task::Idle | Task::Hold | Task::Attack(_) => {}
+                Task::Go(p) => {
+                    if self.approach(k, p.x, p.z, Spot::Cell(p.cell), 0) != Step::Walking {
+                        self.finish(k);
+                    }
+                }
+                Task::March(p) => {
+                    if self.approach(k, p.x, p.z, Spot::Cell(p.cell), 0) != Step::Walking {
+                        self.finish(k);
+                    }
+                }
+                Task::Patrol(p, from) => {
+                    if self.approach(k, p.x, p.z, Spot::Cell(p.cell), 0) != Step::Walking {
+                        if self.units[k].next.is_empty() {
+                            self.begin(k, Task::Patrol(from, p));
+                        } else {
+                            self.finish(k);
+                        }
+                    }
+                }
+                Task::Build(site) => self.build(k, site),
+                Task::Gather(cell, good) => self.gather(k, cell, good),
+                Task::Work(shop) => self.craft(k, shop),
+                Task::Haul => {
+                    if self.deliver(k) != Step::Walking {
+                        self.finish(k);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Va jusque-là, si l'on n'y est pas déjà.
+    fn approach(&mut self, k: usize, x: i32, z: i32, spot: Spot, reach: i32) -> Step {
+        let u = &mut self.units[k];
+        match u.goal {
+            Some(g) if (g.x, g.z, g.spot) == (x, z, spot) => return Step::Walking,
+            None if length(u.x - x, u.z - z) <= reach + SLACK => {
+                u.lost = 0;
+                return Step::There;
+            }
+            _ => {}
+        }
+        if u.lost >= TRIES {
+            return Step::Lost;
+        }
+        u.lost += 1;
+        u.goal = Some(Goal::to(x, z, spot, reach));
+        Step::Walking
+    }
+
+    fn approach_building(&mut self, k: usize, id: u32) -> Step {
+        let Some(b) = self.building(id) else { return Step::Lost };
+        let (x, z, r) = (b.x, b.z, b.make.plan().radius);
+        self.approach(k, x, z, Spot::Building(id), r + ARM)
+    }
+
+    /// Le dépôt le plus proche à pied de cette case.
+    fn depot(&mut self, owner: u8, cell: usize) -> Option<u32> {
+        let mine = |b: &&Building| b.owner == owner && b.make.depot() && b.done();
+        let depots: Vec<u32> = self.buildings.iter().filter(mine).map(|b| b.id).collect();
+        let tick = self.tick;
+        depots.into_iter().min_by_key(|&id| (self.land.cost(Spot::Building(id), cell, tick), id))
+    }
+
+    /// Porte au dépôt tout ce que l'on a dans les bras.
+    fn deliver(&mut self, k: usize) -> Step {
+        let u = &self.units[k];
+        let depot = match u.goal.map(|g| g.spot) {
+            Some(Spot::Building(id)) if self.building(id).is_some_and(|b| b.make.depot()) => Some(id),
+            _ => self.land.cell(u.x, u.z).and_then(|cell| self.depot(self.units[k].owner, cell)),
+        };
+        let Some(depot) = depot else { return Step::Lost };
+        let step = self.approach_building(k, depot);
+        if step == Step::There {
+            let u = &mut self.units[k];
+            let (owner, load) = (u.owner, std::mem::take(&mut u.load));
+            self.earn(owner, &load);
+        }
+        step
+    }
+
+    fn gather(&mut self, k: usize, cell: u32, good: Good) {
+        let u = &self.units[k];
+        let held = u.load[good as usize];
+        let there = self.land.good(cell as usize) == Some(good);
+        if held >= LOAD {
+            if self.deliver(k) == Step::Lost {
+                self.abandon(k);
+            }
+            return;
+        }
+        if !there {
+            match self.next_node(u.owner, good, cell as usize) {
+                Some(next) => self.units[k].task = Task::Gather(next, good),
+                None if held > 0 => {
+                    if self.deliver(k) == Step::Lost {
+                        self.abandon(k);
+                    }
+                }
+                None => self.finish(k),
+            }
+            return;
+        }
+        let (x, z) = self.land.grid().center(cell as usize);
+        let step = if self.land.terrain.deposit[cell as usize] == Deposit::None {
+            // Chacun son arbre.
+            let (x, z) = around(x, z, u.id as i32 * 7, 420);
+            self.approach(k, x, z, Spot::Cell(cell), 150)
+        } else {
+            self.approach(k, x, z, Spot::Beside(cell), FACE)
+        };
+        match step {
+            Step::Walking => {}
+            Step::Lost => self.abandon(k),
+            Step::There => {
+                let pace = self.pace;
+                let u = &mut self.units[k];
+                u.busy = true;
+                u.wait += pace;
+                let each = 2 * GATHER / LOAD as u16;
+                if u.wait >= each {
+                    u.wait -= each;
+                    if held == 0 {
+                        u.load = [0; GOODS];
+                    }
+                    u.load[good as usize] += 1;
+                    if self.land.take(cell as usize) {
+                        self.events.push(Event::Spent(cell));
+                    }
+                }
+            }
+        }
+    }
+
+    /// On n'y arrive pas : on passe à la suite, sans y revenir.
+    fn abandon(&mut self, k: usize) {
+        self.units[k].habit = None;
+        self.finish(k);
+    }
+
+    fn crew(&self) -> BTreeMap<u32, u8> {
+        let mut crew = BTreeMap::new();
+        for u in &self.units {
+            if let Task::Gather(cell, _) = u.task {
+                *crew.entry(cell).or_default() += 1;
+            }
+        }
+        crew
+    }
+
+    fn crowded(&self, cell: u32, crew: &BTreeMap<u32, u8>) -> bool {
+        let deposit = self.land.terrain.deposit[cell as usize] != Deposit::None;
+        crew.get(&cell).is_some_and(|n| *n >= CREW[usize::from(deposit)])
+    }
+
+    /// Où continuer la même récolte : près d'ici, et pas trop loin d'un dépôt.
+    fn next_node(&mut self, owner: u8, good: Good, from: usize) -> Option<u32> {
+        let depot = self.depot(owner, from)?;
+        let road = self.land.flow(Spot::Building(depot), self.tick);
+        let crew = self.crew();
+        let grid = self.land.grid();
+        let cells = (0..grid.len()).filter(|&c| self.land.good(c) == Some(good) && grid.distance(c, from) <= SEARCH);
+        let free = cells.filter(|&c| !self.crowded(c as u32, &crew));
+        let price = |c: usize| {
+            let back = grid.near(c).map(|j| road[j]).min().unwrap_or(FAR).min(road[c]);
+            (back < FAR).then_some((10 * grid.distance(c, from) + back / 2, c as u32))
+        };
+        free.filter_map(price).min().map(|(_, c)| c)
+    }
+
+    /// Un atelier, une fonderie ou un champ : aller chercher de quoi, travailler, rapporter.
+    fn craft(&mut self, k: usize, shop: u32) {
+        let u = &self.units[k];
+        let Some(b) = self.building(shop).filter(|b| b.owner == u.owner) else { return self.finish(k) };
+        if !b.done() {
+            self.units[k].task = Task::Build(shop);
+            return;
+        }
+        let (x, z, plan) = (b.x, b.z, b.make.plan());
+        let Some(recipe) = &plan.recipe else { return self.finish(k) };
+        let ready = u.load.iter().zip(&recipe.takes).all(|(have, need)| have >= need);
+        if u.load[recipe.gives.0 as usize] > 0 || !ready {
+            match self.deliver(k) {
+                Step::Walking => {}
+                Step::Lost => self.abandon(k),
+                Step::There => {
+                    let owner = self.units[k].owner;
+                    if self.pay(owner, &recipe.takes) {
+                        self.units[k].load = recipe.takes;
+                    }
+                }
+            }
+            return;
+        }
+        let step = if b.make.solid() {
+            self.approach_building(k, shop)
+        } else {
+            // Chacun son sillon.
+            let id = u.id as i32;
+            let (px, pz) = around(x, z, id * 8 + id / 3, plan.radius * 11 / 20);
+            let cell = self.land.cell(x, z).unwrap_or_default();
+            self.approach(k, px, pz, Spot::Cell(cell as u32), 100)
+        };
+        match step {
+            Step::Walking => {}
+            Step::Lost => self.abandon(k),
+            Step::There => {
+                let pace = self.pace;
+                let u = &mut self.units[k];
+                u.busy = true;
+                u.wait += pace;
+                if u.wait >= 2 * recipe.time {
+                    u.wait = 0;
+                    u.load = [0; GOODS];
+                    u.load[recipe.gives.0 as usize] = recipe.gives.1;
+                }
+            }
+        }
+    }
+
+    fn build(&mut self, k: usize, site: u32) {
+        let owner = self.units[k].owner;
+        let Some(b) = self.building(site).filter(|b| b.owner == owner && b.hp > 0) else { return self.finish(k) };
+        let (done, make, full) = (b.done(), b.make, b.make.plan().hp);
+        if done && b.hp >= full {
+            return self.settle_in(k, site, make);
+        }
+        match self.approach_building(k, site) {
+            Step::Walking => {}
+            Step::Lost => self.abandon(k),
+            Step::There if !done => {
+                self.units[k].busy = true;
+                self.raise(site);
+            }
+            Step::There => {
+                let pace = self.pace;
+                let u = &mut self.units[k];
+                u.busy = true;
+                u.wait += pace;
+                if u.wait >= 20 {
+                    u.wait = 0;
+                    if let Some(b) = self.building_mut(site) {
+                        b.hp = (b.hp + full / MEND).min(full);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Le chantier est fini : ce que ferait à sa place quelqu'un de sensé.
+    fn settle_in(&mut self, k: usize, site: u32, make: Make) {
+        let u = &self.units[k];
+        let (owner, x, z) = (u.owner, u.x, u.z);
+        if !u.next.is_empty() {
+            return self.finish(k);
+        }
+        let away = |b: &Building| length(b.x - x, b.z - z);
+        let sites = self.buildings.iter().filter(|b| b.owner == owner && !b.done() && away(b) < NEARBY);
+        if let Some(b) = sites.min_by_key(|b| (away(b), b.id)) {
+            let task = Task::Build(b.id);
+            return self.begin(k, task);
+        }
+        if make.plan().recipe.is_some() && self.vacant(k, site) {
+            self.units[k].habit = None;
+            return self.begin(k, Task::Work(site));
+        }
+        if make == Make::Store
+            && let Some(from) = self.land.cell(x, z)
+        {
+            let around = self.land.grid().within(from, 7);
+            let goods = around.into_iter().filter_map(|c| self.land.good(c).map(|g| (c, g))).collect::<Vec<_>>();
+            for (c, good) in goods.into_iter().take(1) {
+                let node = self.next_node(owner, good, c).unwrap_or(c as u32);
+                self.units[k].habit = None;
+                return self.begin(k, Task::Gather(node, good));
+            }
+        }
+        self.finish(k);
+    }
+
+    /// Reste-t-il une place pour cette personne, si ce n'est pas déjà la sienne ?
+    fn vacant(&self, k: usize, shop: u32) -> bool {
+        let (u, job) = (&self.units[k], Some(Task::Work(shop)));
+        let seated = usize::from(Some(u.task) == job || u.habit == job);
+        self.building(shop).is_some_and(|b| self.staff(shop) - seated < b.make.plan().seats)
+    }
+
+    /// Ce que cette personne ferait de cette cible. `None` : seulement s'en approcher.
+    fn job(&mut self, k: usize, on: Target) -> Option<Task> {
+        let u = &self.units[k];
+        let (owner, soldier) = (u.owner, u.kind.soldier());
+        if self.locate(on).is_some_and(|(whose, ..)| whose != owner) {
+            return Some(Task::Attack(on));
+        }
+        if soldier {
+            return None;
+        }
+        match on {
+            Target::Unit(_) => None,
+            Target::Node(cell) => {
+                let good = self.land.good(cell as usize)?;
+                let full = self.crowded(cell, &self.crew());
+                let node = if full { self.next_node(owner, good, cell as usize) } else { None };
+                Some(Task::Gather(node.unwrap_or(cell), good))
+            }
+            Target::Building(id) => {
+                let b = self.building(id)?;
+                let plan = b.make.plan();
+                if !b.done() || b.hp < plan.hp {
+                    Some(Task::Build(id))
+                } else if plan.recipe.is_some() && self.vacant(k, id) {
+                    Some(Task::Work(id))
+                } else {
+                    (b.make.depot() && u.carried().is_some()).then_some(Task::Haul)
+                }
+            }
+        }
+    }
+
+    pub(crate) fn employ(&mut self, units: Vec<usize>, on: Target, after: bool) {
+        let place = match on {
+            Target::Node(cell) if (cell as usize) < self.land.grid().len() => Some(self.land.grid().center(cell as usize)),
+            _ => self.locate(on).map(|(_, x, z, _)| (x, z)),
+        };
+        let Some((x, z)) = place else { return };
+        let mut walkers = Vec::new();
+        for k in units {
+            match self.job(k, on) {
+                Some(task) => self.give(k, task, after),
+                None => walkers.push(k),
+            }
+        }
+        self.send(walkers, x, z, Walk::Go, after);
+    }
+
+    /// Les nouveaux venus. Sans logement libre, on attend pour commencer.
+    pub(crate) fn produce(&mut self) {
+        for i in 0..self.buildings.len() {
+            let b = &self.buildings[i];
+            let Some(&kind) = b.queue.first().filter(|_| b.done() && b.hp > 0) else { continue };
+            if b.made == 0 {
+                let (here, coming, room) = self.people(b.owner);
+                if here + coming >= room {
+                    continue;
+                }
+            }
+            let b = &mut self.buildings[i];
+            b.made += self.pace;
+            if b.made >= 2 * kind.trade().time {
+                b.made = 0;
+                b.queue.remove(0);
+                self.release(i, kind);
+            }
+        }
+    }
+
+    /// Sort du bâtiment, du côté où l'on doit aller.
+    fn release(&mut self, i: usize, kind: Kind) {
+        let b = &self.buildings[i];
+        let (owner, rally, r) = (b.owner, b.rally, b.make.plan().radius + ARM + 10);
+        let exit = |a: i32| around(b.x, b.z, a, r);
+        let front = i32::from(b.turn) * 24 / 256;
+        let ahead = rally.and_then(|to| {
+            (0..24).min_by_key(|&a| {
+                let (x, z) = exit(a);
+                (length(to.x - x, to.z - z), a)
+            })
+        });
+        let ahead = ahead.unwrap_or(front);
+        let sides = (0..24).map(|k| ahead + if k % 2 == 0 { k / 2 } else { -(k + 1) / 2 });
+        let (x, z) = sides.map(exit).find(|&(x, z)| self.land.free(x, z)).unwrap_or((b.x, b.z));
+        let k = self.born(owner, kind, x, z);
+        self.events.push(Event::Trained(self.units[k].id));
+        let Some(to) = rally else { return };
+        let on = to.on.filter(|on| match on {
+            Target::Node(cell) => self.land.good(*cell as usize).is_some(),
+            _ => self.locate(*on).is_some(),
+        });
+        match on {
+            Some(on) => self.employ(vec![k], on, false),
+            None => self.send(vec![k], to.x, to.z, Walk::Go, false),
+        }
+    }
+}

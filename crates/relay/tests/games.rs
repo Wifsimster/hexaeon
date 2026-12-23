@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use net::link::{Link, News};
 use net::{CHECK_EVERY, Entry, FromRelay, Refusal, Room, Ticket, ToRelay};
 use relay::Relay;
-use sim::{Command, MapSize, Order, Rules, Setup, TICKS_PER_TURN, World};
+use sim::{Command, MapSize, Order, Rules, Setup, TICKS_PER_TURN, Walk, World};
 use tokio::net::TcpListener;
 
 fn relay() -> String {
@@ -71,8 +71,10 @@ impl Bot {
     }
 
     fn march(&self, player: usize, x: i32, z: i32) {
-        let first = player as u32 * 10;
-        self.link.send(ToRelay::Command(Command::Move { units: (first..first + 10).collect(), x, z }));
+        // Chacun naît avec un foyer et huit personnes.
+        let first = player as u32 * 9 + 1;
+        let units = (first..first + 8).collect();
+        self.link.send(ToRelay::Command(Command::Move { units, x, z, how: Walk::Go, after: false }));
     }
 }
 

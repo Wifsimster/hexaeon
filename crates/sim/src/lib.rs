@@ -1,18 +1,25 @@
 //! La partie, sans image ni réseau. Rien que des entiers : mêmes ordres, même partie, sur tous les ordinateurs.
 
+pub mod bot;
+mod fight;
 pub mod grid;
+mod labor;
+pub mod land;
 pub mod mapgen;
 pub mod math;
 pub mod terrain;
 pub mod trails;
+mod walk;
 pub mod works;
 pub mod world;
 
+pub use bot::Bot;
 pub use grid::Grid;
+pub use land::{Land, No, UNIT_RADIUS};
 pub use mapgen::{GameMap, Level, MapSize, Rules, Setup, Wealth};
 pub use trails::Trails;
-pub use works::{Good, Kind, Make};
-pub use world::{Command, Order, Unit, World};
+pub use works::{Good, Kind, Make, Stock};
+pub use world::{Arrow, Building, Command, Event, Order, Rally, Target, Task, Unit, Walk, World};
 
 pub const TICK_MS: u64 = 50;
 pub const TICKS_PER_TURN: u32 = 2;
