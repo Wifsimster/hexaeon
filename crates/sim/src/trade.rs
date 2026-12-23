@@ -16,9 +16,9 @@ use crate::world::{Building, Event, Target, Task, Unit, World};
 /// Le plus de caravanes qu'un marché fait marcher.
 pub const CARAVANS: usize = 2;
 /// Ce qu'une caravane vend à chaque voyage : des matières brutes, ou des objets, bien plus lourds.
-const CARGO: [i32; 2] = [50, 20];
+const CARGO: [i32; 2] = [40, 15];
 /// Le plus qu'elle rapporte. C'est là qu'est le profit : on revient avec plus que l'on n'a emporté.
-const HOLD: [i32; 2] = [150, 50];
+const HOLD: [i32; 2] = [120, 40];
 /// Ce qu'elle laisse toujours dans la réserve de ce qu'elle vend.
 const KEEP: [i32; 2] = [150, 30];
 /// Au-delà, on n'en manque pas : elle rapporte des pièces.
@@ -30,8 +30,8 @@ const WORTH: Stock = [10, 10, 10, 13, 30, 40, 10];
 pub const POST_RADIUS: i32 = 1150;
 /// Ce qu'un comptoir vend est un peu moins cher chez lui, ce qu'il achète un peu plus, en centièmes ; et chacun a ses
 /// habitudes.
-const CHEAP: i32 = 88;
-const DEAR: i32 = 112;
+const CHEAP: i32 = 96;
+const DEAR: i32 = 104;
 const HABIT: i32 = 8;
 /// De combien un chargement déplace le prix, et entre quelles bornes.
 const SWAY: i32 = 6;
@@ -40,7 +40,7 @@ const RATES: (i32, i32) = (50, 160);
 const HAGGLE: u32 = 200;
 const EASE: i32 = 7;
 /// Un point de mieux tous les tant : c'est la distance qui fait le profit.
-const MILE: i32 = 330;
+const MILE: i32 = 480;
 /// Tant de chemin de plus vaut, pour l'ordinateur, un centième de ce qui lui manque.
 const LEAGUE: i32 = 600;
 /// Ce que paie un autre joueur, en centièmes.
