@@ -27,9 +27,16 @@ pub enum Icon {
     Eon,
     Spear,
     Basket,
+    Gear,
+    Screen,
+    Speaker,
+    Keyboard,
+    Sliders,
+    Undo,
+    Close,
 }
 
-const EVERY: [Icon; 19] = [
+const EVERY: [Icon; 26] = [
     Icon::User,
     Icon::Users,
     Icon::Power,
@@ -49,6 +56,13 @@ const EVERY: [Icon; 19] = [
     Icon::Eon,
     Icon::Spear,
     Icon::Basket,
+    Icon::Gear,
+    Icon::Screen,
+    Icon::Speaker,
+    Icon::Keyboard,
+    Icon::Sliders,
+    Icon::Undo,
+    Icon::Close,
 ];
 const SIDE: usize = 96;
 const STROKE: f32 = 1.0;
@@ -120,6 +134,35 @@ fn lines(icon: Icon) -> Vec<Line> {
         Icon::Basket => {
             vec![line(&[(4.0, 11.0), (20.0, 11.0), (17.5, 20.0), (6.5, 20.0), (4.0, 11.0)]), arc(12.0, 11.0, 6.5, -0.25, 0.25)]
         }
+        Icon::Gear => {
+            let tooth = |k: usize| {
+                let at = |turn: f32, r: f32| {
+                    let a = (k as f32 + turn) / 8.0 * TAU;
+                    vec2(12.0 + a.sin() * r, 12.0 - a.cos() * r)
+                };
+                [at(-0.27, 7.0), at(-0.18, 9.8), at(0.18, 9.8), at(0.27, 7.0)]
+            };
+            vec![(0..=8).flat_map(tooth).take(33).collect(), arc(12.0, 12.0, 3.0, 0.0, 1.0)]
+        }
+        Icon::Screen => {
+            vec![frame(3.0, 4.5, 18.0, 11.5), line(&[(12.0, 16.0), (12.0, 20.0)]), line(&[(8.0, 20.0), (16.0, 20.0)])]
+        }
+        Icon::Speaker => vec![
+            line(&[(3.5, 9.5), (7.0, 9.5), (11.5, 5.5), (11.5, 18.5), (7.0, 14.5), (3.5, 14.5), (3.5, 9.5)]),
+            arc(12.0, 12.0, 4.0, 0.12, 0.38),
+            arc(12.0, 12.0, 8.0, 0.12, 0.38),
+        ],
+        Icon::Keyboard => {
+            let dash = |x: f32, y: f32| line(&[(x, y), (x + 0.6, y)]);
+            let keys = (0..4).map(|k| dash(6.4 + k as f32 * 3.55, 10.2));
+            [frame(2.5, 6.0, 19.0, 12.0), line(&[(8.0, 14.2), (16.0, 14.2)])].into_iter().chain(keys).collect()
+        }
+        Icon::Sliders => [(6.0, 15.5), (12.0, 8.5), (18.0, 14.0)]
+            .into_iter()
+            .flat_map(|(y, x)| [line(&[(4.0, y), (x - 2.2, y)]), line(&[(x + 2.2, y), (20.0, y)]), arc(x, y, 2.2, 0.0, 1.0)])
+            .collect(),
+        Icon::Undo => vec![arc(12.5, 13.0, 7.0, -0.2, 0.55), line(&[(3.5, 7.0), (5.4, 11.4), (10.2, 10.4)])],
+        Icon::Close => vec![line(&[(6.0, 6.0), (18.0, 18.0)]), line(&[(18.0, 6.0), (6.0, 18.0)])],
     }
 }
 

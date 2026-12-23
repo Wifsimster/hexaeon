@@ -1,0 +1,187 @@
+//! Les bruitages, un par un : du bois, de la corde, de la terre, jamais rien de criard.
+
+use super::Bus;
+use super::synth::{Clip, Wave, breath, hz, level, ping, swell, wav};
+use Wave::{Reed, Sine, Tri};
+
+/// Ce que le jeu fait entendre. Pour jouer un bruit : `Sound::play`.
+// La partie branchera les siens au fur et à mesure : ordres, chantiers, combats, victoire.
+#[allow(dead_code)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Noise {
+    /// Un bouton.
+    Click,
+    /// Un curseur.
+    Tick,
+    /// Ce n'est pas possible.
+    Refused,
+    /// Un ordre est donné.
+    Order,
+    /// Un bâtiment est posé, puis fini.
+    Placed,
+    Built,
+    /// Une unité sort du foyer.
+    Ready,
+    /// Un coup porte, quelqu'un tombe.
+    Hit,
+    Fall,
+    /// On nous attaque.
+    Alert,
+    Victory,
+    Defeat,
+}
+
+impl Noise {
+    pub const ALL: [Self; 12] = [
+        Self::Click,
+        Self::Tick,
+        Self::Refused,
+        Self::Order,
+        Self::Placed,
+        Self::Built,
+        Self::Ready,
+        Self::Hit,
+        Self::Fall,
+        Self::Alert,
+        Self::Victory,
+        Self::Defeat,
+    ];
+
+    pub fn bus(self) -> Bus {
+        if matches!(self, Self::Click | Self::Tick | Self::Refused) { Bus::Clicks } else { Bus::Effects }
+    }
+
+    /// Ceux que l'on entend sans cesse ont plusieurs prises : deux fois la même de suite sonne faux.
+    pub fn takes(self) -> Vec<Vec<u8>> {
+        let count = match self {
+            Self::Click | Self::Order | Self::Placed => 3,
+            Self::Hit | Self::Fall => 4,
+            _ => 1,
+        };
+        (0..count).map(|take| wav(&self.make(take).data, 1)).collect()
+    }
+
+    pub fn make(self, take: u32) -> Clip {
+        let c = |seconds: f32| Clip::new(seconds, self as u32 * 31 + take * 7 + 5);
+        // Un peu plus grave ou plus aigu d'une prise à l'autre.
+        let k = [1.0, 1.06, 0.945, 1.025][take as usize % 4];
+        let flat = |f: f32| move |_: f32| f * k;
+        let slide = |a: f32, b: f32| move |u: f32| k * a * (b / a).powf(u);
+        let up = 12.0 * f32::log2(k);
+        let (mut clip, peak) = match self {
+            Self::Click => (
+                c(0.09)
+                    .tone((0.0, 0.05), 1.0, Tri, slide(620.0, 430.0), ping)
+                    .tone((0.0, 0.03), 0.35, Sine, flat(1650.0), ping)
+                    .hiss((0.0, 0.01), 0.7, |_| (2300.0, 1.4), ping),
+                0.3,
+            ),
+            Self::Tick => {
+                (c(0.05).tone((0.0, 0.03), 1.0, Sine, flat(1150.0), ping).hiss((0.0, 0.006), 0.5, |_| (3000.0, 1.5), ping), 0.2)
+            }
+            // Deux petits coups sourds, le second plus bas : non.
+            Self::Refused => (
+                c(0.4)
+                    .tone((0.0, 0.12), 1.0, Tri, slide(215.0, 175.0), ping)
+                    .tone((0.13, 0.2), 1.0, Tri, slide(165.0, 128.0), ping)
+                    .hiss((0.0, 0.03), 0.4, |_| (600.0, 1.0), ping)
+                    .hiss((0.13, 0.03), 0.4, |_| (480.0, 1.0), ping),
+                0.38,
+            ),
+            Self::Order => (c(0.7).wood(0.0, 0.7, 74.0 + up).wood(0.075, 1.0, 81.0 + up).room(0.12, 0.5), 0.3),
+            // Une poutre que l'on pose, et la terre qui se tasse.
+            Self::Placed => (
+                c(0.62)
+                    .tone((0.0, 0.3), 1.2, Sine, slide(125.0, 46.0), ping)
+                    .hiss((0.0, 0.09), 0.9, |_| (430.0, 0.9), ping)
+                    .tone((0.0, 0.07), 0.45, Tri, slide(300.0, 210.0), ping)
+                    .grains((0.03, 0.3), 0.32, 22, 0.022, (500.0, 1900.0))
+                    .room(0.12, 0.4),
+                0.5,
+            ),
+            // Un dernier coup de maillet, puis trois notes qui montent.
+            Self::Built => {
+                let mut b =
+                    c(2.0).tone((0.0, 0.16), 0.8, Sine, slide(170.0, 70.0), ping).hiss((0.0, 0.03), 0.6, |_| (900.0, 1.0), ping);
+                for (at, note) in [(0.12, 67.0), (0.25, 71.0), (0.38, 74.0)] {
+                    b = b.wood(at, 0.7, note).pluck((at, 1.3), 0.45, note, 0.35);
+                }
+                (b.room(0.28, 1.1), 0.42)
+            }
+            // Un appel de flûte : quelqu'un arrive.
+            Self::Ready => {
+                let mut r = c(1.3);
+                for (at, long, note) in [(0.0, 0.17, 74.0), (0.16, 0.5, 79.0)] {
+                    let f = hz(note);
+                    r = r
+                        .tone((at, long), 0.8, Sine, move |u| f * (1.0 + 0.004 * (u * long * 34.0).sin()), breath)
+                        .tone((at, long), 0.16, Sine, move |_| f * 2.0, breath)
+                        .hiss((at, long), 0.22, move |_| (f * 2.0, 3.0), breath);
+                }
+                (r.room(0.32, 1.0), 0.32)
+            }
+            Self::Hit => (
+                c(0.24)
+                    .hiss((0.0, 0.035), 1.0, move |_| (1250.0 * k, 0.9), ping)
+                    .tone((0.0, 0.1), 0.9, Tri, slide(330.0, 150.0), ping)
+                    .tone((0.0, 0.15), 0.7, Sine, slide(165.0, 62.0), ping)
+                    .grains((0.01, 0.07), 0.4, 6, 0.014, (900.0, 2600.0)),
+                0.42,
+            ),
+            // Un corps qui touche l'herbe, sans cri.
+            Self::Fall => (
+                c(0.7)
+                    .hiss((0.0, 0.16), 0.35, move |u| (900.0 * k - 500.0 * u, 1.2), swell)
+                    .tone((0.12, 0.28), 1.1, Sine, slide(105.0, 42.0), ping)
+                    .hiss((0.12, 0.12), 0.8, |_| (330.0, 0.8), ping)
+                    .grains((0.15, 0.25), 0.22, 16, 0.024, (700.0, 2300.0)),
+                0.45,
+            ),
+            // Une corne, deux appels : on tourne la tête sans sursauter.
+            Self::Alert => {
+                let mut a = c(2.2);
+                for (at, long, note) in [(0.0, 0.34, 50.0), (0.36, 0.85, 57.0)] {
+                    let f = hz(note);
+                    let bend = move |u: f32| f * (1.0 - 0.05 * (-u * 22.0).exp()) * (1.0 + 0.005 * (u * long * 30.0).sin());
+                    a = a.tone((at, long), 1.0, Reed, bend, breath).tone(
+                        (at, long),
+                        0.35,
+                        Reed,
+                        move |u| bend(u) * 1.004,
+                        breath,
+                    );
+                }
+                (a.dark(1100.0).room(0.4, 1.4), 0.5)
+            }
+            Self::Victory => {
+                let mut v = c(5.2);
+                for (at, note) in [(0.0, 60.0), (0.16, 64.0), (0.32, 67.0), (0.48, 72.0), (0.9, 71.0), (1.08, 72.0), (1.26, 76.0)]
+                {
+                    v = v.pluck((at, 2.4), 0.7, note, 0.45).wood(at, 0.4, note);
+                }
+                for note in [48.0, 55.0, 60.0, 64.0, 67.0] {
+                    let f = hz(note);
+                    v = v.tone((1.26, 2.9), 0.17, Reed, move |u| f * (1.0 + 0.003 * (u * 40.0).sin()), breath);
+                }
+                for at in [0.0, 0.48, 1.26, 1.5] {
+                    v = v.tone((at, 0.45), 0.9, Sine, |u| 92.0 * 0.5_f32.powf(u), ping);
+                }
+                (v.dark(5200.0).room(0.35, 1.8), 0.55)
+            }
+            // Pas de moquerie : quatre notes qui descendent, et le silence.
+            Self::Defeat => {
+                let mut d = c(5.6);
+                for (at, note) in [(0.0, 69.0), (0.62, 67.0), (1.24, 64.0), (2.0, 57.0)] {
+                    d = d.pluck((at, 2.8), 0.8, note, 0.3);
+                }
+                for note in [45.0, 52.0, 57.0, 60.0] {
+                    let f = hz(note);
+                    d = d.tone((2.0, 3.0), 0.16, Reed, move |_| f, breath);
+                }
+                (d.tone((2.0, 0.7), 0.7, Sine, |u| 78.0 * 0.6_f32.powf(u), ping).dark(2600.0).room(0.45, 2.2), 0.45)
+            }
+        };
+        level(&mut clip.data, peak);
+        clip
+    }
+}

@@ -1,10 +1,13 @@
 //! Ce que le jeu retient d'une fois sur l'autre, dans `%APPDATA%/Hexaeon/settings.json`.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sim::{Level, MapSize, Rules, Setup, Wealth};
 
 use crate::text::Lang;
 
@@ -12,7 +15,11 @@ pub const VERSION: &str = match option_env!("HEXAEON_VERSION") {
     Some(version) => version,
     None => "dev",
 };
-const RELAY: &str = "wss://hexaeon.battistella.ovh/ws";
+pub const RELAY: &str = "wss://hexaeon.battistella.ovh/ws";
+/// Les tailles de l'interface, les parts de l'écran que la 3D calcule et les cadences proposées.
+pub const SCALES: [u16; 6] = [80, 90, 100, 110, 120, 130];
+pub const RENDERS: [u8; 5] = [50, 67, 75, 85, 100];
+pub const LIMITS: [u16; 6] = [0, 30, 60, 120, 144, 240];
 
 /// Quand montrer les barres de vie.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -23,6 +30,67 @@ pub enum Bars {
     Picked,
 }
 
+/// La place que le jeu prend à l'écran.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Display {
+    #[default]
+    Window,
+    Borderless,
+    Full,
+}
+
+/// Quand la souris reste dans la fenêtre, pendant une partie.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Confine {
+    Never,
+    #[default]
+    Full,
+    Always,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Smooth {
+    None,
+    Fxaa,
+    Smaa,
+    Msaa,
+}
+
+/// Le détail de l'image, que les trois qualités règlent d'un coup.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(default)]
+pub struct Details {
+    /// De 0, sans, à 3, tout.
+    pub shadows: u8,
+    pub grass: u8,
+    /// Jusqu'où l'on voit les petites choses, de 0 à 2.
+    pub reach: u8,
+    pub bloom: bool,
+    pub smooth: Smooth,
+    /// La part de l'écran que la 3D calcule, en centièmes.
+    pub render: u8,
+}
+
+impl Details {
+    /// Légère, moyenne, haute.
+    pub const PRESETS: [Self; 3] = [
+        Self { shadows: 1, grass: 1, reach: 0, bloom: false, smooth: Smooth::Fxaa, render: 75 },
+        Self { shadows: 2, grass: 2, reach: 1, bloom: true, smooth: Smooth::Fxaa, render: 100 },
+        Self { shadows: 3, grass: 3, reach: 2, bloom: true, smooth: Smooth::Smaa, render: 100 },
+    ];
+
+    /// La qualité qui correspond, ou rien si c'est du sur mesure.
+    pub fn quality(&self) -> Option<usize> {
+        Self::PRESETS.iter().position(|p| p == self)
+    }
+}
+
+impl Default for Details {
+    fn default() -> Self {
+        Self::PRESETS[2]
+    }
+}
+
 #[derive(Resource, Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Settings {
@@ -30,24 +98,90 @@ pub struct Settings {
     pub name: String,
     /// Le jeu va chercher ses nouvelles versions tout seul.
     pub updates: bool,
-    pub fullscreen: bool,
     /// Un relais à soi. Vide : celui du jeu.
     pub relay: String,
     /// La petite carte dans sa grande taille.
     pub map_large: bool,
     pub bars: Bars,
+    /// Des couleurs de joueurs que l'on distingue même daltonien. `palette::TEAMS` les suit toute seule.
+    pub safe_colors: bool,
+
+    pub display: Display,
+    /// Le nom de l'écran choisi. Vide : celui où est la fenêtre.
+    pub monitor: String,
+    pub vsync: bool,
+    /// Images par seconde au plus ; 0 : sans limite.
+    pub limit: u16,
+    pub show_fps: bool,
+    /// En centièmes, comme les volumes et les vitesses.
+    pub bright: u16,
+    pub details: Details,
+
+    pub volume: u16,
+    pub music: u16,
+    pub effects: u16,
+    pub clicks: u16,
+    /// Silence quand la fenêtre n'est plus devant.
+    pub hush: bool,
+
+    /// Les touches que l'on a changées, par nom d'action : voir `Keymap`.
+    pub keys: BTreeMap<String, String>,
+    pub pan_keys: u16,
+    pub edges: bool,
+    pub pan_edges: u16,
+    pub wheel: u16,
+    pub flip_zoom: bool,
+    pub confine: Confine,
+
+    /// La taille de l'interface.
+    pub scale: u16,
+
+    /// La dernière partie préparée.
+    pub size: MapSize,
+    pub players: u8,
+    pub level: Level,
+    pub wealth: Wealth,
+    pub pop: u8,
+    pub fast: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
+        let rules = Rules::default();
         Self {
             lang: Lang::of_system(),
             name: String::new(),
             updates: true,
-            fullscreen: false,
             relay: String::new(),
             map_large: false,
             bars: Bars::default(),
+            safe_colors: false,
+            display: Display::default(),
+            monitor: String::new(),
+            vsync: true,
+            limit: 0,
+            show_fps: false,
+            bright: 100,
+            details: Details::default(),
+            volume: 80,
+            music: 50,
+            effects: 80,
+            clicks: 60,
+            hush: true,
+            keys: BTreeMap::new(),
+            pan_keys: 100,
+            edges: true,
+            pan_edges: 100,
+            wheel: 100,
+            flip_zoom: false,
+            confine: Confine::default(),
+            scale: 100,
+            size: MapSize::Medium,
+            players: 2,
+            level: rules.level,
+            wealth: rules.wealth,
+            pop: rules.pop,
+            fast: rules.fast,
         }
     }
 }
@@ -63,15 +197,69 @@ fn file() -> Option<PathBuf> {
     Some(PathBuf::from(home).join("Hexaeon").join("settings.json"))
 }
 
+/// Une seule valeur de travers ne doit pas coûter tout le reste : elle seule revient au départ.
+fn read(text: &str) -> Option<Settings> {
+    let Ok(Value::Object(mut all)) = serde_json::from_str(text) else { return None };
+    // La première version n'avait qu'un plein écran, oui ou non.
+    if all.remove("fullscreen") == Some(Value::Bool(true)) && !all.contains_key("display") {
+        all.insert("display".into(), Value::String("Borderless".into()));
+    }
+    let alone = |k: &String, v: &Value| Value::Object([(k.clone(), v.clone())].into_iter().collect());
+    let good = all.into_iter().filter(|(k, v)| serde_json::from_value::<Settings>(alone(k, v)).is_ok()).collect();
+    let mut settings: Settings = serde_json::from_value(Value::Object(good)).ok()?;
+    settings.tidy();
+    Some(settings)
+}
+
 impl Settings {
     fn load() -> Self {
-        let text = file().and_then(|f| fs::read_to_string(f).ok());
-        text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        let Some((file, text)) = file().and_then(|f| fs::read_to_string(&f).ok().map(|t| (f, t))) else {
+            return Self::default();
+        };
+        read(&text).unwrap_or_else(|| {
+            // Illisible : on en garde une copie avant d'écrire par-dessus.
+            let kept = file.with_extension("abime.json");
+            warn!("réglages illisibles, copiés dans {} : {:?}", kept.display(), fs::copy(&file, &kept).err());
+            Self::default()
+        })
+    }
+
+    /// Ramène chaque valeur là où elle a un sens.
+    fn tidy(&mut self) {
+        let usual = Self::default();
+        for v in [&mut self.volume, &mut self.music, &mut self.effects, &mut self.clicks] {
+            *v = (*v).min(100);
+        }
+        for v in [&mut self.pan_keys, &mut self.pan_edges, &mut self.wheel] {
+            *v = (*v).clamp(25, 300);
+        }
+        self.bright = self.bright.clamp(60, 150);
+        if !SCALES.contains(&self.scale) {
+            self.scale = usual.scale;
+        }
+        if !LIMITS.contains(&self.limit) {
+            self.limit = usual.limit;
+        }
+        let d = &mut self.details;
+        (d.shadows, d.grass, d.reach) = (d.shadows.min(3), d.grass.min(3), d.reach.min(2));
+        if !RENDERS.contains(&d.render) {
+            d.render = 100;
+        }
+        self.players = self.players.clamp(2, MapSize::Large.max_players());
+        if !Rules::POPS.contains(&self.pop) {
+            self.pop = usual.pop;
+        }
     }
 
     pub fn relay(&self) -> String {
         let own = (!self.relay.is_empty()).then(|| self.relay.clone());
         option("--relay").or(own).unwrap_or_else(|| RELAY.into())
+    }
+
+    /// La dernière partie préparée, sur cette île.
+    pub fn setup(&self, seed: String) -> Setup {
+        let rules = Rules { level: self.level, wealth: self.wealth, pop: self.pop, fast: self.fast };
+        Setup { seed, size: self.size, players: self.players.clamp(2, self.size.max_players()), rules }
     }
 }
 
@@ -83,16 +271,29 @@ impl Plugin for SettingsPlugin {
     }
 }
 
-/// Écrit à côté puis remplace : une coupure de courant ne laisse jamais un fichier à moitié écrit.
-fn save(settings: Res<Settings>, mut last: Local<Option<Settings>>) {
-    let Some(before) = last.as_ref() else {
-        *last = Some(settings.clone());
-        return;
-    };
-    if *before == *settings {
+/// Ce qui est sur le disque, ce que l'on s'apprête à y mettre, et depuis quand cela n'a plus bougé.
+struct Saved {
+    disk: Settings,
+    next: Settings,
+    calm: f32,
+}
+
+/// Écrit à côté puis remplace : une coupure de courant ne laisse jamais un fichier à moitié écrit. Un curseur que l'on
+/// tire n'écrit qu'une fois, quand il s'arrête.
+fn save(settings: Res<Settings>, time: Res<Time<Real>>, quit: MessageReader<AppExit>, mut saved: Local<Option<Saved>>) {
+    let new = || Saved { disk: settings.clone(), next: settings.clone(), calm: 0.0 };
+    let saved = saved.get_or_insert_with(new);
+    if saved.disk == *settings {
         return;
     }
-    *last = Some(settings.clone());
+    if saved.next != *settings {
+        (saved.next, saved.calm) = (settings.clone(), 0.0);
+    }
+    saved.calm += time.delta_secs();
+    if saved.calm < 0.4 && quit.is_empty() {
+        return;
+    }
+    saved.disk = settings.clone();
     let Some(file) = file() else { return };
     let write = || -> std::io::Result<()> {
         fs::create_dir_all(file.parent().unwrap_or(&file))?;
@@ -102,5 +303,56 @@ fn save(settings: Res<Settings>, mut last: Local<Option<Settings>>) {
     };
     if let Err(e) = write() {
         warn!("réglages non enregistrés : {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_older_file_still_reads() {
+        // Tel que l'écrivait la première version.
+        let old = r#"{ "lang": "Fr", "name": "Lila", "updates": false, "fullscreen": true, "relay": "ws://ici" }"#;
+        let s = read(old).unwrap();
+        assert_eq!((s.lang, s.name.as_str(), s.updates, s.relay()), (Lang::Fr, "Lila", false, "ws://ici".into()));
+        assert_eq!((s.display, s.volume, s.details.quality()), (Display::Borderless, 80, Some(2)));
+        // Une fois rangé, l'ancien plein écran ne revient plus écraser le nouveau.
+        let text = serde_json::to_string(&Settings { display: Display::Window, ..s }).unwrap();
+        assert_eq!(read(&text).unwrap().display, Display::Window);
+    }
+
+    #[test]
+    fn one_bad_value_costs_only_itself() {
+        for bad in [r#""volume": 70000"#, r#""bars": "Jamais""#, r#""keys": { "Attack": 3 }"#, r#""details": 7"#] {
+            let s = read(&format!(r#"{{ "name": "Lila", {bad}, "music": 30, "inconnu": 1 }}"#)).unwrap();
+            assert_eq!((s.name.as_str(), s.music, s.volume, s.bars), ("Lila", 30, 80, Bars::Hurt), "{bad}");
+        }
+        let s = read(r#"{ "music": 900, "scale": 93, "size": "Small", "players": 4, "pop": 7, "details": { "render": 3 } }"#);
+        let s = s.unwrap();
+        assert_eq!((s.music, s.scale, s.pop, s.details.render), (100, 100, 150, 100));
+        assert!(read("{ \"name\": \"Li").is_none() && read("").is_none());
+    }
+
+    #[test]
+    fn a_changed_detail_is_no_longer_a_preset() {
+        for (k, preset) in Details::PRESETS.into_iter().enumerate() {
+            assert_eq!(preset.quality(), Some(k));
+            assert!(RENDERS.contains(&preset.render));
+            assert_eq!(Details { bloom: !preset.bloom, ..preset }.quality(), None);
+        }
+    }
+
+    #[test]
+    fn the_last_game_comes_back() {
+        let rules = Rules { level: Level::Hard, wealth: Wealth::Low, pop: 50, fast: true };
+        let Rules { level, wealth, pop, fast } = rules;
+        let s = Settings { size: MapSize::Large, players: 4, level, wealth, pop, fast, ..default() };
+        let again = read(&serde_json::to_string(&s).unwrap()).unwrap();
+        let setup = again.setup("ILE".into());
+        assert_eq!((setup.size, setup.players, setup.rules), (MapSize::Large, 4, rules));
+        assert!(setup.valid());
+        // Une petite île n'a que deux places, mais on n'oublie pas que l'on en voulait quatre.
+        assert_eq!(Settings { size: MapSize::Small, ..again }.setup("ILE".into()).players, 2);
     }
 }

@@ -16,6 +16,7 @@ use crate::look::library::{Library, Model, SIZE, piece, tag};
 use crate::look::{Paint, Paints, Sky};
 use crate::palette::TEAMS;
 use crate::relief::{Relief, dice, place};
+use crate::settings::Settings;
 
 /// Un carré du sol fait un seul maillage ; le sol a tant de mailles par rayon d'hexagone.
 const PATCH: f32 = 16.0;
@@ -25,6 +26,9 @@ const GROVES: u32 = 10;
 const TREES: [f32; 2] = [34.0, 70.0];
 /// Fleurs et champignons ne se voient que de près.
 const SMALL: f32 = 48.0;
+/// Ce que les réglages en font : la part des petites choses que l'on garde, et ces distances étirées ou réduites.
+const SHARE: [f32; 4] = [0.0, 0.35, 0.7, 1.0];
+const STRETCH: [f32; 3] = [0.6, 1.0, 1.4];
 
 const OAKS: [u32; 3] = [0x68b548, 0x57a645, 0x7cbd4c];
 const BIRCHES: [u32; 3] = [0x8ecb58, 0x82c254, 0x9ed464];
@@ -36,6 +40,14 @@ struct Land;
 
 #[derive(Component)]
 struct Flame(f32);
+
+/// Ce qui ne se voit qu'entre deux distances, et son rang quand les réglages éclaircissent les petites choses.
+#[derive(Component)]
+struct Seen {
+    from: f32,
+    to: f32,
+    rank: f32,
+}
 
 /// Les modèles composés d'avance ; les autres viennent de la bibliothèque.
 #[derive(Resource)]
@@ -147,7 +159,8 @@ impl Gardener<'_, '_, '_> {
     fn small(&mut self, name: &str, p: Vec2, turn: f32, size: f32, tint: u32) {
         // La seconde teinte noire dit au shader que les pas l'effacent.
         let fragile = tag(tint, 0);
-        self.put(name, p, 0.0, turn, size * SIZE, tint).insert((fragile, VisibilityRange::abrupt(0.0, SMALL), NotShadowCaster));
+        let rank = dice((p.x * 977.0) as i32 as u32 ^ (p.y * 1013.0) as i32 as u32);
+        self.put(name, p, 0.0, turn, size * SIZE, tint).insert((fragile, Seen { from: 0.0, to: SMALL, rank }, NotShadowCaster));
     }
 
     fn cell(&mut self, map: &GameMap, i: usize, p: Vec2) {
@@ -282,7 +295,7 @@ fn raise(
                     let ranges = [(0.0, TREES[0]), (TREES[0], TREES[1]), (TREES[1], 1e5)];
                     for (mesh, (from, to)) in kinds.iter().zip(ranges) {
                         let look = piece(&paints, mesh.clone(), 0xff_ffff, 0xff_ffff);
-                        gardener.commands.spawn((Land, look, place, VisibilityRange::abrupt(from, to)));
+                        gardener.commands.spawn((Land, look, place, Seen { from, to, rank: 0.0 }));
                     }
                 }
                 continue;
@@ -307,6 +320,26 @@ fn raise(
     }
 }
 
+/// Règle les distances et la densité, quand l'île change comme quand les réglages changent.
+fn tend(
+    mut commands: Commands,
+    settings: Res<Settings>,
+    fresh: Query<(), Added<Seen>>,
+    all: Query<(Entity, &Seen)>,
+    mut last: Local<[u8; 2]>,
+) {
+    let now = [settings.details.grass, settings.details.reach];
+    if *last == now && fresh.is_empty() {
+        return;
+    }
+    *last = now;
+    let (share, k) = (SHARE[usize::from(now[0])], STRETCH[usize::from(now[1])]);
+    for (e, s) in &all {
+        let seen = if s.rank < share || s.rank == 0.0 { Visibility::Inherited } else { Visibility::Hidden };
+        commands.entity(e).insert((VisibilityRange::abrupt(s.from * k, s.to * k), seen));
+    }
+}
+
 fn flicker(time: Res<Time>, mut flames: Query<(&Flame, &mut Transform)>) {
     let t = time.elapsed_secs();
     for (Flame(k), mut at) in &mut flames {
@@ -320,6 +353,6 @@ pub struct LandPlugin;
 
 impl Plugin for LandPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, prepare).add_systems(Update, (raise, flicker));
+        app.add_systems(Startup, prepare).add_systems(Update, ((raise, tend).chain(), flicker));
     }
 }

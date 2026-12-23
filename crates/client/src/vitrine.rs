@@ -5,7 +5,8 @@
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-use sim::{Good, Kind};
+use sim::terrain::{Deposit, Water};
+use sim::{GameMap, Good, Kind};
 
 use crate::eye::Eye;
 use crate::folk::{Gear, SKINS, person};
@@ -16,6 +17,9 @@ use crate::palette::TEAMS;
 use crate::relief::place;
 use crate::settings::option;
 
+/// Au-delà, le jeu dessine les gens plus simplement (voir `units.rs`) : la vitrine aussi.
+const DETAIL: f32 = 17.0;
+
 #[derive(Resource)]
 pub struct Vitrine(pub String);
 
@@ -23,7 +27,18 @@ fn number(name: &str, usual: f32) -> f32 {
     option(name).and_then(|v| v.parse().ok()).unwrap_or(usual)
 }
 
-fn someone(library: &Library, what: &str) -> Model {
+/// Un coin d'herbe sans arbre ni caillou, assez loin du foyer pour n'avoir personne dans le champ.
+fn clearing(map: &GameMap) -> Vec2 {
+    let land = &map.terrain;
+    let (home, reach) = (map.starts[0], 5);
+    let bare = |i: usize| land.level[i] == 2 && land.water[i] == Water::Land && !land.forest[i] && land.deposit[i] == Deposit::None;
+    let rough = |i: usize| land.grid.within(i, reach).into_iter().filter(|&j| !bare(j)).count();
+    let around = land.grid.within(home, 40).into_iter().filter(|&i| land.grid.distance(i, home) > 8 && bare(i));
+    let (x, z) = land.grid.center(around.min_by_key(|&i| rough(i)).unwrap_or(home));
+    place(map, x, z)
+}
+
+fn someone(library: &Library, what: &str, light: bool) -> Model {
     let mut parts = what.split(':').skip(1);
     let kind = match parts.next() {
         Some("hunter") => Kind::Hunter,
@@ -45,7 +60,7 @@ fn someone(library: &Library, what: &str) -> Model {
         Some("metal") => Gear::Load(Good::Metal),
         _ => Gear::Usual,
     };
-    person(library, kind, look, pose, false, gear)
+    person(library, kind, look, pose, light, gear)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -58,13 +73,13 @@ fn show(
     mut meshes: ResMut<Assets<Mesh>>,
     mut eye: ResMut<Eye>,
     mut quit: MessageWriter<AppExit>,
-    mut frames: Local<u32>,
+    (mut frames, mut middle): (Local<u32>, Local<Option<Vec2>>),
+    mut panels: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
 ) {
     let (Some(map), Some(relief)) = (isle.ready(), &isle.relief) else { return };
     *frames += 1;
-    let (x, z) = map.terrain.grid.center(map.starts[0]);
-    // À côté du foyer, dans la clairière.
-    let middle = place(map, x, z) + vec2(0.0, 3.4);
+    let middle = *middle.get_or_insert_with(|| clearing(map));
+    let light = number("--loin", 9.0) > DETAIL;
     match *frames {
         1 => session.solo(map.clone()),
         3 => {
@@ -77,8 +92,10 @@ fn show(
                 let (i, j) = ((k % across) as f32, (k / across) as f32);
                 let at = middle + (vec2(i, j) - vec2(across as f32 - 1.0, 0.0) / 2.0) * gap;
                 let (model, size) =
-                    if name.starts_with("person") { (someone(&library, name), 1.0) } else { (library.model(name).clone(), SIZE) };
-                let look = piece(&paints, meshes.add(model.mesh()), team, SKINS[k % SKINS.len()]);
+                    if name.starts_with("person") { (someone(&library, name, light), 1.0) } else { (library.model(name).clone(), SIZE) };
+                let mesh = model.mesh();
+                info!("{name} : {} triangles", mesh.indices().map_or(0, |i| i.len() / 3));
+                let look = piece(&paints, meshes.add(mesh), team, SKINS[k % SKINS.len()]);
                 let spot = Transform::from_xyz(at.x, relief.height(at), at.y);
                 commands.spawn((look, spot.with_rotation(Quat::from_rotation_y(turn)).with_scale(Vec3::splat(size))));
             }
@@ -86,6 +103,7 @@ fn show(
         4..60 => {
             let far = number("--loin", 9.0);
             (eye.at, eye.to, eye.far, eye.to_far) = (middle, middle, far, far);
+            panels.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
         }
         90 => {
             std::fs::create_dir_all("captures").ok();

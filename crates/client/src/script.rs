@@ -39,6 +39,8 @@ enum Step {
     Read(String),
     /// Attend qu'il y ait tant de joueurs au salon.
     Seats(usize),
+    /// Donne cette taille à la fenêtre.
+    Resize(Vec2),
     /// Attend ce tour, puis note l'empreinte de la partie.
     Mark(u32),
 }
@@ -54,6 +56,10 @@ fn code(name: &str) -> Option<KeyCode> {
         "Gauche" => ArrowLeft,
         "Droite" => ArrowRight,
         "Retour" => Backspace,
+        "Tab" => Tab,
+        "Suppr" => Delete,
+        "F6" => F6,
+        "F11" => F11,
         _ => return None,
     })
 }
@@ -81,6 +87,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "cadence" => Step::Pace(rest.parse().ok()?),
             "dit-le-code" => Step::Tell(rest.into()),
             "lit-le-code" => Step::Read(rest.into()),
+            "fenetre" => Step::Resize(place()?),
             "joueurs" => Step::Seats(rest.parse().ok()?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
             _ => return None,
@@ -227,11 +234,17 @@ fn play(
                     KeyCode::Enter => Key::Enter,
                     KeyCode::Escape => Key::Escape,
                     KeyCode::Backspace => Key::Backspace,
+                    KeyCode::Tab => Key::Tab,
+                    KeyCode::Delete => Key::Delete,
+                    KeyCode::F6 => Key::F6,
+                    KeyCode::F11 => Key::F11,
+                    KeyCode::ArrowUp => Key::ArrowUp,
+                    KeyCode::ArrowDown => Key::ArrowDown,
+                    KeyCode::ArrowLeft => Key::ArrowLeft,
+                    KeyCode::ArrowRight => Key::ArrowRight,
                     _ => Key::Space,
                 };
-                if matches!(k, KeyCode::Enter | KeyCode::Escape | KeyCode::Backspace) {
-                    typed.write(KeyboardInput { key_code: k, logical_key, ..letter(' ', screen) });
-                }
+                typed.write(KeyboardInput { key_code: k, logical_key, ..letter(' ', screen) });
             }
             if spent >= s {
                 keys.release(k);
@@ -305,6 +318,10 @@ fn play(
                 typed.write(letter(c, screen));
             });
             !code.is_empty()
+        }
+        Step::Resize(to) => {
+            window.resolution.set(to.x, to.y);
+            true
         }
         Step::Seats(n) => session.room.as_ref().is_some_and(|r| r.seats.len() >= n),
         Step::Mark(tick) => {

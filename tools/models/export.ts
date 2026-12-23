@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { BUILDINGS } from './buildings.ts';
 import { EXTRA } from './extra.ts';
+import { FOLK } from './folk.ts';
 import { MODELS } from './lib/assets/index.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
 import { RESOURCES } from './resources.ts';
@@ -29,6 +30,7 @@ const put = (name: string, m: MeshData): void => {
 const all = Object.entries({
   ...MODELS,
   ...EXTRA,
+  ...FOLK,
   ...RESOURCES,
   ...BUILDINGS,
 });

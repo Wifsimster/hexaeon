@@ -9,10 +9,11 @@ use bevy::ui_widgets::Activate;
 use net::update::{Update as Fresh, Updates, browse, relaunch};
 use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
-use sim::{MapSize, Setup};
+use sim::{Level, MapSize, Rules, Setup, Wealth};
 
 use crate::game::{Isle, Session, Status, new_seed};
 use crate::icons::Icon;
+use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::settings::{Settings, VERSION};
 use crate::text::{Lang, T};
@@ -46,9 +47,16 @@ pub struct Menu {
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 enum Act {
     Go(Page),
+    Options,
     Quit,
     Speak(Lang),
     Size(MapSize),
+    /// Autant de joueurs, soi compris.
+    Count(u8),
+    Level(Level),
+    Wealth(Wealth),
+    Pop(u8),
+    Fast,
     Roll,
     Edit(Field),
     CopySeed,
@@ -69,19 +77,21 @@ pub struct Fresher(pub Updates);
 #[derive(Component)]
 struct Screen;
 
+/// Ce qui défile dans la page, pour la refaire sans perdre sa place.
 #[derive(Component)]
-struct Caret;
+struct Body;
 
 pub fn size_name(size: MapSize) -> T {
     [T::Small, T::Medium, T::Large][size as usize]
 }
 
-/// Change l'île. Dans un salon, c'est le relais qui la donne à tous, soi compris.
-fn reshape(session: &Session, isle: &mut Isle, mut setup: Setup) {
-    if session.room.is_some() {
-        session.tell(ToRelay::Setup(setup));
+/// Prépare la partie d'après les réglages, sur cette île. Dans un salon, c'est le relais qui la donne à tous, soi
+/// compris, et qui compte les joueurs.
+fn reshape(session: &Session, isle: &mut Isle, settings: &Settings, seed: String) {
+    let setup = settings.setup(seed);
+    if let Some(room) = &session.room {
+        session.tell(ToRelay::Setup(Setup { players: room.setup.players, ..setup }));
     } else {
-        setup.players = 2;
         isle.wanted = setup;
     }
 }
@@ -100,6 +110,14 @@ impl Menu {
         };
         self.field = field;
     }
+
+    /// Change de page. L'île que montrait le salon quitté laisse la place à la nôtre.
+    fn go(&mut self, page: Page, session: &mut Session, isle: &mut Isle, settings: &Settings) {
+        session.leave();
+        self.page = page;
+        let setup = settings.setup(isle.wanted.seed.clone());
+        isle.wanted = if page == Page::Multi { Setup { players: 2, ..setup } } else { setup };
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -111,6 +129,7 @@ fn act(
     mut settings: ResMut<Settings>,
     mut session: ResMut<Session>,
     mut isle: ResMut<Isle>,
+    mut options: ResMut<Options>,
     mut clipboard: ResMut<Clipboard>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -123,22 +142,25 @@ fn act(
         Err(e) => warn!("presse-papiers : {e:?}"),
     };
     match act {
-        Act::Go(page) => {
-            session.leave();
-            menu.page = page;
-        }
+        Act::Go(page) => menu.go(page, &mut session, &mut isle, &settings),
+        Act::Options => options.0 = true,
         Act::Quit => {
             exit.write(AppExit::Success);
         }
         Act::Speak(lang) => settings.lang = lang,
-        Act::Size(size) => {
-            let setup = Setup { size, ..isle.wanted.clone() };
-            reshape(&session, &mut isle, setup);
+        Act::Size(_) | Act::Count(_) | Act::Level(_) | Act::Wealth(_) | Act::Pop(_) | Act::Fast => {
+            match act {
+                Act::Size(size) => settings.size = size,
+                Act::Count(players) => settings.players = players,
+                Act::Level(level) => settings.level = level,
+                Act::Wealth(wealth) => settings.wealth = wealth,
+                Act::Pop(pop) => settings.pop = pop,
+                _ => settings.fast ^= true,
+            }
+            let seed = isle.wanted.seed.clone();
+            reshape(&session, &mut isle, &settings, seed);
         }
-        Act::Roll => {
-            let setup = Setup { seed: new_seed(), ..isle.wanted.clone() };
-            reshape(&session, &mut isle, setup);
-        }
+        Act::Roll => reshape(&session, &mut isle, &settings, new_seed()),
         Act::Edit(field) => menu.edit(Some(field), &settings, &isle),
         Act::CopySeed => copy(&isle.wanted.seed),
         Act::CopyCode => {
@@ -147,7 +169,7 @@ fn act(
             }
         }
         Act::Launch => {
-            if let Some(map) = isle.ready().cloned() {
+            if let Some(map) = isle.chosen() {
                 session.solo(map);
             }
         }
@@ -189,9 +211,10 @@ fn typing(
     mut settings: ResMut<Settings>,
     mut session: ResMut<Session>,
     mut isle: ResMut<Isle>,
+    (options, focus): (Res<Options>, Res<Focus>),
     acts: Query<(Entity, &Act)>,
 ) {
-    if session.play.is_some() {
+    if session.play.is_some() || options.0 {
         keys.clear();
         return;
     }
@@ -200,47 +223,34 @@ fn typing(
         match &k.logical_key {
             Key::Escape if menu.field.is_some() => menu.edit(None, &settings, &isle),
             Key::Escape if menu.page != Page::Home => {
-                if session.room.is_none() {
-                    menu.page = Page::Home;
-                }
-                session.leave();
+                let back = if session.room.is_some() { menu.page } else { Page::Home };
+                menu.go(back, &mut session, &mut isle, &settings);
             }
             Key::Enter => {
+                let full = menu.code.len() == CODE_LEN;
+                let was = menu.field;
                 menu.edit(None, &settings, &isle);
-                // Entrée appuie sur le choix principal de l'écran.
-                let main = [Act::Launch, Act::Start, Act::Join, Act::Create];
-                let button = main.iter().filter(|a| **a != Act::Join || menu.code.len() == CODE_LEN);
-                if let Some((e, _)) = button.filter_map(|a| acts.iter().find(|(_, b)| *b == a)).next() {
+                // Entrée finit d'abord ce que l'on écrit. Le choix visé au clavier s'appuie tout seul, voir `Steered`.
+                let main: &[Act] = match was {
+                    Some(Field::Code) if full => &[Act::Join],
+                    None if !focus.shown => &[Act::Launch, Act::Start],
+                    _ => &[],
+                };
+                if let Some((e, _)) = acts.iter().find(|(_, a)| main.contains(a)) {
                     commands.trigger(Activate { entity: e });
                 }
             }
             key => {
                 let Some(field) = menu.field else { continue };
-                let mut draft = menu.draft.clone();
-                match key {
-                    Key::Backspace => {
-                        draft.pop();
-                    }
-                    Key::Character(c) if ctrl => {
-                        if c.eq_ignore_ascii_case("v")
-                            && let Some(Ok(text)) = clipboard.fetch_text().poll_result()
-                        {
-                            draft.push_str(text.trim());
-                        }
-                    }
-                    Key::Character(c) => draft.push_str(c),
-                    Key::Space => draft.push(' '),
-                    _ => continue,
-                }
-                draft = match field {
+                let Some(draft) = write(&menu.draft, key, ctrl, &mut clipboard) else { continue };
+                let draft = match field {
                     Field::Seed => clean_seed(&draft).chars().take(SEED_MAX).collect(),
                     Field::Code => clean_code(&draft),
                     Field::Name => draft.chars().filter(|c| !c.is_control()).take(NAME_MAX).collect(),
                 };
                 match field {
                     Field::Seed if !draft.is_empty() && draft != isle.wanted.seed => {
-                        let setup = Setup { seed: draft.clone(), ..isle.wanted.clone() };
-                        reshape(&session, &mut isle, setup);
+                        reshape(&session, &mut isle, &settings, draft.clone());
                     }
                     Field::Seed => {}
                     Field::Name => settings.name.clone_from(&draft),
@@ -282,6 +292,8 @@ struct Draw<'a> {
     isle: &'a Isle,
     settings: &'a Settings,
     copied: bool,
+    /// Où en était ce qui défile.
+    at: f32,
 }
 
 impl Draw<'_> {
@@ -289,31 +301,49 @@ impl Draw<'_> {
         self.lang.get(text)
     }
 
-    fn wide(&self, p: &mut ChildSpawnerCommands, icon: Icon, text: T, hint: Option<T>, act: Act) {
+    /// Une carte du menu principal.
+    fn wide(&self, p: &mut ChildSpawnerCommands, icon: Icon, (text, hint): (T, T), act: Act) {
         let node = Node {
             justify_content: JustifyContent::FlexStart,
-            column_gap: px(18),
-            padding: UiRect::axes(px(20), px(if hint.is_some() { 14 } else { 10 })),
+            column_gap: px(20),
+            padding: UiRect::axes(px(24), px(18)),
+            ..default()
+        };
+        let mut card = p.spawn(self.look.button(node, self.look.quiet(), act));
+        if act == Act::Go(Page::Solo) {
+            card.insert(Lead);
+        }
+        card.with_children(|p| {
+            p.spawn(self.look.icon(icon, 34.0, self.look.accent()));
+            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
+                p.spawn(self.look.strong(self.t(text), 27.0, INK));
+                p.spawn(self.look.text(self.t(hint), 17.0, SOFT));
+            });
+            p.spawn(self.look.icon(Icon::Next, 20.0, SOFT));
+        });
+    }
+
+    /// Les choix secondaires se partagent une ligne.
+    fn aside(&self, p: &mut ChildSpawnerCommands, icon: Icon, text: T, act: Act) {
+        let node = Node {
+            height: px(56),
+            flex_grow: 1.0,
+            flex_basis: px(0),
+            justify_content: JustifyContent::FlexStart,
+            column_gap: px(14),
+            padding: UiRect::axes(px(24), px(0)),
             ..default()
         };
         p.spawn(self.look.button(node, self.look.quiet(), act)).with_children(|p| {
-            p.spawn(self.look.icon(icon, 28.0, if hint.is_some() { self.look.accent() } else { SOFT }));
-            p.spawn(Node { flex_grow: 1.0, ..column(1.0) }).with_children(|p| {
-                p.spawn(self.look.strong(self.t(text), 24.0, INK));
-                if let Some(hint) = hint {
-                    p.spawn(self.look.text(self.t(hint), 17.0, SOFT));
-                }
-            });
-            if hint.is_some() {
-                p.spawn(self.look.icon(Icon::Next, 20.0, SOFT));
-            }
+            p.spawn(self.look.icon(icon, 23.0, SOFT));
+            p.spawn(self.look.strong(self.t(text), 21.0, INK));
         });
     }
 
     fn main(&self, p: &mut ChildSpawnerCommands, text: T, act: Act, open: bool) {
-        let node = Node { height: px(58), padding: UiRect::axes(px(26), px(0)), flex_grow: 1.0, ..default() };
-        let mut spawned = p.spawn(self.look.button(node, if open { self.look.main() } else { self.look.quiet() }, act));
-        spawned.with_children(|p| {
+        let node = Node { height: px(58), flex_shrink: 0.0, padding: UiRect::axes(px(26), px(0)), ..default() };
+        let tone = if open { self.look.main() } else { self.look.quiet().still() };
+        p.spawn((self.look.button(node, tone, act), Lead)).with_children(|p| {
             p.spawn(self.look.strong(self.t(text), 23.0, if open { NIGHT } else { SOFT }));
         });
     }
@@ -331,26 +361,8 @@ impl Draw<'_> {
     }
 
     fn field(&self, p: &mut ChildSpawnerCommands, field: Field, value: &str, empty: &str) {
-        let on = self.menu.field == Some(field);
-        let node = Node {
-            height: px(50),
-            flex_grow: 1.0,
-            justify_content: JustifyContent::FlexStart,
-            padding: UiRect::axes(px(16), px(0)),
-            ..default()
-        };
-        p.spawn(self.look.button(node, self.look.choice(on), Act::Edit(field))).with_children(|p| {
-            let shown = if on { &self.menu.draft } else { value };
-            if shown.is_empty() && !on {
-                p.spawn(self.look.text(empty, 22.0, SOFT));
-            } else {
-                p.spawn(self.look.strong(shown, 22.0, INK));
-            }
-            if on {
-                let bar = Node { width: px(2), height: px(24), margin: UiRect::left(px(3)), ..default() };
-                p.spawn((Caret, bar, BackgroundColor(rgb(self.look.accent()))));
-            }
-        });
+        let draft = (self.menu.field == Some(field)).then_some(self.menu.draft.as_str());
+        self.look.field(p, Act::Edit(field), draft, value, empty);
     }
 
     /// Le choix de l'île : trois tailles et une graine. Les invités d'un salon ne font que regarder.
@@ -358,36 +370,33 @@ impl Draw<'_> {
         let seats = self.session.room.as_ref().map_or(2, |r| r.seats.len());
         let wanted = &self.isle.wanted;
         self.label(p, T::Size);
-        p.spawn(Node { align_items: AlignItems::Stretch, ..row(10.0) }).with_children(|p| {
+        p.spawn(Node { align_items: AlignItems::Stretch, flex_shrink: 0.0, ..row(10.0) }).with_children(|p| {
             for size in MapSize::ALL {
                 let on = size == wanted.size;
                 let max = size.max_players();
                 if !open && !on || usize::from(max) < seats {
                     continue;
                 }
-                let node = Node { flex_grow: 1.0, flex_basis: px(0), padding: px(12).all(), ..column(4.0) };
-                let mut card = p.spawn(self.look.button(node, self.look.choice(on), Act::Size(size)));
+                let node = Node { flex_grow: 1.0, flex_basis: px(0), padding: px(11).all(), ..column(3.0) };
+                let tone = if open { self.look.choice(on) } else { self.look.choice(on).still() };
+                let mut card = p.spawn(self.look.button(node, tone, Act::Size(size)));
                 if !open {
-                    card.remove::<Act>();
+                    card.remove::<(Act, bevy::ui_widgets::Button)>();
                 }
                 card.with_children(|p| {
-                    p.spawn(self.look.icon(
-                        Icon::Eon,
-                        22.0 + 9.0 * size as u8 as f32,
-                        if on { self.look.accent() } else { SOFT },
-                    ));
-                    p.spawn(self.look.strong(self.t(size_name(size)), 20.0, INK));
+                    let accent = if on { self.look.accent() } else { SOFT };
+                    p.spawn(self.look.icon(Icon::Eon, 22.0 + 7.0 * size as u8 as f32, accent));
+                    p.spawn(self.look.strong(self.t(size_name(size)), 19.0, INK));
                     let count = if max == 2 { "2".into() } else { format!("2 – {max}") };
                     p.spawn(row(6.0)).with_children(|p| {
-                        p.spawn(self.look.icon(Icon::Users, 16.0, SOFT));
-                        p.spawn(self.look.text(&count, 16.0, SOFT));
+                        p.spawn(self.look.icon(Icon::Users, 15.0, SOFT));
+                        p.spawn(self.look.text(&count, 15.0, SOFT));
                     });
                 });
             }
         });
-        p.spawn(Node { height: px(6), ..default() });
         self.label(p, T::Seed);
-        p.spawn(row(10.0)).with_children(|p| {
+        p.spawn(Node { flex_shrink: 0.0, ..row(10.0) }).with_children(|p| {
             if open {
                 self.field(p, Field::Seed, &wanted.seed, "");
                 self.small(p, Icon::Dice, Act::Roll);
@@ -399,7 +408,56 @@ impl Draw<'_> {
             self.small(p, Icon::Copy, Act::CopySeed);
         });
         let hint = if self.copied { (T::Copied, GOOD) } else { (T::SeedHint, SOFT) };
-        p.spawn(self.look.text(self.t(hint.0), 16.0, hint.1));
+        p.spawn(self.look.text(self.t(hint.0), 15.0, hint.1));
+    }
+
+    /// Une règle de la partie : son nom, puis ses choix. Qui ne choisit pas lit seulement ce qui est retenu.
+    fn rule(&self, p: &mut ChildSpawnerCommands, open: bool, name: T, all: &[(&str, bool, Act)]) {
+        let node = Node { min_height: px(if open { 44 } else { 30 }), flex_shrink: 0.0, ..row(14.0) };
+        p.spawn(node).with_children(|p| {
+            p.spawn(Node { width: px(214), flex_shrink: 0.0, ..default() }).with_children(|p| {
+                p.spawn(self.look.strong(self.t(name), 17.0, SOFT));
+            });
+            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..row(6.0) }).with_children(|p| {
+                for (text, on, act) in all {
+                    if open {
+                        self.look.segment(p, text, *on, *act);
+                    } else if *on {
+                        p.spawn(self.look.strong(text, 18.0, INK));
+                    }
+                }
+            });
+        });
+    }
+
+    fn rules(&self, p: &mut ChildSpawnerCommands, open: bool) {
+        let rules = &self.isle.wanted.rules;
+        let one = |n: u8, on, act| (n.to_string(), on, act);
+        // Dans un salon, il n'y a que des gens : ni nombre d'adversaires, ni difficulté.
+        if self.session.room.is_none() {
+            let players = self.isle.wanted.players;
+            let all = (2..=self.isle.wanted.size.max_players()).map(|n| one(n - 1, n == players, Act::Count(n)));
+            self.rule(p, open, T::Opponents, &borrow(&all.collect::<Vec<_>>()));
+            let names = [T::LevelEasy, T::LevelNormal, T::LevelHard].map(|t| self.t(t));
+            let all = Level::ALL.map(|l| (names[l as usize], l == rules.level, Act::Level(l)));
+            self.rule(p, open, T::Level, &all);
+        }
+        let names = [T::WealthLow, T::WealthNormal, T::WealthHigh].map(|t| self.t(t));
+        self.rule(p, open, T::Wealth, &Wealth::ALL.map(|w| (names[w as usize], w == rules.wealth, Act::Wealth(w))));
+        self.rule(p, open, T::Pop, &borrow(&Rules::POPS.map(|n| one(n, n == rules.pop, Act::Pop(n)))));
+        if !open {
+            if rules.fast {
+                p.spawn(self.look.strong(self.t(T::Fast), 18.0, INK));
+            }
+            return;
+        }
+        p.spawn(Node { min_height: px(48), flex_shrink: 0.0, ..row(14.0) }).with_children(|p| {
+            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(0.0) }).with_children(|p| {
+                p.spawn(self.look.strong(self.t(T::Fast), 17.0, SOFT));
+                p.spawn(self.look.text(self.t(T::FastHint), 15.0, SOFT));
+            });
+            self.look.switch(p, rules.fast, Act::Fast);
+        });
     }
 
     fn head(&self, p: &mut ChildSpawnerCommands, text: T, back: Page) {
@@ -410,16 +468,21 @@ impl Draw<'_> {
     }
 
     fn home(&self, p: &mut ChildSpawnerCommands) {
-        self.wide(p, Icon::User, T::Solo, Some(T::SoloHint), Act::Go(Page::Solo));
-        self.wide(p, Icon::Users, T::Multi, Some(T::MultiHint), Act::Go(Page::Multi));
-        self.wide(p, Icon::Power, T::Quit, None, Act::Quit);
+        self.wide(p, Icon::User, (T::Solo, T::SoloHint), Act::Go(Page::Solo));
+        self.wide(p, Icon::Users, (T::Multi, T::MultiHint), Act::Go(Page::Multi));
+        p.spawn(row(12.0)).with_children(|p| {
+            self.aside(p, Icon::Gear, T::Settings, Act::Options);
+            self.aside(p, Icon::Power, T::Quit, Act::Quit);
+        });
     }
 
     fn solo(&self, p: &mut ChildSpawnerCommands) {
         self.head(p, T::Solo, Page::Home);
-        self.island(p, true);
-        p.spawn(Node { height: px(6), ..default() });
-        p.spawn(row(0.0)).with_children(|p| self.main(p, T::Launch, Act::Launch, self.isle.ready().is_some()));
+        self.look.scroll(p, (9.0, self.at), Body, |p| {
+            self.island(p, true);
+            self.rules(p, true);
+        });
+        self.main(p, T::Launch, Act::Launch, self.isle.ready().is_some());
     }
 
     fn multi(&self, p: &mut ChildSpawnerCommands) {
@@ -431,7 +494,7 @@ impl Draw<'_> {
         self.label(p, T::Name);
         p.spawn(row(0.0)).with_children(|p| self.field(p, Field::Name, &self.settings.name, self.t(T::DefaultName)));
         p.spawn(Node { height: px(4), ..default() });
-        p.spawn(row(0.0)).with_children(|p| self.main(p, T::Create, Act::Create, true));
+        self.main(p, T::Create, Act::Create, true);
         p.spawn(Node { height: px(4), ..default() });
         self.label(p, T::Code);
         p.spawn(row(10.0)).with_children(|p| {
@@ -449,47 +512,67 @@ impl Draw<'_> {
     fn lobby(&self, p: &mut ChildSpawnerCommands) {
         let Some(room) = &self.session.room else { return };
         self.head(p, T::Multi, Page::Multi);
-        self.label(p, T::Code);
-        p.spawn(row(14.0)).with_children(|p| {
-            p.spawn(self.look.title(&room.code, 46.0));
-            self.small(p, Icon::Copy, Act::CopyCode);
-            p.spawn(self.look.text(self.t(T::CodeHint), 16.0, SOFT));
+        self.look.scroll(p, (9.0, self.at), Body, |p| {
+            self.label(p, T::Code);
+            p.spawn(Node { flex_shrink: 0.0, ..row(14.0) }).with_children(|p| {
+                p.spawn(self.look.title(&room.code, 44.0));
+                self.small(p, Icon::Copy, Act::CopyCode);
+                p.spawn(self.look.text(self.t(T::CodeHint), 16.0, SOFT));
+            });
+            self.label(p, T::Players);
+            // Deux par ligne.
+            p.spawn(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(8), flex_shrink: 0.0, ..row(8.0) }).with_children(|p| {
+                for k in 0..usize::from(room.setup.size.max_players()) {
+                    self.seat(p, k);
+                }
+            });
+            self.island(p, self.session.host());
+            self.rules(p, self.session.host());
         });
-        self.label(p, T::Players);
-        for k in 0..usize::from(room.setup.size.max_players()) {
-            let seat = room.seats.get(k);
-            let node = Node { padding: UiRect::axes(px(14), px(8)), border_radius: BorderRadius::all(px(10)), ..row(12.0) };
-            p.spawn((node, BackgroundColor(Color::WHITE.with_alpha(if seat.is_some() { 0.06 } else { 0.02 })))).with_children(
-                |p| match seat {
-                    Some(seat) => {
-                        p.spawn(dot(TEAMS[k], 14.0));
-                        p.spawn(Node { flex_grow: 1.0, ..default() }).with_children(|p| {
-                            p.spawn(self.look.strong(&seat.name, 20.0, INK));
-                        });
-                        if k == usize::from(room.you) {
-                            p.spawn(self.look.text(self.t(T::You), 16.0, self.look.accent()));
-                        } else if k == 0 {
-                            p.spawn(self.look.text(self.t(T::Host), 16.0, SOFT));
-                        }
-                    }
-                    None => {
-                        p.spawn(self.look.icon(Icon::Plus, 14.0, SOFT));
-                        p.spawn(self.look.text(self.t(T::Free), 18.0, SOFT));
-                    }
-                },
-            );
-        }
-        p.spawn(Node { height: px(4), ..default() });
-        self.island(p, self.session.host());
-        p.spawn(Node { height: px(4), ..default() });
         if !self.session.host() {
             p.spawn(self.look.text(self.t(T::WaitingHost), 19.0, INK));
         } else if room.seats.len() < 2 {
             p.spawn(self.look.text(self.t(T::WaitingPlayers), 19.0, INK));
         } else {
-            p.spawn(row(0.0)).with_children(|p| self.main(p, T::Launch, Act::Start, true));
+            self.main(p, T::Launch, Act::Start, true);
         }
     }
+
+    /// Une place du salon, prise ou libre.
+    fn seat(&self, p: &mut ChildSpawnerCommands, k: usize) {
+        let Some(room) = &self.session.room else { return };
+        let seat = room.seats.get(k);
+        let node = Node {
+            width: percent(48.5),
+            height: px(44),
+            padding: UiRect::axes(px(14), px(0)),
+            border_radius: BorderRadius::all(px(10)),
+            overflow: Overflow::clip(),
+            ..row(11.0)
+        };
+        let face = BackgroundColor(Color::WHITE.with_alpha(if seat.is_some() { 0.08 } else { 0.03 }));
+        p.spawn((node, face)).with_children(|p| match seat {
+            Some(seat) => {
+                p.spawn(dot(TEAMS[k], 14.0));
+                p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), overflow: Overflow::clip(), ..default() }).with_children(|p| {
+                    p.spawn(self.look.strong(&seat.name, 19.0, INK)).insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
+                });
+                if k == usize::from(room.you) {
+                    p.spawn(self.look.text(self.t(T::You), 15.0, self.look.accent()));
+                } else if k == 0 {
+                    p.spawn(self.look.text(self.t(T::Host), 15.0, SOFT));
+                }
+            }
+            None => {
+                p.spawn(self.look.icon(Icon::Plus, 14.0, SOFT));
+                p.spawn(self.look.text(self.t(T::Free), 17.0, SOFT));
+            }
+        });
+    }
+}
+
+fn borrow(all: &[(String, bool, Act)]) -> Vec<(&str, bool, Act)> {
+    all.iter().map(|(text, on, act)| (text.as_str(), *on, *act)).collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -502,8 +585,9 @@ fn draw(
     session: Res<Session>,
     isle: Res<Isle>,
     fresh: Res<Fresher>,
-    old: Query<Entity, With<Screen>>,
-    mut last: Local<String>,
+    mut focus: ResMut<Focus>,
+    (old, bodies): (Query<Entity, With<Screen>>, Query<&ScrollPosition, With<Body>>),
+    (mut last, mut was): (Local<String>, Local<Option<(Page, bool)>>),
 ) {
     let copied = menu.copied.is_some_and(|t| time.elapsed_secs() - t < 1.6);
     if !copied && menu.copied.is_some() {
@@ -531,25 +615,32 @@ fn draw(
     for e in &old {
         commands.entity(e).despawn();
     }
+    // Une autre page arrive en glissant ; la même, refaite, ne bouge pas.
+    let here = (!last.is_empty()).then_some((menu.page, session.room.is_some()));
+    let turned = std::mem::replace(&mut *was, here) != here;
+    if turned {
+        focus.forget(0);
+    }
     if session.play.is_some() {
         return;
     }
     let (look, lang) = (&*look, settings.lang);
-    let d = Draw { look, lang, menu: &menu, session: &session, isle: &isle, settings: &settings, copied };
+    let at = bodies.iter().next().filter(|_| !turned).map_or(0.0, |at| at.y);
+    let d = Draw { look, lang, menu: &menu, session: &session, isle: &isle, settings: &settings, copied, at };
     let night = |a: f32| rgb(NIGHT).with_alpha(a);
     let screen = Node {
         width: percent(100),
         height: percent(100),
-        padding: UiRect::axes(px(88), px(56)),
+        padding: UiRect::axes(px(88), px(48)),
         justify_content: JustifyContent::SpaceBetween,
-        ..column(0.0)
+        ..column(22.0)
     };
     let shade = LinearGradient::to_right(vec![
         ColorStop::new(night(0.86), percent(0)),
         ColorStop::new(night(0.6), percent(32)),
         ColorStop::new(night(0.0), percent(62)),
     ]);
-    commands.spawn((Screen, screen, BackgroundGradient(vec![shade.into()]), Pickable::IGNORE)).with_children(|p| {
+    commands.spawn((Screen, Modal(0), screen, BackgroundGradient(vec![shade.into()]), Pickable::IGNORE)).with_children(|p| {
         p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::FlexStart, ..default() })
             .with_children(|p| {
                 p.spawn(column(0.0)).with_children(|p| {
@@ -570,7 +661,11 @@ fn draw(
                     }
                 });
             });
-        p.spawn(Node { width: px(540), ..column(12.0) }).with_children(|p| {
+        let mut page = p.spawn(Node { width: px(620), min_height: px(0), ..column(12.0) });
+        if turned {
+            page.insert(Rise::from(-34.0, 0.0));
+        }
+        page.with_children(|p| {
             if let Some(error) = session.error {
                 let node = Node { padding: UiRect::axes(px(16), px(10)), border_radius: BorderRadius::all(px(10)), ..default() };
                 p.spawn((node, BackgroundColor(rgb(BAD).with_alpha(0.16)))).with_children(|p| {
@@ -591,9 +686,10 @@ fn draw(
     });
 }
 
-fn blink(time: Res<Time<Real>>, look: Res<Look>, mut carets: Query<&mut BackgroundColor, With<Caret>>) {
-    for mut c in &mut carets {
-        c.0 = rgb(look.accent()).with_alpha(if time.elapsed_secs().fract() < 0.55 { 1.0 } else { 0.0 });
+/// Derrière les réglages, on ne garde que l'île.
+fn hide(options: Res<Options>, mut screens: Query<&mut Visibility, With<Screen>>) {
+    for mut seen in &mut screens {
+        seen.set_if_neq(if options.0 { Visibility::Hidden } else { Visibility::Inherited });
     }
 }
 
@@ -601,6 +697,10 @@ pub struct MenuPlugin;
 
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Menu>().add_observer(act).add_observer(refresh).add_systems(Update, (typing, draw, blink).chain());
+        app.init_resource::<Menu>().add_observer(act).add_observer(refresh).add_systems(
+            Update,
+            // Échap qui ferme les réglages ne doit pas aussi faire changer de page.
+            (typing.before(Listened), draw, hide).chain().before(Steered),
+        );
     }
 }

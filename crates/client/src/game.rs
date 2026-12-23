@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use net::link::{Link, News};
 use net::{CHECK_EVERY, Entry, FromRelay, Refusal, Room, Ticket, ToRelay};
 use sim::mapgen::seed_from;
-use sim::{Command, GameMap, MapSize, Order, Rules, Setup, TICK_MS, TICKS_PER_TURN, World};
+use sim::{Command, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, World};
 
 use crate::relief::Relief;
 use crate::settings::{Settings, VERSION};
@@ -28,6 +28,15 @@ pub struct Isle {
 impl Isle {
     pub fn ready(&self) -> Option<&Arc<GameMap>> {
         self.map.as_ref().filter(|m| m.setup.same_island(&self.wanted))
+    }
+
+    /// Cette île, avec les règles que l'on vient de choisir : elles ne la font pas redessiner.
+    pub fn chosen(&self) -> Option<Arc<GameMap>> {
+        let map = self.ready()?;
+        if map.setup == self.wanted {
+            return Some(map.clone());
+        }
+        Some(Arc::new(GameMap { setup: self.wanted.clone(), ..GameMap::clone(map) }))
     }
 }
 
@@ -303,10 +312,10 @@ impl Session {
 fn run(time: Res<Time<Real>>, mut session: ResMut<Session>, mut isle: ResMut<Isle>, settings: Res<Settings>) {
     // L'île doit être prête avant les tours : tant qu'elle se dessine, les messages attendent dans le lien.
     if session.starting
-        && let Some(map) = isle.ready()
+        && let Some(map) = isle.chosen()
     {
         let me = session.room.as_ref().map_or(0, |r| r.you);
-        session.play = Some(Play::new(map.clone(), me, true));
+        session.play = Some(Play::new(map, me, true));
         session.starting = false;
     }
     while !session.starting {
@@ -334,7 +343,7 @@ pub struct GamePlugin;
 
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
-        let wanted = Setup { seed: new_seed(), size: MapSize::Medium, players: 2, rules: Rules::default() };
+        let wanted = app.world().resource::<Settings>().setup(new_seed());
         app.insert_resource(Isle { wanted, map: None, relief: None, coming: None })
             .init_resource::<Session>()
             .add_systems(PreUpdate, (shape, run).chain());
