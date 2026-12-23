@@ -1,6 +1,7 @@
 """Deux vrais jeux dans la même partie, par un vrai relais, avec une coupure chez l'invité : `python tools/duo.py`.
 
-Les deux doivent finir sur la même empreinte. Les photos vont dans captures/.
+Les deux doivent finir sur la même empreinte. Les photos vont dans captures/. `python tools/duo.py 6600` va jusqu'en
+hiver, en cinq minutes et demie.
 """
 
 import os
@@ -15,8 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EXE = ".exe" if os.name == "nt" else ""
 RELAY, PROXY = 18787, 18788
-CUT_AT, CUT_FOR = 12.0, 4.0
-END = 600
+END = int(sys.argv[1]) if len(sys.argv) > 1 else 600
+# Vingt pas par seconde ; la coupure vient peu avant la fin.
+CUT_AT, CUT_FOR = END / 20 - 18, 4.0
 TEMP = ROOT / "captures" / "duo"
 lines, closed = [], threading.Event()
 
@@ -92,7 +94,7 @@ try:
     )
     time.sleep(CUT_AT)
     cut()
-    outs = [p.communicate(timeout=90)[0] for p in (host, guest)]
+    outs = [p.communicate(timeout=60 + END / 20)[0] for p in (host, guest)]
 finally:
     relay.kill()
 marks = [re.findall(r"empreinte au pas (\d+) : (\w+), écart signalé : (\w+)", out) for out in outs]
