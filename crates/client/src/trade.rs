@@ -30,7 +30,7 @@ use crate::ui::*;
 use crate::units::seen;
 
 /// La bannière d'un comptoir où personne ne commerce.
-const CREAM: u32 = 0xf4e8cc;
+pub const CREAM: u32 = 0xf4e8cc;
 /// Au-delà, les comptoirs sont dessinés plus simplement.
 const DETAIL: f32 = 30.0;
 /// Les formes d'un comptoir : une tente, un ponton, un abri de pierre.

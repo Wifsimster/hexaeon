@@ -203,13 +203,18 @@ fn open(
         let spot = vec2(i + 0.5 - ACROSS as f32 / 2.0, DOWN as f32 / 2.0 - j - 0.5) * ROOM - (low + high) / 2.0 * scale;
         let at = PLACE + right * spot.x + up * spot.y + way * (i + j) * STEP;
         let skin = SKINS[k % SKINS.len()];
-        commands.spawn((
+        // Un comptoir n'est à personne : sa bannière garde la même couleur sur toutes les pellicules.
+        let free = matches!(shot, Shot::Stall(_));
+        let dye = if free { trade::CREAM } else { dyes[0] };
+        let mut sitter = commands.spawn((
             Prop,
-            Sitter(skin),
-            (Mesh3d(meshes.add(model.mesh())), MeshMaterial3d(paints.still.clone()), tag(dyes[0], skin)),
+            (Mesh3d(meshes.add(model.mesh())), MeshMaterial3d(paints.still.clone()), tag(dye, skin)),
             Transform::from_translation(at).with_rotation(turn).with_scale(Vec3::splat(size * scale)),
             layer.clone(),
         ));
+        if !free {
+            sitter.insert(Sitter(skin));
+        }
     }
 
     let shadows = CascadeShadowConfigBuilder {

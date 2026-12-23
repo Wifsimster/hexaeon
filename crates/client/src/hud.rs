@@ -915,10 +915,11 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
             // Devant un comptoir : y envoyer ses caravanes, ou d'abord bâtir de quoi.
             let here = picked.look.filter(|on| trade::trades(play, *on)).map(|on| {
                 let market = about::make(Make::Market, picked.ground);
-                if trade::closest(play, on).is_some() {
+                if let Some(market) = trade::closest(play, on) {
                     let text =
                         if let Target::Post(_) = on { (T::TradeHere, T::TradeHereHint) } else { (T::OfferRoute, T::PactHint) };
-                    return slot(Do::Trade(on), photo(Shot::Folk(Kind::Caravan)), text, label(Action::Rally));
+                    let act = slot(Do::Trade(on), photo(Shot::Folk(Kind::Caravan)), text, label(Action::Rally));
+                    return Slot { on: market.route.is_some_and(|r| r.to == on), ..act };
                 }
                 let cost = Make::Market.form(picked.ground).cost;
                 let warn = world.knows(me, Make::Market).map_or_else(|no| about::no(no, lang), |()| poor(&cost));

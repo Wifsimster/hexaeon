@@ -256,7 +256,7 @@ static CAMP: Forms = [built(100, 0), built(85, 0), built(90, 0), built(50, 50), 
 static BARRACKS: Forms = [walls(120, 80), walls(160, 40), walls(130, 60), walls(50, 150), walls(30, 170), walls(120, 70)];
 static TOWER: Forms = [built(40, 100), built(90, 40), built(90, 45), built(15, 125), built(10, 130), built(70, 60)];
 /// Sa première caravane est comprise.
-static MARKET: Forms = [built(80, 20), built(95, 0), built(85, 10), built(30, 75), built(20, 85), built(85, 10)];
+static MARKET: Forms = [built(80, 20), built(95, 0), built(85, 10), built(40, 80), built(20, 80), built(85, 10)];
 
 impl Make {
     pub const ALL: [Self; 10] = [
