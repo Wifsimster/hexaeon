@@ -12,6 +12,7 @@ use sim::mapgen::seed_from;
 use sim::{Bot, Building, Command, Event, Fog, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World};
 
 use crate::relief::Relief;
+use crate::saves::{About, Desk, Kept, Shelf, now};
 use crate::settings::{Settings, VERSION};
 use crate::text::{Lang, T};
 
@@ -86,6 +87,15 @@ pub struct Play {
     pending: Vec<Order>,
     net: Option<Net>,
     pub desync: bool,
+    /// Ce qui la distingue des autres parties enregistrées : quand elle a commencé.
+    pub game: u64,
+    /// Ce que l'on retrouve sous la main en la commençant.
+    pub desk: Desk,
+}
+
+/// `--demo` : l'ordinateur joue aussi pour la personne, qui regarde.
+fn demo() -> bool {
+    std::env::args().any(|a| a == "--demo")
 }
 
 impl Play {
@@ -93,11 +103,25 @@ impl Play {
         let rules = map.setup.rules;
         let mut world = World::on(map, rules);
         if !online {
-            // `--demo` : l'ordinateur joue aussi pour la personne, qui regarde.
-            let first = u8::from(!std::env::args().any(|a| a == "--demo"));
-            world.bots = (first..world.out.len() as u8).map(|p| Bot::new(p, rules.level)).collect();
+            world.bots = (u8::from(!demo())..world.out.len() as u8).map(|p| Bot::new(p, rules.level)).collect();
         }
         let net = online.then(|| Net { turns: VecDeque::new(), next: 0 });
+        Self::with(world, me, net)
+    }
+
+    /// Reprend une partie rangée. `None` : le jeu a trop changé depuis.
+    pub fn resume(map: Arc<GameMap>, kept: Kept) -> Option<Self> {
+        let About { me, wished, file, .. } = kept.about;
+        let mut world = World::resume(map, kept.world)?;
+        if demo() {
+            world.bots.push(Bot::new(me, world.rules.level));
+        }
+        // Un moment que l'on a voulu garder ne bouge plus : la suite est une autre partie.
+        let game = file.parse().ok().filter(|_| !wished).unwrap_or_else(now);
+        Some(Self { game, desk: kept.desk, ..Self::with(world, me, None) })
+    }
+
+    fn with(world: World, me: u8, net: Option<Net>) -> Self {
         Self {
             world,
             me,
@@ -109,6 +133,8 @@ impl Play {
             pending: Vec::new(),
             net,
             desync: false,
+            game: now(),
+            desk: Desk::default(),
         }
     }
 
@@ -118,10 +144,14 @@ impl Play {
         Some((self.before[k].1, self.before[k].2))
     }
 
+    /// Tout est joué, au moins pour soi.
+    pub fn over(&self) -> bool {
+        self.world.out[usize::from(self.me)] || self.world.winner().is_some()
+    }
+
     /// Plus rien ne se cache à qui a perdu, ni quand tout est joué.
     pub fn open(&self) -> bool {
-        let world = &self.world;
-        world.rules.fog == Fog::Clear || world.out[usize::from(self.me)] || world.winner().is_some()
+        self.world.rules.fog == Fog::Clear || self.over()
     }
 
     /// Voit-on cet endroit en ce moment ?
@@ -277,6 +307,8 @@ pub struct Session {
     link: Option<Mutex<Link>>,
     /// La partie en ligne commence dès que son île est prête.
     starting: bool,
+    /// Celle que l'on reprend aussi.
+    resuming: Option<Kept>,
     lost: Option<Instant>,
     retry: Instant,
 }
@@ -292,6 +324,7 @@ impl Default for Session {
             error: None,
             link: None,
             starting: false,
+            resuming: None,
             lost: None,
             retry: Instant::now(),
         }
@@ -304,6 +337,12 @@ impl Session {
     pub fn solo(&mut self, map: Arc<GameMap>) {
         self.leave();
         self.begin(Play::new(map, 0, false));
+    }
+
+    pub fn resume(&mut self, kept: Kept, isle: &mut Isle) {
+        self.leave();
+        isle.wanted = kept.about.setup.clone();
+        self.resuming = Some(kept);
     }
 
     fn begin(&mut self, play: Play) {
@@ -437,6 +476,15 @@ fn run(time: Res<Time<Real>>, mut session: ResMut<Session>, mut isle: ResMut<Isl
         session.begin(Play::new(map, me, true));
         session.starting = false;
     }
+    if session.resuming.is_some()
+        && let Some(map) = isle.chosen()
+        && let Some(kept) = session.resuming.take()
+    {
+        match Play::resume(map, kept) {
+            Some(play) => session.begin(play),
+            None => session.fail(T::NoLonger),
+        }
+    }
     while !session.starting {
         let news = session.link.as_mut().and_then(|l| l.get_mut().ok()?.poll());
         match news {
@@ -467,7 +515,9 @@ pub struct GamePlugin;
 
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
-        let wanted = app.world().resource::<Settings>().setup(new_seed());
+        // À l'accueil, on voit l'île où l'on s'est arrêté : la reprendre ne fait pas attendre.
+        let kept = app.world().resource::<Shelf>().all.first().map(|a| a.setup.clone());
+        let wanted = kept.unwrap_or_else(|| app.world().resource::<Settings>().setup(new_seed()));
         app.insert_resource(Isle { wanted, map: None, relief: None, coming: None })
             .init_resource::<Session>()
             .add_systems(PreUpdate, (shape, run).chain().in_set(Ran));

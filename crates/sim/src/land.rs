@@ -3,10 +3,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use crate::grid::{Grid, HEX, STEP_X};
 use crate::math::{around, length};
 use crate::terrain::{Deposit, FAR, MOUNTAIN, SHUT, Terrain, Water};
 use crate::works::{BERRY_CELL, Good, Make, ROCK_CELL, WOOD_CELL};
+use crate::world::Building;
 
 pub const UNIT_RADIUS: i32 = 230;
 /// Entre deux bâtiments, de quoi passer à pied.
@@ -35,7 +38,7 @@ struct Disc {
 }
 
 /// Là où mène un chemin partagé.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub enum Spot {
     Cell(u32),
     /// Au pied d'une case où l'on ne marche pas.
@@ -114,6 +117,18 @@ impl Land {
         };
         land.changed();
         land
+    }
+
+    /// Remet le sol tel qu'une partie l'avait laissé.
+    pub(crate) fn restore(&mut self, left: Vec<u16>, buildings: &[Building]) {
+        for (cell, _) in left.iter().enumerate().filter(|(_, n)| **n == 0) {
+            (self.terrain.forest[cell], self.terrain.deposit[cell]) = (false, Deposit::None);
+        }
+        self.left = left;
+        self.changed();
+        for b in buildings {
+            self.add(b.id, b.make, b.x, b.z);
+        }
     }
 
     pub fn grid(&self) -> &Grid {

@@ -449,34 +449,44 @@ fn harvest(
     (mut wait, mut later, mut cleared): (Local<f32>, Local<Vec<u32>>, Local<(u32, HashSet<u32>)>),
 ) {
     let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
-    if cleared.0 != session.games {
-        (*cleared, *later) = ((session.games, HashSet::new()), Vec::new());
-    }
     let world = &play.world;
     let t = &world.map.terrain;
+    let covers = |b: &Building, p: Vec2| place(&world.map, b.x, b.z).distance(p) < radius(b.make) + 0.2;
+    let anew = cleared.0 != session.games;
+    if anew {
+        // Une partie que l'on reprend a déjà ses souches et ses trous.
+        let bare = (0..t.grid.len()).filter(|&c| world.land.left[c] == 0 && (t.forest[c] || t.deposit[c] != Deposit::None));
+        (*cleared, *later) = ((session.games, HashSet::new()), bare.map(|c| c as u32).collect());
+    }
     // Ce que l'on ne voit pas disparaître, on le constate en y revenant.
     let spent = play.events.iter().filter_map(|e| if let Event::Spent(cell) = e { Some(*cell) } else { None });
     later.extend(spent);
     let seen = |cell: u32| {
         let (x, z) = t.grid.center(cell as usize);
-        play.sees(x, z)
+        if anew { play.knows(x, z) } else { play.sees(x, z) }
     };
     for cell in later.extract_if(.., |cell| seen(*cell)) {
         let Some((all, _)) = crops.0.remove(&cell) else { continue };
-        if t.deposit[cell as usize] != Deposit::None {
-            all.into_iter().for_each(|e| commands.entity(e).despawn());
-            continue;
-        }
-        let a = dice(cell * 5) * TAU;
+        let (tree, a) = (t.deposit[cell as usize] == Deposit::None, dice(cell * 5) * TAU);
         for e in all {
-            let was = shapes.get(e).map_or(Quat::IDENTITY, |(_, at)| at.rotation);
-            commands.entity(e).insert(Felled(was, vec3(a.cos(), 0.0, a.sin()), 0.0));
+            if tree && !anew {
+                let was = shapes.get(e).map_or(Quat::IDENTITY, |(_, at)| at.rotation);
+                commands.entity(e).insert(Felled(was, vec3(a.cos(), 0.0, a.sin()), 0.0));
+            } else {
+                commands.entity(e).despawn();
+            }
+        }
+        if !tree {
+            continue;
         }
         let (x, z) = t.grid.center(cell as usize);
         let p = place(&world.map, x, z);
         for k in 0..3 {
             let a = (k as f32 + dice(cell * 3 + k) * 0.6) / 3.0 * TAU;
             let p = p + vec2(a.sin(), a.cos()) * (0.4 + dice(cell * 7 + k) * 0.2);
+            if play.buildings().any(|b| covers(b, p)) {
+                continue;
+            }
             let foot = at(p.x, relief.height(p) - 0.02, p.y, a * 3.0, SIZE * (0.6 + dice(cell + k) * 0.3));
             let look = piece(&paints, library.mesh(&format!("stump{k}"), &mut meshes), 0xff_ffff, 0);
             commands.spawn((Grown, Loose, look, foot, Seen { from: 0.0, to: SMALL, rank: 0.0 }));
@@ -484,9 +494,7 @@ fn harvest(
     }
     for b in play.buildings() {
         if cleared.1.insert(b.id) {
-            let p = place(&world.map, b.x, b.z);
-            let near = |at: &Transform| at.translation.xz().distance(p) < radius(b.make) + 0.2;
-            loose.iter().filter(|(_, at)| near(at)).for_each(|(e, _)| commands.entity(e).despawn());
+            loose.iter().filter(|(_, at)| covers(b, at.translation.xz())).for_each(|(e, _)| commands.entity(e).despawn());
         }
     }
     *wait -= time.delta_secs();

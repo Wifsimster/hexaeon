@@ -147,7 +147,7 @@ pub struct Picked {
     turned: bool,
     spin: f32,
     anchor: Option<Anchor>,
-    groups: [(Vec<u32>, Vec<u32>); 10],
+    pub groups: [(Vec<u32>, Vec<u32>); 10],
     last: Option<(f32, Target)>,
     recalled: Option<(f32, usize)>,
     idle: u32,
@@ -644,7 +644,7 @@ fn touch(
         return;
     };
     if picked.game != *games {
-        *picked = Picked { game: *games, ..default() };
+        *picked = Picked { game: *games, groups: play.desk.groups.clone(), ..default() };
     }
     let Some(relief) = &view.isle.relief else { return };
     let picked = &mut *picked;

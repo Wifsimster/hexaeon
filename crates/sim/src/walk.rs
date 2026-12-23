@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
 use crate::math::{HASH, hash_int, length};
@@ -10,14 +12,14 @@ use crate::trails::FULL;
 use crate::world::World;
 
 /// Après avoir buté contre un coin, on passe par le centre de la case, d'où la suivante est toujours accessible.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 enum Detour {
     None,
     ToCenter,
     ToNext,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Goal {
     pub x: i32,
     pub z: i32,

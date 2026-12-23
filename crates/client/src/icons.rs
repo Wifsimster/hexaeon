@@ -44,9 +44,10 @@ pub enum Icon {
     Keyboard,
     Sliders,
     Undo,
+    Save,
 }
 
-const EVERY: [Icon; 36] = [
+const EVERY: [Icon; 37] = [
     Icon::User,
     Icon::Users,
     Icon::Power,
@@ -83,6 +84,7 @@ const EVERY: [Icon; 36] = [
     Icon::Keyboard,
     Icon::Sliders,
     Icon::Undo,
+    Icon::Save,
 ];
 const SIDE: usize = 96;
 const STROKE: f32 = 1.0;
@@ -117,6 +119,11 @@ fn lines(icon: Icon) -> Vec<Line> {
             let pip = |x, y| arc(x, y, 0.5, 0.0, 1.0);
             vec![frame(4.0, 4.0, 16.0, 16.0), pip(8.5, 8.5), pip(15.5, 8.5), pip(12.0, 12.0), pip(8.5, 15.5), pip(15.5, 15.5)]
         }
+        Icon::Save => vec![
+            frame(4.0, 4.0, 16.0, 16.0),
+            frame(8.0, 13.0, 8.0, 7.0),
+            line(&[(8.5, 4.0), (8.5, 8.5), (15.5, 8.5), (15.5, 4.0)]),
+        ],
         Icon::Copy => vec![frame(8.0, 8.0, 12.0, 12.0), line(&[(16.0, 4.0), (4.0, 4.0), (4.0, 16.0)])],
         Icon::Move => vec![line(&[(4.0, 20.0), (19.0, 5.0)]), line(&[(10.0, 5.0), (19.0, 5.0), (19.0, 14.0)])],
         Icon::Stop => vec![arc(12.0, 12.0, 9.0, 0.0, 1.0), line(&[(9.0, 9.0), (15.0, 15.0)]), line(&[(15.0, 9.0), (9.0, 15.0)])],

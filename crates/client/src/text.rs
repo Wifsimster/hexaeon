@@ -38,6 +38,12 @@ impl Lang {
     }
 }
 
+/// Un temps de jeu : 7:32, ou 1:07:32.
+pub fn clock(seconds: u32) -> String {
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+}
+
 macro_rules! texts {
     ($($id:ident: $en:literal, $fr:literal, $es:literal;)*) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -56,6 +62,7 @@ macro_rules! texts {
 
 texts! {
     Tagline: "Six ages. One island. From flint to the stars.", "Six époques. Une île. Du silex aux étoiles.", "Seis eras. Una isla. Del sílex a las estrellas.";
+    Continue: "Continue", "Continuer", "Continuar";
     Solo: "Single player", "Solo", "Un jugador";
     SoloHint: "Alone against up to three tribes", "Seul contre une à trois tribus", "Tú contra una, dos o tres tribus";
     Multi: "Multiplayer", "Multijoueur", "Multijugador";
@@ -230,7 +237,19 @@ texts! {
     Menu: "Menu", "Menu", "Menú";
     Pause: "Pause", "Pause", "Pausa";
     Resume: "Resume", "Reprendre", "Reanudar";
-    Leave: "Leave the game", "Quitter la partie", "Abandonar la partida";
+    Leave: "Leave the game", "Quitter la partie", "Salir de la partida";
+    SavesItself: "The game saves itself. Find it again on the home page.", "La partie s'enregistre toute seule. Tu la retrouveras à l'accueil.", "La partida se guarda sola. La encontrarás en la página de inicio.";
+    SaveGame: "Save", "Enregistrer", "Guardar";
+    Saved: "Game saved", "Partie enregistrée", "Partida guardada";
+    Saves: "Saved games", "Parties enregistrées", "Partidas guardadas";
+    Wished: "Saved by you", "Gardée par toi", "Guardada por ti";
+    EraseSure: "Press again to delete", "Encore une fois pour supprimer", "Pulsa otra vez para borrar";
+    AtLevel: "Difficulty: {}", "Difficulté : {}", "Dificultad: {}";
+    JustNow: "just now", "à l'instant", "ahora mismo";
+    MinutesAgo: "{} min ago", "il y a {} min", "hace {} min";
+    HoursAgo: "{} h ago", "il y a {} h", "hace {} h";
+    DaysAgo: "{} d ago", "il y a {} j", "hace {} d";
+    NoLonger: "This game can no longer be resumed", "Cette partie ne peut plus être reprise", "Esta partida ya no se puede reanudar";
     Controls: "Controls", "Commandes", "Controles";
     HelpSelect: "Left click or drag: select", "Clic gauche ou glisser : choisir", "Clic izquierdo o arrastrar: elegir";
     HelpMove: "Right click: move, gather, build or attack", "Clic droit : aller, récolter, bâtir ou attaquer", "Clic derecho: ir, recolectar, construir o atacar";

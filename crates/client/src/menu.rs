@@ -9,21 +9,26 @@ use bevy::ui_widgets::Activate;
 use net::update::{Update as Fresh, Updates, browse, relaunch, update};
 use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, WORDS_MAX, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
-use sim::{Fog, Level, MapSize, Rules, Setup, Wealth};
+use sim::{Fog, Level, Make, MapSize, Rules, Setup, Wealth};
 
 use crate::game::{Isle, Session, Status, new_seed};
+use crate::hand::Face;
 use crate::icons::Icon;
+use crate::look::studio::Studio;
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
+use crate::saves::{Shelf, now};
 use crate::settings::{Settings, VERSION};
 use crate::talk;
-use crate::text::{Lang, T};
+use crate::text::{Lang, T, clock};
 use crate::ui::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Page {
     #[default]
     Home,
+    /// Les parties enregistrées.
+    Saves,
     Solo,
     Multi,
 }
@@ -45,10 +50,15 @@ pub struct Menu {
     draft: String,
     code: String,
     copied: Option<f32>,
+    /// La partie que l'on s'apprête à supprimer.
+    sure: Option<usize>,
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 enum Act {
+    /// Reprendre une partie enregistrée, ou la supprimer.
+    Resume(usize),
+    Erase(usize),
     Go(Page),
     Options,
     Quit,
@@ -114,12 +124,20 @@ impl Menu {
         self.field = field;
     }
 
-    /// Change de page. L'île que montrait le salon quitté laisse la place à la nôtre.
-    fn go(&mut self, page: Page, session: &mut Session, isle: &mut Isle, settings: &Settings) {
+    /// Change de page. À l'accueil, on voit l'île de la partie que l'on continuerait. Une nouvelle partie se prépare sur une
+    /// autre.
+    fn go(&mut self, page: Page, (session, shelf): (&mut Session, &Shelf), isle: &mut Isle, settings: &Settings) {
         session.leave();
         self.page = page;
-        let setup = settings.setup(isle.wanted.seed.clone());
-        isle.wanted = if page == Page::Multi { Setup { players: 2, ..setup } } else { setup };
+        self.sure = None;
+        let last = shelf.all.first().map(|a| &a.setup);
+        let known = last.is_some_and(|last| last.seed == isle.wanted.seed);
+        let setup = settings.setup(if known { new_seed() } else { isle.wanted.seed.clone() });
+        isle.wanted = match (page, last) {
+            (Page::Home | Page::Saves, Some(last)) => last.clone(),
+            (Page::Multi, _) => Setup { players: 2, ..setup },
+            _ => setup,
+        };
     }
 }
 
@@ -132,7 +150,7 @@ fn act(
     mut settings: ResMut<Settings>,
     mut session: ResMut<Session>,
     mut isle: ResMut<Isle>,
-    mut options: ResMut<Options>,
+    (mut options, mut shelf): (ResMut<Options>, ResMut<Shelf>),
     mut clipboard: ResMut<Clipboard>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -140,12 +158,29 @@ fn act(
     if !matches!(act, Act::Edit(_)) {
         menu.edit(None, &settings, &isle);
     }
+    let sure = menu.sure.take();
     let mut copy = |text: &str| match clipboard.set_text(text.to_owned()) {
         Ok(()) => menu.copied = Some(time.elapsed_secs()),
         Err(e) => warn!("presse-papiers : {e:?}"),
     };
     match act {
-        Act::Go(page) => menu.go(page, &mut session, &mut isle, &settings),
+        Act::Resume(k) => match shelf.open(k) {
+            Some(kept) => {
+                menu.page = Page::Home;
+                session.resume(kept, &mut isle);
+            }
+            None => session.error = Some(T::NoLonger),
+        },
+        Act::Erase(k) if sure == Some(k) => {
+            if let Some(name) = shelf.all.get(k).map(|a| a.file.clone()) {
+                shelf.remove(&name);
+            }
+            if shelf.all.is_empty() {
+                menu.go(Page::Home, (&mut session, &shelf), &mut isle, &settings);
+            }
+        }
+        Act::Erase(k) => menu.sure = Some(k),
+        Act::Go(page) => menu.go(page, (&mut session, &shelf), &mut isle, &settings),
         Act::Options => options.0 = true,
         Act::Quit => {
             exit.write(AppExit::Success);
@@ -173,6 +208,7 @@ fn act(
         }
         Act::Launch => {
             if let Some(map) = isle.chosen() {
+                menu.page = Page::Home;
                 session.solo(map);
             }
         }
@@ -224,7 +260,7 @@ fn typing(
     mut settings: ResMut<Settings>,
     mut session: ResMut<Session>,
     mut isle: ResMut<Isle>,
-    (options, focus): (Res<Options>, Res<Focus>),
+    (options, focus, shelf): (Res<Options>, Res<Focus>, Res<Shelf>),
     acts: Query<(Entity, &Act)>,
 ) {
     if session.play.is_some() || options.0 {
@@ -240,7 +276,7 @@ fn typing(
             Key::Escape if menu.field.is_some() => menu.edit(None, &settings, &isle),
             Key::Escape if menu.page != Page::Home => {
                 let back = if session.room.is_some() { menu.page } else { Page::Home };
-                menu.go(back, &mut session, &mut isle, &settings);
+                menu.go(back, (&mut session, &shelf), &mut isle, &settings);
             }
             // On reste au champ : la conversation continue.
             Key::Enter if menu.field == Some(Field::Talk) && !menu.draft.is_empty() => {
@@ -253,7 +289,7 @@ fn typing(
                 // Entrée finit d'abord ce que l'on écrit. Le choix visé au clavier s'appuie tout seul, voir `Steered`.
                 let main: &[Act] = match was {
                     Some(Field::Code) if full => &[Act::Join],
-                    None if !focus.shown => &[Act::Launch, Act::Start],
+                    None if !focus.shown => &[Act::Resume(0), Act::Launch, Act::Start],
                     _ => &[],
                 };
                 if let Some((e, _)) = acts.iter().find(|(_, a)| main.contains(a)) {
@@ -310,6 +346,8 @@ pub fn update_chip(p: &mut ChildSpawnerCommands, look: &Look, lang: Lang, fresh:
 
 struct Draw<'a> {
     look: &'a Look,
+    studio: &'a Studio,
+    shelf: &'a Shelf,
     lang: Lang,
     menu: &'a Menu,
     session: &'a Session,
@@ -334,7 +372,7 @@ impl Draw<'_> {
             ..default()
         };
         let mut card = p.spawn(self.look.button(node, self.look.quiet(), act));
-        if act == Act::Go(Page::Solo) {
+        if act == Act::Go(Page::Solo) && self.shelf.all.is_empty() {
             card.insert(Lead);
         }
         card.with_children(|p| {
@@ -493,9 +531,83 @@ impl Draw<'_> {
         });
     }
 
+    /// La partie rangée, avant tout le reste : c'est elle que l'on vient reprendre.
+    fn kept(&self, p: &mut ChildSpawnerCommands) {
+        let Some(kept) = self.shelf.all.first() else { return };
+        let node = Node {
+            justify_content: JustifyContent::FlexStart,
+            column_gap: px(16),
+            padding: UiRect::axes(px(18), px(10)),
+            ..default()
+        };
+        p.spawn((self.look.button(node, self.look.choice(true), Act::Resume(0)), Lead)).with_children(|p| {
+            p.spawn(self.studio.photo(Face::House(Make::Hearth), usize::from(kept.me), 84.0, 1.0));
+            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
+                p.spawn(self.look.strong(self.t(T::Continue), 27.0, INK));
+                let about = format!("{} · {} · {}", self.t(T::Stone), clock(kept.seconds), kept.setup.seed);
+                p.spawn(self.look.text(&about, 17.0, SOFT));
+            });
+            p.spawn(self.look.icon(Icon::Next, 20.0, SOFT));
+        });
+    }
+
+    /// Il y a combien de temps.
+    fn ago(&self, when: u64) -> String {
+        let minutes = now().saturating_sub(when) / 60_000;
+        match minutes {
+            0 => self.t(T::JustNow).into(),
+            1..60 => self.lang.with(T::MinutesAgo, minutes),
+            60..1440 => self.lang.with(T::HoursAgo, minutes / 60),
+            _ => self.lang.with(T::DaysAgo, minutes / 1440),
+        }
+    }
+
+    fn saves(&self, p: &mut ChildSpawnerCommands) {
+        self.head(p, T::Saves, Page::Home);
+        self.look.scroll(p, (9.0, self.at), Body, |p| {
+            for (k, kept) in self.shelf.all.iter().enumerate() {
+                p.spawn(Node { flex_shrink: 0.0, ..row(10.0) }).with_children(|p| {
+                    let node = Node {
+                        flex_grow: 1.0,
+                        flex_basis: px(0),
+                        justify_content: JustifyContent::FlexStart,
+                        column_gap: px(14),
+                        padding: UiRect::axes(px(14), px(8)),
+                        ..default()
+                    };
+                    let mut card = p.spawn(self.look.button(node, self.look.quiet(), Act::Resume(k)));
+                    if k == 0 {
+                        card.insert(Lead);
+                    }
+                    card.with_children(|p| {
+                        p.spawn(self.studio.photo(Face::House(Make::Hearth), usize::from(kept.me), 60.0, 1.0));
+                        p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
+                            p.spawn(row(12.0)).with_children(|p| {
+                                p.spawn(self.look.strong(&format!("{} · {}", kept.setup.seed, clock(kept.seconds)), 21.0, INK));
+                                if kept.wished {
+                                    p.spawn(self.look.text(self.t(T::Wished), 15.0, self.look.accent()));
+                                }
+                            });
+                            let level = [T::LevelEasy, T::LevelNormal, T::LevelHard][kept.setup.rules.level as usize];
+                            let more = format!("{} · {}", self.lang.with(T::AtLevel, self.t(level)), self.ago(kept.when));
+                            let sure = self.menu.sure == Some(k);
+                            let (text, color) = if sure { (self.t(T::EraseSure), BAD) } else { (more.as_str(), SOFT) };
+                            p.spawn(self.look.text(text, 16.0, color));
+                        });
+                    });
+                    self.small(p, Icon::Trash, Act::Erase(k));
+                });
+            }
+        });
+    }
+
     fn home(&self, p: &mut ChildSpawnerCommands) {
+        self.kept(p);
         self.wide(p, Icon::User, (T::Solo, T::SoloHint), Act::Go(Page::Solo));
         self.wide(p, Icon::Users, (T::Multi, T::MultiHint), Act::Go(Page::Multi));
+        if !self.shelf.all.is_empty() {
+            p.spawn(row(12.0)).with_children(|p| self.aside(p, Icon::Save, T::Saves, Act::Go(Page::Saves)));
+        }
         p.spawn(row(12.0)).with_children(|p| {
             self.aside(p, Icon::Gear, T::Settings, Act::Options);
             self.aside(p, Icon::Power, T::Quit, Act::Quit);
@@ -605,7 +717,7 @@ fn borrow(all: &[(String, bool, Act)]) -> Vec<(&str, bool, Act)> {
 fn draw(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    look: Res<Look>,
+    (look, studio, shelf): (Res<Look>, Res<Studio>, Res<Shelf>),
     mut menu: ResMut<Menu>,
     settings: Res<Settings>,
     session: Res<Session>,
@@ -626,13 +738,14 @@ fn draw(
     } else {
         let shown = (menu.page, menu.field, &menu.draft, &menu.code, copied, settings.lang, &settings.name);
         format!(
-            "{shown:?}{:?}{}{:?}{:?}{:?}{}{update:?}",
+            "{shown:?}{:?}{}{:?}{:?}{:?}{}{update:?}{:?}",
             session.room,
             session.said.len(),
             session.status,
             session.error,
             isle.wanted,
-            isle.ready().is_some()
+            isle.ready().is_some(),
+            (&shelf.all, menu.sure)
         )
     };
     if now == *last {
@@ -653,7 +766,18 @@ fn draw(
     }
     let (look, lang) = (&*look, settings.lang);
     let at = bodies.iter().next().filter(|_| !turned).map_or(0.0, |at| at.y);
-    let d = Draw { look, lang, menu: &menu, session: &session, isle: &isle, settings: &settings, copied, at };
+    let d = Draw {
+        look,
+        studio: &studio,
+        shelf: &shelf,
+        lang,
+        menu: &menu,
+        session: &session,
+        isle: &isle,
+        settings: &settings,
+        copied,
+        at,
+    };
     let night = |a: f32| rgb(NIGHT).with_alpha(a);
     let screen = Node {
         width: percent(100),
@@ -691,6 +815,7 @@ fn draw(
             }
             match menu.page {
                 Page::Home => d.home(p),
+                Page::Saves => d.saves(p),
                 Page::Solo => d.solo(p),
                 Page::Multi if session.room.is_some() => d.lobby(p),
                 Page::Multi => d.multi(p),

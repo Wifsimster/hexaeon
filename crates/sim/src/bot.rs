@@ -1,12 +1,15 @@
 //! L'adversaire que joue l'ordinateur. Il ne triche pas : il donne les mêmes ordres qu'une personne, avec le même
 //! stock. Il ne garde presque rien en mémoire : à chaque coup d'œil, il décide d'après ce qu'il voit.
 
+use serde::{Deserialize, Serialize};
+
 use crate::grid::{HEX, STEP_X};
 use crate::mapgen::Level;
 use crate::math::{HASH, around, hash_int, length};
 use crate::works::{GOODS, Good, Kind, Make, Stock};
 use crate::world::{Building, Command, Target, Task, Unit, Walk, World};
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Bot {
     pub player: u8,
     level: Level,

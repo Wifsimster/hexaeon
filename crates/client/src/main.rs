@@ -18,6 +18,7 @@ mod options;
 mod palette;
 mod pose;
 mod relief;
+mod saves;
 mod script;
 mod settings;
 mod sound;
@@ -47,8 +48,7 @@ fn main() {
     app.add_plugins((
         EmbeddedAssetPlugin { mode: PluginMode::ReplaceDefault },
         DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }),
-        settings::SettingsPlugin,
-        game::GamePlugin,
+        (settings::SettingsPlugin, saves::SavesPlugin, game::GamePlugin),
         look::LookPlugin,
         land::LandPlugin,
         eye::EyePlugin,

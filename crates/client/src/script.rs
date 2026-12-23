@@ -79,6 +79,7 @@ fn code(name: &str) -> Option<KeyCode> {
         "F2" => F2,
         "F3" => F3,
         "F4" => F4,
+        "F5" => F5,
         "F6" => F6,
         "F11" => F11,
         _ => return None,
@@ -301,6 +302,7 @@ fn play(
                     KeyCode::Backspace => Key::Backspace,
                     KeyCode::Tab => Key::Tab,
                     KeyCode::Delete => Key::Delete,
+                    KeyCode::F5 => Key::F5,
                     KeyCode::F6 => Key::F6,
                     KeyCode::F11 => Key::F11,
                     KeyCode::ArrowUp => Key::ArrowUp,
@@ -329,12 +331,14 @@ fn play(
             }
             letters.press(key.clone());
             digit.iter().for_each(|d| keys.press(*d));
-            if spent > 0.08 {
+            // Jamais dans l'image où l'on appuie, même longue.
+            let done = begun && spent > 0.08;
+            if done {
                 letters.release(key);
                 digit.iter().for_each(|d| keys.release(*d));
                 keys.release(KeyCode::ControlLeft);
             }
-            spent > 0.08
+            done
         }
         Step::Write(text) => {
             text.chars().for_each(|c| {

@@ -42,6 +42,7 @@ pub enum Action {
     Turn,
     // La partie.
     Menu,
+    Save,
     Pause,
     Faster,
     Slower,
@@ -57,7 +58,7 @@ pub enum Bind {
 }
 
 impl Action {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::Attack,
         Self::Move,
         Self::Stop,
@@ -81,6 +82,7 @@ impl Action {
         Self::Follow,
         Self::Turn,
         Self::Menu,
+        Self::Save,
         Self::Pause,
         Self::Faster,
         Self::Slower,
@@ -114,6 +116,7 @@ impl Action {
             Self::Follow => Letter('f'),
             Self::Turn => Letter('t'),
             Self::Menu => Place(KeyCode::F10),
+            Self::Save => Place(KeyCode::F5),
             Self::Pause => Place(KeyCode::Pause),
             Self::Faster => Letter('+'),
             Self::Slower => Letter('-'),
@@ -148,6 +151,7 @@ impl Action {
             Self::CameraDown => (T::KeysCamera, T::DoDown),
             Self::Follow => (T::KeysCamera, T::DoFollow),
             Self::Menu => (T::KeysGame, T::DoMenu),
+            Self::Save => (T::KeysGame, T::SaveGame),
             Self::Pause => (T::KeysGame, T::Pause),
             Self::Faster => (T::KeysGame, T::DoFaster),
             Self::Slower => (T::KeysGame, T::DoSlower),

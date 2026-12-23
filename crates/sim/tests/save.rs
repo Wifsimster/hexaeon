@@ -1,0 +1,58 @@
+//! Une partie rangée revient telle quelle.
+
+use std::sync::Arc;
+
+use sim::{Bot, GameMap, Level, MapSize, Rules, Save, Setup, World};
+
+fn played(ticks: u32) -> World {
+    let setup =
+        Setup { seed: "BRAISE".into(), size: MapSize::Medium, players: 3, rules: Rules { fast: true, ..Rules::default() } };
+    let mut world = World::new(&setup);
+    world.bots = (0..3).map(|p| Bot::new(p, Level::Hard)).collect();
+    (0..ticks).for_each(|_| world.step(&[]));
+    world
+}
+
+fn again(world: &World) -> World {
+    let text = serde_json::to_string(&world.save()).unwrap();
+    // L'île se redessine : le fichier n'en garde que la graine.
+    let save: Save = serde_json::from_str(&text).unwrap();
+    World::resume(Arc::new(GameMap::generate(&save.setup)), save).expect("la même version la relit")
+}
+
+#[test]
+fn a_saved_game_comes_back_as_it_was() {
+    // En pleine bataille, entre deux coups d'œil.
+    let world = played(7203);
+    let mut back = again(&world);
+    assert_eq!((back.tick, back.hash()), (world.tick, world.hash()));
+    assert!(world.arrows.len() + world.units.iter().filter(|u| u.foe.is_some()).count() > 0, "personne ne se bat");
+    assert!(world.land.left.contains(&0) && world.trails.worn.iter().any(|w| *w > 0));
+    let t = &back.land.terrain;
+    assert!((t.forest == world.land.terrain.forest) && (t.deposit == world.land.terrain.deposit));
+    assert!(t.walls == world.land.terrain.walls, "on passe là où l'on passait");
+    for p in 0..3 {
+        assert!(back.recalls(p) == world.recalls(p));
+        let all = (0..t.grid.len()).map(|c| t.grid.center(c));
+        assert!(all.clone().all(|(x, z)| back.explored(p, x, z) == world.explored(p, x, z)));
+        assert!(all.clone().any(|(x, z)| back.sees(p, x, z)));
+    }
+    // Deux reprises du même fichier jouent la même suite, et la partie continue.
+    let mut twin = again(&world);
+    for _ in 0..2400 {
+        back.step(&[]);
+        twin.step(&[]);
+    }
+    assert_eq!(back.hash(), twin.hash());
+}
+
+#[test]
+fn a_save_that_no_longer_fits_is_refused() {
+    let world = played(40);
+    let other = GameMap::generate(&Setup { seed: "AUTRE".into(), ..world.save().setup });
+    assert!(World::resume(Arc::new(other), world.save()).is_none());
+    let mut old = serde_json::to_value(world.save()).unwrap();
+    old["generator"] = 0.into();
+    let old: Save = serde_json::from_value(old).unwrap();
+    assert!(World::resume(world.map.clone(), old).is_none());
+}

@@ -104,14 +104,14 @@ pub struct Order {
 }
 
 /// Un endroit où aller, et la case qui y mène.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Place {
     pub x: i32,
     pub z: i32,
     pub(crate) cell: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Task {
     #[default]
     Idle,
@@ -130,7 +130,7 @@ pub enum Task {
     Attack(Target),
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Unit {
     pub id: u32,
     pub owner: u8,
@@ -169,7 +169,7 @@ impl Unit {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Building {
     pub id: u32,
     pub owner: u8,
@@ -218,7 +218,7 @@ impl Building {
 }
 
 /// Un trait en vol. Il touche toujours sa cible.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Arrow {
     pub from: (i32, i32),
     pub on: Target,
@@ -276,7 +276,7 @@ pub struct World {
     pub rules: Rules,
     /// La vitesse du travail : deux d'ordinaire, trois en partie rapide.
     pub(crate) pace: u16,
-    next_id: u32,
+    pub(crate) next_id: u32,
 }
 
 impl World {
@@ -285,13 +285,24 @@ impl World {
     }
 
     pub fn on(map: Arc<GameMap>, rules: Rules) -> Self {
+        let mut world = Self::bare(map, rules);
+        for p in 0..world.out.len() {
+            world.settle(p as u8);
+        }
+        world.watch();
+        world.events.clear();
+        world
+    }
+
+    /// L'île, avant que quiconque n'y arrive.
+    pub(crate) fn bare(map: Arc<GameMap>, rules: Rules) -> Self {
         let players = map.starts.len();
         let stock = START.map(|v| match rules.wealth {
             Wealth::Low => v * 2 / 3,
             Wealth::Normal => v,
             Wealth::High => v * 5 / 2,
         });
-        let mut world = Self {
+        Self {
             land: Land::new(&map.terrain, &map.starts),
             trails: Trails::new(&map.terrain.grid),
             sight: Sight::new(map.terrain.grid.len(), players, rules.fog),
@@ -308,13 +319,7 @@ impl World {
             rules,
             pace: if rules.fast { 3 } else { 2 },
             next_id: 0,
-        };
-        for p in 0..players {
-            world.settle(p as u8);
         }
-        world.watch();
-        world.events.clear();
-        world
     }
 
     /// Un foyer déjà bâti, tourné vers le milieu de l'île, et les premiers habitants autour.
