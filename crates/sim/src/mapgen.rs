@@ -1,0 +1,487 @@
+use serde::{Deserialize, Serialize};
+
+use crate::grid::{Grid, STEP_X};
+use crate::math::{HASH, Rng, fbm, hash_int, hash_text};
+use crate::terrain::{Deposit, FAR, MOUNTAIN, Terrain, Water};
+
+/// À augmenter dès que la même graine donnerait une autre île.
+pub const GENERATOR: u32 = 1;
+pub const SEED_MAX: usize = 16;
+pub const HOME_RADIUS: i32 = 3;
+const ATTEMPTS: i32 = 400;
+const REACH: i32 = 130;
+const LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum MapSize {
+    Small,
+    Medium,
+    Large,
+}
+
+impl MapSize {
+    pub const ALL: [Self; 3] = [Self::Small, Self::Medium, Self::Large];
+
+    fn name(self) -> &'static str {
+        ["small", "medium", "large"][self as usize]
+    }
+
+    pub fn dims(self) -> (i32, i32) {
+        [(52, 60), (70, 80), (92, 106)][self as usize]
+    }
+
+    pub fn max_players(self) -> u8 {
+        [2, 3, 4][self as usize]
+    }
+
+    fn rivers(self) -> usize {
+        [2, 4, 6][self as usize]
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Setup {
+    pub seed: String,
+    pub size: MapSize,
+    pub players: u8,
+}
+
+impl Setup {
+    pub fn valid(&self) -> bool {
+        !self.seed.is_empty()
+            && self.seed.len() <= SEED_MAX
+            && clean_seed(&self.seed) == self.seed
+            && (2..=self.size.max_players()).contains(&self.players)
+    }
+}
+
+pub fn clean_seed(text: &str) -> String {
+    let kept = text.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-');
+    kept.map(|c| c.to_ascii_uppercase()).take(SEED_MAX).collect()
+}
+
+pub fn seed_from(bits: u32) -> String {
+    let mut rng = Rng::new(bits);
+    (0..6).map(|_| LETTERS[rng.below(LETTERS.len())] as char).collect()
+}
+
+#[derive(Clone)]
+pub struct GameMap {
+    pub terrain: Terrain,
+    pub setup: Setup,
+    pub starts: Vec<usize>,
+    pub attempt: i32,
+}
+
+const COS: [i32; 24] = [
+    1024, 989, 887, 724, 512, 265, 0, -265, -512, -724, -887, -989, -1024, -989, -887, -724, -512, -265, 0, 265, 512, 724, 887,
+    989,
+];
+
+fn cos(a: i32) -> i32 {
+    COS[a.rem_euclid(24) as usize]
+}
+
+/// La valeur que dépasse la part restante, en centièmes.
+fn threshold(values: &[i32], share: usize) -> i32 {
+    let mut sorted = values.to_vec();
+    sorted.sort_unstable();
+    sorted[(sorted.len() * share / 100).min(sorted.len() - 1)]
+}
+
+/// Autour de chaque départ : quoi, combien de cases, et entre quelles distances de marche.
+const HOME: [(Deposit, usize, i32, i32); 4] =
+    [(Deposit::Berries, 3, 40, 70), (Deposit::Berries, 3, 50, 90), (Deposit::Stone, 3, 50, 90), (Deposit::Ore, 3, 80, 130)];
+
+/// Plus loin, en centièmes du chemin qui sépare les deux départs les plus proches.
+const FRONTIER: [(Deposit, usize, i32); 6] = [
+    (Deposit::Coal, 3, 32),
+    (Deposit::Stone, 3, 36),
+    (Deposit::Ore, 3, 40),
+    (Deposit::Oil, 2, 44),
+    (Deposit::Uranium, 2, 50),
+    (Deposit::Crystal, 3, 54),
+];
+
+struct Draft {
+    grid: Grid,
+    level: Vec<u8>,
+    water: Vec<Water>,
+    /// Les cases de l'île, dans l'ordre.
+    land: Vec<usize>,
+}
+
+impl Draft {
+    fn dry(&self, i: usize) -> bool {
+        self.water[i] == Water::Land
+    }
+
+    fn field(&self, seed: u32, i: usize, cells: i32, octaves: u32) -> i32 {
+        let (x, z) = self.grid.center(i);
+        fbm(seed, x, z, cells * STEP_X, octaves)
+    }
+
+    /// Le contour : un bruit qui s'enfonce vers les bords. Seule la plus grande terre reste.
+    fn coast(size: MapSize, seed: u32) -> Self {
+        let (w, h) = size.dims();
+        let grid = Grid::new(w, h);
+        let n = grid.len();
+        let mut draft = Self { grid, level: vec![0; n], water: vec![Water::Ocean; n], land: Vec::new() };
+        let grid = &draft.grid;
+        let (mid_x, mid_z) = (grid.span().0 / 2, grid.span().1 / 2);
+        let height: Vec<i32> = (0..n)
+            .map(|i| {
+                let (x, z) = grid.center(i);
+                let part = |v: i32, half: i32| (i64::from(v - half) * 1024 / i64::from(half)) as i32;
+                let (dx, dz) = (part(x, mid_x), part(z, mid_z));
+                let d = (dx * dx + dz * dz).isqrt();
+                let (c, r) = grid.place(i);
+                if c.min(r).min(w - 1 - c).min(h - 1 - r) < 3 {
+                    -1_000_000
+                } else {
+                    draft.field(seed, i, 14, 4) - d * d / 1024 * d / 1024 * 52
+                }
+            })
+            .collect();
+        let shore = threshold(&height, 47);
+        let mut seen: Vec<bool> = height.iter().map(|h| *h <= shore).collect();
+        let mut main: Vec<usize> = Vec::new();
+        for s in 0..n {
+            if std::mem::replace(&mut seen[s], true) {
+                continue;
+            }
+            let mut part = vec![s];
+            let mut k = 0;
+            while k < part.len() {
+                for j in grid.near(part[k]) {
+                    if !std::mem::replace(&mut seen[j], true) {
+                        part.push(j);
+                    }
+                }
+                k += 1;
+            }
+            if part.len() > main.len() {
+                main = part;
+            }
+        }
+        main.sort_unstable();
+        for &i in &main {
+            draft.water[i] = Water::Land;
+        }
+        draft.land = main;
+        draft
+    }
+
+    fn relief(&mut self, seed: u32) {
+        let relief: Vec<i32> = self.land.iter().map(|&i| self.field(seed, i, 9, 3)).collect();
+        let (hill, peak) = (threshold(&relief, 72), threshold(&relief, 93));
+        for (&i, &r) in self.land.iter().zip(&relief) {
+            self.level[i] = if self.grid.near(i).any(|j| !self.dry(j)) {
+                1
+            } else if r > peak {
+                MOUNTAIN
+            } else if r > hill {
+                3
+            } else {
+                2
+            };
+        }
+    }
+
+    /// Les départs, répartis en cercle, chacun sur la meilleure plaine des environs, que l'on aplanit.
+    fn starts(&mut self, players: i32, turn: i32) -> Option<Vec<usize>> {
+        let grid = &self.grid;
+        let mut starts = Vec::new();
+        for p in 0..players {
+            let a = turn + 24 * p / players;
+            let along = |c: i32, half: i32| half + (i64::from(c) * i64::from(half) * 58 / 102_400) as i32;
+            let ideal = grid.cell_at(along(cos(a), grid.span().0 / 2), along(cos(a - 6), grid.span().1 / 2))?;
+            let mut best = (-FAR, ideal);
+            for c in grid.within(ideal, 6) {
+                let value = |j: usize| match self.level[j] {
+                    _ if !self.dry(j) => -30,
+                    2 => 3,
+                    MOUNTAIN => -6,
+                    _ => 0,
+                };
+                let score = grid.within(c, HOME_RADIUS + 1).into_iter().map(value).sum::<i32>() - 4 * grid.distance(c, ideal);
+                if score > best.0 {
+                    best = (score, c);
+                }
+            }
+            if grid.within(best.1, HOME_RADIUS).into_iter().any(|j| !self.dry(j)) {
+                return None;
+            }
+            starts.push(best.1);
+        }
+        for &s in &starts {
+            for j in self.grid.within(s, HOME_RADIUS + 2) {
+                if !self.dry(j) {
+                    continue;
+                }
+                if self.grid.distance(s, j) <= HOME_RADIUS {
+                    self.level[j] = 2;
+                } else if self.level[j] == MOUNTAIN {
+                    self.level[j] = 3;
+                }
+            }
+        }
+        Some(starts)
+    }
+
+    /// Chaque rivière suit la pente la plus douce jusqu'à la mer, sans traverser un départ. Un gué toutes les cinq cases.
+    fn rivers(&mut self, wanted: usize, seed: u32, starts: &[usize], rng: &mut Rng) {
+        let n = self.grid.len();
+        let mut home = vec![false; n];
+        for &s in starts {
+            for j in self.grid.within(s, HOME_RADIUS + 2) {
+                home[j] = true;
+            }
+        }
+        let mut drain = vec![FAR; n];
+        let mut down: Vec<Option<usize>> = vec![None; n];
+        let mut queue: Vec<Vec<usize>> = vec![(0..n).filter(|&i| !self.dry(i)).collect()];
+        for &i in &queue[0] {
+            drain[i] = 0;
+        }
+        let mut d = 0;
+        while d < queue.len() {
+            for i in std::mem::take(&mut queue[d]) {
+                if drain[i] != d as i32 {
+                    continue;
+                }
+                for j in self.grid.near(i) {
+                    if !self.dry(j) || home[j] {
+                        continue;
+                    }
+                    let next = d as i32 + 4 + i32::from(self.level[j]) * 3 + (self.field(seed, j, 4, 2) >> 12);
+                    if next < drain[j] {
+                        drain[j] = next;
+                        down[j] = Some(i);
+                        if queue.len() <= next as usize {
+                            queue.resize(next as usize + 1, Vec::new());
+                        }
+                        queue[next as usize].push(j);
+                    }
+                }
+            }
+            d += 1;
+        }
+        let mut done = 0;
+        for _ in 0..60 {
+            if done == wanted {
+                break;
+            }
+            let s = self.land[rng.below(self.land.len())];
+            if self.level[s] < 3 || drain[s] == FAR || !self.dry(s) {
+                continue;
+            }
+            let path: Vec<usize> = std::iter::successors(Some(s), |&i| down[i]).take_while(|&i| self.dry(i)).collect();
+            if path.len() < 7 {
+                continue;
+            }
+            for (at, &i) in path.iter().enumerate() {
+                self.water[i] = if at % 5 == 3 { Water::Ford } else { Water::River };
+                self.level[i] = 1;
+            }
+            for &i in path.iter().skip(3).step_by(5) {
+                for j in self.grid.near(i) {
+                    if self.water[j] == Water::Land && self.level[j] > 2 {
+                        self.level[j] = 2;
+                    }
+                }
+            }
+            done += 1;
+        }
+    }
+
+    /// Un tiers de l'île en forêt, et entre 14 et 22 cases boisées à portée de chaque départ.
+    fn forests(&self, seed: u32, starts: &[usize], clearing: &[bool], rng: &mut Rng) -> Option<Vec<bool>> {
+        let mut forest = vec![false; self.grid.len()];
+        let woody = |i: usize| self.dry(i) && matches!(self.level[i], 2 | 3);
+        let woods: Vec<usize> = self.land.iter().copied().filter(|&i| woody(i)).collect();
+        let leafy: Vec<i32> = woods.iter().map(|&i| self.field(seed, i, 6, 3)).collect();
+        let dense = threshold(&leafy, 68);
+        for (&i, &v) in woods.iter().zip(&leafy) {
+            forest[i] = v > dense && !clearing[i];
+        }
+        for &s in starts {
+            let mut ring = self.grid.within(s, HOME_RADIUS + 3);
+            ring.retain(|&j| !clearing[j] && woody(j));
+            if ring.is_empty() {
+                return None;
+            }
+            let mut count = ring.iter().filter(|&&j| forest[j]).count();
+            let from = ring[rng.below(ring.len())];
+            ring.sort_unstable_by_key(|&j| (self.grid.distance(j, from), j));
+            for &j in &ring {
+                if count < 14 && !forest[j] {
+                    forest[j] = true;
+                    count += 1;
+                }
+            }
+            for &j in ring.iter().rev() {
+                if count > 22 && forest[j] {
+                    forest[j] = false;
+                    count -= 1;
+                }
+            }
+        }
+        Some(forest)
+    }
+}
+
+/// Pose les gisements un à un, chacun du côté du joueur à qui il revient.
+struct Prospector<'a> {
+    terrain: Terrain,
+    land: Vec<usize>,
+    fields: Vec<Vec<i32>>,
+    clearing: Vec<bool>,
+    taken: Vec<bool>,
+    rng: &'a mut Rng,
+}
+
+impl Prospector<'_> {
+    fn free(&self, i: usize) -> bool {
+        let t = &self.terrain;
+        t.walkable(i) && !self.taken[i] && !self.clearing[i] && t.water[i] == Water::Land && t.level[i] >= 2
+    }
+
+    fn place(&mut self, p: usize, kind: Deposit, cells: usize, lo: i32, hi: i32) -> Option<()> {
+        let mine = |i: usize| self.fields.iter().all(|f| f[i] >= self.fields[p][i]);
+        let mut spots: Vec<usize> =
+            self.land.iter().copied().filter(|&i| (lo..=hi).contains(&self.fields[p][i]) && self.free(i) && mine(i)).collect();
+        while !spots.is_empty() {
+            let s = spots.remove(self.rng.below(spots.len()));
+            let mut body = self.terrain.grid.within(s, 1);
+            body.retain(|&j| self.free(j) && self.terrain.level[j] == self.terrain.level[s]);
+            if body.len() < cells {
+                continue;
+            }
+            for &j in &body[..cells] {
+                self.terrain.deposit[j] = kind;
+                self.terrain.forest[j] = false;
+            }
+            for j in self.terrain.grid.within(s, 2) {
+                self.taken[j] = true;
+            }
+            return Some(());
+        }
+        None
+    }
+}
+
+fn try_map(setup: &Setup, attempt: i32) -> Option<GameMap> {
+    let name = format!("{GENERATOR}:{}:{}:{}", setup.size.name(), setup.players, setup.seed);
+    let mut rng = Rng::new(hash_int(hash_text(&name), attempt));
+    let seeds: [u32; 4] = std::array::from_fn(|_| rng.draw());
+    let mut draft = Draft::coast(setup.size, seeds[0]);
+    draft.relief(seeds[1]);
+    let starts = draft.starts(i32::from(setup.players), rng.below(24) as i32)?;
+    draft.rivers(setup.size.rivers(), seeds[3], &starts, &mut rng);
+    let n = draft.grid.len();
+    let mut clearing = vec![false; n];
+    for &s in &starts {
+        for j in draft.grid.within(s, HOME_RADIUS) {
+            clearing[j] = true;
+        }
+    }
+    let forest = draft.forests(seeds[2], &starts, &clearing, &mut rng)?;
+    let Draft { grid, level, water, land } = draft;
+    let terrain = Terrain { grid, level, water, forest, deposit: vec![Deposit::None; n], blocked: vec![false; n] };
+    let fields: Vec<Vec<i32>> = starts.iter().map(|&s| terrain.flow_to(s)).collect();
+    let gap = pairs(starts.len()).map(|(a, b)| fields[a][starts[b]]).min().filter(|gap| *gap < FAR)?;
+
+    let mut work = Prospector { terrain, land, fields, clearing, taken: vec![false; n], rng: &mut rng };
+    for (kind, cells, lo, hi) in HOME {
+        for p in 0..starts.len() {
+            work.place(p, kind, cells, lo, hi)?;
+        }
+    }
+    for (kind, cells, reach) in FRONTIER {
+        let mid = gap * reach / 100;
+        for p in 0..starts.len() {
+            work.place(p, kind, cells, mid * 88 / 100, mid * 114 / 100)?;
+        }
+    }
+    let mut terrain = work.terrain;
+    for &s in &starts {
+        terrain.blocked[s] = true;
+    }
+    Some(GameMap { terrain, setup: setup.clone(), starts, attempt })
+}
+
+fn pairs(n: usize) -> impl Iterator<Item = (usize, usize)> {
+    (0..n).flat_map(move |a| (a + 1..n).map(move |b| (a, b)))
+}
+
+/// Ce qui sépare le mieux loti du moins bien loti, en centièmes : 100, c'est l'égalité.
+#[derive(Clone, Copy, Debug)]
+pub struct Balance {
+    pub lost_land: i32,
+    pub rival: i32,
+    pub room: i32,
+    pub deposit: i32,
+}
+
+impl Balance {
+    pub fn fair(&self) -> bool {
+        self.lost_land <= 12 && self.rival <= 135 && self.room <= 135 && self.deposit <= 150
+    }
+}
+
+fn spread(values: &[i32]) -> i32 {
+    let (lo, hi) = (values.iter().min().copied().unwrap_or(0), values.iter().max().copied().unwrap_or(0));
+    if lo <= 0 || hi >= FAR { FAR } else { hi * 100 / lo }
+}
+
+impl GameMap {
+    /// La première île équitable de cette graine. Le réglage doit être `valid`.
+    pub fn generate(setup: &Setup) -> Self {
+        (0..ATTEMPTS)
+            .filter_map(|attempt| try_map(setup, attempt))
+            .find(|map| map.balance().is_some_and(|b| b.fair()))
+            .unwrap_or_else(|| panic!("aucune île équitable pour {setup:?}"))
+    }
+
+    /// La première case libre au pied d'un foyer.
+    pub fn door(&self, p: usize) -> Option<usize> {
+        self.terrain.grid.near(self.starts[p]).find(|&j| self.terrain.walkable(j))
+    }
+
+    /// `None` : deux départs ne communiquent pas.
+    pub fn balance(&self) -> Option<Balance> {
+        let t = &self.terrain;
+        let doors: Vec<usize> = (0..self.starts.len()).map(|p| self.door(p)).collect::<Option<_>>()?;
+        let fields: Vec<Vec<i32>> = doors.iter().map(|&d| t.flow_to(d)).collect();
+        if pairs(doors.len()).any(|(a, b)| fields[a][doors[b]] == FAR) {
+            return None;
+        }
+        let land: Vec<usize> = (0..t.grid.len()).filter(|&i| t.walkable(i)).collect();
+        let lost = land.iter().filter(|&&i| fields[0][i] == FAR).count();
+        let room: Vec<i32> = fields.iter().map(|f| land.iter().filter(|&&i| f[i] <= REACH).count() as i32).collect();
+        let nearest = |p: usize| (0..doors.len()).filter(|&q| q != p).map(|q| fields[p][doors[q]]).min().unwrap_or(FAR);
+        let rival: Vec<i32> = (0..doors.len()).map(nearest).collect();
+        let deposit = Deposit::ALL.iter().map(|&kind| {
+            let around: Vec<usize> = (0..t.grid.len()).filter(|&i| t.deposit[i] == kind).flat_map(|i| t.grid.near(i)).collect();
+            let best: Vec<i32> = fields.iter().map(|f| around.iter().map(|&j| f[j]).min().unwrap_or(FAR) + 40).collect();
+            spread(&best)
+        });
+        Some(Balance {
+            lost_land: (lost * 100 / land.len()) as i32,
+            rival: spread(&rival),
+            room: spread(&room),
+            deposit: deposit.max().unwrap_or(FAR),
+        })
+    }
+
+    pub fn hash(&self) -> u32 {
+        let t = &self.terrain;
+        let mut h = self.starts.iter().fold(HASH, |h, &s| hash_int(h, s as i32));
+        h = t.level.iter().fold(h, |h, &l| hash_int(h, i32::from(l)));
+        h = t.water.iter().fold(h, |h, &w| hash_int(h, w as i32));
+        h = t.forest.iter().fold(h, |h, &f| hash_int(h, i32::from(f)));
+        h = t.deposit.iter().fold(h, |h, &d| hash_int(h, d as i32));
+        t.blocked.iter().fold(h, |h, &b| hash_int(h, i32::from(b)))
+    }
+}

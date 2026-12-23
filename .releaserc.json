@@ -1,0 +1,17 @@
+{
+  "branches": ["main"],
+  "tagFormat": "v${version}",
+  "plugins": [
+    "@semantic-release/commit-analyzer",
+    "@semantic-release/release-notes-generator",
+    [
+      "@semantic-release/github",
+      {
+        "assets": [
+          { "path": "release/Hexaeon.msi", "label": "Hexaeon pour Windows (Hexaeon.msi)" },
+          { "path": "release/Hexaeon.exe" }
+        ]
+      }
+    ]
+  ]
+}

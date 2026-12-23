@@ -1,0 +1,345 @@
+//! Mode de vérification : rejoue une suite de gestes dans le vrai jeu, et prend des photos en chemin.
+//! `hexaeon --script "photo menu; clique 20,50; attend 1; touche a; clicdroit 60,40; photo marche"`
+//!
+//! Les gestes passent par les mêmes ressources que la souris et le clavier. Les places sont en centièmes de la fenêtre.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use bevy::input::ButtonState;
+use bevy::input::InputSystems;
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
+use bevy::input::touch::TouchPhase;
+use bevy::prelude::*;
+use bevy::render::render_resource::PipelineCache;
+use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
+use bevy::render::{Render, RenderApp, RenderSystems};
+use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
+
+use crate::game::{Isle, Session};
+use crate::settings::option;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Step {
+    Wait(f32),
+    Click(MouseButton, Vec2),
+    Drag(Vec2, Vec2),
+    Hold(KeyCode, f32),
+    /// Une lettre ou un chiffre, avec ou sans Ctrl.
+    Letter(char, bool),
+    Write(String),
+    Wheel(f32),
+    Photo(String),
+    /// Mesure les images par seconde, sans attendre l'écran.
+    Pace(f32),
+    /// Écrit le code du salon dans ce fichier, ou l'y attend et le tape.
+    Tell(String),
+    Read(String),
+    /// Attend qu'il y ait tant de joueurs au salon.
+    Seats(usize),
+    /// Attend ce tour, puis note l'empreinte de la partie.
+    Mark(u32),
+}
+
+fn code(name: &str) -> Option<KeyCode> {
+    use KeyCode::*;
+    Some(match name {
+        "Entree" => Enter,
+        "Echap" => Escape,
+        "Espace" => Space,
+        "Haut" => ArrowUp,
+        "Bas" => ArrowDown,
+        "Gauche" => ArrowLeft,
+        "Droite" => ArrowRight,
+        "Retour" => Backspace,
+        _ => return None,
+    })
+}
+
+fn parse(text: &str) -> Result<VecDeque<Step>, String> {
+    let one = |s: &str| {
+        let (what, rest) = s.split_once(' ').unwrap_or((s, ""));
+        let numbers: Vec<f32> = rest.split([',', ' ']).filter_map(|v| v.parse().ok()).collect();
+        let place = || (numbers.len() == 2).then(|| vec2(numbers[0], numbers[1]));
+        Some(match what {
+            "attend" => Step::Wait(rest.parse().ok()?),
+            "clique" => Step::Click(MouseButton::Left, place()?),
+            "clicdroit" => Step::Click(MouseButton::Right, place()?),
+            "glisse" if numbers.len() == 4 => Step::Drag(vec2(numbers[0], numbers[1]), vec2(numbers[2], numbers[3])),
+            "tiens" => {
+                let (key, long) = rest.split_once(' ')?;
+                Step::Hold(code(key)?, long.parse().ok()?)
+            }
+            "tape" => Step::Hold(code(rest)?, 0.06),
+            "touche" => Step::Letter(rest.chars().next()?, false),
+            "ctrl" => Step::Letter(rest.chars().next()?, true),
+            "ecris" => Step::Write(rest.into()),
+            "molette" => Step::Wheel(rest.parse().ok()?),
+            "photo" => Step::Photo(rest.into()),
+            "cadence" => Step::Pace(rest.parse().ok()?),
+            "dit-le-code" => Step::Tell(rest.into()),
+            "lit-le-code" => Step::Read(rest.into()),
+            "joueurs" => Step::Seats(rest.parse().ok()?),
+            "empreinte" => Step::Mark(rest.parse().ok()?),
+            _ => return None,
+        })
+    };
+    text.split(';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| one(s).ok_or_else(|| format!("geste inconnu : « {s} »")))
+        .collect()
+}
+
+pub fn asked() -> Option<ScriptPlugin> {
+    match parse(&option("--script")?) {
+        Ok(steps) => Some(ScriptPlugin(steps)),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    }
+}
+
+pub struct ScriptPlugin(VecDeque<Step>);
+
+#[derive(Resource)]
+struct Script {
+    left: VecDeque<Step>,
+    /// Secondes passées sur le geste en cours.
+    spent: f32,
+    begun: bool,
+    frames: Vec<f32>,
+}
+
+/// Vrai quand plus aucun shader ne se compile : avant, l'image est incomplète.
+#[derive(Resource, Clone, Default)]
+struct Lit(Arc<AtomicBool>);
+
+fn watch(cache: Res<PipelineCache>, lit: Res<Lit>) {
+    lit.0.store(cache.waiting_pipelines().next().is_none(), Ordering::Relaxed);
+}
+
+impl Plugin for ScriptPlugin {
+    fn build(&self, app: &mut App) {
+        let lit = Lit::default();
+        app.insert_resource(lit.clone());
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.insert_resource(lit).add_systems(Render, watch.in_set(RenderSystems::Cleanup));
+        }
+        app.insert_resource(Script { left: self.0.clone(), spent: 0.0, begun: false, frames: vec![] })
+            .add_systems(PreUpdate, play.after(InputSystems));
+    }
+}
+
+fn letter(c: char, window: Entity) -> KeyboardInput {
+    let text = c.to_string();
+    KeyboardInput {
+        key_code: KeyCode::F24,
+        logical_key: Key::Character(text.clone().into()),
+        state: ButtonState::Pressed,
+        text: Some(text.into()),
+        repeat: false,
+        window,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn play(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    mut script: ResMut<Script>,
+    (mut keys, mut letters, mut mouse): (
+        ResMut<ButtonInput<KeyCode>>,
+        ResMut<ButtonInput<Key>>,
+        ResMut<ButtonInput<MouseButton>>,
+    ),
+    (mut typed, mut pointer, mut wheel): (MessageWriter<KeyboardInput>, MessageWriter<WindowEvent>, MessageWriter<MouseWheel>),
+    mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
+    (lit, isle, session): (Res<Lit>, Res<Isle>, Res<Session>),
+    photos: Query<(), With<Screenshot>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let script = &mut *script;
+    let Ok((screen, mut window)) = window.single_mut() else { return };
+    let dt = time.delta_secs();
+    // Rien ne commence avant que la première île soit là et que les shaders soient prêts.
+    if !lit.0.load(Ordering::Relaxed) && !script.begun || isle.map.is_none() {
+        return;
+    }
+    let begun = std::mem::replace(&mut script.begun, true);
+    script.spent += dt;
+    let spent = script.spent;
+    let Some(step) = script.left.front().cloned() else {
+        if spent > 1.0 && photos.is_empty() {
+            exit.write(AppExit::Success);
+        }
+        return;
+    };
+    let size = window.size();
+    let mut go = |at: Vec2, window: &mut Window| {
+        let position = at / 100.0 * size;
+        window.set_cursor_position(Some(position));
+        pointer.write(WindowEvent::CursorMoved(CursorMoved { window: screen, position, delta: None }));
+    };
+    let mut push = |button: MouseButton, down: bool| {
+        if down {
+            mouse.press(button);
+        } else {
+            mouse.release(button);
+        }
+        let state = if down { ButtonState::Pressed } else { ButtonState::Released };
+        MouseButtonInput { button, state, window: screen }
+    };
+    let mut press = None;
+    let over = match step {
+        Step::Wait(s) => spent >= s,
+        Step::Click(button, at) => {
+            // On se pose, on appuie un instant plus tard, on lâche.
+            go(at, &mut window);
+            let was = spent - dt;
+            if was < 0.12 && spent >= 0.12 {
+                press = Some(push(button, true));
+            } else if spent >= 0.24 && was < 0.24 {
+                if was < 0.12 {
+                    push(button, true);
+                }
+                press = Some(push(button, false));
+            }
+            spent >= 0.24
+        }
+        Step::Drag(from, to) => {
+            go(from.lerp(to, ((spent - 0.15) / 0.5).clamp(0.0, 1.0)), &mut window);
+            if begun && spent > 0.1 && spent < 0.8 {
+                push(MouseButton::Left, true);
+            }
+            if spent >= 0.8 {
+                push(MouseButton::Left, false);
+            }
+            spent >= 0.8
+        }
+        Step::Hold(k, s) => {
+            keys.press(k);
+            if !begun {
+                let logical_key = match k {
+                    KeyCode::Enter => Key::Enter,
+                    KeyCode::Escape => Key::Escape,
+                    KeyCode::Backspace => Key::Backspace,
+                    _ => Key::Space,
+                };
+                if matches!(k, KeyCode::Enter | KeyCode::Escape | KeyCode::Backspace) {
+                    typed.write(KeyboardInput { key_code: k, logical_key, ..letter(' ', screen) });
+                }
+            }
+            if spent >= s {
+                keys.release(k);
+            }
+            spent >= s
+        }
+        Step::Letter(c, ctrl) => {
+            let digit = "123456789".find(c).map(|k| {
+                use KeyCode::*;
+                [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9][k]
+            });
+            let key = Key::Character(c.to_string().into());
+            if ctrl {
+                keys.press(KeyCode::ControlLeft);
+            }
+            letters.press(key.clone());
+            digit.iter().for_each(|d| keys.press(*d));
+            if spent > 0.08 {
+                letters.release(key);
+                digit.iter().for_each(|d| keys.release(*d));
+                keys.release(KeyCode::ControlLeft);
+            }
+            spent > 0.08
+        }
+        Step::Write(text) => {
+            text.chars().for_each(|c| {
+                typed.write(letter(c, screen));
+            });
+            true
+        }
+        Step::Wheel(y) => {
+            wheel.write(MouseWheel { unit: MouseScrollUnit::Line, x: 0.0, y, window: screen, phase: TouchPhase::Moved });
+            true
+        }
+        Step::Photo(name) => {
+            if !begun {
+                std::fs::create_dir_all("captures").ok();
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("captures/{name}.png")));
+            }
+            spent > 0.2
+        }
+        Step::Pace(s) => {
+            window.present_mode = PresentMode::AutoNoVsync;
+            if spent > 0.5 {
+                script.frames.push(dt);
+            }
+            let over = spent >= s + 0.5;
+            if over {
+                window.present_mode = PresentMode::AutoVsync;
+                let mut all = std::mem::take(&mut script.frames);
+                all.sort_by(f32::total_cmp);
+                let mean = all.iter().sum::<f32>() / all.len() as f32;
+                info!(
+                    "cadence : {:.0} images par seconde, {:.0} dans le pire centième",
+                    1.0 / mean,
+                    1.0 / all[all.len() * 99 / 100]
+                );
+            }
+            over
+        }
+        Step::Tell(file) => {
+            let code = session.room.as_ref().map(|r| r.code.clone());
+            if let Some(code) = &code {
+                std::fs::write(file, code).expect("le code s'écrit");
+            }
+            code.is_some()
+        }
+        Step::Read(file) => {
+            let code = std::fs::read_to_string(file).unwrap_or_default();
+            code.trim().chars().for_each(|c| {
+                typed.write(letter(c, screen));
+            });
+            !code.is_empty()
+        }
+        Step::Seats(n) => session.room.as_ref().is_some_and(|r| r.seats.len() >= n),
+        Step::Mark(tick) => {
+            let world = session.play.as_ref().map(|p| &p.world);
+            if let Some(world) = world.filter(|w| w.tick >= tick) {
+                info!(
+                    "empreinte au pas {} : {:08x}, écart signalé : {}",
+                    world.tick,
+                    world.hash(),
+                    session.play.as_ref().is_some_and(|p| p.desync)
+                );
+            }
+            world.is_some_and(|w| w.tick >= tick)
+        }
+    };
+    if let Some(input) = press {
+        pointer.write(WindowEvent::MouseButtonInput(input));
+    }
+    if over {
+        script.left.pop_front();
+        (script.spent, script.begun) = (0.0, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scripts_read_well() {
+        let s = parse("photo menu; clique 20,50; glisse 10,20,30,40; tiens Haut 1.5; ctrl 1; empreinte 200").unwrap();
+        assert_eq!(s.len(), 6);
+        assert_eq!(s[2], Step::Drag(vec2(10.0, 20.0), vec2(30.0, 40.0)));
+        assert_eq!(s[3], Step::Hold(KeyCode::ArrowUp, 1.5));
+        assert_eq!(s[4], Step::Letter('1', true));
+        assert!(parse("danse").unwrap_err().contains("danse") && parse("clique 3").is_err());
+    }
+}

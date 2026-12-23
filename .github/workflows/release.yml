@@ -1,0 +1,134 @@
+name: Hexaeon
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: hexaeon-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Relecture et essais
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ce que Bevy demande sous Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      # La version de Rust est écrite dans rust-toolchain.toml.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  version:
+    name: Prochaine version
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      # Le jeu affiche son numéro : il faut le connaître avant de compiler. Vide : rien à publier.
+      - id: next
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tools/publication
+          tools/publication/node_modules/.bin/semantic-release --dry-run | tee dry-run.log
+          version=$(grep -oP 'next release version is \K[0-9]+\.[0-9]+\.[0-9]+' dry-run.log | head -1 || true)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # Le nom des fichiers publiés est écrit dans crates/net/src/update.rs : les jeux installés viennent les y chercher.
+  windows:
+    name: Le jeu pour Windows
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - run: cargo build --release --locked --package hexaeon
+        env:
+          HEXAEON_VERSION: ${{ needs.version.outputs.version }}
+      - name: L'installeur
+        shell: pwsh
+        run: ./tools/installer/build.ps1 -Exe target/release/hexaeon.exe -Version '${{ needs.version.outputs.version }}'
+      - name: Installer, jouer et désinstaller, sans carte graphique
+        shell: pwsh
+        run: ./tools/installer/essai.ps1 -Msi release/Hexaeon.msi -Version '${{ needs.version.outputs.version }}'
+      # Pour comprendre un échec ; ne doit pas en causer un quand le stockage du compte est plein.
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        continue-on-error: true
+        with:
+          name: essai
+          path: essai
+          if-no-files-found: ignore
+      # Par le cache et non par un artefact : le stockage des artefacts est partagé par tout le compte, et vite plein.
+      - uses: actions/cache/save@v6
+        with:
+          key: jeu-${{ github.sha }}-${{ github.run_id }}
+          path: release
+          enableCrossOsArchive: true
+      # Un dépôt raté ne fait pas échouer l'étape d'avant : on vérifie ici, pendant que le jeu est encore là.
+      - uses: actions/cache/restore@v6
+        with:
+          key: jeu-${{ github.sha }}-${{ github.run_id }}
+          path: release
+          enableCrossOsArchive: true
+          lookup-only: true
+          fail-on-cache-miss: true
+
+  release:
+    name: Publication
+    needs: [check, version, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/cache/restore@v6
+        with:
+          key: jeu-${{ github.sha }}-${{ github.run_id }}
+          path: release
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      # Versions figées : un paquet piraté dans l'heure publierait sinon une fausse version, que chaque jeu irait installer.
+      - run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/publication
+      - run: tools/publication/node_modules/.bin/semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
