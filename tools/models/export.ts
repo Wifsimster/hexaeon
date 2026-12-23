@@ -3,6 +3,7 @@ import { deflateSync } from 'node:zlib';
 import { EXTRA } from './extra.ts';
 import { MODELS } from './lib/assets/index.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
+import { RESOURCES } from './resources.ts';
 
 /**
  * Range tous les modèles dans le fichier que le jeu embarque : `node tools/models/export.ts [--list] [--out fichier]`.
@@ -23,7 +24,12 @@ const put = (name: string, m: MeshData): void => {
   if (process.argv.includes('--list')) console.log(name.padEnd(18), String(m.idx.length / 3).padStart(6), 'triangles');
 };
 
-const all = [...Object.entries(MODELS), ...Object.entries(EXTRA)];
+// Un nom repris plus bas remplace le précédent.
+const all = Object.entries({
+  ...MODELS,
+  ...EXTRA,
+  ...RESOURCES,
+});
 for (const [name, make] of all) {
   put(name, make());
   if (!name.startsWith('speck')) put(`${name}~`, sketch(make));
