@@ -124,6 +124,7 @@ impl World {
             let u = &mut self.units[k];
             let (owner, load) = (u.owner, std::mem::take(&mut u.load));
             self.earn(owner, &load);
+            Good::ALL.into_iter().for_each(|g| self.bring(owner, g, load[g as usize]));
             self.note(owner, |tale| tale.gathered += load.iter().sum::<i32>());
         }
         step
@@ -133,11 +134,16 @@ impl World {
         let u = &self.units[k];
         let held = u.load[good as usize];
         let there = self.land.good(cell as usize) == Some(good);
-        if held >= LOAD {
+        // L'hiver, plus une baie : on rapporte ce que l'on tient, puis on fait autre chose.
+        let bare = good == Good::Food && self.winter();
+        if held >= LOAD || bare && held > 0 {
             if self.deliver(k) == Step::Lost {
                 self.abandon(k);
             }
             return;
+        }
+        if bare {
+            return self.rest(k);
         }
         if !there {
             match self.next_node(u.owner, good, cell as usize) {
@@ -163,7 +169,7 @@ impl World {
             Step::Walking => {}
             Step::Lost => self.abandon(k),
             Step::There => {
-                let pace = self.pace;
+                let pace = self.pace(self.units[k].owner);
                 let u = &mut self.units[k];
                 u.busy = true;
                 u.wait += pace;
@@ -204,7 +210,7 @@ impl World {
     }
 
     /// Où continuer la même récolte : près d'ici, et pas trop loin d'un dépôt.
-    fn next_node(&mut self, owner: u8, good: Good, from: usize) -> Option<u32> {
+    pub(crate) fn next_node(&mut self, owner: u8, good: Good, from: usize) -> Option<u32> {
         let depot = self.depot(owner, from)?;
         let road = self.land.flow(Spot::Building(depot), self.tick);
         let crew = self.crew();
@@ -242,6 +248,9 @@ impl World {
             }
             return;
         }
+        if self.asleep(b) {
+            return self.rest(k);
+        }
         let step = if b.make.solid() {
             self.approach_building(k, shop)
         } else {
@@ -255,7 +264,7 @@ impl World {
             Step::Walking => {}
             Step::Lost => self.abandon(k),
             Step::There => {
-                let pace = self.pace;
+                let pace = self.pace(self.units[k].owner);
                 let u = &mut self.units[k];
                 u.busy = true;
                 u.wait += pace;
@@ -297,8 +306,9 @@ impl World {
             Step::Walking => {}
             Step::Lost => self.abandon(k),
             Step::There => {
+                let pace = self.pace(owner);
                 let u = &mut self.units[k];
-                u.wait = (u.wait + self.pace).min(STROKE);
+                u.wait = (u.wait + pace).min(STROKE);
                 u.busy = true;
                 if u.wait < STROKE {
                     return;
@@ -412,11 +422,11 @@ impl World {
         self.send(walkers, x, z, Walk::Go, after);
     }
 
-    /// Les nouveaux venus. Sans logement libre, on attend pour commencer.
+    /// Les nouveaux venus. Sans logement libre, on attend pour commencer ; affamé ou gelé, on s'arrête.
     pub(crate) fn produce(&mut self) {
         for i in 0..self.buildings.len() {
             let b = &self.buildings[i];
-            let Some(&kind) = b.queue.first().filter(|_| b.done() && b.hp > 0) else { continue };
+            let Some(&kind) = b.queue.first().filter(|_| b.done() && b.hp > 0 && !self.weary(b.owner)) else { continue };
             if b.made == 0 {
                 let (here, coming, room) = self.people(b.owner);
                 if here + coming >= room {

@@ -23,6 +23,8 @@ fn main() {
     let wanted: u32 = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(6);
     let (next, scores) = (AtomicU32::new(0), Mutex::new(BTreeMap::<(Biome, Biome), Score>::new()));
     let folks = Mutex::new(BTreeMap::<Biome, (i32, [i32; 6])>::new());
+    // Par terrain : les pas joués, et ceux où l'on a manqué de nourriture, puis de bois.
+    let wants = Mutex::new(BTreeMap::<Biome, [u64; 3]>::new());
     let (tries, islands) = (AtomicU32::new(0), AtomicU32::new(0));
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get() * 2 / 3);
     std::thread::scope(|s| {
@@ -41,8 +43,14 @@ fn main() {
                         continue;
                     }
                     world.bots = vec![Bot::new(0, Level::Normal), Bot::new(1, Level::Normal)];
+                    let mut short = [[0; 3]; 2];
                     while world.winner().is_none() && world.tick < LONG {
                         world.step(&[]);
+                        for (p, short) in short.iter_mut().enumerate() {
+                            let lacks = |good| u64::from(world.lacks(p as u8, good));
+                            let now = [1, lacks(Good::Food), lacks(Good::Wood)];
+                            short.iter_mut().zip(now).for_each(|(sum, n)| *sum += n);
+                        }
                         if world.tick == 9600 {
                             for (p, home) in [a, b].into_iter().enumerate() {
                                 let people = world.units.iter().filter(|u| u.owner == p as u8).count() as i32;
@@ -56,6 +64,10 @@ fn main() {
                                 }
                             }
                         }
+                    }
+                    for (home, short) in [a, b].into_iter().zip(short) {
+                        let mut all = wants.lock().unwrap();
+                        all.entry(home).or_default().iter_mut().zip(short).for_each(|(sum, n)| *sum += n);
                     }
                     let minutes = world.tick / 1200;
                     let mut all = scores.lock().unwrap();
@@ -96,5 +108,9 @@ fn main() {
     println!("à huit minutes : habitants, récolté, puis en réserve nourriture, bois, pierre, métal");
     for (b, (n, sum)) in folks.into_inner().unwrap() {
         println!("{:<10}{:?}", format!("{b:?}"), sum.map(|v| v / n));
+    }
+    println!("part du temps à manquer de nourriture, de bois, en millièmes");
+    for (b, [all, food, wood]) in wants.into_inner().unwrap() {
+        println!("{:<10}{:>4}{:>5}", format!("{b:?}"), food * 1000 / all, wood * 1000 / all);
     }
 }

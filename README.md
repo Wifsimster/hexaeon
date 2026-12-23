@@ -42,6 +42,14 @@ pose : l'ébauche change sous la souris quand on passe d'un terrain à l'autre.
 
 Pour une partie à armes égales, « Terrains de départ » donne le même à tout le monde.
 
+## L'hiver revient chaque année
+
+![Le même village de la prairie, de l'automne au printemps : les feuilles roussissent, la neige couvre tout, puis fond](docs/saisons.webp)
+
+Cinq minutes de belle saison, deux d'hiver. Chacun mange toute l'année ; l'hiver, les champs et les ruches dorment et chaque maison
+brûle du bois. Le marais, la montagne, le volcan et la côte nourrissent même sous la neige. Quand on manque, on travaille deux fois
+moins vite et le village cesse de grandir, mais personne n'en meurt.
+
 ## Installer
 
 Ouvrir `Hexaeon.msi` : pas de question, pas de mot de passe, le jeu se lance. Il n'est pas signé, et Windows peut demander

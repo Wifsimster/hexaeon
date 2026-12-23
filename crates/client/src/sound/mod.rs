@@ -53,6 +53,8 @@ pub enum Track {
     Cry(u8),
     Sea,
     Wind,
+    /// Le vent d'hiver.
+    Frost,
     Song(usize),
 }
 
@@ -60,7 +62,7 @@ impl Track {
     fn bus(self) -> Bus {
         match self {
             Self::Noise(noise) => noise.bus(),
-            Self::Cry(_) | Self::Sea | Self::Wind => Bus::Effects,
+            Self::Cry(_) | Self::Sea | Self::Wind | Self::Frost => Bus::Effects,
             Self::Song(_) => Bus::Music,
         }
     }
@@ -112,6 +114,7 @@ fn make(track: Track) -> Vec<Vec<u8>> {
         Track::Cry(n) => CRIES.iter().filter(|c| c.number == n).map(|c| synth::wav(&c.clip().data, 1)).collect(),
         Track::Sea => vec![synth::wav(&air::sea(), 2)],
         Track::Wind => vec![synth::wav(&air::wind(), 2)],
+        Track::Frost => vec![synth::wav(&air::frost(), 2)],
         Track::Song(k) => vec![synth::wav(&air::song(k), 2)],
     }
 }
@@ -124,7 +127,7 @@ fn bake() -> Bank {
         std::thread::spawn(move || {
             let noises = Noise::ALL.map(Track::Noise);
             let cries = CRIES.iter().map(|c| Track::Cry(c.number));
-            let air = [Track::Song(0), Track::Sea, Track::Wind, Track::Song(1)];
+            let air = [Track::Song(0), Track::Sea, Track::Wind, Track::Song(1), Track::Frost];
             for track in noises.into_iter().chain(air).chain(cries) {
                 // Plus personne n'écoute : le jeu se ferme.
                 if send.send((track, make(track))).is_err() {
@@ -269,7 +272,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let all = Noise::ALL.map(Track::Noise);
         let cries = CRIES.iter().map(|c| Track::Cry(c.number));
-        for track in all.into_iter().chain([Track::Sea, Track::Wind, Track::Song(0), Track::Song(1)]).chain(cries) {
+        for track in all.into_iter().chain([Track::Sea, Track::Wind, Track::Frost, Track::Song(0), Track::Song(1)]).chain(cries) {
             for (k, bytes) in make(track).into_iter().enumerate() {
                 let name = format!("{track:?}-{k}").replace(['(', ')'], "-");
                 let data = samples(&bytes);

@@ -177,8 +177,17 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     }
 
     // La neige tient sur les sommets, bleue dans les creux.
-    let snow = smoothstep(2.75, 3.15, P.y + (n1 - 0.5) * 0.9) * smoothstep(0.45, 0.75, N.y + (n3 - 0.5) * 0.25) * (1.0 - ash);
-    c = mix(c, mix(vec3(0.5, 0.61, 0.8), vec3(0.68, 0.72, 0.78), smoothstep(0.25, 0.65, n3)), snow);
+    var snow = smoothstep(2.75, 3.15, P.y + (n1 - 0.5) * 0.9) * (1.0 - ash);
+    // L'hiver, partout, mais fondue au bord de l'eau et tassée là où l'on passe.
+    let thin = (1.0 - 0.6 * way) * (1.0 - 0.3 * shape.a) * smoothstep(0.12, 0.55, coast + (n1 - 0.5) * 0.4) * (1.0 - 0.75 * pool);
+    let white = snow_at(P.xz);
+    let winter = white * thin;
+    // Les flaques gèlent.
+    c = mix(c, vec3(0.3, 0.42, 0.52), pool * white);
+    // Sur les pentes, des creux bleus ; sur la plaine, de grandes ondes à peine teintées.
+    let hollow = mix(smoothstep(0.25, 0.65, n3), 0.45 + 0.75 * (drift - 0.5) + 0.5 * (n1 - 0.5) + 0.2 * (n3 - 0.5), clamp(winter, 0.0, 1.0));
+    snow = max(snow, winter) * smoothstep(0.45, 0.75, N.y + (n3 - 0.5) * 0.25);
+    c = mix(c, mix(vec3(0.5, 0.61, 0.8), vec3(0.68, 0.72, 0.78), clamp(hollow, 0.0, 1.0)), snow);
 
     // Un gué : des galets ronds sur du sable mouillé.
     let bank = smoothstep(0.42, 0.62, ways.a + (n3 - 0.5) * 0.3);
@@ -211,7 +220,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         let slick = normalize(N + vec3(n4 - 0.5, 0.0, n3 - 0.5) * 0.35);
         o += sky.top.rgb * mud * (1.0 - pool) * 0.13 * pow(clamp(dot(slick, H), 0.0, 1.0), 14.0) * 2.0;
         let glass = mix(vec3(0.1, 0.125, 0.075), sky.haze.rgb * vec3(0.38, 0.38, 0.26), smoothstep(0.35, 0.7, noise(p * 0.12 - V.xz * 0.2).r));
-        o = mix(o, glass, pool * (0.4 + 0.5 * pow(1.0 - clamp(V.y, 0.0, 1.0), 2.0)));
+        o = mix(o, glass, pool * (1.0 - 0.75 * white) * (0.4 + 0.5 * pow(1.0 - clamp(V.y, 0.0, 1.0), 2.0)));
     }
     if (heat > 0.0) {
         // Près de la lave, le feu se voit par des veines qui serpentent dans la croûte.

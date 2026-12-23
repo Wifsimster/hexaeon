@@ -12,4 +12,6 @@
 - **Un ordre ne dépense que ce qu'il annonce.** Les colons réparaient aussi les voisins, et la réserve de bois se vidait sans que l'on sache pourquoi.
 - **Essayer aussi sans carte graphique** (`WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`) quand on ajoute un rendu : quitter y prenait des minutes, et la publication de la 0.4.0 a échoué.
 - **Ce qui apparaît ne déplace pas ce que l'on est en train de presser.** Une ligne d'état s'ajoutait sous les boutons − et + : au clic suivant, la souris était à côté.
+- **Regarder l'écran de chaque joueur, pas seulement du premier.** Les portraits du joueur 2 étaient vides jusqu'à la 0.9 : en solo, on est toujours le premier.
+- **Un réseau essayé trente secondes n'a pas vu l'hiver.** Quand une règle arrive tard dans la partie, `duo.py` va jusque-là.
 - **Mesurer une partie entière avant de choisir quoi améliorer.** Ordinateur contre ordinateur, les chiffres montrent en une minute ce qu'on ne voit pas en jouant dix minutes.

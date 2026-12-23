@@ -25,6 +25,7 @@ struct Sky {
     deep: vec4<f32>,      // couleur, demi-côté de la carte
     trail: vec4<f32>,     // où commence la carte des pas et du brouillard, puis une unité dans cette carte
     wash: vec4<f32>,      // un voile de couleur sur les choses, et sa force
+    frost: vec4<f32>,     // neige, automne, flocons
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -54,6 +55,13 @@ fn map_at(p: vec2<f32>) -> vec2<f32> { return (p + sky.deep.w) / (2.0 * sky.deep
 fn trail_at(p: vec2<f32>) -> f32 { return sqrt(textureSampleLevel(trail_map, clamped, (p - sky.trail.xy) * sky.trail.zw, 0.0).r); }
 fn noise(p: vec2<f32>) -> vec4<f32> { return textureSample(noise_map, tiled, p); }
 fn noise0(p: vec2<f32>) -> vec4<f32> { return textureSampleLevel(noise_map, tiled, p, 0.0); }
+// La neige de l'hiver à cet endroit, de 0 à 1 : elle vient et repart par plaques, et ne tient pas sur une terre chaude.
+fn snow_at(p: vec2<f32>) -> f32 {
+    if (sky.frost.x <= 0.0) { return 0.0; }
+    let cold = 1.0 - 0.9 * min(soil_at(p).y, 1.0);
+    let n = noise0(p * TILE * 0.045).r * 0.5 + noise0(p * TILE * 0.23 + 0.3).g * 0.5;
+    return smoothstep(n - 0.17, n + 0.17, sky.frost.x * cold * 1.3 - 0.15);
+}
 fn dots(p: vec2<f32>) -> f32 { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
 // La couleur du ciel à cette hauteur, sans soleil ni nuages.
@@ -168,6 +176,8 @@ fn turf(q: vec2<f32>, soil: vec4<f32>, shore: f32) -> vec3<f32> {
     var c = mix(g, vec3(0.27, 0.285, 0.135) * (0.72 + 0.6 * bright), shore);
     c = mix(c, vec3(0.052, 0.098, 0.026) * (0.55 + bright), soil.w);
     c = mix(c, vec3(0.062, 0.082, 0.028) * (0.4 + 1.3 * bright), soil.x);
+    // Le pré prend de lui-même les couleurs de l'automne ; ces deux-là, un peu.
+    c = mix(c, c * vec3(2.1, 1.12, 0.7), sky.frost.y * 0.7 * max(soil.w, soil.x));
     c = mix(c, vec3(0.2, 0.185, 0.062) * (0.62 + 0.75 * bright), soil.z);
     return mix(c, vec3(0.075, 0.066, 0.046), min(soil.y, 1.0));
 }

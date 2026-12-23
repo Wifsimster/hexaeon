@@ -29,10 +29,12 @@ pub enum Noise {
     Alert,
     Victory,
     Defeat,
+    /// L'hiver approche, ou s'en va.
+    Season,
 }
 
 impl Noise {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Click,
         Self::Tick,
         Self::Refused,
@@ -45,6 +47,7 @@ impl Noise {
         Self::Alert,
         Self::Victory,
         Self::Defeat,
+        Self::Season,
     ];
 
     pub fn bus(self) -> Bus {
@@ -107,6 +110,14 @@ impl Noise {
                     b = b.wood(at, 0.7, note).pluck((at, 1.3), 0.45, note, 0.35);
                 }
                 (b.room(0.28, 1.1), 0.42)
+            }
+            // Trois gouttes de givre.
+            Self::Season => {
+                let mut s = c(2.6);
+                for (at, note) in [(0.01, 83.0), (0.25, 78.0), (0.51, 76.0)] {
+                    s = s.pluck((at, 1.7), 0.5, note, 0.3).tone((at, 1.1), 0.12, Sine, move |_| hz(note + 12.0), ping);
+                }
+                (s.room(0.4, 1.6), 0.3)
             }
             // Un appel de flûte : quelqu'un arrive.
             Self::Ready => {

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bot::Bot;
 use crate::mapgen::{GENERATOR, GameMap, Setup};
+use crate::season::Home;
 use crate::tale::Tale;
 use crate::works::Stock;
 use crate::world::{Arrow, Building, Unit, World};
@@ -35,6 +36,8 @@ pub struct Save {
     memory: Vec<Vec<Building>>,
     #[serde(default)]
     tales: Vec<Tale>,
+    #[serde(default)]
+    homes: Vec<Home>,
 }
 
 impl World {
@@ -56,6 +59,7 @@ impl World {
             ever: self.sight.ever.clone(),
             memory: self.sight.memory.clone(),
             tales: self.tales.clone(),
+            homes: self.homes.clone(),
         }
     }
 
@@ -79,6 +83,10 @@ impl World {
         // Les parties d'avant le bilan n'en ont pas.
         if save.tales.len() == world.tales.len() {
             world.tales = save.tales;
+        }
+        // Ni celles d'avant la faim.
+        if save.homes.len() == world.homes.len() {
+            world.homes = save.homes;
         }
         // Ce que l'on voit se retrouve d'un coup d'œil ; ce que l'on sait reste ce que l'on savait.
         world.look_around();

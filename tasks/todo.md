@@ -102,7 +102,12 @@ Quatre livraisons, chacune jouable seule.
   - La **caravane** va et vient seule ; ses passages tracent le sentier, donc une vieille route est plus rapide. L'attaquer rapporte son chargement : une route se garde.
   - Les **prix** bougent peu à peu : ce que l'on vend beaucoup baisse, puis remonte.
   - Le **convoi** suit l'époque : traîneau, chariot, charrette et caravelle, camion à vapeur et train, camion et cargo, drone. Les bateaux longent la côte, les drones passent au-dessus de tout.
-- [ ] **La faim et l'hiver.** Chacun mange. L'année tourne, l'hiver couvre l'île de neige : champs et ruches s'arrêtent, chaque maison brûle du bois, sauf au volcan. La saison se lit en haut à gauche.
+- [x] **La faim et l'hiver.** Chacun mange. L'année tourne, l'hiver couvre l'île de neige : champs et ruches s'arrêtent, chaque maison brûle du bois, sauf au volcan. La saison se lit en haut à gauche.
+  - Une nourriture par habitant et deux bois par logement toutes les dix secondes. L'année dure sept minutes, l'hiver les deux dernières ; il est annoncé 45 secondes avant. Tout se règle dans `season.rs`, et la durée de l'hiver en un seul endroit, `World::winter_long`.
+  - En manquer : on travaille deux fois moins vite, personne ne naît ni n'est formé. Personne n'en meurt.
+  - L'hiver, les gens des champs et des baies vont au bois ou à la pierre ; leur place les attend au printemps.
+  - Ordinateur contre ordinateur, 40 parties par paire : chaque terrain gagne de 45 à 54 % des siennes, en 12 à 13 minutes.
+  - Le temps qu'il fait se déduit du pas de simulation (`look/snow.rs`) : une partie reprise en plein hiver est blanche tout de suite.
 - [ ] **Le caractère de l'île.** Une règle tirée de la graine et annoncée au départ : marées, long hiver, forêt envahissante, brume qui revient, volcan qui se réveille, île paisible. La forêt repousse là où on la laisse tranquille.
 
 L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, chaque terrain contre chaque autre.
