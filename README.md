@@ -19,7 +19,7 @@ Un jeu de stratégie en temps réel, seul ou de 2 à 4 joueurs. Windows, en fran
 
 | On pose les bâtiments où l'on veut, dans le sens que l'on veut | Les chemins naissent sous les pas |
 | :-: | :-: |
-| ![Un champ que l'on place au bord du village](docs/pose.jpg) | ![Des sentiers entre les huttes](docs/sentier.jpg) |
+| ![Un champ que l'on place dans le village, et la photo de chaque bâtiment dans le menu](docs/pose.jpg) | ![Des sentiers entre les huttes](docs/sentier.jpg) |
 | **On se bat pour son foyer** | **L'île se découvre à pied** |
 | ![Une attaque sur un village](docs/combat.jpg) | ![Un village au milieu de la brume](docs/brume.jpg) |
 

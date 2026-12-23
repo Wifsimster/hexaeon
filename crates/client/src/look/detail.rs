@@ -16,14 +16,15 @@ use wgpu_types::DeviceType;
 
 use super::Grade;
 use super::library::tag;
+use crate::eye::{Lens, Sun};
 use crate::palette::{TEAMS, rgb};
 use crate::settings::{Details, Settings, Smooth};
 
 fn tune(
     mut commands: Commands,
     settings: Res<Settings>,
-    mut eye: Query<(Entity, &mut Grade), With<Camera3d>>,
-    mut suns: Query<&mut DirectionalLight>,
+    mut eye: Query<(Entity, &mut Grade), With<Lens>>,
+    mut suns: Query<&mut DirectionalLight, With<Sun>>,
     mut map: ResMut<DirectionalLightShadowMap>,
     mut done: Local<bool>,
 ) {
@@ -67,7 +68,7 @@ fn shrink(
     mut commands: Commands,
     settings: Res<Settings>,
     window: Query<&Window, With<PrimaryWindow>>,
-    mut eye: Query<(Entity, &mut Projection), With<Camera3d>>,
+    mut eye: Query<(Entity, &mut Projection), With<Lens>>,
     screens: Query<Entity, With<Screen>>,
     mut images: ResMut<Assets<Image>>,
     mut last: Local<Option<(UVec2, f32)>>,

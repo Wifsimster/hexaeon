@@ -14,7 +14,7 @@ use sim::grid::HEX;
 use sim::terrain::Deposit;
 use sim::{Fog, GameMap, Make};
 
-use crate::eye::{Eye, Posed};
+use crate::eye::{Eye, Lens, Posed};
 use crate::game::{Isle, Session};
 use crate::hand::{Hand, Mode, Picked, Tap};
 use crate::herald::{Herald, PULSE};
@@ -210,7 +210,7 @@ fn draw(
     mut sheet: ResMut<Sheet>,
     mut images: ResMut<Assets<Image>>,
     window: Query<&Window, With<PrimaryWindow>>,
-    camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    camera: Query<(&Camera, &GlobalTransform), With<Lens>>,
 ) {
     let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
     let (world, map) = (&play.world, &play.world.map);

@@ -44,6 +44,14 @@ impl Eye {
     }
 }
 
+/// La caméra par laquelle on joue, parmi celles qui servent à autre chose.
+#[derive(Component)]
+pub struct Lens;
+
+/// Le soleil de l'île.
+#[derive(Component)]
+pub struct Sun;
+
 /// Jusqu'où l'on voyait et la finesse des ombres, pour savoir quand elles doivent changer, et la brume avec.
 #[derive(Default)]
 struct Reach(f32, u8);
@@ -55,6 +63,7 @@ fn half(map: &GameMap) -> Vec2 {
 
 fn open(mut commands: Commands) {
     commands.spawn((
+        Lens,
         Camera3d::default(),
         Hdr,
         // L'image passe par notre propre étalonnage. Le lissage et le halo sont dans `look::detail`.
@@ -65,17 +74,7 @@ fn open(mut commands: Commands) {
         ShadowLodOrigin,
         Projection::Perspective(PerspectiveProjection { fov: FOV, near: 0.5, far: 2000.0, ..default() }),
     ));
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 10_000.0,
-            shadow_maps_enabled: true,
-            shadow_depth_bias: 0.04,
-            shadow_normal_bias: 1.4,
-            ..default()
-        },
-        Transform::default().looking_to(-look::SUN, Vec3::Y),
-        CascadeShadowConfig::default(),
-    ));
+    commands.spawn((Sun, look::sunlight(), CascadeShadowConfig::default()));
 }
 
 /// Les gestes de la caméra en jeu.
@@ -137,8 +136,8 @@ fn pose(
     time: Res<Time<Real>>,
     (isle, settings): (Res<Isle>, Res<Settings>),
     mut eye: ResMut<Eye>,
-    mut camera: Query<&mut Transform, With<Camera3d>>,
-    mut sun: Query<&mut CascadeShadowConfig>,
+    mut camera: Query<&mut Transform, With<Lens>>,
+    mut sun: Query<&mut CascadeShadowConfig, With<Sun>>,
     mut sky: ResMut<Sky>,
     mut last: Local<Reach>,
 ) {

@@ -22,7 +22,7 @@ impl Dice {
     }
 }
 
-fn sampler(repeat: bool) -> ImageSampler {
+pub fn sampler(repeat: bool) -> ImageSampler {
     let mode = if repeat { ImageAddressMode::Repeat } else { ImageAddressMode::ClampToEdge };
     ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: mode,

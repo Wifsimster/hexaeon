@@ -56,6 +56,16 @@ impl Model {
         self.idx.extend(part.idx.iter().map(|i| i + first));
     }
 
+    /// Aplatit tout ce qui descend plus bas.
+    pub fn trim(&mut self, floor: f32) {
+        self.pos.iter_mut().for_each(|p| p[1] = p[1].max(floor));
+    }
+
+    /// Les points de sa surface.
+    pub fn points(&self) -> impl Iterator<Item = Vec3> {
+        self.pos.iter().copied().map(Vec3::from)
+    }
+
     pub fn mesh(&self) -> Mesh {
         let byte = |b: u8| f32::from(b) / 255.0;
         let pairs = |a: usize, b: usize| self.mat.iter().map(|m| [byte(m[a]), byte(m[b])]).collect::<Vec<_>>();

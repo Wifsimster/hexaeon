@@ -46,6 +46,13 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - Tout se dévoile quand la partie est finie ou perdue.
 - L'ordinateur joue avec les mêmes limites pour bâtir, mais il connaît d'avance la place des foyers.
 
+## De vraies images dans les menus : ce qui a été fait
+
+- Au démarrage, le jeu photographie ses propres modèles, bâtiments et gens, dans les couleurs de chaque joueur, sous la lumière de l'île. Aucune image à fabriquer : un nouveau modèle a sa photo d'office.
+- Elles remplacent les pictogrammes partout où l'on parle d'un bâtiment ou d'un métier : menus pour bâtir et former, ce qui est choisi, file d'attente, nouvelles. Les ordres (attaquer, déplacer…) et les matières gardent leur signe.
+- À l'étape 3, chaque époque a ses modèles : la planche se refera en changeant d'époque.
+- La langue se choisit dans les réglages, plus à l'accueil.
+
 ## À décider en jouant
 
 - La chaîne du minerai à l'arme est-elle amusante ? À juger souris en main avant les 122 formes de l'étape 3.

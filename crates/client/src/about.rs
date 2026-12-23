@@ -1,40 +1,60 @@
-//! Comment chaque chose se présente : son icône, son nom, à quoi elle sert et la lettre qui l'appelle.
+//! Comment chaque chose se présente : son image, son nom, à quoi elle sert et la lettre qui l'appelle.
 
 use sim::{Good, Kind, Make, No};
 
+use crate::hand::Face;
 use crate::icons::Icon;
 use crate::text::{Lang, T};
 
+/// Ce qui la représente : sa photo dans les couleurs d'un joueur si on la croise sur l'île, un signe sinon.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sign {
+    Icon(Icon),
+    Photo(Face, usize),
+}
+
+impl From<Icon> for Sign {
+    fn from(icon: Icon) -> Self {
+        Self::Icon(icon)
+    }
+}
+
 pub struct About {
-    pub icon: Icon,
     pub name: T,
     pub hint: T,
     /// La lettre qui le forme ou le bâtit.
     pub letter: char,
 }
 
+pub fn face(face: Face) -> About {
+    match face {
+        Face::Folk(who) => kind(who),
+        Face::House(what) => make(what),
+    }
+}
+
 pub fn kind(kind: Kind) -> About {
-    let (icon, name, hint, letter) = match kind {
-        Kind::Settler => (Icon::Basket, T::Settler, T::SettlerHint, 'V'),
-        Kind::Hunter => (Icon::Spear, T::Hunter, T::HunterHint, 'H'),
-        Kind::Warrior => (Icon::Sword, T::Warrior, T::WarriorHint, 'G'),
+    let (name, hint, letter) = match kind {
+        Kind::Settler => (T::Settler, T::SettlerHint, 'V'),
+        Kind::Hunter => (T::Hunter, T::HunterHint, 'H'),
+        Kind::Warrior => (T::Warrior, T::WarriorHint, 'G'),
     };
-    About { icon, name, hint, letter }
+    About { name, hint, letter }
 }
 
 pub fn make(make: Make) -> About {
-    let (icon, name, hint, letter) = match make {
-        Make::Hearth => (Icon::Hearth, T::Hearth, T::HearthHint, ' '),
-        Make::Hut => (Icon::Home, T::Hut, T::HutHint, 'H'),
-        Make::Store => (Icon::Store, T::Store, T::StoreHint, 'D'),
-        Make::Field => (Icon::Field, T::Field, T::FieldHint, 'C'),
-        Make::Workshop => (Icon::Workshop, T::Workshop, T::WorkshopHint, 'O'),
-        Make::Smelter => (Icon::Smelter, T::Smelter, T::SmelterHint, 'F'),
-        Make::Camp => (Icon::Camp, T::Camp, T::CampHint, 'K'),
-        Make::Barracks => (Icon::Barracks, T::Barracks, T::BarracksHint, 'B'),
-        Make::Tower => (Icon::Tower, T::Tower, T::TowerHint, 'G'),
+    let (name, hint, letter) = match make {
+        Make::Hearth => (T::Hearth, T::HearthHint, ' '),
+        Make::Hut => (T::Hut, T::HutHint, 'H'),
+        Make::Store => (T::Store, T::StoreHint, 'D'),
+        Make::Field => (T::Field, T::FieldHint, 'C'),
+        Make::Workshop => (T::Workshop, T::WorkshopHint, 'O'),
+        Make::Smelter => (T::Smelter, T::SmelterHint, 'F'),
+        Make::Camp => (T::Camp, T::CampHint, 'K'),
+        Make::Barracks => (T::Barracks, T::BarracksHint, 'B'),
+        Make::Tower => (T::Tower, T::TowerHint, 'G'),
     };
-    About { icon, name, hint, letter }
+    About { name, hint, letter }
 }
 
 pub fn good(good: Good) -> (Icon, T, u32) {

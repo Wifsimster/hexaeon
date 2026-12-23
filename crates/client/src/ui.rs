@@ -69,6 +69,12 @@ impl Look {
     pub fn panel(&self, node: Node) -> impl Bundle + use<> {
         (self.theme().panel(node), Solid)
     }
+    /// Une lueur derrière une photo, pour qu'elle se détache.
+    pub fn halo(&self) -> BackgroundGradient {
+        let glow = |a: f32| rgb(self.accent()).mix(&Color::WHITE, 0.5).with_alpha(a);
+        let stops = [(0.32, 0), (0.24, 35), (0.07, 75), (0.0, 100)].map(|(a, at)| ColorStop::new(glow(a), percent(at))).to_vec();
+        RadialGradient::new(UiPosition::CENTER, RadialGradientShape::ClosestSide, stops).into()
+    }
     /// Le choix principal de l'écran.
     pub fn main(&self) -> Tone {
         let accent = rgb(self.accent());
