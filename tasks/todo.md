@@ -29,7 +29,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 
 - [x] **1. Le socle** : île, déplacements, sentiers, deux joueurs synchronisés, menus, six habits, installeur, mise à jour
 - [x] **2. La première boucle** : récolter, bâtir en pose libre, se battre ; la chaîne du minerai à l'arme
-- [ ] **2 bis. Le sol, le commerce et les saisons** : terrains, marchés et caravanes, faim et hiver, caractère de l'île
+- [ ] **2 bis. Le sol, le commerce et les saisons** : terrains, marchés et caravanes, faim et hiver faits ; reste le caractère de l'île
 - [ ] **3. Les six époques** : passage au Foyer, savoir et découvertes, frise, lignées, traditions, le terrain que l'on dompte, abîme puis répare, recettes, voisinages
 - [ ] **4. Seul** : adversaire qui part en éclaireur au lieu de tout savoir, tutoriel ; sauvegarde et vitesses faites
 - [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
@@ -94,14 +94,16 @@ Quatre livraisons, chacune jouable seule.
 
   Chaque bâtiment a son modèle par terrain, chantiers compris ; le sol, l'herbe, l'eau et la petite carte aussi. Une option donne le même terrain à tous. Une partie enregistrée avant ne se reprend plus : l'île n'est plus la même, et la liste le dit.
 
-- [ ] **Le commerce.**
-  - Le **marché** se bâtit comme le reste, avec une forme par terrain. Il ouvre une route, et forme les caravanes.
-  - La **monnaie** est une seule réserve, dont le visage change : coquillages, bronze, or, billets, jetons, crédits. Elle s'obtient en vendant, sert à acheter, puis à payer découvertes et mercenaires à l'étape 3.
-  - Les **comptoirs** neutres, un par terrain ou presque, achètent ce qui leur manque et vendent ce qu'ils ont. Personne ne peut les détruire.
-  - Une **route** relie un marché à un comptoir, à un autre de ses marchés, ou à celui d'un adversaire s'il l'accepte. Plus elle est longue, plus elle rapporte. Un trait sur la carte, un clic pour l'ouvrir.
-  - La **caravane** va et vient seule ; ses passages tracent le sentier, donc une vieille route est plus rapide. L'attaquer rapporte son chargement : une route se garde.
-  - Les **prix** bougent peu à peu : ce que l'on vend beaucoup baisse, puis remonte.
-  - Le **convoi** suit l'époque : traîneau, chariot, charrette et caravelle, camion à vapeur et train, camion et cargo, drone. Les bateaux longent la côte, les drones passent au-dessus de tout.
+- [x] **Le commerce.** Un marché envoie des caravanes vendre ce que l'on a de trop et acheter ce qui manque. Tout marche sans rien régler : une route s'ouvre d'elle-même vers le comptoir le plus proche, et la première caravane est comprise dans le prix.
+  - Le **marché** (touche M) demande un dépôt, coûte une centaine de matières selon le terrain, et fait aller deux caravanes au plus. Sa carte montre la route, le prochain échange, et deux choix facultatifs : quoi vendre, quoi rapporter.
+  - La **monnaie** est une septième matière, qui paraît dans la barre avec le premier marché. Son visage change avec l'époque (`coin1` à `coin6`). Elle paiera découvertes et mercenaires à l'étape 3.
+  - Les **comptoirs** : 3 sur une petite île, 4 ou 5 sur une moyenne, 7 ou 8 sur une grande, à la même distance de tous à peu de chose près. Chacun vend ce que son terrain a de trop et achète le reste. Rien ne les détruit. Bâtir un marché révèle où ils sont.
+  - Une **route** s'ouvre d'un clic droit, marché choisi ; ou depuis la carte du comptoir ; ou avec Y. Vers le marché d'un autre joueur, il faut que les deux la demandent : l'un reçoit les marchandises, l'autre la monnaie, et leurs soldats épargnent ces caravanes.
+  - Une **caravane** (90 points de vie, ne se bat pas, ne loge ni ne mange au village) emporte 40 unités, ou 15 outils ou métaux, et en rapporte jusqu'à 120 ou 40. Ses passages tracent le sentier. L'abattre rapporte la moitié de son chargement.
+  - Les **prix** : un point de plus tous les 480 de distance, une demi-tuile ; un chargement fait bouger le prix de six points, qui reviennent en une minute ou deux. Tout se règle en haut de `trade.rs`.
+  - L'hiver venant, une caravane ne vend jamais de quoi le passer (`World::larder`), et rapporte d'abord à manger. L'ordinateur bâtit un marché, puis un second, choisit le comptoir selon ce qui lui manque, et pille parfois celles des autres.
+  - Ordinateur contre ordinateur, 240 parties par paire : prairie 46 %, forêt 48, marais 51, montagne 54, volcan 48. Qui commerce bat qui ne commerce pas 58 fois sur 100.
+  - Reste à faire : une route entre deux de ses propres marchés ; les bateaux qui longent la côte et les drones qui passent au-dessus de tout, avec leur époque.
 - [x] **La faim et l'hiver.** Chacun mange. L'année tourne, l'hiver couvre l'île de neige : champs et ruches s'arrêtent, chaque maison brûle du bois, sauf au volcan. La saison se lit en haut à gauche.
   - Une nourriture par habitant et deux bois par logement toutes les dix secondes. L'année dure sept minutes, l'hiver les deux dernières ; il est annoncé 45 secondes avant. Tout se règle dans `season.rs`, et la durée de l'hiver en un seul endroit, `World::winter_long`.
   - En manquer : on travaille deux fois moins vite, personne ne naît ni n'est formé. Personne n'en meurt.

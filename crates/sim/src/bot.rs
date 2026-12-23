@@ -294,7 +294,10 @@ impl<'a> Turn<'a> {
             Make::Market if !self.trades => 0,
             _ => n,
         };
-        let wish = WISHES.iter().find(|(make, n, from)| size >= *from && self.count(*make) < most(*make, *n));
+        // Beaucoup trop d'une chose et pas des autres : même un petit village a de quoi remplir une caravane.
+        let heavy = [Good::Food, Good::Wood, Good::Stone, Good::Ore].iter().any(|&g| self.have(g) > 500);
+        let ready = |make: Make, from: usize| size >= from || heavy && make == Make::Market && self.count(make) == 0;
+        let wish = WISHES.iter().find(|(make, n, from)| ready(*make, *from) && self.count(*make) < most(*make, *n));
         if let Some((make, ..)) = wish {
             let need = make.plan().needs;
             // Ce qu'il faut avoir d'abord, si on l'a perdu.

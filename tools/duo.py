@@ -1,7 +1,7 @@
 """Deux vrais jeux dans la même partie, par un vrai relais, avec une coupure chez l'invité : `python tools/duo.py`.
 
 Les deux doivent finir sur la même empreinte. Les photos vont dans captures/. `python tools/duo.py 6600` va jusqu'en
-hiver, en cinq minutes et demie.
+hiver, en cinq minutes et demie : chacun y bâtit aussi un marché, dont les caravanes vont et viennent.
 """
 
 import os
@@ -20,6 +20,8 @@ END = int(sys.argv[1]) if len(sys.argv) > 1 else 600
 # Vingt pas par seconde ; la coupure vient peu avant la fin.
 CUT_AT, CUT_FOR = END / 20 - 18, 4.0
 TEMP = ROOT / "captures" / "duo"
+# Un dépôt, puis un marché : leur première caravane part toute seule.
+TRADE = "touche b; touche d; attend 0.3; sol 0,5; empreinte 1600; touche b; touche m; attend 0.3; sol 5,-2; " if END > 3000 else ""
 lines, closed = [], threading.Event()
 
 
@@ -61,7 +63,9 @@ def cut():
 
 def play(who, port, script):
     home = TEMP / who
-    home.mkdir(parents=True, exist_ok=True)
+    (home / "Hexaeon").mkdir(parents=True, exist_ok=True)
+    if TRADE:
+        (home / "Hexaeon" / "settings.json").write_text('{"wealth": "High"}', encoding="utf-8")
     env = {**os.environ, "APPDATA": str(home), "RUST_LOG": "warn,hexaeon=info,wgpu_hal=off", "NO_COLOR": "1"}
     args = [ROOT / "target" / "debug" / f"hexaeon{EXE}", "--relay", f"ws://127.0.0.1:{port}/ws", "--script", script]
     return subprocess.Popen(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
@@ -81,7 +85,7 @@ try:
         "hote",
         RELAY,
         f"clique 15,53; attend 0.4; photo duo-multi; clique 20,56; dit-le-code {code}; joueurs 2; attend 1; photo duo-salon; "
-        f"tape Entree; empreinte 40; tape F4; clicdroit 70,30; empreinte 200; clicdroit 30,60; empreinte {END}; photo duo-hote; attend 2",
+        f"tape Entree; empreinte 40; tape F4; clicdroit 70,30; empreinte 200; clicdroit 30,60; {TRADE}empreinte {END}; photo duo-hote; attend 2",
     )
     # Une fenêtre qui s'ouvre par-dessus l'autre lui ferait perdre un clic.
     while not code.exists() and host.poll() is None:
@@ -90,7 +94,7 @@ try:
         "invite",
         PROXY,
         f"clique 15,53; attend 0.4; clique 14,65.5; lit-le-code {code}; tape Entree; joueurs 2; attend 1; photo duo-invite-salon; "
-        f"empreinte 40; tape F4; clicdroit 35,35; empreinte 120; attend 2; photo duo-coupure; empreinte {END}; photo duo-invite; attend 2",
+        f"empreinte 40; tape F4; clicdroit 35,35; empreinte 120; attend 2; photo duo-coupure; {TRADE}empreinte {END}; photo duo-invite; attend 2",
     )
     time.sleep(CUT_AT)
     cut()
