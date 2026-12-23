@@ -436,7 +436,8 @@ fn beside(from: Rect, way: Vec2, all: &[Rect]) -> Option<usize> {
         let (deep, wide) = if way.x != 0.0 { (off.x, off.y) } else { (off.y, off.x) };
         // Il faut être franchement plus loin, pas seulement un peu décalé. Sur le côté, pas question de sauter en travers.
         let slips = way.x != 0.0 && across - wide > 0.4 * along;
-        (along > 1.0 && along - deep > -4.0 && !slips).then(|| (along - deep).max(0.0) + 4.0 * (across - wide).max(0.0) + 0.2 * across)
+        (along > 1.0 && along - deep > -4.0 && !slips)
+            .then(|| (along - deep).max(0.0) + 4.0 * (across - wide).max(0.0) + 0.2 * across)
     };
     let scores = all.iter().enumerate().filter_map(|(k, r)| Some((k, score(r)?)));
     scores.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(k, _)| k)

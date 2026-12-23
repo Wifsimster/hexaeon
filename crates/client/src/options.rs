@@ -389,8 +389,11 @@ impl Draw<'_> {
     }
 
     fn game(&self, p: &mut ChildSpawnerCommands) {
-        self.line(p, T::Language, None, |p| {
-            self.choices(p, Lang::ALL.map(|l| (l.get(T::LangName).to_string(), pick(move |s| s.lang = l))));
+        self.line(p, T::Language, Some(T::LanguageHint), |p| {
+            let all = [None].into_iter().chain(Lang::ALL.map(Some));
+            // Chaque langue se nomme dans la sienne : on la retrouve même perdu.
+            let name = |l: Option<Lang>| l.map_or(self.t(T::Automatic), |l| l.get(T::LangName)).to_string();
+            self.choices(p, all.map(|l| (name(l), pick(move |s| s.speak(l)))));
         });
         self.line(p, T::Name, None, |p| self.field(p, Field::Name, &self.settings.name, self.t(T::DefaultName)));
         self.line(p, T::Bars, None, |p| {

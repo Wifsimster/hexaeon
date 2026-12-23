@@ -18,12 +18,18 @@ impl Lang {
 
     /// La langue de Windows, ou l'anglais.
     pub fn of_system() -> Self {
-        let name = sys_locale::get_locale().unwrap_or_default();
-        match name.get(..2) {
-            Some("fr") => Self::Fr,
-            Some("es") => Self::Es,
-            _ => Self::En,
-        }
+        Self::among(sys_locale::get_locales())
+    }
+
+    /// La première de ces langues que le jeu parle : elles vont de la préférée à la moins aimée.
+    fn among(names: impl Iterator<Item = String>) -> Self {
+        let known = |name: String| match name.get(..2).unwrap_or_default().to_lowercase().as_str() {
+            "fr" => Some(Self::Fr),
+            "es" => Some(Self::Es),
+            "en" => Some(Self::En),
+            _ => None,
+        };
+        names.into_iter().find_map(known).unwrap_or(Self::En)
     }
 
     pub fn get(self, text: T) -> &'static str {
@@ -212,6 +218,8 @@ texts! {
     TabSound: "Sound", "Son", "Sonido";
     TabInterface: "Interface", "Interface", "Interfaz";
     Language: "Language", "Langue", "Idioma";
+    LanguageHint: "Automatic follows your computer", "Automatique suit celle de l'ordinateur", "Automático sigue la del ordenador";
+    Automatic: "Automatic", "Automatique", "Automático";
     LangName: "English", "Français", "Español";
     Bars: "Health bars", "Barres de vie", "Barras de vida";
     BarsHurt: "When hurt", "Si blessé", "Si hay daño";
@@ -350,5 +358,14 @@ mod tests {
             assert!(blanks.iter().all(|b| *b == blanks[0]), "{text:?}");
             assert!(text.all().iter().all(|t| !t.is_empty()), "{text:?}");
         }
+    }
+
+    #[test]
+    fn the_first_language_we_speak_wins() {
+        let among = |names: &[&str]| Lang::among(names.iter().map(|n| n.to_string()));
+        assert_eq!(among(&["fr-CA", "en-US"]), Lang::Fr);
+        // Le jeu ne parle pas catalan ; la personne, elle, lit aussi l'espagnol.
+        assert_eq!(among(&["ca-ES", "es-ES", "en-GB"]), Lang::Es);
+        assert_eq!((among(&["de-DE"]), among(&["C", ""]), among(&[])), (Lang::En, Lang::En, Lang::En));
     }
 }

@@ -147,7 +147,7 @@ fn act(
         Act::Quit => {
             exit.write(AppExit::Success);
         }
-        Act::Speak(lang) => settings.lang = lang,
+        Act::Speak(lang) => settings.speak(Some(lang)),
         Act::Size(_) | Act::Count(_) | Act::Level(_) | Act::Wealth(_) | Act::Pop(_) | Act::Fast => {
             match act {
                 Act::Size(size) => settings.size = size,

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sim::{Level, MapSize, Rules, Setup, Wealth};
 
 use crate::text::Lang;
@@ -94,6 +94,10 @@ impl Default for Details {
 #[derive(Resource, Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Settings {
+    /// La langue choisie. Aucune : celle de l'ordinateur.
+    pub language: Option<Lang>,
+    /// Celle que l'on parle, choisie ou non : voir `speak`.
+    #[serde(skip)]
     pub lang: Lang,
     pub name: String,
     /// Le jeu va chercher ses nouvelles versions tout seul.
@@ -149,6 +153,7 @@ impl Default for Settings {
     fn default() -> Self {
         let rules = Rules::default();
         Self {
+            language: None,
             lang: Lang::of_system(),
             name: String::new(),
             updates: true,
@@ -204,6 +209,10 @@ fn read(text: &str) -> Option<Settings> {
     if all.remove("fullscreen") == Some(Value::Bool(true)) && !all.contains_key("display") {
         all.insert("display".into(), Value::String("Borderless".into()));
     }
+    // Elle rangeait la langue même quand personne ne l'avait choisie.
+    if let Some(was) = all.remove("lang").filter(|was| *was != json!(Lang::of_system())) {
+        all.entry("language").or_insert(was);
+    }
     let alone = |k: &String, v: &Value| Value::Object([(k.clone(), v.clone())].into_iter().collect());
     let good = all.into_iter().filter(|(k, v)| serde_json::from_value::<Settings>(alone(k, v)).is_ok()).collect();
     let mut settings: Settings = serde_json::from_value(Value::Object(good)).ok()?;
@@ -227,6 +236,7 @@ impl Settings {
     /// Ramène chaque valeur là où elle a un sens.
     fn tidy(&mut self) {
         let usual = Self::default();
+        self.speak(self.language);
         for v in [&mut self.volume, &mut self.music, &mut self.effects, &mut self.clicks] {
             *v = (*v).min(100);
         }
@@ -249,6 +259,11 @@ impl Settings {
         if !Rules::POPS.contains(&self.pop) {
             self.pop = usual.pop;
         }
+    }
+
+    /// Change de langue, ou suit celle de l'ordinateur.
+    pub fn speak(&mut self, language: Option<Lang>) {
+        (self.language, self.lang) = (language, language.unwrap_or_else(Lang::of_system));
     }
 
     pub fn relay(&self) -> String {
@@ -320,6 +335,18 @@ mod tests {
         // Une fois rangé, l'ancien plein écran ne revient plus écraser le nouveau.
         let text = serde_json::to_string(&Settings { display: Display::Window, ..s }).unwrap();
         assert_eq!(read(&text).unwrap().display, Display::Window);
+    }
+
+    #[test]
+    fn the_computer_picks_the_language_until_someone_does() {
+        let usual = Lang::of_system();
+        for text in ["{}", r#"{ "language": null }"#, r#"{ "language": "Klingon" }"#] {
+            assert_eq!((read(text).unwrap().language, read(text).unwrap().lang), (None, usual), "{text}");
+        }
+        let mut s = read(r#"{ "language": "Es" }"#).unwrap();
+        assert_eq!((s.language, s.lang), (Some(Lang::Es), Lang::Es));
+        s.speak(None);
+        assert_eq!(read(&serde_json::to_string(&s).unwrap()).unwrap(), Settings::default());
     }
 
     #[test]

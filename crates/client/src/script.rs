@@ -19,6 +19,7 @@ use bevy::render::render_resource::PipelineCache;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
+use bevy::winit::WinitSettings;
 
 use crate::game::{Isle, Session};
 use crate::relief::place;
@@ -151,7 +152,8 @@ fn watch(cache: Res<PipelineCache>, lit: Res<Lit>) {
 impl Plugin for ScriptPlugin {
     fn build(&self, app: &mut App) {
         let lit = Lit::default();
-        app.insert_resource(lit.clone()).add_plugins(RenderDiagnosticsPlugin);
+        // Sans cela, une fenêtre qui n'est pas devant ralentit, et la mesure est fausse.
+        app.insert_resource(lit.clone()).insert_resource(WinitSettings::continuous()).add_plugins(RenderDiagnosticsPlugin);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(lit).add_systems(Render, watch.in_set(RenderSystems::Cleanup));
         }
