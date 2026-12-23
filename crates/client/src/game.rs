@@ -13,7 +13,7 @@ use sim::{Bot, Command, Event, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, W
 
 use crate::relief::Relief;
 use crate::settings::{Settings, VERSION};
-use crate::text::T;
+use crate::text::{Lang, T};
 
 /// L'île que l'on voudrait voir, et celle que l'on voit. La seconde rejoint la première en arrière-plan.
 #[derive(Resource)]
@@ -270,6 +270,12 @@ impl Session {
 
     pub fn host(&self) -> bool {
         self.room.as_ref().is_some_and(|r| r.you == 0)
+    }
+
+    /// Son nom au salon ; seul, un numéro suffit.
+    pub fn name(&self, player: u8, lang: Lang) -> String {
+        let seat = self.room.as_ref().and_then(|r| r.seats.get(usize::from(player)));
+        seat.map_or_else(|| lang.with(T::Rival, player + 1), |s| s.name.clone())
     }
 
     pub fn tell(&self, message: ToRelay) {

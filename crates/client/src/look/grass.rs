@@ -38,12 +38,28 @@ pub fn grow(
 ) {
     let Some(relief) = &isle.relief else { return };
     let look = [settings.details.grass, settings.details.reach];
-    let other = grown.as_ref().is_none_or(|(g, was)| !Arc::ptr_eq(g, relief) || *was != look);
-    if other {
-        *grown = Some((relief.clone(), look));
-    }
     let (dense, (reach, fade)) = (DENSE[usize::from(look[0])], REACH[usize::from(look[1])]);
     let reach = if eye.playing && eye.far < fade && dense > 0.0 { reach } else { -SIDE * 2.0 };
+    // Le même sol, où l'on vient peut-être de bâtir : l'herbe se refait là où il a bougé, sur-le-champ.
+    let cut = grown.as_ref().filter(|(_, was)| *was == look).and_then(|(g, _)| relief.since(g));
+    for (c, patch) in patches.iter_mut().filter(|_| cut.is_some_and(|pads| !pads.is_empty())) {
+        let lo = c.as_vec2() * SIDE;
+        if !cut.is_some_and(|pads| pads.iter().any(|pad| pad.touches(Rect::from_corners(lo, lo + SIDE)))) {
+            continue;
+        }
+        if let Patch::There(Some(e)) = patch
+            && let Some(mesh) = sow(relief, *c, dense, fade)
+        {
+            commands.entity(*e).insert(Mesh3d(meshes.add(mesh)));
+        } else if let Patch::Growing(task) = patch {
+            let (relief, c) = (relief.clone(), *c);
+            *task = AsyncComputeTaskPool::get().spawn(async move { sow(&relief, c, dense, fade) });
+        }
+    }
+    let other = cut.is_none();
+    if grown.as_ref().is_none_or(|(g, was)| !Arc::ptr_eq(g, relief) || *was != look) {
+        *grown = Some((relief.clone(), look));
+    }
     let near = |c: IVec2| {
         let lo = c.as_vec2() * SIDE;
         eye.at.distance(eye.at.clamp(lo, lo + SIDE))

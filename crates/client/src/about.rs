@@ -55,7 +55,6 @@ pub fn no(no: No, lang: Lang) -> String {
         No::Poor => T::TooPoor,
         No::Water => T::OnWater,
         No::Rock => T::OnRock,
-        No::Slope => T::OnSlope,
         No::Trees => T::OnTrees,
         No::Deposit => T::OnDeposit,
         No::Crowded => T::TooClose,

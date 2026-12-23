@@ -1089,7 +1089,8 @@ fn overlay(
                 choice(p, false, T::Leave, Act::Leave);
                 return;
             }
-            p.spawn(look.title(lang.get(T::Pause), 34.0));
+            // En ligne, la partie continue.
+            p.spawn(look.title(lang.get(if play.online() { T::Menu } else { T::Pause }), 34.0));
             choice(p, true, T::Resume, Act::Resume);
             choice(p, false, T::Settings, Act::Settings);
             if play.world.winner().is_none() && !play.world.out[usize::from(play.me)] {

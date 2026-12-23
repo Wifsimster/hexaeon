@@ -1,6 +1,6 @@
 //! L'île à l'écran : le sol, la mer, les bois, les fleurs, les gisements, et ce qu'il en reste quand on s'est servi.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use sim::terrain::{Deposit, MOUNTAIN, Water};
 use sim::works::{BERRY_CELL, ROCK_CELL};
-use sim::{Event, GameMap};
+use sim::{Building, Event, GameMap};
 
 use crate::game::{Isle, Session};
 use crate::look::library::{Library, Model, SIZE, piece, tag};
@@ -44,6 +44,10 @@ const LOW: f32 = 0.45;
 /// Le sol et la mer.
 #[derive(Component)]
 struct Land;
+
+/// Un morceau du sol, et son coin.
+#[derive(Component)]
+struct Turf(Vec2);
 
 /// Ce qui pousse ou traîne dessus, refait à neuf à chaque partie.
 #[derive(Component)]
@@ -292,8 +296,9 @@ fn raise(
 
     let count = (relief.half * 2.0 / PATCH).ceil() as i32;
     for (i, j) in (0..count).flat_map(|j| (0..count).map(move |i| (i, j))) {
-        if let Some(mesh) = turf(relief, vec2(i as f32, j as f32) * PATCH - relief.half) {
-            commands.spawn((Land, Mesh3d(meshes.add(mesh)), MeshMaterial3d(paints.ground.clone())));
+        let corner = vec2(i as f32, j as f32) * PATCH - relief.half;
+        if let Some(mesh) = turf(relief, corner) {
+            commands.spawn((Land, Turf(corner), Mesh3d(meshes.add(mesh)), MeshMaterial3d(paints.ground.clone())));
         }
     }
     commands.spawn((
@@ -303,6 +308,55 @@ fn raise(
         NoFrustumCulling,
         NotShadowCaster,
     ));
+}
+
+/// Un replat sous chaque bâtiment, et ce qui poussait autour suit le sol. Une autre partie : la nature a repris ses droits.
+fn settle(
+    session: Res<Session>,
+    mut isle: ResMut<Isle>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut turfs: Query<(&Turf, &mut Mesh3d)>,
+    mut grown: Query<&mut Transform, With<Grown>>,
+    mut known: Local<(u32, HashSet<u32>)>,
+) {
+    let Some(old) = isle.relief.clone() else { return };
+    let game = if session.play.is_some() { session.games } else { 0 };
+    let anew = known.0 != game;
+    if anew {
+        *known = (game, HashSet::new());
+    }
+    let mut new = if anew { old.bare() } else { Relief::clone(&old) };
+    let mut fresh = Vec::new();
+    if let Some(play) = &session.play {
+        let world = &play.world;
+        let disc = |b: &Building| (place(&world.map, b.x, b.z), radius(b.make));
+        for b in &world.buildings {
+            if known.1.insert(b.id) {
+                let (at, r) = disc(b);
+                new.level(at, r, world.buildings.iter().filter(|n| n.id != b.id && known.1.contains(&n.id)).map(disc));
+                fresh.push(at);
+            }
+        }
+    }
+    if !anew && fresh.is_empty() {
+        return;
+    }
+    let cut = new.since(&old).filter(|_| !anew);
+    let touched = |area: Rect| cut.is_none_or(|pads| pads.iter().any(|pad| pad.touches(area)));
+    for (Turf(corner), mut shape) in &mut turfs {
+        if touched(Rect::from_corners(*corner, *corner + PATCH))
+            && let Some(mesh) = turf(&new, *corner)
+        {
+            shape.0 = meshes.add(mesh);
+        }
+    }
+    for mut at in &mut grown {
+        let p = at.translation.xz();
+        if touched(Rect::from_corners(p, p)) {
+            at.translation.y += new.height(p) - old.height(p);
+        }
+    }
+    isle.relief = Some(Arc::new(new));
 }
 
 /// Tout ce qui pousse, à neuf : une autre île, une partie qui commence ou qui finit.
@@ -501,6 +555,6 @@ impl Plugin for LandPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Crops>()
             .add_systems(Startup, prepare)
-            .add_systems(Update, ((raise, plant, harvest, tend).chain(), topple, flicker));
+            .add_systems(Update, ((raise, settle, plant, harvest, tend).chain(), topple, flicker));
     }
 }

@@ -78,7 +78,7 @@ impl Herald {
         self.say(Icon::Bell, lang.get(T::Attacked).into(), BAD, Some(at));
     }
 
-    fn hear(&mut self, play: &Play, event: &Event, lang: Lang, sound: &mut Sound) {
+    fn hear(&mut self, (session, play): (&Session, &Play), event: &Event, lang: Lang, sound: &mut Sound) {
         let (world, me) = (&play.world, play.me);
         let at = |x, z| place(&world.map, x, z);
         match event {
@@ -109,7 +109,7 @@ impl Herald {
                 self.say(about.icon, lang.with(T::Lost, lang.get(about.name)), BAD, Some(at(b.x, b.z)));
             }
             Event::Out(who) if *who != me => {
-                let name = lang.with(T::Rival, who + 1);
+                let name = session.name(*who, lang);
                 self.say(Icon::Flag, lang.with(T::Defeated, name), INK, None);
             }
             _ => {}
@@ -138,7 +138,7 @@ fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>,
     herald.alarms.iter_mut().for_each(|a| a.1 += dt);
     herald.alarms.retain(|a| a.1 < 3.0 * AGAIN);
     for event in &play.events {
-        herald.hear(play, event, settings.lang, &mut sound);
+        herald.hear((&session, play), event, settings.lang, &mut sound);
     }
 }
 

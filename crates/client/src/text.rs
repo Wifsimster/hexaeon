@@ -202,7 +202,6 @@ texts! {
     NeedsFirst: "First build: {}", "Il faut d'abord : {}", "Primero construye: {}";
     OnWater: "Not on water", "Pas sur l'eau", "No sobre el agua";
     OnRock: "Not on a mountain", "Pas sur une montagne", "No en la montaña";
-    OnSlope: "The slope is too steep", "La pente est trop forte", "Hay demasiada pendiente";
     OnTrees: "Trees are in the way", "Des arbres gênent", "Hay árboles en medio";
     OnDeposit: "Too close to a deposit", "Trop près d'un gisement", "Demasiado cerca de un yacimiento";
     TooClose: "Leave room to walk between buildings", "Laisse passer les gens entre les bâtiments", "Deja paso entre los edificios";
@@ -222,6 +221,7 @@ texts! {
     Again: "Play again", "Rejouer", "Jugar de nuevo";
     GiveUp: "Give up", "Abandonner", "Rendirse";
     RazeSure: "Press again to demolish", "Encore une fois pour démolir", "Pulsa otra vez para demoler";
+    Menu: "Menu", "Menu", "Menú";
     Pause: "Pause", "Pause", "Pausa";
     Resume: "Resume", "Reprendre", "Reanudar";
     Leave: "Leave the game", "Quitter la partie", "Abandonar la partida";

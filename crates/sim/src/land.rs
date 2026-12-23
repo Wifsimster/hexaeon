@@ -52,7 +52,6 @@ pub enum No {
     Needs(Make),
     Water,
     Rock,
-    Slope,
     Trees,
     Deposit,
     Crowded,
@@ -374,12 +373,11 @@ impl Land {
         if flow[cell] < FAR { flow[cell] } else { self.grid().near(cell).map(|j| flow[j]).min().unwrap_or(FAR) }
     }
 
-    /// Le terrain se prête-t-il à ce bâtiment, à cet endroit ? Rien n'impose d'alignement.
+    /// Le terrain se prête-t-il à ce bâtiment, à cet endroit ? Rien n'impose d'alignement, et la pente n'empêche rien :
+    /// on y taille un replat.
     pub fn fits(&self, make: Make, x: i32, z: i32) -> Result<(), No> {
         let t = &self.terrain;
         let r = make.plan().radius;
-        let home = self.cell(x, z).ok_or(No::Water)?;
-        let level = t.level[home];
         let check = |px: i32, pz: i32, under: bool| {
             let i = self.cell(px, pz).ok_or(No::Water)?;
             match () {
@@ -387,7 +385,6 @@ impl Land {
                 () if t.level[i] >= MOUNTAIN => Err(No::Rock),
                 () if t.deposit[i] != Deposit::None => Err(No::Deposit),
                 () if under && t.forest[i] => Err(No::Trees),
-                () if under && t.level[i] != level => Err(No::Slope),
                 () => Ok(()),
             }
         };

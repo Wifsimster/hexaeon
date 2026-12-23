@@ -75,7 +75,7 @@ fn the_same_game_on_every_machine() {
     assert_eq!(world.hash(), REPLAY);
 }
 
-const REPLAY: u32 = 1980404156;
+const REPLAY: u32 = 3307161965;
 
 #[test]
 fn a_different_order_changes_the_hash() {
