@@ -27,6 +27,7 @@ fn a_saved_game_comes_back_as_it_was() {
     let mut back = again(&world);
     assert_eq!((back.tick, back.hash()), (world.tick, world.hash()));
     assert!(world.arrows.len() + world.units.iter().filter(|u| u.foe.is_some()).count() > 0, "personne ne se bat");
+    assert!(back.tales == world.tales && !world.tales[0].marks.is_empty());
     assert!(world.land.left.contains(&0) && world.trails.worn.iter().any(|w| *w > 0));
     let t = &back.land.terrain;
     assert!((t.forest == world.land.terrain.forest) && (t.deposit == world.land.terrain.deposit));

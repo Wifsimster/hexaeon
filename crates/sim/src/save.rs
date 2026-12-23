@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bot::Bot;
 use crate::mapgen::{GENERATOR, GameMap, Setup};
+use crate::tale::Tale;
 use crate::works::Stock;
 use crate::world::{Arrow, Building, Unit, World};
 
@@ -32,6 +33,8 @@ pub struct Save {
     /// Ce que chacun a déjà vu, et les bâtiments dont il se souvient.
     ever: Vec<u8>,
     memory: Vec<Vec<Building>>,
+    #[serde(default)]
+    tales: Vec<Tale>,
 }
 
 impl World {
@@ -52,6 +55,7 @@ impl World {
             worn: self.trails.worn.clone(),
             ever: self.sight.ever.clone(),
             memory: self.sight.memory.clone(),
+            tales: self.tales.clone(),
         }
     }
 
@@ -72,6 +76,10 @@ impl World {
         (world.tick, world.next_id) = (save.tick, save.next_id);
         (world.units, world.buildings, world.arrows) = (save.units, save.buildings, save.arrows);
         (world.stock, world.enough, world.out, world.bots) = (save.stock, save.enough, save.out, save.bots);
+        // Les parties d'avant le bilan n'en ont pas.
+        if save.tales.len() == world.tales.len() {
+            world.tales = save.tales;
+        }
         // Ce que l'on voit se retrouve d'un coup d'œil ; ce que l'on sait reste ce que l'on savait.
         world.look_around();
         (world.sight.ever, world.sight.memory) = (save.ever, save.memory);

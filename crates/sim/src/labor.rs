@@ -124,6 +124,7 @@ impl World {
             let u = &mut self.units[k];
             let (owner, load) = (u.owner, std::mem::take(&mut u.load));
             self.earn(owner, &load);
+            self.note(owner, |tale| tale.gathered += load.iter().sum::<i32>());
         }
         step
     }
@@ -450,6 +451,7 @@ impl World {
         let (x, z) = sides.map(exit).find(|&(x, z)| self.land.free(x, z)).unwrap_or((b.x, b.z));
         let k = self.born(owner, kind, x, z);
         self.events.push(Event::Trained(self.units[k].id));
+        self.note(owner, |tale| *(if kind.soldier() { &mut tale.soldiers } else { &mut tale.settlers }) += 1);
         let Some(to) = rally else { return };
         let on = to.on.filter(|on| match on {
             Target::Node(cell) => self.land.good(*cell as usize).is_some(),

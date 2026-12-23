@@ -27,6 +27,7 @@ use crate::pose;
 use crate::saves::Shelf;
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
+use crate::tale::{Curve, Show};
 use crate::text::{Lang, T, clock};
 use crate::ui::*;
 
@@ -61,6 +62,8 @@ enum Act {
     GiveUp,
     Leave,
     Watch,
+    /// Revoir le bilan.
+    Tale,
     Again,
     Visit(Vec2),
 }
@@ -192,6 +195,7 @@ fn act(
             session.leave();
         }
         Act::Watch => watching.0 = games,
+        Act::Tale => (paused.0, watching.0) = (false, 0),
         Act::Again => {
             let map = play.world.map.clone();
             session.solo(map);
@@ -1191,12 +1195,12 @@ fn overlay(
     paused: Res<Paused>,
     watching: Res<Watching>,
     (fresh, shelf): (Res<Fresher>, Res<Shelf>),
+    (mut curve, mut images): (ResMut<Curve>, ResMut<Assets<Image>>),
     mut sound: Sound,
     mut told: Local<u32>,
 ) {
     let update = fresh.0.now();
-    let demo = std::env::args().any(|a| a == "--demo");
-    let end = canvas.session.play.as_ref().filter(|_| !demo && watching.0 != canvas.session.games).and_then(|play| {
+    let end = canvas.session.play.as_ref().filter(|_| watching.0 != canvas.session.games).and_then(|play| {
         let world = &play.world;
         let won = world.winner().map(|w| w == play.me);
         if world.out[usize::from(play.me)] { Some(false) } else { won }
@@ -1208,9 +1212,10 @@ fn overlay(
     let shown = canvas.session.play.is_some() && (paused.0 || end.is_some());
     let kept = canvas.session.play.as_ref().is_some_and(|play| shelf.holds(play));
     let state = shown.then(|| {
-        let more = if paused.0 { format!("{update:?}{kept}") } else { String::new() };
+        let more = if paused.0 { format!("{update:?}{kept}") } else { format!("{:?}", curve.tab) };
         format!("{}{end:?}{more}", paused.0)
     });
+    let first = canvas.last.is_none();
     if !canvas.stale(Zone::Overlay, state) {
         return;
     }
@@ -1228,7 +1233,7 @@ fn overlay(
     let dark = BackgroundColor(rgb(NIGHT).with_alpha(0.55));
     let choice = |p: &mut ChildSpawnerCommands, first: bool, text: T, act: Act| {
         let (tone, color) = if first { (look.main(), NIGHT) } else { (look.quiet(), INK) };
-        let mut button = p.spawn(look.button(Node { height: px(54), ..default() }, tone, act));
+        let mut button = p.spawn(look.button(Node { height: px(54), flex_grow: 1.0, ..default() }, tone, act));
         button.with_children(|p| {
             p.spawn(look.strong(lang.get(text), 21.0, color));
         });
@@ -1237,30 +1242,41 @@ fn overlay(
         }
     };
     commands.spawn((Part(Zone::Overlay), Modal(1), veil, dark, Solid, GlobalZIndex(5))).with_children(|p| {
-        let node = Node { width: px(500), padding: px(28).all(), ..column(12.0) };
-        p.spawn((look.panel(node), Rise::from(0.0, 26.0))).with_children(|p| {
-            if let Some(won) = end.filter(|_| !paused.0) {
+        let end = end.filter(|_| !paused.0);
+        let node = Node { width: px(if end.is_some() { 900 } else { 500 }), padding: px(28).all(), ..column(12.0) };
+        // Changer de courbe refait le panneau : il ne remonte pas pour autant.
+        p.spawn((look.panel(node), Rise::from(0.0, if first { 26.0 } else { 0.0 }))).with_children(|p| {
+            if let Some(won) = end {
                 let (title, hint, icon) =
                     if won { (T::Victory, T::VictoryHint, Icon::Eon) } else { (T::Defeat, T::DefeatHint, Icon::Hearth) };
-                p.spawn((Node { justify_content: JustifyContent::Center, ..row(0.0) }, Pickable::IGNORE)).with_children(|p| {
-                    p.spawn(look.icon(icon, 74.0, if won { look.accent() } else { SOFT }));
+                p.spawn((row(20.0), Pickable::IGNORE)).with_children(|p| {
+                    p.spawn(look.icon(icon, 66.0, if won { look.accent() } else { SOFT }));
+                    p.spawn((column(0.0), Pickable::IGNORE)).with_children(|p| {
+                        p.spawn(look.title(lang.get(title), 40.0));
+                        p.spawn(look.text(lang.get(hint), 18.0, SOFT));
+                    });
                 });
-                let middle = TextLayout::new(Justify::Center, LineBreak::WordBoundary);
-                p.spawn(look.title(lang.get(title), 44.0)).insert((middle, Node { align_self: AlignSelf::Center, ..default() }));
-                p.spawn(look.text(lang.get(hint), 19.0, SOFT))
-                    .insert((middle, Node { align_self: AlignSelf::Center, ..default() }));
-                p.spawn(Node { height: px(6), ..default() });
-                if !play.online() {
-                    choice(p, true, T::Again, Act::Again);
-                }
-                choice(p, play.online(), T::Watch, Act::Watch);
-                choice(p, false, T::Leave, Act::Leave);
+                p.spawn(Node { height: px(4), ..default() });
+                let show = Show { look, lang, session, play };
+                show.table(p);
+                p.spawn(Node { height: px(4), ..default() });
+                show.curve(p, &mut curve, &mut images);
+                p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
+                    if !play.online() {
+                        choice(p, true, T::Again, Act::Again);
+                    }
+                    choice(p, play.online(), T::Watch, Act::Watch);
+                    choice(p, false, T::Leave, Act::Leave);
+                });
                 return;
             }
             // En ligne, la partie continue.
             p.spawn(look.title(lang.get(if play.online() { T::Menu } else { T::Pause }), 34.0));
             choice(p, true, T::Resume, Act::Resume);
             choice(p, false, T::Settings, Act::Settings);
+            if play.over() {
+                choice(p, false, T::Tale, Act::Tale);
+            }
             if !play.online() && !play.over() {
                 choice(p, false, if kept { T::Saved } else { T::SaveGame }, Act::Save);
             }
