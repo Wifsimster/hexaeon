@@ -298,6 +298,7 @@ pub fn conduct(
         && let Some(source) = bank.one(Track::Song(stand.turns % LINES.len()))
     {
         let how = PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::SILENT);
+        debug!("musique : air {}", stand.turns % LINES.len());
         commands.spawn((Song, Voice { bus: Bus::Music, loud: 1.0 }, AudioPlayer(source), how));
         stand.playing = true;
     }

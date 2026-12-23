@@ -19,6 +19,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 
 use crate::game::{Isle, Session};
+use crate::options::Options;
 use crate::settings::option;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +40,8 @@ enum Step {
     Read(String),
     /// Attend qu'il y ait tant de joueurs au salon.
     Seats(usize),
+    /// Ouvre les réglages, comme le fait la pause.
+    Options,
     /// Donne cette taille à la fenêtre.
     Resize(Vec2),
     /// Attend ce tour, puis note l'empreinte de la partie.
@@ -87,6 +90,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "cadence" => Step::Pace(rest.parse().ok()?),
             "dit-le-code" => Step::Tell(rest.into()),
             "lit-le-code" => Step::Read(rest.into()),
+            "reglages" => Step::Options,
             "fenetre" => Step::Resize(place()?),
             "joueurs" => Step::Seats(rest.parse().ok()?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
@@ -165,7 +169,7 @@ fn play(
     ),
     (mut typed, mut pointer, mut wheel): (MessageWriter<KeyboardInput>, MessageWriter<WindowEvent>, MessageWriter<MouseWheel>),
     mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
-    (lit, isle, session): (Res<Lit>, Res<Isle>, Res<Session>),
+    (lit, isle, session, mut options): (Res<Lit>, Res<Isle>, Res<Session>, ResMut<Options>),
     photos: Query<(), With<Screenshot>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -320,6 +324,10 @@ fn play(
                 typed.write(letter(c, screen));
             });
             !code.is_empty()
+        }
+        Step::Options => {
+            options.0 = true;
+            true
         }
         Step::Resize(to) => {
             window.resolution.set(to.x, to.y);
