@@ -81,7 +81,7 @@ Mesuré sur cinq îles, ordinateur contre ordinateur, et en jouant le début.
 
 Quatre livraisons, chacune jouable seule.
 
-- [ ] **Les terrains.** L'île est partagée en régions, chaque foyer dans la sienne ; la côte fait le tour. Un bâtiment prend la forme, le prix et la recette du sol où on le pose, et l'ébauche change sous la souris.
+- [x] **Les terrains.** L'île est partagée en régions, chaque foyer dans la sienne ; la côte fait le tour. Un bâtiment prend la forme, le prix et la recette du sol où on le pose, et l'ébauche change sous la souris.
 
   | Terrain | Nourriture | Bâtir | Ce qu'il a, ce qui lui manque |
   | --- | --- | --- | --- |
@@ -91,6 +91,8 @@ Quatre livraisons, chacune jouable seule.
   | Montagne | chèvres, toute l'année | pierre | pierre et minerai ; peu de bois |
   | Volcan | jardin de cendre, toute l'année | basalte | ateliers et fonderies sans bois ; presque pas de bois |
   | Côte | pêcherie, toute l'année | bois flotté | ouverte à tous |
+
+  Chaque bâtiment a son modèle par terrain, chantiers compris ; le sol, l'herbe, l'eau et la petite carte aussi. Une option donne le même terrain à tous. Une partie enregistrée avant ne se reprend plus : l'île n'est plus la même, et la liste le dit.
 
 - [ ] **Le commerce.**
   - Le **marché** se bâtit comme le reste, avec une forme par terrain. Il ouvre une route, et forme les caravanes.
