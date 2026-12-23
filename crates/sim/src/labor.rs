@@ -314,9 +314,8 @@ impl World {
         if make == Make::Store
             && let Some(from) = self.land.cell(x, z)
         {
-            let around = self.land.grid().within(from, 7);
-            let goods = around.into_iter().filter_map(|c| self.land.good(c).map(|g| (c, g))).collect::<Vec<_>>();
-            for (c, good) in goods.into_iter().take(1) {
+            let near = self.land.grid().within(from, 7);
+            if let Some((c, good)) = near.into_iter().find_map(|c| Some((c, self.land.good(c)?))) {
                 let node = self.next_node(owner, good, c).unwrap_or(c as u32);
                 self.units[k].habit = None;
                 return self.begin(k, Task::Gather(node, good));

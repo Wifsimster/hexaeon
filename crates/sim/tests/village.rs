@@ -294,7 +294,7 @@ fn bots_play_whole_games() {
             world.step(&[]);
             let took = start.elapsed().as_micros();
             (slowest, all_of_it) = (slowest.max(took), all_of_it + took);
-            if world.tick % 2400 == 0 {
+            if world.tick.is_multiple_of(2400) {
                 let line = |p: u8| {
                     let mine = |k: Kind| world.units.iter().filter(|u| u.owner == p && u.kind == k).count();
                     let homes = world.buildings.iter().filter(|b| b.owner == p).count();
