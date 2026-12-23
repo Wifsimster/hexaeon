@@ -23,7 +23,7 @@ struct Sky {
     earth: vec4<f32>,
     shallow: vec4<f32>,
     deep: vec4<f32>,      // couleur, demi-côté de la carte
-    trail: vec4<f32>,     // où commence la carte des chemins, puis une unité dans cette carte
+    trail: vec4<f32>,     // où commence la carte des pas et du brouillard, puis une unité dans cette carte
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -33,7 +33,7 @@ struct Sky {
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var clamped: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var ways_map: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var cobble_map: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(7) var trail_map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var trail_map: texture_2d<f32>; // tassé, vu, connu, découvert d'avance
 
 const TILE: f32 = 0.7142857;
 
@@ -95,7 +95,32 @@ fn lit(albedo: vec3<f32>, N: vec3<f32>, P: vec3<f32>, ao: f32, leaf: f32, frag: 
     return albedo * light;
 }
 
-fn hazed(c: vec3<f32>, P: vec3<f32>) -> vec3<f32> {
+// Ce que l'on voit en ce moment (x) et ce que l'on connaît (y) de cet endroit, de 0 à 1.
+fn veil_at(p: vec2<f32>) -> vec2<f32> {
+    let uv = (p - sky.trail.xy) * sky.trail.zw;
+    let v = textureSampleLevel(trail_map, clamped, uv, 0.0);
+    let out = max(abs(uv - 0.5) - 0.5, vec2(0.0)) / max(sky.trail.zw, vec2(1e-6));
+    return v.gb * max(1.0 - smoothstep(0.0, 7.0, length(out)), v.a);
+}
+
+// Le brouillard de guerre : une mer de brume sur l'inconnu, et des couleurs éteintes là où plus personne ne regarde.
+fn veiled(c: vec3<f32>, P: vec3<f32>) -> vec3<f32> {
+    let puff = noise0(P.xz * 0.11 + globals.time * vec2(0.004, 0.003));
+    let v = veil_at(P.xz + (puff.rg - 0.5) * 2.2);
+    if (v.x > 0.996) { return c; }
+    let grey = dot(c, vec3(0.3, 0.59, 0.11));
+    var o = mix(mix(c, vec3(grey), 0.42) * vec3(0.5, 0.56, 0.68), c, smoothstep(0.0, 1.0, v.x));
+    // La brume est une nappe : sa couleur ne dépend que de l'endroit de l'écran, rien n'y dessine de relief.
+    let eye = view.world_position.xyz;
+    let q = eye.xz + (P.xz - eye.xz) * (eye.y - 0.6) / max(eye.y - P.y, 0.1);
+    let drift = sky.wind.xy * globals.time;
+    let n = noise0(q * 0.016 - drift * 0.0021).r * 0.62 + noise0(q * 0.047 - drift * 0.0043 + 0.4).g * 0.38;
+    let mist = mix(sky.haze.rgb * vec3(0.4, 0.46, 0.56), sky.haze.rgb * vec3(0.74, 0.78, 0.82), smoothstep(0.3, 0.7, n));
+    return mix(mist, o, smoothstep(0.18, 0.82, v.y + (puff.b - 0.5) * 0.24));
+}
+
+fn hazed(lit: vec3<f32>, P: vec3<f32>) -> vec3<f32> {
+    let c = veiled(lit, P);
     let d = length(view.world_position.xyz - P);
     let f = 1.0 - exp(-max(0.0, d - sky.zenith.w) * sky.haze.w);
     return clamp(mix(c, sky.haze.rgb, clamp(f, 0.0, 0.92)), vec3(0.0), vec3(40.0));

@@ -1,5 +1,5 @@
 use sim::math::Rng;
-use sim::{Command, GameMap, Kind, Make, MapSize, Order, Rules, Setup, Target, Walk, World};
+use sim::{Command, Fog, GameMap, Kind, Make, MapSize, Order, Rules, Setup, Target, Walk, World};
 
 fn setup() -> Setup {
     Setup { seed: "BRAISE".into(), size: MapSize::Large, players: 4, rules: Rules::default() }
@@ -66,16 +66,19 @@ fn same_orders_same_game() {
 /// La même partie sous Windows et sous Linux, en essai comme en version publiée.
 #[test]
 fn the_same_game_on_every_machine() {
-    let mut world = World::new(&setup());
-    let mut rng = Rng::new(2026);
-    for _ in 0..3000 {
-        let orders = chaos(&mut rng, &world);
-        world.step(&orders);
+    let map = GameMap::generate(&setup());
+    for (fog, replay) in REPLAYS {
+        let mut world = World::on(map.clone().into(), Rules { fog, ..Rules::default() });
+        let mut rng = Rng::new(2026);
+        for _ in 0..3000 {
+            let orders = chaos(&mut rng, &world);
+            world.step(&orders);
+        }
+        assert_eq!(world.hash(), replay, "{fog:?}");
     }
-    assert_eq!(world.hash(), REPLAY);
 }
 
-const REPLAY: u32 = 3307161965;
+const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 3307161965), (Fog::Full, 1285023429)];
 
 #[test]
 fn a_different_order_changes_the_hash() {

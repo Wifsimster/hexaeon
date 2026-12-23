@@ -52,6 +52,13 @@ impl World {
             self.finish(k);
             return true;
         }
+        if let Some(Target::Unit(_)) = ordered
+            && let Some((_, x, z, _)) = ordered.and_then(|on| self.locate(on))
+            && !self.sees(self.units[k].owner, x, z)
+        {
+            self.lose(k, (x, z));
+            return true;
+        }
         if ordered.is_none() && u.kind.soldier() && far.is_none_or(|d| d > trade.range) {
             let watch = matches!(u.task, Task::Idle | Task::Hold | Task::March(_) | Task::Patrol(..));
             if far.is_none_or(|d| d > trade.sight * 5 / 4) {

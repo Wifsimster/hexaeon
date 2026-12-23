@@ -15,7 +15,7 @@ use crate::look::Paints;
 use crate::look::library::{Library, SIZE, piece};
 use crate::marks::{Ink, Marks, health};
 use crate::palette::TEAMS;
-use crate::relief::{Relief, dice, place};
+use crate::relief::{Relief, dice, place, unplace};
 use crate::settings::{Bars, Settings};
 use crate::units::spot;
 
@@ -187,7 +187,7 @@ fn raise(
     let mut mesh = |model: &str, light: bool| library.mesh(&format!("{model}{}", if light { "~" } else { "" }), &mut meshes);
     let mut known = Vec::with_capacity(world.buildings.len());
     for (e, mut house, mut shape, mut at) in &mut houses {
-        let Some(b) = world.building(house.id) else {
+        let Some(b) = play.building(house.id) else {
             commands.entity(e).despawn();
             continue;
         };
@@ -234,11 +234,11 @@ fn raise(
             });
         }
     }
-    for b in world.buildings.iter().filter(|b| !known.contains(&b.id)) {
+    for b in play.buildings().filter(|b| !known.contains(&b.id)) {
         let (at, model) = (stand(relief, play, (b.x, b.z), b.turn), model(b));
         let shape = mesh(&model, light);
-        // Au premier instant de la partie, tout est déjà là.
-        let fresh = world.tick > 4;
+        // Celui que l'on découvre était déjà là.
+        let fresh = play.events.contains(&Event::Placed(b.id));
         if fresh {
             dust(&mut commands, &stuff, at.translation, radius(b.make), 12);
         }
@@ -255,6 +255,9 @@ fn raise(
     }
     for event in &play.events {
         let Event::Fell(b) = event else { continue };
+        if !play.watches(b) {
+            continue;
+        }
         let at = stand(relief, play, (b.x, b.z), b.turn);
         dust(&mut commands, &stuff, at.translation, radius(b.make) * 0.6, 16);
         if b.done() {
@@ -293,7 +296,7 @@ fn mark(
 ) {
     let (Some(play), Some(relief), Ok(camera)) = (&session.play, &isle.relief, camera.single()) else { return };
     let world = &play.world;
-    for b in &world.buildings {
+    for b in play.buildings() {
         let at = place(&world.map, b.x, b.z);
         let chosen = picked.buildings.contains(&b.id);
         if chosen {
@@ -328,7 +331,7 @@ fn mark(
         marks.circle(relief, at, guard.range as f32 / HEX as f32, ink);
     }
     // Les voisins : on voit d'où vient la gêne.
-    for b in &world.buildings {
+    for b in play.buildings() {
         let p = place(&world.map, b.x, b.z);
         if p.distance(at) < r + radius(b.make) + 2.2 {
             marks.circle(relief, p, radius(b.make), Ink::White);
@@ -442,6 +445,10 @@ fn fly(
             };
             let long = (a.land - a.start).max(1) as f32;
             let t = ((world.tick.saturating_sub(a.start) as f32 - 1.0 + play.part) / long).clamp(0.0, 1.0);
+            let (x, z) = unplace(&world.map, point(t).xz());
+            if !play.sees(x, z) {
+                continue;
+            }
             let way = point(t + 0.02) - point(t - 0.02);
             let turn = Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y));
             flying.push(Transform::from_translation(point(t)).with_rotation(turn).with_scale(Vec3::splat(SIZE * 0.8)));

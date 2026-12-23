@@ -59,6 +59,7 @@ pub fn no(no: No, lang: Lang) -> String {
         No::Deposit => T::OnDeposit,
         No::Crowded => T::TooClose,
         No::Path => T::BlocksPath,
+        No::Unknown => T::NotSeenYet,
     };
     lang.get(text).into()
 }

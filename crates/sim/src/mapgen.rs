@@ -65,6 +65,22 @@ impl Wealth {
     pub const ALL: [Self; 3] = [Self::Low, Self::Normal, Self::High];
 }
 
+/// Ce que l'on sait de l'île avant de l'avoir parcourue. Les adversaires, eux, ne se voient que de près.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Fog {
+    /// Rien : elle se découvre à pied.
+    #[default]
+    Full,
+    /// Son relief et ses richesses, comme sur une carte.
+    Charted,
+    /// Tout, et les adversaires aussi.
+    Clear,
+}
+
+impl Fog {
+    pub const ALL: [Self; 3] = [Self::Full, Self::Charted, Self::Clear];
+}
+
 /// Les règles choisies avant la partie. Elles ne changent pas l'île.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Rules {
@@ -74,6 +90,7 @@ pub struct Rules {
     pub pop: u8,
     /// Récolte, chantiers et recrutement une fois et demie plus rapides.
     pub fast: bool,
+    pub fog: Fog,
 }
 
 impl Rules {
@@ -82,7 +99,7 @@ impl Rules {
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { level: Level::Normal, wealth: Wealth::Normal, pop: 150, fast: false }
+        Self { level: Level::Normal, wealth: Wealth::Normal, pop: 150, fast: false, fog: Fog::Full }
     }
 }
 

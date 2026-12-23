@@ -64,7 +64,9 @@ pub struct Trade {
     pub range: i32,
     /// Entre deux coups.
     pub rest: u16,
+    /// D'où l'on se jette sur un ennemi, et d'où on le voit venir.
     pub sight: i32,
+    pub view: i32,
     pub cost: Stock,
     pub time: u16,
 }
@@ -83,6 +85,7 @@ impl Kind {
                 range: 350,
                 rest: 24,
                 sight: 0,
+                view: 6400,
                 cost: [50, 0, 0, 0, 0, 0],
                 time: 220,
             },
@@ -95,6 +98,7 @@ impl Kind {
                 range: 4400,
                 rest: 32,
                 sight: 7600,
+                view: 9400,
                 cost: [40, 30, 0, 0, 0, 0],
                 time: 280,
             },
@@ -107,6 +111,7 @@ impl Kind {
                 range: 380,
                 rest: 22,
                 sight: 7000,
+                view: 8200,
                 cost: [50, 0, 0, 0, 10, 15],
                 time: 340,
             },
@@ -229,6 +234,15 @@ impl Make {
     /// On ne le traverse pas ; un champ, si.
     pub fn solid(self) -> bool {
         self != Self::Field
+    }
+
+    /// Jusqu'où l'on voit depuis ses murs.
+    pub fn view(self) -> i32 {
+        match self {
+            Self::Tower => 12_000,
+            Self::Hearth => 10_500,
+            _ => 6000,
+        }
     }
 
     /// Les traits que tirent ses guetteurs.

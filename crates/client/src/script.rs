@@ -236,6 +236,7 @@ fn play(
         pointer.write(WindowEvent::CursorMoved(CursorMoved { window: screen, position, delta: None }));
     };
     let held = mouse.pressed(MouseButton::Left);
+    let down = held || mouse.pressed(MouseButton::Right);
     let mut push = |button: MouseButton, down: bool| {
         if down {
             mouse.press(button);
@@ -269,18 +270,12 @@ fn play(
             true
         }
         Step::Click(button, at) => {
-            // On se pose, on appuie un instant plus tard, on lâche.
+            // On se pose, on appuie un instant plus tard, on lâche. Jamais les deux dans la même image, même longue.
             go(at, &mut window);
-            let was = spent - dt;
-            if was < 0.12 && spent >= 0.12 {
-                press = Some(push(button, true));
-            } else if spent >= 0.24 && was < 0.24 {
-                if was < 0.12 {
-                    push(button, true);
-                }
-                press = Some(push(button, false));
+            if spent >= if down { 0.24 } else { 0.12 } {
+                press = Some(push(button, !down));
             }
-            spent >= 0.24
+            down && spent >= 0.24
         }
         Step::Drag(from, to) => {
             go(from.lerp(to, ((spent - 0.15) / 0.5).clamp(0.0, 1.0)), &mut window);

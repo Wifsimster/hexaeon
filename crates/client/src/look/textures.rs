@@ -168,8 +168,8 @@ pub fn chart(data: &[[f32; 4]], n: usize) -> Image {
     image
 }
 
-/// Les chemins, de l'herbe intacte à la terre battue. Au pied des bâtiments, plus rien ne pousse.
-pub fn trodden(world: &World) -> Image {
+/// Les chemins, de l'herbe intacte à la terre battue, par maille de sol. Au pied des bâtiments, plus rien ne pousse.
+pub fn trodden(world: &World) -> Vec<u8> {
     let trails = &world.trails;
     let mut worn: Vec<u8> = trails.worn.iter().map(|&v| (u32::from(v) * 255 / u32::from(FULL)) as u8).collect();
     for b in &world.buildings {
@@ -184,13 +184,23 @@ pub fn trodden(world: &World) -> Image {
             }
         }
     }
+    worn
+}
+
+/// Par maille de sol : tassé, vu en ce moment, déjà vu, et si plus rien n'est caché.
+pub fn veil((w, h): (usize, usize), texels: Vec<u8>) -> Image {
     let mut image = Image::new(
-        Extent3d { width: trails.w as u32, height: trails.h as u32, depth_or_array_layers: 1 },
+        Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
         TextureDimension::D2,
-        worn,
-        TextureFormat::R8Unorm,
+        texels,
+        TextureFormat::Rgba8Unorm,
         RenderAssetUsages::RENDER_WORLD,
     );
     image.sampler = sampler(false);
     image
+}
+
+/// L'île du menu : personne n'y a marché, et rien n'y est caché.
+pub fn unveiled() -> Image {
+    veil((1, 1), vec![0, 255, 255, 255])
 }

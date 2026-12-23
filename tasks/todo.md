@@ -14,14 +14,18 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - Victoire par conquête ou par la Merveille stellaire.
 - 20 lignées de bâtiments, environ 122 formes : chaque bâtiment se transforme d'une époque à l'autre (coût, arrêt pendant les travaux), choisit une branche A ou B à l'ère industrielle, et gagne à être près de certains voisins.
 - 8 ressources brutes, 8 transformées, l'énergie et le savoir. Stock commun, convois visibles jusqu'au dépôt, production automatique avec priorités. La barre ne montre que les ressources de l'époque.
+- **Brouillard de guerre**, au choix avant la partie : île inconnue (d'office), île connue, ou aucun. On ne bâtit que là où l'on est déjà allé. Un bâtiment adverse reste affiché tel qu'on l'a vu la dernière fois.
+- **Changer d'époque** se décide au Foyer : du savoir, des matières, et quelques bâtiments déjà transformés. Pendant les travaux, le Foyer ne forme personne.
+- **Le savoir** vient de sa lignée : Cercle des anciens, Maison des scribes, Université, puis Laboratoire (étudie plus vite) ou École (donne plus de savoir).
+- **Des découvertes** s'étudient dans ce bâtiment, une à la fois, environ six par époque ; aucune n'est obligatoire pour avancer. Pas d'arbre de compétences : une frise des six époques montre ce qui est ouvert, ce qui vient, et ce qu'il faut.
 - Escarmouche contre l'ordinateur à trois niveaux, et un tutoriel ; pas de campagne.
 
 ## Étapes
 
 - [x] **1. Le socle** : île, déplacements, sentiers, deux joueurs synchronisés, menus, six habits, installeur, mise à jour
 - [x] **2. La première boucle** : récolter, bâtir en pose libre, se battre ; la chaîne du minerai à l'arme
-- [ ] **3. Les six époques** : lignées, branches, recettes, voisinages
-- [ ] **4. Seul** : adversaire, tutoriel, sauvegarde, vitesses
+- [ ] **3. Les six époques** : passage au Foyer, savoir et découvertes, frise, lignées, branches, recettes, voisinages
+- [ ] **4. Seul** : adversaire qui part en éclaireur au lieu de tout savoir, tutoriel, sauvegarde, vitesses
 - [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
 - [ ] **6. Finitions** : sons, équilibre, vitesse
 
@@ -34,8 +38,15 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - Réglages complets, langue de l'ordinateur par défaut, qualité de l'image choisie au premier lancement ; discussion au salon.
 - Modèles refaits (bâtiments, ressources, personnages) ; tous les sons sont synthétisés au démarrage.
 
+## Brouillard de guerre : ce qui a été fait
+
+- La simulation tient, pour chacun, ce qu'il voit, ce qu'il a vu, et les bâtiments adverses de mémoire. Tout s'en déduit à l'identique sur chaque ordinateur, donc aussi après une reconnexion.
+- Une cible que l'on perd de vue n'est plus suivie : on va voir là où elle était. Un bâtiment disparu sans témoin reste affiché jusqu'à ce que l'on y retourne.
+- À l'image : une mer de brume sur l'inconnu, des couleurs éteintes là où plus personne ne regarde. Rien n'y passe : ni gens, ni traits, ni bruits, ni arbres coupés, ni sentiers.
+- Tout se dévoile quand la partie est finie ou perdue.
+- L'ordinateur joue avec les mêmes limites pour bâtir, mais il connaît d'avance la place des foyers.
+
 ## À décider en jouant
 
 - La chaîne du minerai à l'arme est-elle amusante ? À juger souris en main avant les 122 formes de l'étape 3.
-- Faut-il un brouillard de guerre ? Rien ne cache l'adversaire pour l'instant.
 - Les sons n'ont été contrôlés que par la mesure : volume et ambiance sont à juger à l'oreille.

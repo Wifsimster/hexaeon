@@ -9,7 +9,7 @@ use bevy::ui_widgets::Activate;
 use net::update::{Update as Fresh, Updates, browse, relaunch, update};
 use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, WORDS_MAX, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
-use sim::{Level, MapSize, Rules, Setup, Wealth};
+use sim::{Fog, Level, MapSize, Rules, Setup, Wealth};
 
 use crate::game::{Isle, Session, Status, new_seed};
 use crate::icons::Icon;
@@ -58,6 +58,7 @@ enum Act {
     Count(u8),
     Level(Level),
     Wealth(Wealth),
+    Fog(Fog),
     Pop(u8),
     Fast,
     Roll,
@@ -151,12 +152,13 @@ fn act(
             exit.write(AppExit::Success);
         }
         Act::Speak(lang) => settings.speak(Some(lang)),
-        Act::Size(_) | Act::Count(_) | Act::Level(_) | Act::Wealth(_) | Act::Pop(_) | Act::Fast => {
+        Act::Size(_) | Act::Count(_) | Act::Level(_) | Act::Wealth(_) | Act::Fog(_) | Act::Pop(_) | Act::Fast => {
             match act {
                 Act::Size(size) => settings.size = size,
                 Act::Count(players) => settings.players = players,
                 Act::Level(level) => settings.level = level,
                 Act::Wealth(wealth) => settings.wealth = wealth,
+                Act::Fog(fog) => settings.fog = fog,
                 Act::Pop(pop) => settings.pop = pop,
                 _ => settings.fast ^= true,
             }
@@ -468,6 +470,8 @@ impl Draw<'_> {
         }
         let names = [T::WealthLow, T::WealthNormal, T::WealthHigh].map(|t| self.t(t));
         self.rule(p, open, T::Wealth, &Wealth::ALL.map(|w| (names[w as usize], w == rules.wealth, Act::Wealth(w))));
+        let names = [T::FogFull, T::FogCharted, T::FogClear].map(|t| self.t(t));
+        self.rule(p, open, T::Fog, &Fog::ALL.map(|f| (names[f as usize], f == rules.fog, Act::Fog(f))));
         self.rule(p, open, T::Pop, &borrow(&Rules::POPS.map(|n| one(n, n == rules.pop, Act::Pop(n)))));
         if !open {
             if rules.fast {

@@ -243,7 +243,7 @@ fn one(picked: &Picked) -> Option<Target> {
 fn makes(play: &Play, u: &Unit) -> Option<Good> {
     [Some(u.task), u.habit].into_iter().flatten().find_map(|task| match task {
         Task::Gather(_, good) => Some(good),
-        Task::Work(shop) => play.world.building(shop)?.make.plan().recipe.as_ref().map(|r| r.gives.0),
+        Task::Work(shop) => play.building(shop)?.make.plan().recipe.as_ref().map(|r| r.gives.0),
         _ => None,
     })
 }
@@ -260,8 +260,8 @@ fn idle(play: &Play) -> usize {
 fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, Option<u32>) {
     let world = &play.world;
     let on = one(picked);
-    let unit = on.and_then(|on| if let Target::Unit(id) = on { world.unit(id) } else { None });
-    let house = on.and_then(|on| if let Target::Building(id) = on { world.building(id) } else { None });
+    let unit = on.and_then(|on| if let Target::Unit(id) = on { play.unit(id) } else { None });
+    let house = on.and_then(|on| if let Target::Building(id) = on { play.building(id) } else { None });
     let plain = |text: String| (text, 0.0, None);
     match live {
         Live::Clock => {
@@ -554,11 +554,11 @@ fn portrait(play: &Play, on: Target) -> Option<Portrait> {
     let world = &play.world;
     Some(match on {
         Target::Unit(id) => {
-            let u = world.unit(id)?;
+            let u = play.unit(id)?;
             Portrait { icon: about::kind(u.kind).icon, name: about::kind(u.kind).name, team: Some(usize::from(u.owner)) }
         }
         Target::Building(id) => {
-            let b = world.building(id)?;
+            let b = play.building(id)?;
             Portrait { icon: about::make(b.make).icon, name: about::make(b.make).name, team: Some(usize::from(b.owner)) }
         }
         Target::Node(cell) => {
@@ -617,10 +617,10 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
         let on = one(&picked);
         let about = match on {
             Some(Target::Building(id)) => {
-                let b = world.building(id)?;
+                let b = play.building(id)?;
                 format!("{}{:?}{}", b.done(), b.queue, world.staff(id) == 0)
             }
-            Some(Target::Unit(id)) => format!("{:?}", world.unit(id)?.carried().map(|c| c.0)),
+            Some(Target::Unit(id)) => format!("{:?}", play.unit(id)?.carried().map(|c| c.0)),
             Some(Target::Node(cell)) => format!("{:?}", world.land.good(cell as usize)?),
             None => String::new(),
         };
@@ -633,7 +633,6 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
     let lang = canvas.lang();
     let Canvas { commands, look, session, .. } = &mut canvas;
     let Some(play) = &session.play else { return };
-    let world = &play.world;
     let base = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: px(8), ..default() };
     commands.spawn((Part(Zone::Chosen), centered(auto(), px(20)), Pickable::IGNORE)).with_children(|p| {
         p.spawn((base, Pickable::IGNORE)).with_children(|p| {
@@ -694,7 +693,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                             p.spawn(look.strong(&lang.with(T::Rival, k + 1), 16.0, TEAMS[k]));
                         }
                         if let Target::Unit(id) = on
-                            && let Some(u) = world.unit(id)
+                            && let Some(u) = play.unit(id)
                         {
                             stat(p, look, Icon::Sword, u.kind.trade().damage);
                             stat(p, look, Icon::Shield, u.kind.trade().armor);
@@ -711,7 +710,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                         gauge(p, px(170), 10.0, GOOD, Live::Hp);
                         p.spawn((Live::Hp, look.strong("", 15.0, INK)));
                         if let Target::Unit(id) = on
-                            && let Some((good, _)) = world.unit(id).and_then(Unit::carried)
+                            && let Some((good, _)) = play.unit(id).and_then(Unit::carried)
                         {
                             let (icon, _, color) = about::good(good);
                             p.spawn(look.icon(icon, 18.0, color));
@@ -719,7 +718,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                         }
                     });
                     if let Target::Building(id) = on
-                        && let Some(b) = world.building(id).filter(|b| b.owner == play.me)
+                        && let Some(b) = play.building(id).filter(|b| b.owner == play.me)
                     {
                         house(p, look, lang, play, b);
                     }
@@ -800,7 +799,7 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
         }
         Some(Face::House(make)) => {
             let done = |b: &Building| b.make == make && b.done();
-            let ready = picked.buildings.iter().filter_map(|id| world.building(*id)).any(done);
+            let ready = picked.buildings.iter().filter_map(|id| play.building(*id)).any(done);
             if !ready {
                 return vec![slot(Do::Cancel, Icon::Trash, (T::GiveBack, T::GiveBackHint), label(Action::Cancel))];
             }

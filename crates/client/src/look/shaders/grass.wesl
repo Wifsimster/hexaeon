@@ -12,7 +12,8 @@ fn vertex(@location(0) foot3: vec3<f32>, @location(1) blade: vec3<f32>, @locatio
     let s = uv.x;
     let eye = distance(view.world_position.xyz, foot3);
     let near = (1.0 - smoothstep(0.22, 0.55, trail_at(foot3.xz) + (fract(s * 17.3) - 0.5) * 0.2)) * (1.0 - smoothstep(uv.y * 0.72, uv.y, eye + fract(s * 91.7) * 6.0));
-    let tall = sky.top.w * (0.5 + 0.8 * fract(s * 7.31)) * near;
+    // Rien ne dépasse de la brume.
+    let tall = sky.top.w * (0.5 + 0.8 * fract(s * 7.31)) * near * smoothstep(0.02, 0.3, veil_at(foot3.xz).y);
     let a = s * 6.2831853 * 13.0 + blade.z * 2.1;
     let dir = vec2(cos(a), sin(a));
     let foot = foot3.xz + vec2(cos(a * 1.7), sin(a * 2.3)) * 0.06 * blade.z;

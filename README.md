@@ -20,8 +20,8 @@ Un jeu de stratégie en temps réel, seul ou de 2 à 4 joueurs. Windows, en fran
 | On pose les bâtiments où l'on veut, dans le sens que l'on veut | Les chemins naissent sous les pas |
 | :-: | :-: |
 | ![Un champ que l'on place au bord du village](docs/pose.jpg) | ![Des sentiers entre les huttes](docs/sentier.jpg) |
-| **On se bat pour son foyer** | **On règle tout** |
-| ![Une attaque sur un village](docs/combat.jpg) | ![La page des réglages](docs/reglages.jpg) |
+| **On se bat pour son foyer** | **L'île se découvre à pied** |
+| ![Une attaque sur un village](docs/combat.jpg) | ![Un village au milieu de la brume](docs/brume.jpg) |
 
 ## Installer
 
@@ -46,12 +46,18 @@ et métal arment les guerriers. On gagne quand il ne reste plus un foyer en face
 | la petite carte | N pour l'agrandir ou la réduire |
 | le temps, seul | Pause, + et − |
 
+L'île est couverte de brume, et chacun n'en voit que ce qui entoure les siens : un chasseur voit plus loin qu'un colon, une tour plus
+loin encore. Là où l'on est passé, on se rappelle le terrain et les bâtiments, mais plus ce qui s'y passe. Avant la partie, on peut
+choisir une île connue d'avance, ou pas de brouillard du tout.
+
 Un bâtiment se pose aussi à flanc de colline : le sol s'aplanit dessous. À plusieurs, on peut se parler au salon en attendant le
 départ ; un mot, ou un numéro…
 
 ![Le salon, en attendant le départ](docs/salon.jpg)
 
-Toutes les touches se changent dans les réglages. Chaque île a une **graine**, à copier pour la rejouer ou la partager, et trois tailles.
+Toutes les touches se changent dans les réglages, comme l'image, le son et la langue. Chaque île a une **graine**, à copier pour la rejouer ou la partager, et trois tailles.
+
+![La page des réglages](docs/reglages.jpg)
 
 ## Fabriquer
 

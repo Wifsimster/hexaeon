@@ -11,7 +11,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use sim::terrain::{Deposit, MOUNTAIN, Water};
 use sim::works::{BERRY_CELL, ROCK_CELL};
-use sim::{Building, Event, GameMap};
+use sim::{Building, Event, Fog, GameMap};
 
 use crate::game::{Isle, Session};
 use crate::look::library::{Library, Model, SIZE, piece, tag};
@@ -330,10 +330,10 @@ fn settle(
     if let Some(play) = &session.play {
         let world = &play.world;
         let disc = |b: &Building| (place(&world.map, b.x, b.z), radius(b.make));
-        for b in &world.buildings {
+        for b in play.buildings() {
             if known.1.insert(b.id) {
                 let (at, r) = disc(b);
-                new.level(at, r, world.buildings.iter().filter(|n| n.id != b.id && known.1.contains(&n.id)).map(disc));
+                new.level(at, r, play.buildings().filter(|n| n.id != b.id && known.1.contains(&n.id)).map(disc));
                 fresh.push(at);
             }
         }
@@ -369,14 +369,16 @@ fn plant(
     mut library: ResMut<Library>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut crops: ResMut<Crops>,
-    mut shown: Local<Option<(Arc<GameMap>, u32, bool)>>,
+    mut shown: Local<Option<(Arc<GameMap>, u32, Option<Option<usize>>)>>,
 ) {
     let (Some(map), Some(relief)) = (&isle.map, &isle.relief) else { return };
-    let playing = session.play.is_some();
-    if shown.as_ref().is_some_and(|(m, game, was)| Arc::ptr_eq(m, map) && (*game, *was) == (session.games, playing)) {
+    // Au menu, on voit d'où l'on partira. Les autres foyers restent à découvrir, sauf sans brouillard.
+    let me = session.room.as_ref().map_or(0, |r| usize::from(r.you));
+    let homes = session.play.is_none().then_some((isle.wanted.rules.fog != Fog::Clear).then_some(me));
+    if shown.as_ref().is_some_and(|(m, game, was)| Arc::ptr_eq(m, map) && (*game, *was) == (session.games, homes)) {
         return;
     }
-    *shown = Some((map.clone(), session.games, playing));
+    *shown = Some((map.clone(), session.games, homes));
     crops.0.clear();
     for e in &old {
         commands.entity(e).despawn();
@@ -425,8 +427,8 @@ fn plant(
         all.push(gardener.put(&format!("{name}{}", seed % 3), p, 0.03, turn, SIZE * 1.1, 0xff_ffff).id());
         crops.0.insert(seed, (all, false));
     }
-    if !playing {
-        for (k, &s) in map.starts.iter().enumerate() {
+    if let Some(only) = homes {
+        for (k, &s) in map.starts.iter().enumerate().filter(|(k, _)| only.is_none_or(|me| me == *k)) {
             gardener.hearth(spot(s), TEAMS[k]);
         }
     }
@@ -444,41 +446,47 @@ fn harvest(
     mut crops: ResMut<Crops>,
     loose: Query<(Entity, &Transform), With<Loose>>,
     mut shapes: Query<(&mut Mesh3d, &Transform)>,
-    mut wait: Local<f32>,
+    (mut wait, mut later, mut cleared): (Local<f32>, Local<Vec<u32>>, Local<(u32, HashSet<u32>)>),
 ) {
     let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
+    if cleared.0 != session.games {
+        (*cleared, *later) = ((session.games, HashSet::new()), Vec::new());
+    }
     let world = &play.world;
     let t = &world.map.terrain;
-    for event in &play.events {
-        match event {
-            Event::Spent(cell) => {
-                let Some((all, _)) = crops.0.remove(cell) else { continue };
-                if t.deposit[*cell as usize] != Deposit::None {
-                    all.into_iter().for_each(|e| commands.entity(e).despawn());
-                    continue;
-                }
-                let a = dice(*cell * 5) * TAU;
-                for e in all {
-                    let was = shapes.get(e).map_or(Quat::IDENTITY, |(_, at)| at.rotation);
-                    commands.entity(e).insert(Felled(was, vec3(a.cos(), 0.0, a.sin()), 0.0));
-                }
-                let (x, z) = t.grid.center(*cell as usize);
-                let p = place(&world.map, x, z);
-                for k in 0..3 {
-                    let a = (k as f32 + dice(cell * 3 + k) * 0.6) / 3.0 * TAU;
-                    let p = p + vec2(a.sin(), a.cos()) * (0.4 + dice(cell * 7 + k) * 0.2);
-                    let foot = at(p.x, relief.height(p) - 0.02, p.y, a * 3.0, SIZE * (0.6 + dice(cell + k) * 0.3));
-                    let look = piece(&paints, library.mesh(&format!("stump{k}"), &mut meshes), 0xff_ffff, 0);
-                    commands.spawn((Grown, Loose, look, foot, Seen { from: 0.0, to: SMALL, rank: 0.0 }));
-                }
-            }
-            Event::Placed(id) => {
-                let Some(b) = world.building(*id) else { continue };
-                let p = place(&world.map, b.x, b.z);
-                let near = |at: &Transform| at.translation.xz().distance(p) < radius(b.make) + 0.2;
-                loose.iter().filter(|(_, at)| near(at)).for_each(|(e, _)| commands.entity(e).despawn());
-            }
-            _ => {}
+    // Ce que l'on ne voit pas disparaître, on le constate en y revenant.
+    let spent = play.events.iter().filter_map(|e| if let Event::Spent(cell) = e { Some(*cell) } else { None });
+    later.extend(spent);
+    let seen = |cell: u32| {
+        let (x, z) = t.grid.center(cell as usize);
+        play.sees(x, z)
+    };
+    for cell in later.extract_if(.., |cell| seen(*cell)) {
+        let Some((all, _)) = crops.0.remove(&cell) else { continue };
+        if t.deposit[cell as usize] != Deposit::None {
+            all.into_iter().for_each(|e| commands.entity(e).despawn());
+            continue;
+        }
+        let a = dice(cell * 5) * TAU;
+        for e in all {
+            let was = shapes.get(e).map_or(Quat::IDENTITY, |(_, at)| at.rotation);
+            commands.entity(e).insert(Felled(was, vec3(a.cos(), 0.0, a.sin()), 0.0));
+        }
+        let (x, z) = t.grid.center(cell as usize);
+        let p = place(&world.map, x, z);
+        for k in 0..3 {
+            let a = (k as f32 + dice(cell * 3 + k) * 0.6) / 3.0 * TAU;
+            let p = p + vec2(a.sin(), a.cos()) * (0.4 + dice(cell * 7 + k) * 0.2);
+            let foot = at(p.x, relief.height(p) - 0.02, p.y, a * 3.0, SIZE * (0.6 + dice(cell + k) * 0.3));
+            let look = piece(&paints, library.mesh(&format!("stump{k}"), &mut meshes), 0xff_ffff, 0);
+            commands.spawn((Grown, Loose, look, foot, Seen { from: 0.0, to: SMALL, rank: 0.0 }));
+        }
+    }
+    for b in play.buildings() {
+        if cleared.1.insert(b.id) {
+            let p = place(&world.map, b.x, b.z);
+            let near = |at: &Transform| at.translation.xz().distance(p) < radius(b.make) + 0.2;
+            loose.iter().filter(|(_, at)| near(at)).for_each(|(e, _)| commands.entity(e).despawn());
         }
     }
     *wait -= time.delta_secs();
@@ -486,7 +494,7 @@ fn harvest(
         return;
     }
     *wait = 0.5;
-    for (&cell, (all, low)) in crops.0.iter_mut().filter(|(_, (_, low))| !low) {
+    for (&cell, (all, low)) in crops.0.iter_mut().filter(|(cell, (_, low))| !low && seen(**cell)) {
         let (deposit, left) = (t.deposit[cell as usize], f32::from(world.land.left[cell as usize]));
         let mesh = match deposit {
             Deposit::Berries if left < f32::from(BERRY_CELL) * LOW => props.picked[cell as usize % 3].clone(),

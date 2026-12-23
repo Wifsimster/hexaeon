@@ -1,0 +1,119 @@
+//! Le brouillard de guerre : ce que chacun voit de l'île, et ce qu'il se rappelle en avoir vu.
+//!
+//! Tout se déduit de la partie : rien ici n'entre dans son empreinte.
+
+use crate::grid::{Grid, HALF_X, STEP_X, STEP_Z};
+use crate::land::No;
+use crate::mapgen::Fog;
+use crate::works::Make;
+use crate::world::{Building, Task, World};
+
+/// On regarde autour de soi tous les combien de pas.
+const WATCH: u32 = 5;
+
+pub struct Sight {
+    /// Un bit par joueur et par case : ce qu'il voit en ce moment, et ce qu'il a déjà vu.
+    now: Vec<u8>,
+    ever: Vec<u8>,
+    /// Par joueur, les bâtiments des autres tels qu'il les a vus la dernière fois.
+    memory: Vec<Vec<Building>>,
+}
+
+impl Sight {
+    pub(crate) fn new(cells: usize, players: usize, fog: Fog) -> Self {
+        let all = |yes| vec![if yes { u8::MAX } else { 0 }; cells];
+        Self { now: all(fog == Fog::Clear), ever: all(fog != Fog::Full), memory: vec![Vec::new(); players] }
+    }
+}
+
+/// Les cases dont le milieu est à cette distance ou moins, ligne par ligne.
+fn disc(grid: &Grid, (x, z): (i32, i32), r: i32, mut each: impl FnMut(usize)) {
+    let first = (z - r + STEP_Z - 1).div_euclid(STEP_Z).max(0);
+    let last = (z + r).div_euclid(STEP_Z).min(grid.h - 1);
+    for row in first..=last {
+        let away = row * STEP_Z - z;
+        let half = (r * r - away * away).isqrt();
+        let from = x - (row & 1) * HALF_X;
+        let left = (from - half + STEP_X - 1).div_euclid(STEP_X).max(0);
+        let right = (from + half).div_euclid(STEP_X).min(grid.w - 1);
+        for c in left..=right {
+            each((row * grid.w + c) as usize);
+        }
+    }
+}
+
+impl World {
+    /// Les yeux font le tour de l'île. Un bâtiment que l'on revoit est tel qu'il est ; s'il n'est plus là, on l'oublie.
+    pub(crate) fn watch(&mut self) {
+        if self.rules.fog == Fog::Clear || !self.tick.is_multiple_of(WATCH) {
+            return;
+        }
+        let grid = self.land.grid();
+        let Sight { now, ever, memory } = &mut self.sight;
+        now.fill(0);
+        let folk = self.units.iter().map(|u| (u.owner, (u.x, u.z), u.kind.trade().view));
+        let houses = self.buildings.iter().map(|b| (b.owner, (b.x, b.z), b.view()));
+        for (owner, at, r) in folk.chain(houses) {
+            disc(grid, at, r, |cell| now[cell] |= 1 << owner);
+        }
+        ever.iter_mut().zip(&*now).for_each(|(ever, now)| *ever |= now);
+        for (p, memory) in memory.iter_mut().enumerate() {
+            let p = p as u8;
+            let clear = |b: &Building| spotted(grid, now, p, b);
+            memory.retain(|b| !clear(b));
+            let seen = self.buildings.iter().filter(|b| b.owner != p && clear(b));
+            // De loin, on ne sait rien de ce qui s'y prépare.
+            memory.extend(seen.map(|b| Building { queue: Vec::new(), made: 0, rally: None, ..b.clone() }));
+            memory.sort_unstable_by_key(|b| b.id);
+        }
+    }
+
+    fn marked(&self, cells: &[u8], player: u8, x: i32, z: i32) -> bool {
+        self.land.grid().cell_at(x, z).is_some_and(|c| cells[c] & 1 << player != 0)
+    }
+
+    /// Ce joueur voit-il cet endroit en ce moment ?
+    pub fn sees(&self, player: u8, x: i32, z: i32) -> bool {
+        self.marked(&self.sight.now, player, x, z)
+    }
+
+    /// L'a-t-il déjà vu ?
+    pub fn explored(&self, player: u8, x: i32, z: i32) -> bool {
+        self.marked(&self.sight.ever, player, x, z)
+    }
+
+    /// Voit-il ce bâtiment, au moins par un côté ?
+    pub fn watches(&self, player: u8, b: &Building) -> bool {
+        b.owner == player || spotted(self.land.grid(), &self.sight.now, player, b)
+    }
+
+    /// Les bâtiments des autres tels qu'il les a vus la dernière fois, par identifiant.
+    pub fn recalls(&self, player: u8) -> &[Building] {
+        &self.sight.memory[usize::from(player)]
+    }
+
+    pub fn recall(&self, player: u8, id: u32) -> Option<&Building> {
+        let all = self.recalls(player);
+        all.binary_search_by_key(&id, |b| b.id).ok().map(|k| &all[k])
+    }
+
+    /// Le terrain s'y prête-t-il ? On ne bâtit pas sur ce que l'on n'a jamais vu.
+    pub fn fits(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
+        if self.explored(player, x, z) { self.land.fits(make, x, z) } else { Err(No::Unknown) }
+    }
+
+    /// La cible est sortie de notre vue : on va voir là où elle était.
+    pub(crate) fn lose(&mut self, k: usize, (x, z): (i32, i32)) {
+        let u = &self.units[k];
+        let to = self.land.region(u.x, u.z).and_then(|region| self.land.landing(x, z, region));
+        match to {
+            Some((cell, x, z)) => self.begin(k, Task::march(u.kind, x, z, cell)),
+            None => self.finish(k),
+        }
+    }
+}
+
+fn spotted(grid: &Grid, now: &[u8], player: u8, b: &Building) -> bool {
+    let Some(cell) = grid.cell_at(b.x, b.z) else { return false };
+    std::iter::once(cell).chain(grid.near(cell)).any(|c| now[c] & 1 << player != 0)
+}

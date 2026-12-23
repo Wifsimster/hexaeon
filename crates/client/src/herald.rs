@@ -83,14 +83,16 @@ impl Herald {
         let at = |x, z| place(&world.map, x, z);
         match event {
             Event::Hurt { owner, x, z, .. } => {
-                sound.play_at(Noise::Hit, at(*x, *z));
+                if *owner == me || play.sees(*x, *z) {
+                    sound.play_at(Noise::Hit, at(*x, *z));
+                }
                 if *owner == me {
                     self.alarm(at(*x, *z), lang, sound);
                 }
             }
-            Event::Died(u) => sound.play_at(Noise::Fall, at(u.x, u.z)),
+            Event::Died(u) if u.owner == me || play.sees(u.x, u.z) => sound.play_at(Noise::Fall, at(u.x, u.z)),
             Event::Placed(id) => {
-                if let Some(b) = world.building(*id) {
+                if let Some(b) = play.building(*id) {
                     sound.play_at(Noise::Placed, at(b.x, b.z));
                 }
             }

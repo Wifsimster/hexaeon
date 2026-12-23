@@ -228,7 +228,7 @@ impl Picked {
         self.buildings.retain(|id| world.building(*id).is_some());
         let there = |on| match on {
             Target::Node(cell) => world.land.left[cell as usize] > 0,
-            _ => world.locate(on).is_some(),
+            _ => play.owner(on).is_some(),
         };
         self.look = self.look.filter(|on| there(*on));
         let folk = |kind: fn(Kind) -> bool| self.units.iter().any(|id| world.unit(*id).is_some_and(|u| kind(u.kind)));
@@ -257,7 +257,7 @@ fn turn_to(way: Vec2) -> u8 {
 fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
     let (world, from, way) = (&play.world, ray.origin, *ray.direction);
     let far = |p: Vec3| (p - from).cross(way).length();
-    let near = world.units.iter().filter_map(|u| {
+    let near = play.units().filter_map(|u| {
         let p = seen(play, u);
         let foot = relief.floor(p);
         let gap = (1..5).map(|k| far(vec3(p.x, foot + k as f32 * 0.2, p.y))).fold(f32::MAX, f32::min);
@@ -267,7 +267,7 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
         return Some(Target::Unit(id));
     }
     // Un bâtiment est un cylindre ; on garde le premier que le rayon traverse.
-    let hit = world.buildings.iter().filter_map(|b| {
+    let hit = play.buildings().filter_map(|b| {
         let (p, r) = (place(&world.map, b.x, b.z), radius(b.make) * 0.92);
         let foot = relief.floor(p);
         let (o, d) = (from.xz() - p, way.xz());
@@ -293,7 +293,7 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
         let cell = world.land.cell(x, z)?;
         let top = if world.land.good(cell)? == Good::Wood { 1.35 } else { 0.8 };
         let (cx, cz) = world.land.grid().center(cell);
-        let near = place(&world.map, cx, cz).distance(p.xz()) < 0.85;
+        let near = place(&world.map, cx, cz).distance(p.xz()) < 0.85 && play.knows(cx, cz);
         (near && p.y - relief.floor(p.xz()) < top).then_some(Target::Node(cell as u32))
     })
 }
@@ -338,7 +338,7 @@ fn order(play: &Play, picked: &Picked, at: Vec2, on: Option<Target>, after: bool
         return (!buildings.is_empty()).then_some((Command::Rally { buildings, to: Rally { x, z, on } }, Ink::White));
     }
     let units = picked.units.clone();
-    let foe = on.and_then(|on| play.world.locate(on)).is_some_and(|(owner, ..)| owner != play.me);
+    let foe = on.and_then(|on| play.owner(on)).is_some_and(|owner| owner != play.me);
     Some(match on.filter(|on| foe || !matches!(on, Target::Unit(_))) {
         Some(on) => (Command::Use { units, on, after }, if foe { Ink::Bad } else { Ink::Good }),
         None => (Command::Move { units, x, z, how: Walk::Go, after }, Ink::Good),
@@ -572,8 +572,9 @@ fn follow(session: Res<Session>, mut picked: ResMut<Picked>, mut eye: ResMut<Eye
 }
 
 /// Le meilleur endroit tout près de la souris : juste à côté quand là, exactement, cela gêne.
-fn settle(world: &Sim, make: Make, (x, z): (i32, i32)) -> ((i32, i32), Result<(), No>) {
-    let here = world.land.fits(make, x, z);
+fn settle(play: &Play, make: Make, (x, z): (i32, i32)) -> ((i32, i32), Result<(), No>) {
+    let fits = |x, z| play.world.fits(play.me, make, x, z);
+    let here = fits(x, z);
     if here.is_ok() {
         return ((x, z), here);
     }
@@ -581,7 +582,7 @@ fn settle(world: &Sim, make: Make, (x, z): (i32, i32)) -> ((i32, i32), Result<()
     // Le contrôle des passages est le seul qui coûte : on ne l'essaie que quelques fois.
     let mut tries = 0;
     for (x, z) in around {
-        match world.land.fits(make, x, z) {
+        match fits(x, z) {
             Ok(()) => return ((x, z), Ok(())),
             Err(No::Path) => tries += 1,
             Err(_) => {}
@@ -637,7 +638,7 @@ fn touch(
         if picked.anchor.is_none()
             && let Some(at) = ground
         {
-            let (spot, found) = settle(world, make, unplace(&world.map, at));
+            let (spot, found) = settle(play, make, unplace(&world.map, at));
             if left {
                 picked.anchor = Some(spot);
             } else {
@@ -672,7 +673,7 @@ fn touch(
         let at = ground.unwrap_or_default();
         match picked.mode {
             Mode::Aim(how) => {
-                let foe = picked.over.filter(|on| world.locate(*on).is_some_and(|(owner, ..)| owner != me));
+                let foe = picked.over.filter(|on| play.owner(*on).is_some_and(|owner| owner != me));
                 let units = picked.units.clone();
                 let (x, z) = unplace(&world.map, at);
                 orders.push(match foe {
@@ -822,13 +823,13 @@ fn trace(
     if let Some(on) = picked.over.filter(|_| aims || !picked.units.is_empty())
         && let Some(at) = spot(play, on)
     {
-        let foe = world.locate(on).is_some_and(|(owner, ..)| owner != play.me);
+        let foe = play.owner(on).is_some_and(|owner| owner != play.me);
         let ink = if foe { Ink::Bad } else { Ink::White };
         match on {
             Target::Unit(_) if foe => marks.ring(relief, at, 0.42, ink),
             Target::Unit(_) => {}
             Target::Building(id) => {
-                let make = world.building(id).map_or(Make::Hut, |b| b.make);
+                let make = play.building(id).map_or(Make::Hut, |b| b.make);
                 marks.circle(relief, at, radius(make) + 0.16, ink);
             }
             Target::Node(_) => marks.circle(relief, at, 0.85, ink),
@@ -837,9 +838,9 @@ fn trace(
     if let Some(on) = picked.look
         && let Some(at) = spot(play, on)
     {
-        let foe = world.locate(on).is_some();
+        let foe = play.owner(on).is_some();
         let far = match on {
-            Target::Building(id) => world.building(id).map_or(1.0, |b| radius(b.make) + 0.12),
+            Target::Building(id) => play.building(id).map_or(1.0, |b| radius(b.make) + 0.12),
             Target::Unit(_) => 0.4,
             Target::Node(_) => 0.85,
         };

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sim::{Level, MapSize, Rules, Setup, Wealth};
+use sim::{Fog, Level, MapSize, Rules, Setup, Wealth};
 
 use crate::text::Lang;
 
@@ -148,6 +148,7 @@ pub struct Settings {
     pub players: u8,
     pub level: Level,
     pub wealth: Wealth,
+    pub fog: Fog,
     pub pop: u8,
     pub fast: bool,
 }
@@ -189,6 +190,7 @@ impl Default for Settings {
             players: 2,
             level: rules.level,
             wealth: rules.wealth,
+            fog: rules.fog,
             pop: rules.pop,
             fast: rules.fast,
         }
@@ -277,7 +279,7 @@ impl Settings {
 
     /// La dernière partie préparée, sur cette île.
     pub fn setup(&self, seed: String) -> Setup {
-        let rules = Rules { level: self.level, wealth: self.wealth, pop: self.pop, fast: self.fast };
+        let rules = Rules { level: self.level, wealth: self.wealth, pop: self.pop, fast: self.fast, fog: self.fog };
         Setup { seed, size: self.size, players: self.players.clamp(2, self.size.max_players()), rules }
     }
 }
@@ -376,9 +378,9 @@ mod tests {
 
     #[test]
     fn the_last_game_comes_back() {
-        let rules = Rules { level: Level::Hard, wealth: Wealth::Low, pop: 50, fast: true };
-        let Rules { level, wealth, pop, fast } = rules;
-        let s = Settings { size: MapSize::Large, players: 4, level, wealth, pop, fast, ..default() };
+        let rules = Rules { level: Level::Hard, wealth: Wealth::Low, pop: 50, fast: true, fog: Fog::Charted };
+        let Rules { level, wealth, pop, fast, fog } = rules;
+        let s = Settings { size: MapSize::Large, players: 4, level, wealth, pop, fast, fog, ..default() };
         let again = read(&serde_json::to_string(&s).unwrap()).unwrap();
         let setup = again.setup("ILE".into());
         assert_eq!((setup.size, setup.players, setup.rules), (MapSize::Large, 4, rules));

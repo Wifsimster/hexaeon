@@ -61,7 +61,7 @@ pub fn spot(play: &Play, on: Target) -> Option<Vec2> {
     let world = &play.world;
     match on {
         Target::Unit(id) => world.unit(id).map(|u| seen(play, u)),
-        Target::Building(id) => world.building(id).map(|b| place(&world.map, b.x, b.z)),
+        Target::Building(id) => play.building(id).or(world.building(id)).map(|b| place(&world.map, b.x, b.z)),
         Target::Node(cell) => {
             let (x, z) = world.land.grid().center(cell as usize);
             Some(place(&world.map, x, z))
@@ -123,11 +123,10 @@ fn show(
     };
     let (dt, now) = (time.delta_secs().min(0.1), time.elapsed_secs());
     let light = eye.far > DETAIL;
-    let units = &play.world.units;
-    let mut known = Vec::with_capacity(units.len());
+    let mut known = Vec::with_capacity(play.world.units.len());
     for (e, mut body, mut mesh, mut at) in &mut bodies {
         // Une autre partie a pu commencer avec les mêmes numéros.
-        let Some(u) = play.world.unit(body.id).filter(|u| (u.owner, u.kind) == (body.owner, body.cast.0)) else {
+        let Some(u) = play.unit(body.id).filter(|u| (u.owner, u.kind) == (body.owner, body.cast.0)) else {
             commands.entity(e).despawn();
             continue;
         };
@@ -183,7 +182,7 @@ fn show(
             marks.bar(camera, vec3(to.x, y + 1.02, to.y), (0.5, 0.06), part, ink);
         }
     }
-    for u in units.iter().filter(|u| !known.contains(&u.id)) {
+    for u in play.units().filter(|u| !known.contains(&u.id)) {
         let to = seen(play, u);
         let cast = (u.kind, u.id as usize % LOOKS, 0, light, Gear::Usual);
         let skin = SKINS[(u.id as usize * 7 + 1) % SKINS.len()];
@@ -196,6 +195,9 @@ fn show(
     }
     for event in &play.events {
         let Event::Died(u) = event else { continue };
+        if u.owner != play.me && !play.sees(u.x, u.z) {
+            continue;
+        }
         let to = place(&play.world.map, u.x, u.z);
         let cast = (u.kind, u.id as usize % LOOKS, 0, light, Gear::Usual);
         let skin = SKINS[(u.id as usize * 7 + 1) % SKINS.len()];
