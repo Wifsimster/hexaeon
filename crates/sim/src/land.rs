@@ -57,6 +57,8 @@ pub enum No {
     Crowded,
     /// Cela couperait l'île en deux.
     Path,
+    /// On n'y est jamais allé.
+    Unknown,
 }
 
 struct Flow {

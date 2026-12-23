@@ -1,0 +1,194 @@
+//! Le brouillard de guerre à l'écran, et le sol tassé par les pas tel qu'on l'a vu la dernière fois.
+//!
+//! La simulation compte par cases ; ici, un cercle suit chacun au fil de sa marche, et ses bords sont flous.
+
+use bevy::prelude::*;
+use sim::Fog;
+use sim::grid::HEX;
+use sim::trails::{BEFORE, MESH};
+
+use super::{Paint, Paints, Sky, textures};
+use crate::game::{Play, Session};
+use crate::relief::{place, unplace};
+use crate::units::seen;
+
+/// Le voile est redessiné à cet intervalle, en secondes.
+const EVERY: f32 = 0.07;
+/// Le temps de s'ouvrir devant quelqu'un, et de se refermer derrière.
+const OPENS: f32 = 0.3;
+const SHUTS: f32 = 1.1;
+/// L'épaisseur du bord d'un cercle, en mailles, et de combien il déborde.
+const EDGE: f32 = 3.4;
+const OVER: f32 = 0.8;
+/// La partie a sauté en avant de plus que cela : on relit tout ce que l'on connaît.
+const LEAP: u32 = 40;
+
+#[derive(Resource, Default)]
+pub struct Veil {
+    game: u32,
+    tick: u32,
+    age: f32,
+    w: usize,
+    h: usize,
+    /// Par maille de sol, de 0 à 1 : ce que l'on devrait voir, ce que l'on voit, ce que l'on connaît.
+    aim: Vec<f32>,
+    now: Vec<f32>,
+    ever: Vec<f32>,
+    worn: Vec<u8>,
+}
+
+impl Veil {
+    /// Ce que l'on voit et ce que l'on connaît de cette maille. Au large, il n'y en a pas.
+    pub fn at(&self, k: usize) -> Option<(f32, f32)> {
+        Some((*self.now.get(k)?, *self.ever.get(k)?))
+    }
+
+    fn start(&mut self, play: &Play, game: u32) {
+        let (w, h) = (play.world.trails.w, play.world.trails.h);
+        let known = if play.world.rules.fog == Fog::Full { 0.0 } else { 1.0 };
+        *self = Self { game, w, h, ..default() };
+        (self.aim, self.now, self.ever, self.worn) = (vec![0.0; w * h], vec![0.0; w * h], vec![known; w * h], vec![0; w * h]);
+    }
+
+    /// Après un saut ou un retour en ligne : ce que l'on connaît, relu case par case, puis adouci.
+    fn recollect(&mut self, play: &Play) {
+        let (w, h) = (self.w, self.h);
+        let middle = |k: usize| k as i32 * MESH + MESH / 2 - BEFORE;
+        let known = |k: usize| f32::from(u8::from(play.world.explored(play.me, middle(k % w), middle(k / w))));
+        let mut all: Vec<f32> = (0..w * h).map(known).collect();
+        for step in [1, w, 1, w] {
+            let was = all.clone();
+            for k in step..w * h - step {
+                all[k] = (was[k - step] + was[k] * 2.0 + was[k + step]) / 4.0;
+            }
+        }
+        // Le bord d'une case dépasse du cercle d'où on l'a vue.
+        self.ever.iter_mut().zip(all).for_each(|(ever, all)| *ever = ever.max((all * 1.6 - 0.6).max(0.0)));
+    }
+
+    fn look_from(&mut self, (x, z): (f32, f32), view: i32) {
+        let (r, unit) = (view as f32 / MESH as f32, HEX as f32 / MESH as f32);
+        let (x, z) = (x * unit - 0.5, z * unit - 0.5);
+        let (inside, outside) = (r + OVER - EDGE, r + OVER);
+        let span =
+            |c: f32, most: usize| ((c - outside).ceil().max(0.0) as usize, (c + outside).floor().min(most as f32 - 1.0) as usize);
+        let ((i0, i1), (j0, j1)) = (span(x, self.w), span(z, self.h));
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                let away = (i as f32 - x).powi(2) + (j as f32 - z).powi(2);
+                if away < outside * outside {
+                    let light = if away < inside * inside { 1.0 } else { (outside - away.sqrt()) / EDGE };
+                    let at = &mut self.aim[j * self.w + i];
+                    *at = at.max(light * light * (3.0 - 2.0 * light));
+                }
+            }
+        }
+    }
+
+    fn update(&mut self, play: &Play, dt: f32) {
+        let (world, open) = (&play.world, play.open());
+        self.aim.fill(if open { 1.0 } else { 0.0 });
+        if !open {
+            let first = place(&world.map, -BEFORE, -BEFORE);
+            for u in world.units.iter().filter(|u| u.owner == play.me) {
+                let p = seen(play, u) - first;
+                self.look_from((p.x, p.y), u.kind.trade().view);
+            }
+            for b in world.buildings.iter().filter(|b| b.owner == play.me) {
+                let p = place(&world.map, b.x, b.z) - first;
+                self.look_from((p.x, p.y), b.view());
+            }
+        }
+        if world.tick > self.tick + LEAP {
+            self.recollect(play);
+        }
+        self.tick = world.tick;
+        let (up, down) = (dt / OPENS, dt / SHUTS);
+        let trodden = textures::trodden(world);
+        for k in 0..self.now.len() {
+            let now = &mut self.now[k];
+            *now += (self.aim[k] - *now).clamp(-down, up);
+            self.ever[k] = self.ever[k].max(*now);
+            if *now > 0.5 {
+                self.worn[k] = trodden[k];
+            }
+        }
+    }
+
+    fn image(&self, open: bool) -> Image {
+        let byte = |v: f32| (v * 255.0) as u8;
+        let texel = |k: usize| [self.worn[k], byte(self.now[k]), byte(self.ever[k]), if open { 255 } else { 0 }];
+        textures::veil((self.w, self.h), (0..self.w * self.h).flat_map(texel).collect())
+    }
+}
+
+/// Relit la partie plusieurs fois par seconde, et le montre à toutes les matières.
+pub fn lift(
+    time: Res<Time<Real>>,
+    session: Res<Session>,
+    paints: Res<Paints>,
+    (mut images, mut all, mut sky): (ResMut<Assets<Image>>, ResMut<Assets<Paint>>, ResMut<Sky>),
+    mut veil: ResMut<Veil>,
+) {
+    let image = match &session.play {
+        None if veil.w == 0 => return,
+        None => {
+            *veil = Veil::default();
+            sky.trail = Vec4::ZERO;
+            textures::unveiled()
+        }
+        Some(play) => {
+            let anew = veil.w == 0 || veil.game != session.games;
+            if anew {
+                veil.start(play, session.games);
+            }
+            veil.age += time.delta_secs();
+            if veil.age < EVERY && !anew {
+                return;
+            }
+            let dt = std::mem::take(&mut veil.age).min(0.25);
+            veil.update(play, dt);
+            let first = place(&play.world.map, -BEFORE, -BEFORE);
+            let unit = HEX as f32 / MESH as f32;
+            let to = vec4(first.x, first.y, unit / veil.w as f32, unit / veil.h as f32);
+            if sky.trail != to {
+                sky.trail = to;
+            }
+            // Le large ne se couvre que tant que l'île reste à découvrir.
+            veil.image(play.open() || play.world.rules.fog != Fog::Full)
+        }
+    };
+    let image = images.add(image);
+    for handle in paints.all() {
+        if let Some(mut p) = all.get_mut(handle) {
+            p.trail = image.clone();
+        }
+    }
+}
+
+/// La maille où tombe ce point. Au large, un numéro que n'a aucune maille.
+pub fn cell(play: &Play, p: Vec2) -> usize {
+    let ((x, z), trails) = (unplace(&play.world.map, p), &play.world.trails);
+    let (i, j) = ((x + BEFORE).div_euclid(MESH), (z + BEFORE).div_euclid(MESH));
+    let inside = (0..trails.w as i32).contains(&i) && (0..trails.h as i32).contains(&j);
+    if inside { j as usize * trails.w + i as usize } else { usize::MAX }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_circle_opens_softly_and_leaves_a_memory() {
+        let mut veil = Veil { w: 60, h: 60, aim: vec![0.0; 3600], now: vec![0.0; 3600], ever: vec![0.0; 3600], ..default() };
+        veil.look_from((15.0, 15.0), 8 * HEX);
+        let at = |i: usize, j: usize| veil.aim[j * 60 + i];
+        assert_eq!((at(30, 30), at(30, 42), at(2, 2)), (1.0, 1.0, 0.0));
+        let rim: Vec<f32> = (40..50).map(|j| at(30, j)).collect();
+        assert!(rim.is_sorted_by(|a, b| a >= b), "{rim:?}");
+        assert!(rim.iter().filter(|v| (0.05..0.95).contains(*v)).count() >= 2, "{rim:?}");
+        // Au coin de l'île, le cercle est coupé sans déborder.
+        veil.look_from((0.0, 0.0), 8 * HEX);
+        assert_eq!(veil.aim[0], 1.0);
+    }
+}

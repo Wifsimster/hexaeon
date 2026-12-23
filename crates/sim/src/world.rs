@@ -7,6 +7,7 @@ use crate::grid::HEX;
 use crate::land::{Land, No, Spot, UNIT_RADIUS};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
+use crate::sight::Sight;
 use crate::trails::Trails;
 use crate::walk::{Goal, slots};
 use crate::works::{GOODS, Good, Kind, Make, POP_MAX, QUEUE_MAX, START, Stock};
@@ -187,6 +188,11 @@ impl Building {
         self.built >= self.whole()
     }
 
+    /// Jusqu'où l'on voit d'ici. Un chantier n'a pas encore d'étage.
+    pub fn view(&self) -> i32 {
+        if self.done() { self.make.view() } else { 4000 }
+    }
+
     /// Où en est celui que l'on forme, en millièmes.
     pub fn progress(&self) -> i32 {
         self.queue.first().map_or(0, |k| i32::from(self.made) * 1000 / (2 * i32::from(k.trade().time)))
@@ -243,6 +249,7 @@ pub struct World {
     pub stock: Vec<Stock>,
     pub out: Vec<bool>,
     pub trails: Trails,
+    pub(crate) sight: Sight,
     /// Les joueurs que tient l'ordinateur. Ils jouent pareil partout.
     pub bots: Vec<Bot>,
     pub events: Vec<Event>,
@@ -267,6 +274,7 @@ impl World {
         let mut world = Self {
             land: Land::new(&map.terrain, &map.starts),
             trails: Trails::new(&map.terrain.grid),
+            sight: Sight::new(map.terrain.grid.len(), players, rules.fog),
             map,
             tick: 0,
             units: Vec::new(),
@@ -283,6 +291,7 @@ impl World {
         for p in 0..players {
             world.settle(p as u8);
         }
+        world.watch();
         world.events.clear();
         world
     }
@@ -329,6 +338,7 @@ impl World {
         self.bury();
         self.trails.regrow(self.tick);
         self.tick += 1;
+        self.watch();
     }
 
     /// Deux ordinateurs qui jouent la même partie trouvent le même nombre.
@@ -440,7 +450,7 @@ impl World {
 
     pub fn can_place(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
         self.knows(player, make)?;
-        self.land.fits(make, x, z)?;
+        self.fits(player, make, x, z)?;
         if self.affords(player, &make.plan().cost) { Ok(()) } else { Err(No::Poor) }
     }
 
@@ -667,7 +677,7 @@ impl World {
                 let place = Place { x: px, z: pz, cell: cell as u32 };
                 let u = &self.units[k];
                 let task = match how {
-                    Walk::March if u.kind.soldier() => Task::March(place),
+                    Walk::March => Task::march(u.kind, px, pz, cell),
                     Walk::Patrol if u.kind.soldier() => {
                         let here = self.land.landing(u.x, u.z, region).map_or(place.cell, |(c, ..)| c as u32);
                         Task::Patrol(place, Place { x: u.x, z: u.z, cell: here })
@@ -714,6 +724,12 @@ impl Target {
 }
 
 impl Task {
+    /// Y aller prêt à se battre, pour qui sait se battre.
+    pub(crate) fn march(kind: Kind, x: i32, z: i32, cell: usize) -> Self {
+        let place = Place { x, z, cell: cell as u32 };
+        if kind.soldier() { Self::March(place) } else { Self::Go(place) }
+    }
+
     fn digits(self) -> [i32; 4] {
         match self {
             Self::Idle => [0; 4],

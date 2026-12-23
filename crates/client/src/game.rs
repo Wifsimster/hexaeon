@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use net::link::{Link, News};
 use net::{CHECK_EVERY, Entry, FromRelay, Refusal, Room, Ticket, ToRelay};
 use sim::mapgen::seed_from;
-use sim::{Bot, Command, Event, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, World};
+use sim::{Bot, Building, Command, Event, Fog, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World};
 
 use crate::relief::Relief;
 use crate::settings::{Settings, VERSION};
@@ -116,6 +116,59 @@ impl Play {
     pub fn was(&self, id: u32) -> Option<(i32, i32)> {
         let k = self.before.binary_search_by_key(&id, |b| b.0).ok()?;
         Some((self.before[k].1, self.before[k].2))
+    }
+
+    /// Plus rien ne se cache à qui a perdu, ni quand tout est joué.
+    pub fn open(&self) -> bool {
+        let world = &self.world;
+        world.rules.fog == Fog::Clear || world.out[usize::from(self.me)] || world.winner().is_some()
+    }
+
+    /// Voit-on cet endroit en ce moment ?
+    pub fn sees(&self, x: i32, z: i32) -> bool {
+        self.open() || self.world.sees(self.me, x, z)
+    }
+
+    /// Y est-on déjà allé ?
+    pub fn knows(&self, x: i32, z: i32) -> bool {
+        self.open() || self.world.explored(self.me, x, z)
+    }
+
+    pub fn watches(&self, b: &Building) -> bool {
+        self.open() || self.world.watches(self.me, b)
+    }
+
+    fn meets(&self, u: &Unit) -> bool {
+        u.owner == self.me || self.sees(u.x, u.z)
+    }
+
+    /// Les siens, et ceux des autres que l'on voit.
+    pub fn units(&self) -> impl Iterator<Item = &Unit> {
+        self.world.units.iter().filter(|u| self.meets(u))
+    }
+
+    pub fn unit(&self, id: u32) -> Option<&Unit> {
+        self.world.unit(id).filter(|u| self.meets(u))
+    }
+
+    /// Les bâtiments que l'on voit, puis ceux que l'on a vus, tels qu'on les a quittés.
+    pub fn buildings(&self) -> impl Iterator<Item = &Building> {
+        let here = self.world.buildings.iter().filter(|b| self.watches(b));
+        here.chain(self.world.recalls(self.me).iter().filter(|b| !self.watches(b)))
+    }
+
+    pub fn building(&self, id: u32) -> Option<&Building> {
+        let here = self.world.building(id).filter(|b| self.watches(b));
+        here.or_else(|| self.world.recall(self.me, id).filter(|b| !self.watches(b)))
+    }
+
+    /// À qui est ce que l'on vise, pour ce que l'on en sait.
+    pub fn owner(&self, on: Target) -> Option<u8> {
+        match on {
+            Target::Unit(id) => self.unit(id).map(|u| u.owner),
+            Target::Building(id) => self.building(id).map(|b| b.owner),
+            Target::Node(_) => None,
+        }
     }
 
     pub fn online(&self) -> bool {

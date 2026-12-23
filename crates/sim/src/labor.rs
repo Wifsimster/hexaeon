@@ -368,7 +368,16 @@ impl World {
             Target::Node(cell) if (cell as usize) < self.land.grid().len() => Some(self.land.grid().center(cell as usize)),
             _ => self.locate(on).map(|(_, x, z, _)| (x, z)),
         };
-        let Some((x, z)) = place else { return };
+        let Some((x, z)) = place else {
+            // Un bâtiment que l'on croyait encore debout : on ira voir, et l'on verra bien.
+            let Some(player) = units.first().map(|&k| self.units[k].owner) else { return };
+            if let Target::Building(id) = on
+                && let Some((x, z)) = self.recall(player, id).map(|b| (b.x, b.z))
+            {
+                self.send(units, x, z, Walk::March, after);
+            }
+            return;
+        };
         let mut walkers = Vec::new();
         for k in units {
             match self.job(k, on) {

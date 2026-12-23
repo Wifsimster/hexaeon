@@ -12,7 +12,7 @@ use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
 use sim::grid::HEX;
 use sim::terrain::Deposit;
-use sim::{GameMap, Make};
+use sim::{Fog, GameMap, Make};
 
 use crate::eye::{Eye, Posed};
 use crate::game::{Isle, Session};
@@ -21,6 +21,7 @@ use crate::herald::{Herald, PULSE};
 use crate::hud::Paused;
 use crate::icons::Icon;
 use crate::keys::{Action, Keys};
+use crate::look::veil::{self, Veil};
 use crate::options::Options;
 use crate::palette::*;
 use crate::relief::{Relief, place};
@@ -29,6 +30,8 @@ use crate::ui::{INK, Look, OverUi};
 
 /// Son côté en pixels, petite puis grande.
 const SIDES: [usize; 2] = [280, 470];
+/// La brume sur l'inconnu.
+const MIST: [f32; 3] = [126.0, 148.0, 166.0];
 
 /// Tout ce que porte la petite carte.
 #[derive(Component)]
@@ -45,6 +48,8 @@ struct Resize;
 struct Sheet {
     image: Handle<Image>,
     base: Vec<u8>,
+    /// La maille de sol que montre chaque pixel du médaillon, pour y poser le brouillard.
+    cells: Vec<Option<usize>>,
     /// L'île et la taille pour lesquelles elle est dessinée.
     map: Option<(Arc<GameMap>, usize)>,
     /// Combien de cases, en rayons, tiennent dans un pixel.
@@ -125,7 +130,7 @@ fn picture(side: usize) -> Image {
 
 fn prepare(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = images.add(picture(SIDES[0]));
-    commands.insert_resource(Sheet { image, base: vec![], map: None, unit: 1.0, side: SIDES[0], wait: 0.0 });
+    commands.insert_resource(Sheet { image, base: vec![], cells: vec![], map: None, unit: 1.0, side: SIDES[0], wait: 0.0 });
 }
 
 /// Le fond : l'île nue.
@@ -143,6 +148,18 @@ fn trace(sheet: &mut Sheet, map: &Arc<GameMap>, relief: &Relief, side: usize) {
         })
         .collect();
     sheet.map = Some((map.clone(), side));
+}
+
+/// Ce que l'on ne voit pas s'éteint, ce que l'on ne connaît pas disparaît.
+fn shroud(sheet: &Sheet, data: &mut [u8], veil: &Veil, sea: (f32, f32)) {
+    for (pixel, cell) in data.chunks_exact_mut(4).zip(&sheet.cells) {
+        let Some(cell) = cell else { continue };
+        let (now, ever) = veil.at(*cell).unwrap_or(sea);
+        let light = 0.55 + 0.45 * now;
+        for (v, mist) in pixel.iter_mut().zip(MIST) {
+            *v = (mist + (f32::from(*v) * light - mist) * ever) as u8;
+        }
+    }
 }
 
 fn frame(
@@ -189,7 +206,7 @@ fn resize(on: On<Activate>, buttons: Query<(), With<Resize>>, mut settings: ResM
 #[allow(clippy::too_many_arguments)]
 fn draw(
     time: Res<Time<Real>>,
-    (session, isle, herald, settings): (Res<Session>, Res<Isle>, Res<Herald>, Res<Settings>),
+    (session, isle, herald, settings, veil): (Res<Session>, Res<Isle>, Res<Herald>, Res<Settings>, Res<Veil>),
     mut sheet: ResMut<Sheet>,
     mut images: ResMut<Assets<Image>>,
     window: Query<&Window, With<PrimaryWindow>>,
@@ -206,6 +223,9 @@ fn draw(
     sheet.wait = 0.06;
     if !same {
         trace(&mut sheet, map, relief, side);
+        let points = (0..side * side).map(|k| vec2((k % side) as f32, (k / side) as f32) + 0.5 - side as f32 / 2.0);
+        let cell = |p: Vec2| (sheet.inside(p) >= 3.0).then(|| veil::cell(play, p * sheet.unit));
+        sheet.cells = points.map(cell).collect();
     }
     let (sheet, mut data) = (&*sheet, sheet.base.clone());
     let data = &mut data;
@@ -217,12 +237,15 @@ fn draw(
         let (x, z) = t.grid.center(i);
         sheet.dab(data, spot(x, z), 1.4 * k, c);
     }
-    for b in &world.buildings {
+    // Le large, hors de l'île, suit ce que l'on sait du reste.
+    let sea = [play.open(), world.rules.fog != Fog::Full || play.open()].map(|yes| f32::from(u8::from(yes)));
+    shroud(sheet, data, &veil, sea.into());
+    for b in play.buildings() {
         let r = (2.0 + b.make.plan().radius as f32 / 800.0) * k * if b.make == Make::Hearth { 1.35 } else { 1.0 };
         sheet.dab(data, spot(b.x, b.z), r + 1.0, 0x1b2531);
         sheet.dab(data, spot(b.x, b.z), r, TEAMS[usize::from(b.owner)]);
     }
-    for u in &world.units {
+    for u in play.units() {
         sheet.dab(data, spot(u.x, u.z), 1.5 * k, TEAMS[usize::from(u.owner)]);
     }
     for (at, age) in &herald.pulses {

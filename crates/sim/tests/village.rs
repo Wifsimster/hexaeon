@@ -2,7 +2,7 @@
 
 use sim::math::length;
 use sim::terrain::Deposit;
-use sim::{Bot, Command, Good, Kind, Level, Make, MapSize, No, Order, Rally, Rules, Setup, Target, Task, Unit, Walk, World};
+use sim::{Bot, Command, Fog, Good, Kind, Level, Make, MapSize, No, Order, Rally, Rules, Setup, Target, Task, Unit, Walk, World};
 
 fn world(seed: &str) -> World {
     World::new(&Setup { seed: seed.into(), size: MapSize::Small, players: 2, rules: Rules::default() })
@@ -97,7 +97,9 @@ fn an_empty_deposit_opens_the_way_and_the_work_goes_on() {
 
 #[test]
 fn a_building_fits_anywhere_but_not_on_anything() {
-    let mut world = world("POSE");
+    // L'île est connue d'avance : seul compte ici ce qu'il y a au sol.
+    let rules = Rules { fog: Fog::Charted, ..Rules::default() };
+    let mut world = World::new(&Setup { seed: "POSE".into(), size: MapSize::Small, players: 2, rules });
     rich(&mut world);
     let (x, z) = room(&world, Make::Hut, 3000);
     // Pas de grille : quelques millimètres plus loin conviennent aussi bien.

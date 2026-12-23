@@ -271,7 +271,7 @@ impl<'a> Turn<'a> {
             for k in 0..24 {
                 let a = luck as i32 % 24 + k * 7;
                 let (x, z) = around(cx, cz, a, from + ring * 700);
-                if self.w.land.fits(make, x, z).is_ok() {
+                if self.w.fits(self.me, make, x, z).is_ok() {
                     // Face au foyer, à peu près.
                     let face = (0..24).min_by_key(|&a| {
                         let (px, pz) = around(x, z, a, HEX);

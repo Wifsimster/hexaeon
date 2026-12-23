@@ -205,6 +205,7 @@ texts! {
     OnTrees: "Trees are in the way", "Des arbres gênent", "Hay árboles en medio";
     OnDeposit: "Too close to a deposit", "Trop près d'un gisement", "Demasiado cerca de un yacimiento";
     TooClose: "Leave room to walk between buildings", "Laisse passer les gens entre les bâtiments", "Deja paso entre los edificios";
+    NotSeenYet: "Explore this place first", "Explore d'abord cet endroit", "Explora antes este lugar";
     BlocksPath: "This would block the way", "Cela fermerait le passage", "Esto cerraría el paso";
     PlaceHint: "Click to build, drag or {} to turn, Shift for several", "Clic : bâtir. Glisser ou {} : tourner. Maj : en poser plusieurs", "Clic: construir. Arrastrar o {}: girar. Mayús: varios";
     PickEnemy: "Click a place or an enemy", "Clique sur un endroit ou un ennemi", "Haz clic en un lugar o un enemigo";
@@ -363,6 +364,10 @@ texts! {
     WealthLow: "Low", "Peu", "Pocos";
     WealthNormal: "Normal", "Normales", "Normales";
     WealthHigh: "High", "Beaucoup", "Muchos";
+    Fog: "Fog of war", "Brouillard de guerre", "Niebla de guerra";
+    FogFull: "Unknown island", "Île inconnue", "Isla desconocida";
+    FogCharted: "Known island", "Île connue", "Isla conocida";
+    FogClear: "None", "Aucun", "Ninguna";
     Pop: "Population limit", "Population maximale", "Población máxima";
     Fast: "Fast game", "Partie rapide", "Partida rápida";
     FastHint: "Gathering, building and training, 1.5 times faster", "Récolte, chantiers et recrutement, 1,5 fois plus vite", "Recolección, obras y reclutamiento, 1,5 veces más rápido";

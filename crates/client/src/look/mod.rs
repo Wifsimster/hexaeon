@@ -4,6 +4,7 @@ mod detail;
 pub mod grass;
 pub mod library;
 mod textures;
+pub mod veil;
 
 use bevy::core_pipeline::fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin};
 use bevy::mesh::MeshVertexBufferLayoutRef;
@@ -13,12 +14,9 @@ use bevy::render::RenderApp;
 use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy::shader::ShaderRef;
-use sim::grid::HEX;
-use sim::trails::{BEFORE, MESH};
 
-use crate::game::Session;
 use crate::palette::rgb;
-use crate::relief::{Relief, place};
+use crate::relief::Relief;
 
 /// Le ciel, tel que le lisent tous les shaders. Mêmes champs que `Sky` dans `common.wesl`.
 #[derive(Clone, Copy, ShaderType, Resource, Debug)]
@@ -213,45 +211,12 @@ impl Paints {
     }
 }
 
-/// Le sol tassé par les pas : relu de la partie quelques fois par seconde.
-fn tread(
-    time: Res<Time<Real>>,
-    session: Res<Session>,
-    paints: Res<Paints>,
-    (mut images, mut all, mut sky): (ResMut<Assets<Image>>, ResMut<Assets<Paint>>, ResMut<Sky>),
-    mut last: Local<(f32, u32)>,
-) {
-    let (now, tick) = (time.elapsed_secs(), session.play.as_ref().map_or(0, |p| p.world.tick));
-    if now - last.0 < 0.3 || tick == last.1 {
-        return;
-    }
-    *last = (now, tick);
-    let image = match &session.play {
-        None => images.add(textures::chart(&[[0.0; 4]], 1)),
-        Some(play) => {
-            let trails = &play.world.trails;
-            let first = place(&play.world.map, -BEFORE, -BEFORE);
-            let unit = HEX as f32 / MESH as f32;
-            let to = vec4(first.x, first.y, unit / trails.w as f32, unit / trails.h as f32);
-            if sky.trail != to {
-                sky.trail = to;
-            }
-            images.add(textures::trodden(&play.world))
-        }
-    };
-    for handle in paints.all() {
-        if let Some(mut p) = all.get_mut(handle) {
-            p.trail = image.clone();
-        }
-    }
-}
-
 fn mix(mut commands: Commands, sky: Res<Sky>, mut images: ResMut<Assets<Image>>, mut paints: ResMut<Assets<Paint>>) {
     let (noise, cobble) = (images.add(textures::noise()), images.add(textures::cobble()));
-    let blank = images.add(textures::chart(&[[0.0; 4]], 1));
+    let (blank, bare) = (images.add(textures::chart(&[[0.0; 4]], 1)), images.add(textures::unveiled()));
     let mut make = |kind| {
         let (shape, ways) = (blank.clone(), blank.clone());
-        paints.add(Paint { sky: *sky, noise: noise.clone(), shape, ways, cobble: cobble.clone(), trail: blank.clone(), kind })
+        paints.add(Paint { sky: *sky, noise: noise.clone(), shape, ways, cobble: cobble.clone(), trail: bare.clone(), kind })
     };
     let (thing, ground) = (make(Kind::Thing), make(Kind::Ground));
     commands.insert_resource(Paints { thing, ground, grass: make(Kind::Grass), water: make(Kind::Water) });
@@ -284,9 +249,10 @@ impl Plugin for LookPlugin {
         }
         app.init_resource::<Sky>()
             .init_resource::<library::Library>()
+            .init_resource::<veil::Veil>()
             .add_systems(PreStartup, mix)
             .add_plugins(detail::DetailPlugin)
-            .add_systems(Update, (grass::grow, tread))
+            .add_systems(Update, (grass::grow, veil::lift))
             .add_systems(PostUpdate, spread);
     }
 }
