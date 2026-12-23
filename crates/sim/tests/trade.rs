@@ -1,15 +1,19 @@
 //! Le commerce : une caravane part, vend, achète et revient ; on la pille ; deux joueurs s'entendent.
 
+use std::sync::Arc;
+
 use sim::math::length;
 use sim::season::FAIR;
 use sim::{
-    Biome, Command, Event, Fog, GameMap, Good, Kind, Make, MapSize, Order, Post, Route, Rules, Setup, Target, Task, Unit, Walk,
-    World,
+    Biome, Command, Event, Fog, GameMap, Good, Kind, Make, MapSize, Order, Post, Route, Rules, Setup, Target, Task, Temper, Unit,
+    Walk, World,
 };
 
+/// Une île paisible : ni marée, ni long hiver.
 fn world(fog: Fog) -> World {
-    let rules = Rules { fog, ..Rules::default() };
-    let mut world = World::new(&Setup { rules, ..Setup::new("ROUTE", MapSize::Small, 2) });
+    let maps = (0..60).map(|k| GameMap::generate(&Setup::new(format!("ROUTE{k}"), MapSize::Small, 2)));
+    let map = maps.into_iter().find(|m| m.temper == Temper::Calm).expect("une île paisible");
+    let mut world = World::on(Arc::new(map), Rules { fog, ..Rules::default() });
     world.stock = vec![[1000, 1000, 1000, 1000, 200, 200, 0]; 2];
     world
 }
@@ -221,8 +225,9 @@ fn a_road_between_rivals_needs_both() {
     for p in 0..2 {
         assert!(world.stock[p][Good::Coin as usize] > before[p][Good::Coin as usize], "{:?}", world.stock);
     }
-    let all = |stock: &[[i32; 7]]| stock.iter().flat_map(|s| &s[..6]).sum::<i32>();
-    let carried: i32 = world.units.iter().map(|u| u.load[..6].iter().sum::<i32>()).sum();
+    // Sans compter ce que l'on a mangé ou brûlé.
+    let all = |stock: &[[i32; 7]]| stock.iter().flat_map(|s| &s[2..6]).sum::<i32>();
+    let carried: i32 = world.units.iter().map(|u| u.load[2..6].iter().sum::<i32>()).sum();
     assert!(all(&world.stock) + carried >= all(&before), "rien ne se perd en route");
     // L'un change d'avis : la route est fermée, et ses caravanes ne sont plus à l'abri.
     order(&mut world, 1, Command::Route { market: b, route: None });

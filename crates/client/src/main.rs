@@ -28,6 +28,7 @@ mod settings;
 mod sound;
 mod tale;
 mod talk;
+mod temper;
 mod text;
 mod theme;
 mod town;
@@ -78,6 +79,7 @@ fn main() {
             herald::HeraldPlugin,
             talk::TalkPlugin,
             season::SeasonPlugin,
+            temper::TemperPlugin,
             (convoy::ConvoyPlugin, puff::PuffPlugin),
         ),
     ));

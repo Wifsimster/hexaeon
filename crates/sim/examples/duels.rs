@@ -1,6 +1,6 @@
 //! L'équilibre des terrains, mesuré : l'ordinateur contre lui-même, chaque terrain contre chaque autre.
 //!
-//! `cargo run --release -p sim --example duels -- [parties par paire]`
+//! `cargo run --release -p sim --example duels -- [parties par paire] [caractère, par exemple Tides]`
 //! `cargo run --release -p sim --example duels -- commerce [parties]` : avec des marchés contre sans marché.
 
 use std::collections::BTreeMap;
@@ -91,6 +91,7 @@ fn main() {
         return trade(std::env::args().nth(2).and_then(|n| n.parse().ok()).unwrap_or(240));
     }
     let wanted: u32 = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(6);
+    let only = std::env::args().nth(2);
     let (next, scores) = (AtomicU32::new(0), Mutex::new(BTreeMap::<(Biome, Biome), Score>::new()));
     let folks = Mutex::new(BTreeMap::<Biome, (i32, [i32; 6])>::new());
     // Par terrain : les pas joués, et ceux où l'on a manqué de nourriture, puis de bois.
@@ -101,12 +102,15 @@ fn main() {
             s.spawn(|| {
                 loop {
                     let k = next.fetch_add(1, Ordering::Relaxed);
-                    if k > 4000 || scores.lock().unwrap().values().map(|s| s.won + s.drawn).sum::<u32>() >= wanted * 20 {
+                    if k > 20_000 || scores.lock().unwrap().values().map(|s| s.won + s.drawn).sum::<u32>() >= wanted * 20 {
                         return;
                     }
                     let mut world = World::new(&Setup::new(format!("DUEL{k}"), MapSize::Small, 2));
                     tries.fetch_add(world.map.attempt as u32 + 1, Ordering::Relaxed);
                     islands.fetch_add(1, Ordering::Relaxed);
+                    if only.as_ref().is_some_and(|t| *t != format!("{:?}", world.map.temper)) {
+                        continue;
+                    }
                     let (a, b) = (world.map.home(0), world.map.home(1));
                     if scores.lock().unwrap().get(&(a, b)).is_some_and(|s| s.won + s.lost + s.drawn >= wanted) {
                         continue;

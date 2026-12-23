@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::temper::Temper;
 use crate::terrain::Biome;
 use crate::works::{GOODS, Good, Kind, LOAD, Make, Stock};
 use crate::world::{Building, Task, Unit, World};
@@ -10,6 +11,10 @@ use crate::world::{Building, Task, Unit, World};
 /// La belle saison, puis l'hiver, en pas de simulation : cinq minutes, puis deux.
 pub const FAIR: u32 = 6000;
 pub const WINTER: u32 = 2400;
+/// Un long hiver : trois minutes, et les cinquante dernières secondes gèlent tous les champs. Ces deux durées vont
+/// ensemble : sans grand froid, seules la prairie et la forêt paieraient. Les changer, c'est relancer `duels`.
+pub const LONG: u32 = 3600;
+pub const DEEP: u32 = 1000;
 /// On voit l'hiver venir de cette distance : quarante-cinq secondes.
 pub const NOTICE: u32 = 900;
 /// Tous les combien de pas chacun mange, et chaque logement remet du bois.
@@ -113,7 +118,7 @@ impl Building {
 impl World {
     /// Ce que dure l'hiver : tout le reste s'en déduit.
     fn winter_long(&self) -> u32 {
-        WINTER
+        if self.temper() == Temper::Long { LONG } else { WINTER }
     }
 
     pub fn year(&self) -> Year {
@@ -128,9 +133,21 @@ impl World {
         self.year().winter()
     }
 
+    /// Le grand froid, à la fin d'un long hiver : plus rien ne pousse, sur aucun terrain.
+    pub fn deep(&self) -> u32 {
+        if self.temper() == Temper::Long { DEEP } else { 0 }
+    }
+
+    /// Combien de temps les champs de ce terrain dormiront, de l'hiver qui vient ou de ce qu'il en reste.
+    pub fn sleep(&self, ground: Biome) -> u32 {
+        let year = self.year();
+        let winter = if year.winter() { year.left } else { year.long - FAIR };
+        if ground.freezes() { winter } else { winter.min(self.deep()) }
+    }
+
     /// Ce champ dort jusqu'au printemps.
     pub fn asleep(&self, b: &Building) -> bool {
-        b.make == Make::Field && b.ground.freezes() && self.winter()
+        b.make == Make::Field && self.winter() && (b.ground.freezes() || self.year().left <= self.deep())
     }
 
     /// Il manque de cela depuis un moment.
@@ -165,12 +182,12 @@ impl World {
         let year = self.year();
         let people = self.eaters(player);
         let winter = if year.winter() { year.left } else { year.long - FAIR } as i32;
-        // Ce que rapportent d'ici là les champs qui ne gèlent pas.
+        // Ce que rapportent d'ici là les champs, tant qu'ils ne gèlent pas.
         let mine = self.buildings.iter().filter(|b| b.owner == player);
-        let fields = mine.filter(|b| b.done() && b.make == Make::Field && !b.ground.freezes());
+        let fields = mine.filter(|b| b.done() && b.make == Make::Field);
         let grown = fields.map(|b| {
             let time = b.form().recipe.as_ref().map_or(1, |r| i32::from(r.time));
-            self.staff(b.id) as i32 * LOAD * winter / (time + ERRAND)
+            self.staff(b.id) as i32 * LOAD * (winter - self.sleep(b.ground) as i32) / (time + ERRAND)
         });
         let food = people * winter / MEAL as i32 - grown.sum::<i32>();
         let wood = self.fires(player) * LOGS * winter / MEAL as i32;
@@ -263,7 +280,9 @@ impl World {
             let u = &self.units[k];
             let free = u.next.is_empty() && matches!(u.task, Task::Idle | Task::Gather(..));
             let back = match u.habit {
-                Some(Task::Work(shop)) => self.building(shop).is_some_and(|b| b.make == Make::Field && b.ground.freezes()),
+                Some(Task::Work(shop)) => {
+                    self.building(shop).is_some_and(|b| b.make == Make::Field && (b.ground.freezes() || self.deep() > 0))
+                }
                 Some(Task::Gather(_, good)) => good == Good::Food,
                 _ => false,
             };
@@ -286,6 +305,6 @@ mod tests {
         assert_eq!(at(FAIR), (Season::Winter, WINTER));
         assert_eq!(at(FAIR + WINTER), at(0));
         // Un long hiver ne raccourcit pas la belle saison.
-        assert_eq!(Year::at(FAIR + WINTER, 2 * WINTER).left, WINTER);
+        assert_eq!(Year::at(FAIR + WINTER, LONG).left, LONG - WINTER);
     }
 }

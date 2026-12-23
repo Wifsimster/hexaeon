@@ -60,6 +60,21 @@ ouvrir une route entre leurs marchés. Une caravane ne se bat pas : qui l'abat p
 
 ![Le même trajet aux six époques : traîneau et renne, char à bœuf, chariot et chevaux, locomotive routière, camion, porteur volant](docs/convois.webp)
 
+## Chaque île a son caractère
+
+Une règle tirée de la graine change la partie, la même pour tout le monde. Une carte la présente au départ, avec le nom de l'île, et
+chaque événement s'annonce avant d'arriver.
+
+| Île paisible | Grandes marées | Forêt envahissante |
+| :-: | :-: | :-: |
+| ![La carte de l'île, au départ : son nom, le terrain où l'on naît, son caractère](docs/ile-paisible.jpg) | ![La mer monte, recouvre la plage, puis se retire](docs/ile-marees.webp) | ![De jeunes sapins gagnent le sol noir du volcan](docs/ile-envahie.jpg) |
+| rien ne bouge que toi et tes rivaux | la mer couvre les plages ; à marée basse, un rocher à tailler au large | elle gagne partout ; marcher, bâtir ou couper l'arrête |
+| **Brume qui revient** | **Volcan qui se réveille** | **Long hiver** |
+| ![Un village dans une trouée de brume](docs/ile-brume-revient.jpg) | ![Des cercles rouges autour du volcan qui gronde](docs/ile-eruption.jpg) | ![Un village de pierre sous la neige](docs/ile-long-hiver.jpg) |
+| ce que l'on ne regarde plus se recouvre | fuir les cercles rouges, puis cultiver les cendres | trois minutes au lieu de deux, et tous les champs finissent par geler |
+
+Et sur toutes les îles, la forêt repousse là où on la laisse tranquille.
+
 ## Installer
 
 Ouvrir `Hexaeon.msi` : pas de question, pas de mot de passe, le jeu se lance. Il n'est pas signé, et Windows peut demander

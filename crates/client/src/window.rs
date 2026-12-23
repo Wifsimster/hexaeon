@@ -1,10 +1,15 @@
 //! La fenêtre : la place qu'elle prend, la souris qu'elle retient, le rythme des images, et son icône.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use bevy::app::RunFixedMainLoop;
 use bevy::ecs::system::NonSendMarker;
 use bevy::prelude::*;
+use bevy::render::render_resource::PollType;
+use bevy::render::renderer::{RenderDevice, RenderQueue};
+use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::{
     CursorGrabMode, CursorOptions, Monitor, MonitorSelection, PresentMode, PrimaryWindow, VideoModeSelection, WindowMode,
 };
@@ -115,11 +120,33 @@ fn pace(settings: Res<Settings>, mut next: Local<Option<Instant>>) {
     *next = Some(when + step);
 }
 
+/// Combien d'images la carte graphique peut avoir en retard. L'écran en retient déjà deux ou trois d'ordinaire.
+const AHEAD: u32 = 4;
+/// Une carte qui ne répond plus ne doit pas figer le jeu.
+const STUCK: Duration = Duration::from_secs(5);
+
+/// Attend la carte graphique quand elle prend du retard. Sans carte, tout se dessine lentement et l'écran ne retient
+/// personne : les images commandées s'empileraient jusqu'à remplir la mémoire.
+fn wait(device: Res<RenderDevice>, queue: Res<RenderQueue>, late: Local<Arc<AtomicU32>>) {
+    late.fetch_add(1, Ordering::Relaxed);
+    let done = Arc::clone(&late);
+    queue.on_submitted_work_done(move || {
+        done.fetch_sub(1, Ordering::Relaxed);
+    });
+    let start = Instant::now();
+    while late.load(Ordering::Relaxed) > AHEAD && start.elapsed() < STUCK {
+        if device.poll(PollType::Poll).is_err() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// Ce que l'on laisse à la carte graphique pour finir, quand on quitte.
 const LEAVE: Duration = Duration::from_secs(2);
 
 /// Quitter ne fait attendre personne. Avant de se fermer, le jeu laisse la carte finir les images déjà demandées : une
-/// machine lente y passerait des minutes, fenêtre figée. Passé ce délai, on part quand même.
+/// machine lente y passerait des secondes, fenêtre figée. Passé ce délai, on part quand même.
 fn leave(mut quit: MessageReader<AppExit>) {
     if let Some(exit) = quit.read().last() {
         let code = if exit.is_success() { 0 } else { 1 };
@@ -195,5 +222,8 @@ impl Plugin for WindowPlugin {
             .add_systems(Startup, sign)
             .add_systems(Update, (fill, hold, count, badge))
             .add_systems(Last, (pace, leave));
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.add_systems(Render, wait.in_set(RenderSystems::Cleanup));
+        }
     }
 }

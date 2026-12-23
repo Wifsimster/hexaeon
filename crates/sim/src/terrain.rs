@@ -70,6 +70,8 @@ pub struct Terrain {
     pub biome: Vec<Biome>,
     /// Le milieu de chaque volcan.
     pub craters: Vec<usize>,
+    /// Les plages et les bancs de sable que la mer couvre à marée haute.
+    pub low: Vec<bool>,
     pub blocked: Vec<bool>,
     /// Les passages fermés par un bâtiment, un bit par côté. Six : on ne peut pas se tenir au milieu de la case.
     pub walls: Vec<u8>,

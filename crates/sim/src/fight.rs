@@ -137,7 +137,7 @@ impl World {
         if trade.range > THROWN {
             self.loose(from, on, by, trade.damage, trade.raze);
         } else {
-            self.hurt(on, by, trade.damage, trade.raze);
+            self.hurt(on, Some(by), trade.damage, trade.raze);
         }
     }
 
@@ -147,7 +147,8 @@ impl World {
         self.arrows.push(Arrow { from, on, by, damage, raze, start: self.tick, land });
     }
 
-    fn hurt(&mut self, on: Target, by: Target, damage: i32, raze: i32) {
+    /// `by` : `None` quand le coup ne vient de personne.
+    pub(crate) fn hurt(&mut self, on: Target, by: Option<Target>, damage: i32, raze: i32) {
         let Some((owner, x, z, _)) = self.locate(on) else { return };
         match on {
             Target::Unit(id) => {
@@ -159,7 +160,7 @@ impl World {
                 // On rend les coups, sauf en chemin vers ailleurs.
                 let ready = matches!(u.task, Task::Idle | Task::March(_) | Task::Patrol(..));
                 if u.foe.is_none() && ready && u.kind.soldier() {
-                    u.foe = Some(by);
+                    u.foe = by;
                 }
                 if u.kind != Kind::Caravan {
                     self.note(owner, |tale| tale.lost += i32::from(gone));
@@ -186,7 +187,7 @@ impl World {
         let (landing, flying) = std::mem::take(&mut self.arrows).into_iter().partition(|a| a.land <= tick);
         self.arrows = flying;
         for a in Vec::into_iter(landing) {
-            self.hurt(a.on, a.by, a.damage, a.raze);
+            self.hurt(a.on, Some(a.by), a.damage, a.raze);
         }
         for i in 0..self.buildings.len() {
             let b = &mut self.buildings[i];

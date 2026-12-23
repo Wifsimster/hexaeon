@@ -61,6 +61,8 @@ pub enum No {
     Crowded,
     /// Cela couperait l'île en deux.
     Path,
+    /// La mer y monte.
+    Tide,
     /// On n'y est jamais allé.
     Unknown,
 }
@@ -77,6 +79,10 @@ pub struct Land {
     pub left: Vec<u16>,
     regions: Vec<u32>,
     main: (u32, usize),
+    /// La mer couvre en ce moment les cases basses.
+    flooded: bool,
+    /// De chaque case basse, la suivante vers la terre ferme.
+    ashore: Vec<Option<u32>>,
     all: BTreeMap<u32, Disc>,
     discs: Vec<Vec<Disc>>,
     /// Change avec les passages.
@@ -85,7 +91,7 @@ pub struct Land {
 }
 
 /// La région la plus vaste, et son nombre de cases.
-fn largest(regions: &[u32]) -> (u32, usize) {
+pub(crate) fn largest(regions: &[u32]) -> (u32, usize) {
     let mut count = vec![0; regions.iter().max().map_or(0, |m| *m as usize) + 1];
     for &r in regions.iter().filter(|r| **r != 0) {
         count[r as usize] += 1;
@@ -112,19 +118,74 @@ impl Land {
             left,
             regions: vec![],
             main: (0, 0),
+            flooded: false,
+            ashore: vec![None; n],
             all: BTreeMap::new(),
             discs: vec![Vec::new(); n],
             version: 0,
             flows: BTreeMap::new(),
         };
+        land.find_ashore();
         land.changed();
         land
     }
 
+    /// De proche en proche, depuis la terre ferme.
+    fn find_ashore(&mut self) {
+        let t = &self.terrain;
+        let mut front: Vec<usize> = (0..t.grid.len()).filter(|&i| !t.low[i] && t.walkable(i)).collect();
+        while !front.is_empty() {
+            let mut next = Vec::new();
+            for i in front {
+                for j in t.grid.near(i).filter(|&j| t.low[j] && t.linked(j, i)) {
+                    if self.ashore[j].is_none() {
+                        self.ashore[j] = Some(i as u32);
+                        next.push(j);
+                    }
+                }
+            }
+            front = next;
+        }
+    }
+
+    pub(crate) fn flooded(&self) -> bool {
+        self.flooded
+    }
+
+    /// La mer prend les cases basses, ou les rend.
+    pub(crate) fn flood(&mut self, high: bool) {
+        self.flooded = high;
+        for i in (0..self.terrain.low.len()).filter(|&i| self.terrain.low[i]) {
+            self.terrain.blocked[i] = high;
+        }
+        self.changed();
+    }
+
+    /// Le milieu de la case suivante vers la terre ferme. `None` : on y est déjà.
+    pub(crate) fn ashore(&self, x: i32, z: i32) -> Option<(i32, i32)> {
+        self.ashore[self.cell(x, z)?].map(|c| self.grid().center(c as usize))
+    }
+
+    /// L'endroit au sec le plus proche de qui l'eau vient de rattraper. `None` : on y est déjà.
+    pub(crate) fn refuge(&self, x: i32, z: i32) -> Option<(i32, i32)> {
+        let cell = self.cell(x, z).filter(|&c| self.flooded && self.terrain.low[c])?;
+        let last = std::iter::successors(Some(cell), |&c| self.ashore[c].map(|c| c as usize)).last()?;
+        let (x, z) = self.grid().center(last);
+        self.landing(x, z, self.main.0).map(|(_, x, z)| (x, z))
+    }
+
+    /// Un bois a repoussé là.
+    pub(crate) fn wood(&mut self, cell: usize) {
+        (self.terrain.forest[cell], self.left[cell]) = (true, WOOD_CELL);
+    }
+
     /// Remet le sol tel qu'une partie l'avait laissé.
     pub(crate) fn restore(&mut self, left: Vec<u16>, buildings: &[Building]) {
-        for (cell, _) in left.iter().enumerate().filter(|(_, n)| **n == 0) {
-            (self.terrain.forest[cell], self.terrain.deposit[cell]) = (false, Deposit::None);
+        for (cell, n) in left.iter().enumerate() {
+            if *n == 0 {
+                self.terrain.deposit[cell] = Deposit::None;
+            }
+            self.terrain.forest[cell] = *n > 0 && self.terrain.deposit[cell] == Deposit::None;
         }
         self.left = left;
         self.changed();
@@ -425,6 +486,7 @@ impl Land {
                 () if t.level[i] >= MOUNTAIN => Err(No::Rock),
                 () if t.deposit[i] != Deposit::None => Err(No::Deposit),
                 () if under && t.forest[i] => Err(No::Trees),
+                () if under && t.low[i] => Err(No::Tide),
                 () => Ok(()),
             }
         };
@@ -452,7 +514,18 @@ impl Land {
             filled += usize::from(after[cell] == SHUT && self.regions[cell] == self.main.0);
         }
         let reached = self.terrain.spread(self.main.0, &self.regions, &after);
-        if reached + filled + LOST < self.main.1 { Err(No::Path) } else { Ok(()) }
+        if reached + filled + LOST < self.main.1 || !self.dry_shod(after) { Err(No::Path) } else { Ok(()) }
+    }
+
+    /// Avec ces murs-là, la terre ferme tient-elle encore d'un seul morceau quand la mer monte ?
+    fn dry_shod(&self, mut walls: Vec<u8>) -> bool {
+        let low = &self.terrain.low;
+        if self.flooded || !low.contains(&true) {
+            return true;
+        }
+        (0..walls.len()).filter(|&i| low[i]).for_each(|i| walls[i] = SHUT);
+        let dry = (0..walls.len()).filter(|&i| walls[i] != SHUT && self.regions[i] == self.main.0).count();
+        self.terrain.spread(self.main.0, &self.regions, &walls) + LOST >= dry
     }
 
     /// Le chemin jusqu'à cette case, vu de `at` : les prochaines cases à traverser.

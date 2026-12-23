@@ -40,6 +40,10 @@ pub struct Sky {
     trail: Vec4,
     wash: Vec4,
     frost: Vec4,
+    /// La hauteur de la mer, et jusqu'où elle monte ici ; zéro là où elle ne bouge pas.
+    pub tide: Vec4,
+    /// Les volcans : leur place, la force de leurs cendres, et jusqu'où elles vont.
+    pub ash: [Vec4; 4],
 }
 
 /// Une couleur de la palette, en lumière.
@@ -89,6 +93,8 @@ impl Default for Sky {
             trail: Vec4::ZERO,
             wash: Vec4::ZERO,
             frost: Vec4::ZERO,
+            tide: Vec4::ZERO,
+            ash: [Vec4::ZERO; 4],
         }
     }
 }

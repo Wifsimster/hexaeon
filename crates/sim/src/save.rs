@@ -11,6 +11,7 @@ use crate::bot::Bot;
 use crate::mapgen::{GENERATOR, GameMap, Setup};
 use crate::season::Home;
 use crate::tale::Tale;
+use crate::temper::Sapling;
 use crate::works::Stock;
 use crate::world::{Arrow, Building, Unit, World};
 
@@ -41,6 +42,11 @@ pub struct Save {
     /// Les prix de chaque comptoir.
     #[serde(default)]
     rates: Vec<Stock>,
+    #[serde(default)]
+    saplings: Vec<Sapling>,
+    /// Depuis quand chacun a quitté des yeux chaque case, quand la brume revient.
+    #[serde(default)]
+    unseen: Vec<u8>,
 }
 
 impl World {
@@ -64,6 +70,8 @@ impl World {
             tales: self.tales.clone(),
             homes: self.homes.clone(),
             rates: self.posts.iter().map(|p| p.rates).collect(),
+            saplings: self.saplings.clone(),
+            unseen: self.sight.unseen.clone(),
         }
     }
 
@@ -81,7 +89,11 @@ impl World {
         }
         world.land.restore(save.left, &save.buildings);
         world.trails.worn = save.worn;
+        world.saplings = save.saplings;
         (world.tick, world.next_id) = (save.tick, save.next_id);
+        if world.tide().is_some_and(|tide| tide.high) {
+            world.land.flood(true);
+        }
         (world.units, world.buildings, world.arrows) = (save.units, save.buildings, save.arrows);
         (world.stock, world.enough, world.out, world.bots) = (save.stock, save.enough, save.out, save.bots);
         // Les parties d'avant le bilan n'en ont pas.
@@ -98,6 +110,9 @@ impl World {
         // Ce que l'on voit se retrouve d'un coup d'œil ; ce que l'on sait reste ce que l'on savait.
         world.look_around();
         (world.sight.ever, world.sight.memory) = (save.ever, save.memory);
+        if save.unseen.len() == world.sight.unseen.len() {
+            world.sight.unseen = save.unseen;
+        }
         Some(world)
     }
 }

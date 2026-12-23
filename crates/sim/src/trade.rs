@@ -452,12 +452,12 @@ impl World {
     }
 
     /// Une caravane tombe : la moitié de ce qu'elle portait est à qui l'a tuée. S'ils commerçaient, c'est fini.
-    pub(crate) fn loot(&mut self, k: usize, by: Target) {
+    pub(crate) fn loot(&mut self, k: usize, by: Option<Target>) {
         let u = &self.units[k];
         let (from, x, z, load) = (u.owner, u.x, u.z, u.load.map(|n| n / 2));
         let to = match by {
-            Target::Unit(id) => self.unit(id).map(|u| u.owner),
-            Target::Building(id) => self.building(id).map(|b| b.owner),
+            Some(Target::Unit(id)) => self.unit(id).map(|u| u.owner),
+            Some(Target::Building(id)) => self.building(id).map(|b| b.owner),
             _ => None,
         };
         if let Some(to) = to {
@@ -504,11 +504,11 @@ pub(crate) fn outposts(
     rng: &mut Rng,
 ) -> Option<Vec<usize>> {
     let wanted = [3, 5, 8][size as usize];
-    // De quoi en faire le tour. Au bord de la mer, la plage descend toujours un peu.
+    // De quoi en faire le tour, à marée haute aussi. Au bord de la mer, la plage descend toujours un peu.
     let flat = |c: usize| {
         let near = t.grid.within(c, 2);
         let shore = t.biome[c] == Biome::Coast;
-        let calm = |&j: &usize| t.water[j] == Water::Land && t.walkable(j) && t.level[j].abs_diff(t.level[c]) <= 1;
+        let calm = |&j: &usize| t.water[j] == Water::Land && !t.low[j] && t.walkable(j) && t.level[j].abs_diff(t.level[c]) <= 1;
         let round = near[..7].iter().all(|j| calm(j) && (shore || t.level[*j] == t.level[c]));
         near.len() == 19 && round && near[7..].iter().all(|j| calm(j) || shore && t.water[*j] == Water::Ocean)
     };

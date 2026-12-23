@@ -29,6 +29,7 @@ use crate::season;
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
 use crate::tale::{Curve, Show};
+use crate::temper::{Isleland, plate};
 use crate::text::{Lang, T, clock};
 use crate::trade;
 use crate::ui::*;
@@ -667,6 +668,8 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             p.spawn(look.text(lang.get(T::NoWorkers), 15.0, WARN));
         } else if play.world.full(play.me, good) {
             p.spawn(look.text(lang.get(T::ReserveFull), 15.0, SOFT));
+        } else if b.make == Make::Field && play.world.ashes(b.x, b.z) {
+            p.spawn(look.text(lang.get(T::AshHere), 15.0, GOOD));
         }
         // Tout en bas : ce qui s'écrit ou s'efface au-dessus ne déplace pas ces boutons sous la souris.
         if good.crafted() {
@@ -722,7 +725,8 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 let b = play.building(id)?;
                 let full = b.form().recipe.as_ref().is_some_and(|r| world.full(play.me, r.gives.0));
                 let halt = (world.asleep(b), !b.queue.is_empty() && world.weary(play.me));
-                format!("{}{:?}{}{full}{halt:?}", b.done(), b.queue, world.staff(id) == 0)
+                let ash = b.make == Make::Field && world.ashes(b.x, b.z);
+                format!("{}{:?}{}{full}{halt:?}{ash}", b.done(), b.queue, world.staff(id) == 0)
             }
             Some(Target::Unit(id)) => format!("{:?}", play.unit(id)?.carried().map(|c| c.0)),
             Some(Target::Node(cell)) => format!("{:?}{}", world.land.good(cell as usize)?, world.winter()),
@@ -1348,7 +1352,7 @@ fn overlay(
         return;
     }
     let lang = canvas.lang();
-    let Canvas { commands, look, session, .. } = &mut canvas;
+    let Canvas { commands, look, studio, session, .. } = &mut canvas;
     let Some(play) = &session.play else { return };
     let veil = Node {
         position_type: PositionType::Absolute,
@@ -1400,6 +1404,9 @@ fn overlay(
             }
             // En ligne, la partie continue.
             p.spawn(look.title(lang.get(if play.online() { T::Menu } else { T::Pause }), 34.0));
+            let world = &play.world;
+            let isle = Isleland { map: &world.map, fog: world.rules.fog, me: usize::from(play.me) };
+            plate(p, look, studio, lang, Some(isle));
             choice(p, true, T::Resume, Act::Resume);
             choice(p, false, T::Settings, Act::Settings);
             if play.over() {

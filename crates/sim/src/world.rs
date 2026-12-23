@@ -10,6 +10,7 @@ use crate::math::{HASH, around, hash_int, length};
 use crate::season::Home;
 use crate::sight::Sight;
 use crate::tale::Tale;
+use crate::temper::Sapling;
 use crate::terrain::Biome;
 use crate::trade::{Post, Route};
 use crate::trails::Trails;
@@ -294,6 +295,13 @@ pub enum Event {
         z: i32,
         load: Stock,
     },
+    /// Un bois a repoussé dans cette case.
+    Grown(u32),
+    /// Une bombe du volcan touche le sol.
+    Blast {
+        x: i32,
+        z: i32,
+    },
 }
 
 const GROUP_MAX: usize = 400;
@@ -318,6 +326,8 @@ pub struct World {
     pub(crate) homes: Vec<Home>,
     pub out: Vec<bool>,
     pub trails: Trails,
+    /// Les jeunes pousses, rangées par case.
+    pub saplings: Vec<Sapling>,
     pub(crate) sight: Sight,
     /// Les joueurs que tient l'ordinateur. Ils jouent pareil partout.
     pub bots: Vec<Bot>,
@@ -360,7 +370,8 @@ impl World {
             land,
             posts,
             trails: Trails::new(&map.terrain.grid),
-            sight: Sight::new(map.terrain.grid.len(), players, rules.fog),
+            saplings: Vec::new(),
+            sight: Sight::new(map.terrain.grid.len(), players, rules.fog, map.temper),
             map,
             tick: 0,
             units: Vec::new(),
@@ -419,6 +430,7 @@ impl World {
         self.shoot();
         self.walk();
         self.spread_out();
+        self.stir();
         self.bury();
         self.tell();
         self.trails.regrow(self.tick);
@@ -465,6 +477,9 @@ impl World {
         }
         for home in &self.homes {
             home.digits().for_each(|v| add(&[v]));
+        }
+        for s in &self.saplings {
+            add(&[s.cell as i32, s.ripe as i32]);
         }
         for pair in self.land.left.chunks(2) {
             add(&[pair.iter().fold(0, |all, w| all << 16 | i32::from(*w))]);

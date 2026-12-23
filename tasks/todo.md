@@ -29,7 +29,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 
 - [x] **1. Le socle** : île, déplacements, sentiers, deux joueurs synchronisés, menus, six habits, installeur, mise à jour
 - [x] **2. La première boucle** : récolter, bâtir en pose libre, se battre ; la chaîne du minerai à l'arme
-- [ ] **2 bis. Le sol, le commerce et les saisons** : terrains, marchés et caravanes, faim et hiver faits ; reste le caractère de l'île
+- [x] **2 bis. Le sol, le commerce et les saisons** : terrains, marchés et caravanes, faim et hiver, caractère de l'île
 - [ ] **3. Les six époques** : passage au Foyer, savoir et découvertes, frise, lignées, traditions, le terrain que l'on dompte, abîme puis répare, recettes, voisinages
 - [ ] **4. Seul** : adversaire qui part en éclaireur au lieu de tout savoir, tutoriel ; sauvegarde et vitesses faites
 - [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
@@ -103,7 +103,8 @@ Quatre livraisons, chacune jouable seule.
   - Les **prix** : un point de plus tous les 480 de distance, une demi-tuile ; un chargement fait bouger le prix de six points, qui reviennent en une minute ou deux. Tout se règle en haut de `trade.rs`.
   - Six **convois**, un par époque, montés pièce par pièce (14 à 39 pièces). Les bêtes trottent sans glisser, regardent autour d'elles et broutent à quai ; les roues roulent, l'avant-train tourne, la bielle suit le volant ; le camion se cabre, freine et clignote ; le porteur penche ses hélices et pose sa caisse au bout de ses filins. Poussière, fumée, neige et souffle suivent. Abattu, le convoi verse et perd son chargement. Chacun tient sa droite.
   - L'hiver venant, une caravane ne vend jamais de quoi le passer (`World::larder`), et rapporte d'abord à manger. L'ordinateur bâtit un marché, puis un second, choisit le comptoir selon ce qui lui manque, et pille parfois celles des autres.
-  - Ordinateur contre ordinateur, 240 parties par paire : prairie 46 %, forêt 48, marais 51, montagne 54, volcan 48. Qui commerce bat qui ne commerce pas 58 fois sur 100.
+  - La mer ne couvre jamais un comptoir, la forêt ne le prend pas, et la brume n'efface pas celui que l'on connaît. Une bombe du volcan peut toucher une caravane.
+  - Ordinateur contre ordinateur, 240 parties par paire, caractères compris : prairie 45 %, forêt 43, marais 52, montagne 55, volcan 52. Caractère par caractère, de 40 à 60 % ; la plus à la peine est la forêt par long hiver (41 %, 180 par paire). Qui commerce bat qui ne commerce pas 59 fois sur 100.
   - Reste à faire : une route entre deux de ses propres marchés ; les bateaux qui longent la côte et les drones qui passent au-dessus de tout, avec leur époque.
 - [x] **La faim et l'hiver.** Chacun mange. L'année tourne, l'hiver couvre l'île de neige : champs et ruches s'arrêtent, chaque maison brûle du bois, sauf au volcan. La saison se lit en haut à gauche.
   - Une nourriture par habitant et deux bois par logement toutes les dix secondes. L'année dure sept minutes, l'hiver les deux dernières ; il est annoncé 45 secondes avant. Tout se règle dans `season.rs`, et la durée de l'hiver en un seul endroit, `World::winter_long`.
@@ -111,7 +112,15 @@ Quatre livraisons, chacune jouable seule.
   - L'hiver, les gens des champs et des baies vont au bois ou à la pierre ; leur place les attend au printemps.
   - Ordinateur contre ordinateur, 40 parties par paire : chaque terrain gagne de 45 à 54 % des siennes, en 12 à 13 minutes.
   - Le temps qu'il fait se déduit du pas de simulation (`look/snow.rs`) : une partie reprise en plein hiver est blanche tout de suite.
-- [ ] **Le caractère de l'île.** Une règle tirée de la graine et annoncée au départ : marées, long hiver, forêt envahissante, brume qui revient, volcan qui se réveille, île paisible. La forêt repousse là où on la laisse tranquille.
+- [x] **Le caractère de l'île.** Une règle tirée de la graine, la même pour tous, annoncée au départ. La forêt repousse partout où on la laisse tranquille, en quatre à six minutes. Tout est dans `temper.rs`, côté simulation et côté écran.
+  - **Grandes marées** : toutes les trois minutes, la mer couvre les plages quarante secondes. À marée basse, un rocher de pierre ou de minerai au large de chacun, à la même distance.
+  - **Forêt envahissante** : elle repousse en une minute et gagne les terrains vides ; bâtir, marcher ou couper l'arrête.
+  - **Brume qui revient** : ce que l'on ne regarde plus se couvre en une minute et demie. Sans brouillard, l'île est paisible.
+  - **Volcan qui se réveille** : toutes les quatre à cinq minutes, vingt-cinq secondes de cercles rouges, puis quatorze bombes par volcan. Les cendres font pousser les champs moitié plus vite pendant trois minutes, mais seulement là où tombent les bombes : plus loin, elles avantageaient celui qui naît sur le volcan (67 % de victoires).
+  - **Long hiver** : trois minutes au lieu de deux, dont cinquante secondes de grand froid qui gèlent tous les champs. Sans ce grand froid, seules la prairie et la forêt payaient (moins de 30 % de victoires).
+  - **Île paisible** : rien de plus.
+  - Une carte au départ dit le nom de l'île, le terrain où l'on naît et son caractère ; la même au menu et dans la pause. Chaque événement s'annonce, avec un compte à rebours et son bruit.
+  - Ordinateur contre ordinateur : de 47 à 52 % en tout (300 parties par paire), de 42 à 55 % caractère par caractère (120 par paire). Une moyenne juste cache une règle injuste : mesurer chaque caractère à part, `duels -- 120 Fire`.
 
 L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, chaque terrain contre chaque autre.
 
