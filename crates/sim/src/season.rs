@@ -4,8 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::terrain::Biome;
-use crate::works::{Good, Make};
-use crate::world::{Building, Task, World};
+use crate::works::{GOODS, Good, Kind, LOAD, Make, Stock};
+use crate::world::{Building, Task, Unit, World};
 
 /// La belle saison, puis l'hiver, en pas de simulation : cinq minutes, puis deux.
 pub const FAIR: u32 = 6000;
@@ -16,6 +16,10 @@ pub const NOTICE: u32 = 900;
 pub const MEAL: u32 = 200;
 pub const LOGS: i32 = 2;
 const MINUTE: u32 = 1200;
+/// La réserve d'hiver se remplit à partir de ce moment, et se veut complète un peu avant la neige.
+const PUT_BY: (u32, u32) = (3000, 400);
+/// Du champ au dépôt et retour, à peu près.
+const ERRAND: i32 = 80;
 /// De quoi répartir les repas au long des dix secondes, au lieu de les servir tous ensemble.
 const TURNS: u32 = 37;
 /// Ce que l'on gagne se mesure sur la dernière minute, par tranches.
@@ -92,6 +96,13 @@ impl Home {
     }
 }
 
+impl Unit {
+    /// Une caravane trouve à manger sur sa route.
+    fn eats(&self) -> bool {
+        self.hp > 0 && self.kind != Kind::Caravan
+    }
+}
+
 impl Building {
     /// On y dort, et l'on s'y chauffe l'hiver.
     pub fn heated(&self) -> bool {
@@ -137,10 +148,40 @@ impl World {
     pub fn needs(&self, player: u8, good: Good) -> i32 {
         let each = (MINUTE / MEAL) as i32;
         match good {
-            Good::Food => each * self.units.iter().filter(|u| u.owner == player).count() as i32,
+            Good::Food => each * self.eaters(player),
             Good::Wood if self.winter() => each * LOGS * self.fires(player),
             _ => 0,
         }
+    }
+
+    /// Combien de personnes mangent au village.
+    pub fn eaters(&self, player: u8) -> i32 {
+        self.units.iter().filter(|u| u.owner == player && u.eats()).count() as i32
+    }
+
+    /// Ce qu'il faut garder pour vivre : une demi-minute de repas, et de quoi passer l'hiver quand il approche.
+    /// L'ordinateur ne dépense pas cela, et aucune caravane ne le vend.
+    pub(crate) fn larder(&self, player: u8) -> Stock {
+        let year = self.year();
+        let people = self.eaters(player);
+        let winter = if year.winter() { year.left } else { year.long - FAIR } as i32;
+        // Ce que rapportent d'ici là les champs qui ne gèlent pas.
+        let mine = self.buildings.iter().filter(|b| b.owner == player);
+        let fields = mine.filter(|b| b.done() && b.make == Make::Field && !b.ground.freezes());
+        let grown = fields.map(|b| {
+            let time = b.form().recipe.as_ref().map_or(1, |r| i32::from(r.time));
+            self.staff(b.id) as i32 * LOAD * winter / (time + ERRAND)
+        });
+        let food = people * winter / MEAL as i32 - grown.sum::<i32>();
+        let wood = self.fires(player) * LOGS * winter / MEAL as i32;
+        // De loin, l'hiver ne presse pas ; pendant, ce qu'il reste à passer suffit.
+        let (from, full) = PUT_BY;
+        let near = if year.winter() { from - full } else { from.saturating_sub(year.left.max(full)) } as i32;
+        let part = |n: i32| n.max(0) * near / (from - full) as i32;
+        let mut keep = [0; GOODS];
+        keep[Good::Food as usize] = part(food).max(people * 3);
+        keep[Good::Wood as usize] = part(wood);
+        keep
     }
 
     /// Combien de logements se chauffent l'hiver.
@@ -154,10 +195,11 @@ impl World {
         k.map_or(0, |k| self.homes[usize::from(player)].won[k].iter().sum())
     }
 
-    pub(crate) fn bring(&mut self, player: u8, good: Good, n: i32) {
-        if let Some(k) = NEEDS.iter().position(|g| *g == good) {
-            self.homes[usize::from(player)].won[k][(self.tick / SLICE) as usize % SLICES] += n;
-        }
+    /// Compte ce qui vient d'arriver au village.
+    pub(crate) fn bring(&mut self, player: u8, load: &Stock) {
+        let slice = (self.tick / SLICE) as usize % SLICES;
+        let won = &mut self.homes[usize::from(player)].won;
+        won.iter_mut().zip(NEEDS).for_each(|(won, need)| won[slice] += load[need as usize]);
     }
 
     /// La vitesse du travail de ce joueur, pour ce pas.
@@ -175,7 +217,7 @@ impl World {
         let hour = |id: u32| (tick + id * TURNS).is_multiple_of(MEAL);
         // Ce qu'il faut servir maintenant, et ce qu'il en faudrait pour tout le monde.
         let mut due = vec![[(0, 0); 2]; self.homes.len()];
-        for u in self.units.iter().filter(|u| u.hp > 0) {
+        for u in self.units.iter().filter(|u| u.eats()) {
             let (now, all) = &mut due[usize::from(u.owner)][0];
             (*now, *all) = (*now + i32::from(hour(u.id)), *all + 1);
         }

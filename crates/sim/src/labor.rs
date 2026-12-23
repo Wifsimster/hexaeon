@@ -125,7 +125,7 @@ impl World {
             let u = &mut self.units[k];
             let (owner, load) = (u.owner, std::mem::take(&mut u.load));
             self.earn(owner, &load);
-            Good::ALL.into_iter().for_each(|g| self.bring(owner, g, load[g as usize]));
+            self.bring(owner, &load);
             self.note(owner, |tale| tale.gathered += load.iter().sum::<i32>());
         }
         step

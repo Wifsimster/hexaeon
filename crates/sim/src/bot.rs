@@ -6,10 +6,9 @@ use serde::{Deserialize, Serialize};
 use crate::grid::{HEX, STEP_X};
 use crate::mapgen::Level;
 use crate::math::{HASH, around, hash_int, length};
-use crate::season::{FAIR, LOGS, MEAL};
 use crate::terrain::Biome;
 use crate::trade::Route;
-use crate::works::{GOODS, Good, Kind, LOAD, Make, Stock};
+use crate::works::{GOODS, Good, Kind, Make, Stock};
 use crate::world::{Building, Command, Target, Task, Unit, Walk, World};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -76,10 +75,6 @@ const REACH: i32 = 26 * HEX;
 /// Une récolte à cette distance de tout dépôt en mérite un, tant que l'on n'en a pas déjà trop.
 const REMOTE: i32 = 11 * HEX;
 const STORES: usize = 6;
-/// Il remplit sa réserve d'hiver à partir de ce moment, et la veut complète un peu avant la neige.
-const PUT_BY: (u32, u32) = (3000, 400);
-/// Du champ au dépôt et retour, à peu près.
-const ERRAND: i32 = 80;
 /// Jusqu'où l'on va piller une caravane, combien y vont, et une minute sur combien.
 const AMBUSH: i32 = 24 * HEX;
 const GANG: (usize, usize) = (3, 5);
@@ -200,28 +195,6 @@ fn stray(army: &[&Unit], mine: &[&Building], home: &Building) -> Option<Command>
     (!units.is_empty()).then_some(Command::Move { units, x: home.x, z: home.z, how: Walk::Go, after: false })
 }
 
-/// Ce que l'on garde pour vivre : une demi-minute de repas, et de quoi passer l'hiver quand il approche.
-fn store_up(me: u8, w: &World, buildings: &[&Building]) -> Stock {
-    let year = w.year();
-    let people = w.units.iter().filter(|u| u.owner == me).count() as i32;
-    let winter = if year.winter() { year.left } else { year.long - FAIR } as i32;
-    // Ce que rapportent d'ici là les champs qui ne gèlent pas.
-    let fields = buildings.iter().filter(|b| b.done() && b.make == Make::Field && !b.ground.freezes());
-    let grown = fields.map(|b| {
-        let time = b.form().recipe.as_ref().map_or(1, |r| i32::from(r.time));
-        w.staff(b.id) as i32 * LOAD * winter / (time + ERRAND)
-    });
-    let (food, wood) = (people * winter / MEAL as i32 - grown.sum::<i32>(), w.fires(me) * LOGS * winter / MEAL as i32);
-    // De loin, l'hiver ne presse pas ; pendant, ce qu'il reste à passer suffit.
-    let (from, full) = PUT_BY;
-    let near = if year.winter() { from - full } else { from.saturating_sub(year.left.max(full)) } as i32;
-    let part = |n: i32| n.max(0) * near / (from - full) as i32;
-    let mut keep = [0; GOODS];
-    keep[Good::Food as usize] = part(food).max(people * 3);
-    keep[Good::Wood as usize] = part(wood);
-    keep
-}
-
 /// Un coup d'œil sur la partie, et les ordres qui en sortent.
 struct Turn<'a> {
     me: u8,
@@ -239,7 +212,7 @@ struct Turn<'a> {
 impl<'a> Turn<'a> {
     fn new(me: u8, w: &'a World, trades: bool) -> Self {
         let buildings: Vec<&Building> = w.buildings.iter().filter(|b| b.owner == me).collect();
-        let keep = store_up(me, w, &buildings);
+        let keep = w.larder(me);
         let stock = std::array::from_fn(|g| w.stock[me as usize][g] - keep[g]);
         Self {
             me,

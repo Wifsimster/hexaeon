@@ -207,8 +207,8 @@ impl World {
     /// Ce que ferait la prochaine caravane de ce marché. Rien : elle attend d'avoir de quoi.
     pub fn deal(&self, market: &Building) -> Option<Deal> {
         let route = market.route?;
-        let stock = &self.stock[usize::from(market.owner)];
-        let spare = |g: Good| stock[g as usize] - KEEP[heavy(g)];
+        let (stock, keep) = (&self.stock[usize::from(market.owner)], self.larder(market.owner));
+        let spare = |g: Good| stock[g as usize] - KEEP[heavy(g)].max(keep[g as usize]);
         let (post, far) = match route.to {
             Target::Post(k) => {
                 let post = self.posts.get(k as usize)?;
@@ -235,7 +235,8 @@ impl World {
 
     /// Ce que l'on achèterait à ce comptoir avec tant de pièces.
     fn shop(&self, market: &Building, post: &Post, purse: i32) -> Option<(Good, i32)> {
-        let full = |g: Good| self.filled(market.owner, g);
+        let keep = self.larder(market.owner);
+        let full = |g: Good| self.filled(market.owner, g, &keep);
         let good = match market.route?.buy {
             Some(good) => Some(good).filter(|g| post.sells(*g)),
             None => wares(post.ground).iter().copied().min_by_key(|&g| (full(g), g)).filter(|&g| full(g) < 100),
@@ -310,8 +311,9 @@ impl World {
 
     /// Le comptoir qui vend ce qui manque le plus à ce joueur, sans être trop loin. On ne change pas pour si peu.
     pub(crate) fn best(&self, market: &Building) -> Option<Route> {
+        let keep = self.larder(market.owner);
         let cost = |(k, post): (u32, &Post)| {
-            let lack = wares(post.ground).iter().map(|&g| self.filled(market.owner, g).min(100)).min().unwrap_or(100);
+            let lack = wares(post.ground).iter().map(|&g| self.filled(market.owner, g, &keep).min(100)).min().unwrap_or(100);
             let far = length(post.x - market.x, post.z - market.z) / LEAGUE;
             let here = market.route.is_some_and(|r| r.to == Target::Post(k));
             (lack + far + if self.served(market, k) { 50 } else { 0 } - if here { 30 } else { 0 }, k)
@@ -319,9 +321,10 @@ impl World {
         (0..).zip(&self.posts).map(cost).min().map(|(_, k)| Route::to(Target::Post(k)))
     }
 
-    /// Ce que ce joueur a de cette matière, en centièmes de ce qu'il lui faut pour être tranquille.
-    fn filled(&self, player: u8, good: Good) -> i32 {
-        self.stock[usize::from(player)][good as usize] * 100 / PLENTY[heavy(good)]
+    /// Ce que ce joueur a de cette matière, en centièmes de ce qu'il lui faut pour être tranquille, une fois de quoi vivre
+    /// mis de côté.
+    fn filled(&self, player: u8, good: Good, keep: &Stock) -> i32 {
+        (self.stock[usize::from(player)][good as usize] - keep[good as usize]) * 100 / PLENTY[heavy(good)]
     }
 
     /// Aller et venir : au marché on décharge puis on charge, au bout de la route on échange.
@@ -374,6 +377,7 @@ impl World {
         let u = &mut self.units[k];
         let (owner, load) = (u.owner, std::mem::take(&mut u.load));
         self.earn(owner, &load);
+        self.bring(owner, &load);
         // Rien où aller : elle attend devant son marché.
         if !open || !self.handle(k) {
             return;
@@ -425,6 +429,7 @@ impl World {
         let worth: i32 = load.iter().zip(&WORTH).map(|(n, w)| n * w).sum();
         let won = worth * PACT / 100 * bonus(far) / 1000;
         self.earn(host, &load);
+        self.bring(host, &load);
         self.units[k].load = [0; GOODS];
         self.units[k].load[Good::Coin as usize] = purse + won;
         self.sold(k, owner, won);

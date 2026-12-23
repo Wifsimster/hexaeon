@@ -1,8 +1,10 @@
 //! Le commerce : une caravane part, vend, achète et revient ; on la pille ; deux joueurs s'entendent.
 
 use sim::math::length;
+use sim::season::FAIR;
 use sim::{
-    Biome, Command, Event, Fog, GameMap, Good, Kind, Make, MapSize, Order, Post, Route, Rules, Setup, Target, Task, Walk, World,
+    Biome, Command, Event, Fog, GameMap, Good, Kind, Make, MapSize, Order, Post, Route, Rules, Setup, Target, Task, Unit, Walk,
+    World,
 };
 
 fn world(fog: Fog) -> World {
@@ -116,9 +118,35 @@ fn one_chooses_what_to_sell_and_to_buy() {
     // Sans rien de trop, elle ne vide pas la réserve : elle attend.
     world.stock[0] = [90, 90, 90, 90, 20, 20, 0];
     until(&mut world, 4800, |w| w.unit(one).unwrap().task == Task::Trade(id, false) && w.unit(one).unwrap().goal.is_none());
+    assert!(world.deal(world.building(id).unwrap()).is_none());
     wait(&mut world, 400);
-    assert!(world.stock[0][..6].iter().zip([90, 90, 90, 90, 20, 20]).all(|(have, had)| *have >= had));
-    assert_eq!(world.unit(one).unwrap().task, Task::Trade(id, false));
+    let u = world.unit(one).unwrap();
+    assert_eq!((u.task, u.load), (Task::Trade(id, false), [0; 7]));
+}
+
+/// L'hiver venant, on garde de quoi le passer, et l'on rapporte d'abord à manger.
+#[test]
+fn caravans_mind_the_winter() {
+    let mut world = world(Fog::Clear);
+    let id = market(&mut world, 0);
+    let someone = world.units.iter().find(|u| u.owner == 0 && u.kind == Kind::Settler).unwrap().clone();
+    world.units.extend((0..40).map(|k| Unit { id: 90_000 + k, ..someone.clone() }));
+    world.stock[0][Good::Food as usize] = 100_000;
+    let (tick, need) = (world.tick, 48 * 12);
+    wait(&mut world, FAIR - 400 - tick);
+    assert_eq!(world.needs(0, Good::Food), 48 * 6, "une caravane ne mange pas au village");
+    let post =
+        |sells: bool| (0..).zip(&world.posts).find(|(_, p)| p.sells(Good::Food) == sells).map(|(k, _)| Target::Post(k)).unwrap();
+    let (away, near) = (post(false), post(true));
+    let mut offer = |to, sell, buy, food| {
+        world.stock[0] = [food, 300, 300, 300, 60, 60, 500];
+        order(&mut world, 0, Command::Route { market: id, route: Some(Route { to, sell, buy }) });
+        world.deal(world.building(id).unwrap())
+    };
+    let food = Some(Good::Food);
+    assert!(offer(away, food, Some(Good::Coin), need).is_none(), "de quoi passer l'hiver, pas plus");
+    assert!(offer(away, food, Some(Good::Coin), need + 100).is_some_and(|d| d.sell.is_some()));
+    assert!(offer(near, None, None, need + 100).is_some_and(|d| d.buy.is_some_and(|(g, _)| g == Good::Food)));
 }
 
 /// Plus c'est loin, plus la même marchandise rapporte.
@@ -172,7 +200,8 @@ fn a_looted_caravan_leaves_half_its_load() {
     let before = world.stock[1];
     until(&mut world, 800, |w| w.unit(one).is_none());
     let won: Vec<i32> = world.stock[1].iter().zip(&before).map(|(a, b)| a - b).collect();
-    assert_eq!(won, load.map(|n| n / 2));
+    // Pendant ce temps, les voleurs ont mangé.
+    assert_eq!(won[1..], load.map(|n| n / 2)[1..]);
     assert_eq!((world.caravans(id), world.tales[0].lost), (0, 0));
 }
 
