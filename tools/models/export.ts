@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
+import { BUILDINGS } from './buildings.ts';
 import { EXTRA } from './extra.ts';
 import { MODELS } from './lib/assets/index.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
@@ -29,6 +30,7 @@ const all = Object.entries({
   ...MODELS,
   ...EXTRA,
   ...RESOURCES,
+  ...BUILDINGS,
 });
 for (const [name, make] of all) {
   put(name, make());
