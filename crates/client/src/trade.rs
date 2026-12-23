@@ -43,11 +43,7 @@ const DRIFT: i32 = 4;
 /// Le temps qu'une poignée de pièces met à s'envoler.
 const FLIGHT: f32 = 1.5;
 
-/// Le convoi et la monnaie de chaque époque, de 0 à 5.
-pub fn convoy(age: usize) -> String {
-    format!("convoy{}", age + 1)
-}
-
+/// La monnaie de chaque époque, de 0 à 5.
 pub fn coin(age: usize) -> String {
     format!("coin{}", age + 1)
 }
@@ -515,10 +511,10 @@ mod tests {
     use sim::{MapSize, Setup};
 
     #[test]
-    fn every_age_has_its_convoy_and_its_coin() {
+    fn every_age_has_its_coin_and_every_ground_its_stall() {
         let library = Library::default();
         for age in 0..6 {
-            assert!(library.has(&convoy(age)) && library.has(&coin(age)), "{age}");
+            assert!(library.has(&coin(age)), "{age}");
         }
         assert!(Biome::ALL.into_iter().all(|b| stall(b) < STALLS && library.has(&format!("outpost{}", stall(b)))));
     }

@@ -15,3 +15,4 @@
 - **Regarder l'écran de chaque joueur, pas seulement du premier.** Les portraits du joueur 2 étaient vides jusqu'à la 0.9 : en solo, on est toujours le premier.
 - **Un réseau essayé trente secondes n'a pas vu l'hiver.** Quand une règle arrive tard dans la partie, `duo.py` va jusque-là.
 - **Mesurer une partie entière avant de choisir quoi améliorer.** Ordinateur contre ordinateur, les chiffres montrent en une minute ce qu'on ne voit pas en jouant dix minutes.
+- **Un geste se juge image par image.** Filmé et étalé en planche, on voit d'un coup le sabot qui glisse, la fumée en billes ou deux convois qui se traversent ; une photo seule cache tout cela.

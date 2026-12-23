@@ -16,6 +16,7 @@ use sim::{Biome, Good, Kind, Make};
 
 use super::library::{Library, Model, SIZE, tag};
 use super::{Grade, Paints, sunlight, textures};
+use crate::convoy;
 use crate::folk::{Gear, SKINS, person};
 use crate::palette::TEAMS;
 use crate::town;
@@ -134,7 +135,7 @@ struct Sitter(u32);
 /// Qui pose, à quelle taille, et de combien il se tourne.
 fn dressed(library: &Library, shot: Shot, age: usize) -> (Model, f32, f32) {
     match shot {
-        Shot::Folk(Kind::Caravan) => (library.copy(&trade::convoy(age)), SIZE, TURN),
+        Shot::Folk(Kind::Caravan) => (convoy::whole(library, age), SIZE, TURN),
         Shot::Good(Good::Coin) => (library.copy(&trade::coin(age)), SIZE, TURN),
         Shot::Stall(k) => {
             let mut model = library.copy(&format!("outpost{k}"));

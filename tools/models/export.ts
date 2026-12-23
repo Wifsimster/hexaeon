@@ -13,7 +13,8 @@ import { MODELS } from './lib/assets/index.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
 import { pack } from './pack.ts';
 import { RESOURCES } from './resources.ts';
-import { TRADE } from './trade.ts';
+import { sketched } from './rig.ts';
+import { CONVOYS, TRADE } from './trade.ts';
 import { WILDS } from './wilds.ts';
 
 /**
@@ -48,6 +49,10 @@ const all = Object.entries({
 for (const [name, make] of all) {
   put(name, make());
   if (!name.startsWith('speck')) put(`${name}~`, sketch(make));
+}
+for (const [name, make] of Object.entries(CONVOYS)) {
+  for (const [piece, mesh] of make().pieces()) put(`${name}/${piece}`, mesh);
+  for (const [piece, mesh] of sketched(make).pieces()) put(`${name}~/${piece}`, mesh);
 }
 const file = Buffer.concat(parts);
 const out = process.argv.indexOf('--out');

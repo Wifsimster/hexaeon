@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about;
+mod convoy;
 mod eye;
 mod folk;
 mod game;
@@ -18,6 +19,7 @@ mod minimap;
 mod options;
 mod palette;
 mod pose;
+mod puff;
 mod relief;
 mod saves;
 mod script;
@@ -76,6 +78,7 @@ fn main() {
             herald::HeraldPlugin,
             talk::TalkPlugin,
             season::SeasonPlugin,
+            (convoy::ConvoyPlugin, puff::PuffPlugin),
         ),
     ));
     if let Some(names) = settings::option("--vitrine") {

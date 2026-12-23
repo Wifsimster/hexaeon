@@ -58,6 +58,8 @@ Un marché envoie ses caravanes vers les comptoirs de l'île : elles vendent ce 
 monnaie, et recommencent toutes seules. Plus c'est loin, mieux ça paie ; ce que l'on vend souvent baisse un peu. Deux joueurs peuvent
 ouvrir une route entre leurs marchés. Une caravane ne se bat pas : qui l'abat prend la moitié de son chargement.
 
+![Le même trajet aux six époques : traîneau et renne, char à bœuf, chariot et chevaux, locomotive routière, camion, porteur volant](docs/convois.webp)
+
 ## Installer
 
 Ouvrir `Hexaeon.msi` : pas de question, pas de mot de passe, le jeu se lance. Il n'est pas signé, et Windows peut demander

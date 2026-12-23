@@ -18,6 +18,7 @@ use crate::look::{Paint, Paints};
 use crate::marks::{Ink, Marks, health};
 use crate::palette::TEAMS;
 use crate::pose;
+use crate::puff::{Fluff, Puff, Puffs};
 use crate::relief::{Relief, dice, place, unplace};
 use crate::settings::{Bars, Settings};
 use crate::units::spot;
@@ -119,10 +120,6 @@ struct Blaze;
 #[derive(Component)]
 struct Ruin(f32);
 
-/// Une bouffée de poussière : sa vitesse et son âge.
-#[derive(Component)]
-struct Puff(Vec3, f32);
-
 #[derive(Component)]
 struct Preview(Make, Biome);
 
@@ -131,56 +128,6 @@ struct RallyFlag;
 
 #[derive(Component)]
 struct Shaft;
-
-#[derive(Resource)]
-struct Dust {
-    ball: Handle<Mesh>,
-    tan: Handle<StandardMaterial>,
-}
-
-fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let ball = meshes.add(Sphere::new(1.0).mesh().ico(2).expect("une petite boule"));
-    let tan = materials.add(StandardMaterial {
-        base_color: Color::srgb_u8(226, 208, 176).with_alpha(0.75),
-        alpha_mode: AlphaMode::Blend,
-        perceptual_roughness: 1.0,
-        ..default()
-    });
-    commands.insert_resource(Dust { ball, tan });
-}
-
-/// Une couronne de poussière, quand quelque chose se pose ou s'écroule.
-fn dust(commands: &mut Commands, stuff: &Dust, at: Vec3, far: f32, count: u32) {
-    for k in 0..count {
-        let a = (k as f32 + dice(k * 7 + 3)) / count as f32 * std::f32::consts::TAU;
-        let way = vec3(a.sin(), 0.0, a.cos());
-        let place = Transform::from_translation(at + way * far * (0.7 + 0.3 * dice(k + 11)) + Vec3::Y * 0.12);
-        let push = way * (0.7 + dice(k * 3) * 0.8) + Vec3::Y * (0.35 + dice(k * 5) * 0.5);
-        commands.spawn((
-            Puff(push, dice(k * 13) * 0.15),
-            Mesh3d(stuff.ball.clone()),
-            MeshMaterial3d(stuff.tan.clone()),
-            place.with_scale(Vec3::ZERO),
-            NotShadowCaster,
-        ));
-    }
-}
-
-fn drift(mut commands: Commands, time: Res<Time<Real>>, mut all: Query<(Entity, &mut Puff, &mut Transform)>) {
-    let dt = time.delta_secs().min(0.05);
-    for (e, mut puff, mut at) in &mut all {
-        puff.1 += dt / 0.9;
-        let slow = (-2.6 * dt).exp();
-        puff.0 *= slow;
-        at.translation += puff.0 * dt;
-        // Elle gonfle vite puis se défait.
-        let t = puff.1;
-        at.scale = Vec3::splat(0.34 * (t * 6.0).min(1.0) * (1.0 - t).max(0.0).sqrt());
-        if t >= 1.0 {
-            commands.entity(e).despawn();
-        }
-    }
-}
 
 fn stand(relief: &Relief, play: &Play, (x, z): (i32, i32), turn: u8) -> Transform {
     upright(relief, place(&play.world.map, x, z), facing(turn))
@@ -197,7 +144,7 @@ fn raise(
     mut commands: Commands,
     time: Res<Time<Real>>,
     session: Res<Session>,
-    (isle, eye, stuff, paints): (Res<Isle>, Res<Eye>, Res<Dust>, Res<Paints>),
+    (isle, eye, stuff, paints): (Res<Isle>, Res<Eye>, Res<Puffs>, Res<Paints>),
     mut library: ResMut<Library>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut houses: Query<(Entity, &mut House, &mut Mesh3d, &mut Transform, &mut MeshTag)>,
@@ -227,7 +174,7 @@ fn raise(
         dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(world, b)));
         let now = model(b);
         if now != house.model {
-            dust(&mut commands, &stuff, at.translation, radius(b.make), 9);
+            stuff.ring(&mut commands, Fluff::Dust, at.translation, radius(b.make), 9);
             (house.model, house.age) = (now, 0.0);
             shape.0 = mesh(&house.model, light);
             house.light = light;
@@ -273,7 +220,7 @@ fn raise(
         // Celui que l'on découvre était déjà là.
         let fresh = play.events.contains(&Event::Placed(b.id));
         if fresh {
-            dust(&mut commands, &stuff, at.translation, radius(b.make), 12);
+            stuff.ring(&mut commands, Fluff::Dust, at.translation, radius(b.make), 12);
         }
         let house = House { id: b.id, model, light, age: if fresh { 0.0 } else { 1.0 }, blaze: 0 };
         let look = piece(&paints, shape, TEAMS[usize::from(b.owner)], coat(world, b));
@@ -292,7 +239,7 @@ fn raise(
             continue;
         }
         let at = stand(relief, play, (b.x, b.z), b.turn);
-        dust(&mut commands, &stuff, at.translation, radius(b.make) * 0.6, 16);
+        stuff.ring(&mut commands, Fluff::Dust, at.translation, radius(b.make) * 0.6, 16);
         if b.done() {
             let size = SIZE * radius(b.make) / 0.95;
             let shape = mesh(&format!("ruin{}", b.id % 2), false);
@@ -530,8 +477,8 @@ pub struct TownPlugin;
 
 impl Plugin for TownPlugin {
     fn build(&self, app: &mut App) {
-        let after = (raise, crumble, drift, mark, haunt, rally, fly).after(Hand).after(Posed);
-        app.add_systems(Startup, prepare).add_systems(Update, after);
+        let after = (raise, crumble, mark, haunt, rally, fly).after(Hand).after(Posed);
+        app.add_systems(Update, after);
     }
 }
 

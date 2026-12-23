@@ -2,6 +2,7 @@ import { along, basket, BONE, CLAY, cloth, cover, cream, CREAM, crown, drystone,
 import { STONE, WOOD, WOOD_DARK, WOOD_PALE } from './lib/assets/homes.ts';
 import { lerp, type Vec3 } from './lib/engine/math.ts';
 import { Builder, mix, type MeshData } from './lib/engine/mesh.ts';
+import { joint, Rig } from './rig.ts';
 
 /**
  * Le commerce : le marché, les comptoirs neutres, les convois des six époques et la monnaie.
@@ -115,12 +116,23 @@ function wheel(b: Builder, x: number, y: number, z: number, r: number, w: number
 // ------------------------------------------------------------ bêtes
 
 const stout = (p: number) => (v: Vec3): number => (Math.abs(v[0]) ** p + Math.abs(v[1]) ** p + Math.abs(v[2]) ** p) ** (-1 / p);
-/** Quatre pattes en marche. */
-function legs(b: Builder, wide: number, deep: number, high: number, r: number, color: string, hoof: string, sock = r * 1.2): void {
-  for (const [sx, sz, step] of [[-1, 1, 0.026], [1, 1, -0.022], [-1, -1, -0.022], [1, -1, 0.026]]) {
-    b.use(color, { vary: 0.02, snow: 0 }).tube([[sx * wide, 0.014, sz * deep + step], [sx * wide, high * 0.55, sz * deep + step * 0.3 - 0.006], [sx * wide * 0.86, high * 1.2, sz * deep * 0.88]], [r * 0.85, r * 0.92, r * 1.6], 5);
-    b.use(hoof, { snow: 0 }).move(sx * wide, 0, sz * deep + step, () => b.lathe([[sock, 0], [r * 0.9, sock * 1.1]], 6));
-  }
+/** Où en est chaque patte dans la foulée : devant à droite, devant à gauche, derrière à droite, derrière à gauche. */
+const PACED = [0.75, 0.25, 0.5, 0];
+const TROT = [0, 0.5, 0.54, 0.04];
+/** Quatre pattes, qui plient au genou. */
+function legs(b: Builder, wide: number, deep: number, high: number, r: number, color: string, hoof: string, gait: readonly number[], sock = r * 1.2): void {
+  [[-1, 1, 0.012], [1, 1, -0.01], [-1, -1, -0.01], [1, -1, 0.012]].forEach(([sx, sz, step], k) => {
+    const hip: Vec3 = [sx * wide * 0.86, high * 1.2, sz * deep * 0.88];
+    const knee: Vec3 = [sx * wide, high * 0.55, sz * deep + step * 0.3 - 0.004];
+    joint(b, 'thigh', hip, () => {
+      b.use(color, { vary: 0.02, snow: 0 }).tube([knee, hip], [r * 0.95, r * 1.6], 5);
+      joint(b, 'shin', knee, () => {
+        b.use(color, { vary: 0.02, snow: 0 }).tube([[sx * wide, 0.014, sz * deep + step], knee], [r * 0.85, r * 0.92], 5);
+        b.move(knee[0], knee[1], knee[2], () => b.ball(r, r * 1.05, r, { detail: 0 }));
+        b.use(hoof, { snow: 0 }).move(sx * wide, 0, sz * deep + step, () => b.lathe([[sock, 0], [r * 0.9, sock * 1.1]], 6));
+      }, 0, gait[k]);
+    }, 0, gait[k]);
+  });
 }
 function eyes(b: Builder, x: number, y: number, z: number, r = 0.0095): void {
   both((s) => {
@@ -128,121 +140,162 @@ function eyes(b: Builder, x: number, y: number, z: number, r = 0.0095): void {
     b.use('#1d1512', { snow: 0 }).move(s * (x + 0.0025), y, z + 0.006, () => b.ball(r * 0.68, r * 0.95, r * 0.7, { detail: 0 }));
   });
 }
-/** Un bœuf trapu, de -0,17 à 0,25 le long de z. */
-function ox(b: Builder, coat = '#a96a40', pale = '#f1dcbd'): void {
-  legs(b, 0.054, 0.095, 0.13, 0.023, mix(coat, '#5a3826', 0.25), '#4a3a32');
-  b.use(coat, { vary: 0.01, snow: 0.4 }).move(0, 0.205, 0, () => b.ball(0.084, 0.086, 0.15, { detail: 2, under: 0.86, shape: stout(2.7) }));
-  b.move(0, 0.255, 0.075, () => b.ball(0.055, 0.045, 0.07));
-  b.tube([[0, 0.225, 0.09], [0, 0.236, 0.18]], [0.07, 0.047], 8);
-  b.move(0, 0.23, 0.2, () => b.pitch(0.45, () => b.ball(0.046, 0.046, 0.058)));
-  b.use(pale, { snow: 0 }).move(0, 0.203, 0.236, () => b.ball(0.037, 0.03, 0.026));
-  both((s) => {
-    b.use('#6b4438', { snow: 0 }).move(s * 0.015, 0.206, 0.259, () => b.ball(0.006, 0.007, 0.004, { detail: 0 }));
-    b.use(BONE, { snow: 0.2 }).tube([[s * 0.03, 0.262, 0.185], [s * 0.088, 0.274, 0.19], [s * 0.108, 0.33, 0.205]], [0.016, 0.013, 0.003], 5);
-    b.use(mix(coat, '#5a3826', 0.2), { snow: 0.2 }).move(s * 0.064, 0.24, 0.175, () => b.roll(-s * 0.35, () => b.ball(0.03, 0.011, 0.016, { detail: 0 })));
+/** Un bœuf trapu, de -0,17 à 0,25 le long de z. `gear` : ce qu'il a sur le dos. */
+function ox(b: Builder, coat = '#a96a40', pale = '#f1dcbd', gear?: () => void): void {
+  legs(b, 0.054, 0.095, 0.13, 0.023, mix(coat, '#5a3826', 0.25), '#4a3a32', PACED);
+  joint(b, 'trunk', [0, 0.2, 0], () => {
+    b.use(coat, { vary: 0.01, snow: 0.4 }).move(0, 0.205, 0, () => b.ball(0.084, 0.086, 0.15, { detail: 2, under: 0.86, shape: stout(2.7) }));
+    b.move(0, 0.255, 0.075, () => b.ball(0.055, 0.045, 0.07));
+    gear?.();
+    joint(b, 'neck', [0, 0.225, 0.09], () => {
+      b.use(coat, { vary: 0.01, snow: 0.4 }).tube([[0, 0.225, 0.09], [0, 0.236, 0.18]], [0.07, 0.047], 8);
+      joint(b, 'head', [0, 0.236, 0.175], () => {
+        b.use(coat, { vary: 0.01, snow: 0.4 }).move(0, 0.23, 0.2, () => b.pitch(0.45, () => b.ball(0.046, 0.046, 0.058)));
+        eyes(b, 0.037, 0.242, 0.228);
+        both((s) => {
+          b.use(BONE, { snow: 0.2 }).tube([[s * 0.03, 0.262, 0.185], [s * 0.088, 0.274, 0.19], [s * 0.108, 0.33, 0.205]], [0.016, 0.013, 0.003], 5);
+          joint(b, 'ear', [s * 0.036, 0.25, 0.175], () => b.use(mix(coat, '#5a3826', 0.2), { snow: 0.2 }).move(s * 0.064, 0.24, 0.175, () => b.roll(-s * 0.35, () => b.ball(0.03, 0.011, 0.016, { detail: 0 }))), s, 0.3 + s * 0.17);
+        });
+        // Il rumine : son mufle va de droite et de gauche.
+        joint(b, 'jaw', [0, 0.203, 0.236], () => {
+          b.use(pale, { snow: 0 }).move(0, 0.203, 0.236, () => b.ball(0.037, 0.03, 0.026));
+          both((s) => b.use('#6b4438', { snow: 0 }).move(s * 0.015, 0.206, 0.259, () => b.ball(0.006, 0.007, 0.004, { detail: 0 })));
+        });
+      }, 0.09);
+    }, 0.95);
+    // La queue et son toupet.
+    joint(b, 'tail', [0, 0.25, -0.145], () => {
+      b.use(coat, { snow: 0.2 }).tube([[0, 0.25, -0.145], [0.01, 0.2, -0.175], [0.014, 0.12, -0.17]], [0.012, 0.008, 0.006], 4);
+      b.use('#5a3826', { snow: 0.1 }).move(0.014, 0.1, -0.168, () => b.ball(0.014, 0.028, 0.014, { detail: 0 }));
+    }, 1);
   });
-  eyes(b, 0.037, 0.242, 0.228);
-  // La queue et son toupet.
-  b.use(coat, { snow: 0.2 }).tube([[0, 0.25, -0.145], [0.01, 0.2, -0.175], [0.014, 0.12, -0.17]], [0.012, 0.008, 0.006], 4);
-  b.use('#5a3826', { snow: 0.1 }).move(0.014, 0.1, -0.168, () => b.ball(0.014, 0.028, 0.014, { detail: 0 }));
 }
 /** Un renne : col de laine claire, grands bois. */
-function deer(b: Builder): void {
+function deer(b: Builder, gear?: () => void): void {
   const coat = '#a37a58';
-  legs(b, 0.046, 0.09, 0.15, 0.018, '#6d4f3b', '#33281f');
-  b.use(coat, { vary: 0.01, snow: 0.4 }).move(0, 0.222, 0, () => b.ball(0.068, 0.072, 0.138, { detail: 2, under: 0.9, shape: stout(2.4) }));
-  b.use('#f3e6cf', { snow: 0.4 }).tube([[0, 0.215, 0.09], [0, 0.262, 0.145], [0, 0.31, 0.172]], [0.066, 0.058, 0.04], 8);
-  b.use('#fff5e2', { snow: 0.4 }).move(0, 0.232, 0.142, () => b.pitch(-0.6, () => b.ball(0.046, 0.066, 0.04)));
-  b.move(0, 0.206, -0.142, () => b.ball(0.026, 0.034, 0.022, { detail: 0 }));
-  b.use(coat, { snow: 0.2 }).move(0, 0.327, 0.192, () => b.pitch(0.5, () => b.ball(0.036, 0.037, 0.058)));
-  b.use('#4a362b', { snow: 0 }).move(0, 0.3, 0.238, () => b.ball(0.021, 0.018, 0.018, { detail: 0 }));
-  both((s) => {
-    b.use(coat, { snow: 0.2 }).move(s * 0.05, 0.342, 0.165, () => b.roll(s * 0.35, () => b.ball(0.027, 0.01, 0.015, { detail: 0 })));
-    b.use('#e9d3ab', { vary: 0.03, snow: 0.2 });
-    b.tube([[s * 0.018, 0.35, 0.18], [s * 0.075, 0.4, 0.13], [s * 0.115, 0.47, 0.135], [s * 0.085, 0.545, 0.185]], [0.011, 0.01, 0.009, 0.003], 5);
-    b.tube([[s * 0.045, 0.375, 0.158], [s * 0.05, 0.42, 0.225]], [0.008, 0.003], 4);
-    b.tube([[s * 0.1, 0.44, 0.13], [s * 0.155, 0.485, 0.105]], [0.008, 0.003], 4);
-    b.tube([[s * 0.113, 0.475, 0.137], [s * 0.15, 0.535, 0.16]], [0.008, 0.003], 4);
+  legs(b, 0.046, 0.09, 0.15, 0.018, '#6d4f3b', '#33281f', TROT);
+  joint(b, 'trunk', [0, 0.215, 0], () => {
+    b.use(coat, { vary: 0.01, snow: 0.4 }).move(0, 0.222, 0, () => b.ball(0.068, 0.072, 0.138, { detail: 2, under: 0.9, shape: stout(2.4) }));
+    gear?.();
+    joint(b, 'tail', [0, 0.215, -0.13], () => b.use('#f3e6cf', { snow: 0.4 }).move(0, 0.206, -0.142, () => b.ball(0.026, 0.034, 0.022, { detail: 0 })), 0.5);
+    joint(b, 'neck', [0, 0.225, 0.095], () => {
+      b.use('#f3e6cf', { snow: 0.4 }).tube([[0, 0.215, 0.09], [0, 0.262, 0.145], [0, 0.31, 0.172]], [0.066, 0.058, 0.04], 8);
+      b.use('#fff5e2', { snow: 0.4 }).move(0, 0.232, 0.142, () => b.pitch(-0.6, () => b.ball(0.046, 0.066, 0.04)));
+      joint(b, 'head', [0, 0.315, 0.172], () => {
+        b.use(coat, { snow: 0.2 }).move(0, 0.327, 0.192, () => b.pitch(0.5, () => b.ball(0.036, 0.037, 0.058)));
+        b.use('#4a362b', { snow: 0 }).move(0, 0.3, 0.238, () => b.ball(0.021, 0.018, 0.018, { detail: 0 }));
+        both((s) => {
+          joint(b, 'ear', [s * 0.026, 0.338, 0.168], () => b.use(coat, { snow: 0.2 }).move(s * 0.05, 0.342, 0.165, () => b.roll(s * 0.35, () => b.ball(0.027, 0.01, 0.015, { detail: 0 }))), s, 0.3 + s * 0.17);
+          b.use('#e9d3ab', { vary: 0.03, snow: 0.2 });
+          b.tube([[s * 0.018, 0.35, 0.18], [s * 0.075, 0.4, 0.13], [s * 0.115, 0.47, 0.135], [s * 0.085, 0.545, 0.185]], [0.011, 0.01, 0.009, 0.003], 5);
+          b.tube([[s * 0.045, 0.375, 0.158], [s * 0.05, 0.42, 0.225]], [0.008, 0.003], 4);
+          b.tube([[s * 0.1, 0.44, 0.13], [s * 0.155, 0.485, 0.105]], [0.008, 0.003], 4);
+          b.tube([[s * 0.113, 0.475, 0.137], [s * 0.15, 0.535, 0.16]], [0.008, 0.003], 4);
+        });
+        eyes(b, 0.03, 0.337, 0.214, 0.0085);
+      }, 0.08);
+    }, 1.5);
   });
-  eyes(b, 0.03, 0.337, 0.214, 0.0085);
 }
-/** Un cheval de trait, une couverture à la couleur du joueur sur le dos. */
-function horse(b: Builder, coat: string, mane: string, nod = 0): void {
-  legs(b, 0.045, 0.1, 0.165, 0.019, coat, CREAM, 0.03);
-  b.use(coat, { vary: 0.01, snow: 0.4 }).move(0, 0.24, 0, () => b.ball(0.066, 0.068, 0.148, { detail: 2, under: 0.88, shape: stout(2.4) }));
-  b.tube([[0, 0.245, 0.085], [0, 0.31, 0.142], [0, 0.375 - nod, 0.175]], [0.062, 0.047, 0.034], 8);
-  b.move(0, 0.372 - nod, 0.205, () => b.pitch(0.75, () => b.ball(0.031, 0.031, 0.062)));
-  b.use(mix(coat, '#3a2620', 0.4), { snow: 0 }).move(0, 0.337 - nod, 0.243, () => b.ball(0.023, 0.021, 0.021, { detail: 0 }));
-  both((s) => b.use(coat, { snow: 0.2 }).move(s * 0.019, 0.408 - nod, 0.18, () => b.roll(-s * 0.2, () => b.lathe([[0.011, 0], [0, 0.036]], 4))));
-  both((s) => b.use('#1d1512', { snow: 0 }).move(s * 0.027, 0.383 - nod, 0.218, () => b.ball(0.0075, 0.0105, 0.009, { detail: 0 })));
-  b.use(mane, { vary: 0.05, snow: 0.3 }).tube([[0, 0.41 - nod, 0.178], [0, 0.375 - nod * 0.8, 0.135], [0, 0.312, 0.092], [0, 0.285, 0.055]], [0.012, 0.021, 0.022, 0.006], 5);
-  b.tube([[0, 0.285, -0.135], [0, 0.25, -0.172], [0, 0.18, -0.182], [0, 0.11, -0.17]], [0.012, 0.018, 0.019, 0.004], 5);
-  sheet(b, (u, v) => [-Math.cos(0.35 + u * 2.44) * 0.073, 0.24 + Math.sin(0.35 + u * 2.44) * 0.075, 0.055 - v * 0.13], 4, 2, () => team(b, 0));
+/** Un cheval de trait, une couverture à la couleur du joueur sur le dos. `late` : son retard sur l'autre, en foulées. */
+function horse(b: Builder, coat: string, mane: string, nod = 0, late = 0, gear?: () => void): void {
+  legs(b, 0.045, 0.1, 0.165, 0.019, coat, CREAM, TROT.map((g) => g + late), 0.03);
+  joint(b, 'trunk', [0, 0.23, 0], () => {
+    b.use(coat, { vary: 0.01, snow: 0.4 }).move(0, 0.24, 0, () => b.ball(0.066, 0.068, 0.148, { detail: 2, under: 0.88, shape: stout(2.4) }));
+    sheet(b, (u, v) => [-Math.cos(0.35 + u * 2.44) * 0.073, 0.24 + Math.sin(0.35 + u * 2.44) * 0.075, 0.055 - v * 0.13], 4, 2, () => team(b, 0));
+    gear?.();
+    joint(b, 'neck', [0, 0.25, 0.09], () => {
+      b.use(coat, { vary: 0.01, snow: 0.4 }).tube([[0, 0.245, 0.085], [0, 0.31, 0.142], [0, 0.375 - nod, 0.175]], [0.062, 0.047, 0.034], 8);
+      b.use(mane, { vary: 0.05, snow: 0.3 }).tube([[0, 0.41 - nod, 0.172], [0, 0.375 - nod * 0.8, 0.135], [0, 0.312, 0.092], [0, 0.285, 0.055]], [0.012, 0.021, 0.022, 0.006], 5);
+      joint(b, 'head', [0, 0.378 - nod, 0.178], () => {
+        b.use(coat, { vary: 0.01, snow: 0.4 }).move(0, 0.372 - nod, 0.205, () => b.pitch(0.75, () => b.ball(0.031, 0.031, 0.062)));
+        b.use(mix(coat, '#3a2620', 0.4), { snow: 0 }).move(0, 0.337 - nod, 0.243, () => b.ball(0.023, 0.021, 0.021, { detail: 0 }));
+        both((s) => joint(b, 'ear', [s * 0.017, 0.406 - nod, 0.18], () => b.use(coat, { snow: 0.2 }).move(s * 0.019, 0.408 - nod, 0.18, () => b.roll(-s * 0.2, () => b.lathe([[0.011, 0], [0, 0.036]], 4))), s, 0.3 + s * 0.17));
+        both((s) => b.use('#1d1512', { snow: 0 }).move(s * 0.027, 0.383 - nod, 0.218, () => b.ball(0.0075, 0.0105, 0.009, { detail: 0 })));
+      }, 0.08, late);
+    }, 1.45, late);
+    joint(b, 'tail', [0, 0.285, -0.135], () => b.use(mane, { vary: 0.05, snow: 0.3 }).tube([[0, 0.285, -0.135], [0, 0.25, -0.172], [0, 0.18, -0.182], [0, 0.11, -0.17]], [0.012, 0.018, 0.019, 0.004], 5), 1, late);
+  }, 0, late);
 }
 
 // -------------------------------------------------- convois par la route
 
+/** Une roue qui roule : le jeu en connaît le rayon. */
+const rolling = (b: Rig, x: number, y: number, z: number, r: number, w: number, o: Rim, more?: () => void): void =>
+  void b.joint('wheel', [x, y, z], () => { wheel(b, x, y, z, r, w, o); more?.(); }, r);
+/** Ce qui est posé sur le plateau, et saute quand on passe une pierre. */
+const cargo = (b: Rig, x: number, y: number, z: number, when: number, draw: () => void): void => void b.joint('load', [x, y, z], draw, 0, when);
+
 /** Pierre : un renne tire un traîneau de peaux et de jarres. */
-const sledge = (): MeshData => {
-  const b = new Builder(5101);
-  b.move(0, 0, 0.225, () => deer(b));
-  both((s) => {
-    b.use(WOOD_PALE, { vary: 0.04, snow: 0.4 }).tube([[s * 0.135, 0.02, -0.47], [s * 0.138, 0.017, -0.1], [s * 0.13, 0.03, 0.02], [s * 0.115, 0.1, 0.075], [s * 0.1, 0.155, 0.06]], [0.016, 0.018, 0.018, 0.015, 0.01], 6);
-    for (const z of [-0.41, -0.22, -0.03]) pole(b, [s * 0.136, 0.02, z], [s * 0.125, 0.1, z], 0.012, WOOD_DARK, { around: 5, tip: 'none' });
-    b.use(ROPE).tube([[s * 0.115, 0.1, 0.075], [s * 0.085, 0.17, 0.2], [s * 0.066, 0.225, 0.3]], 0.0065, 4);
-    knot(b, s * 0.112, 0.105, 0.072, 0.017);
+const sledge = (): Rig => {
+  const b = new Rig(5101);
+  // Le renne, son collier de laine, et les traits qui le relient au traîneau.
+  b.joint('lead', [0, 0.1, 0.075], () => {
+    b.move(0, 0, 0.225, () => deer(b, () => b.use(WHITE, { tint: 1, vary: 0.02, snow: 0.2 }).move(0, 0.24, 0.085, () => b.pitch(0.75, () => b.lathe([[0.066, -0.014], [0.079, 0], [0.066, 0.014]], 10)))));
+    both((s) => b.use(ROPE).tube([[s * 0.115, 0.1, 0.075], [s * 0.085, 0.17, 0.2], [s * 0.066, 0.225, 0.3]], 0.0065, 4));
   });
-  for (const z of [-0.41, -0.22, -0.03]) pole(b, [-0.17, 0.1, z], [0.17, 0.1, z], 0.015, WOOD_DARK, { around: 5, both: true });
-  for (let k = 0; k < 6; k++) pole(b, [-0.125 + k * 0.05, 0.122, -0.46], [-0.125 + k * 0.05, 0.122, 0.03], 0.017, k % 2 ? WOOD : WOOD_PALE, { around: 5, both: true, bend: 0.2 });
-  // Le collier de laine, un pompon rouge de chaque côté.
-  b.use(WHITE, { tint: 1, vary: 0.02, snow: 0.2 }).move(0, 0.24, 0.31, () => b.pitch(0.75, () => b.lathe([[0.066, -0.014], [0.079, 0], [0.066, 0.014]], 10)));
-  // Le chargement sous une peau peinte, cordée.
-  const load = tilt(0.15, 0.13, 0.19, -0.3, 0.02, { close: 0.3 });
-  sheet(b, load, 6, 7, (_, j) => (j === 1 || j === 5 ? cream(b, 0) : team(b, 0)));
-  for (const v of [0.36, 0.64]) lashing(b, load, v);
-  rolled(b, 0, 0.3, -0.145, 0.05, 0.27, 0.036, HIDE[2], '#7a5232');
-  jar(b, -0.082, -0.385, 1.0, CLAY, 0.137);
-  jar(b, 0.03, -0.4, 0.86, '#d08a52', 0.137);
-  basket(b, 0.115, -0.38, 0.62, '#d8344a', 0.137, 7);
-  b.use(HIDE[0], { vary: 0.03, snow: 0.5 }).move(0, 0.137, -0.33, () => b.box(0.3, 0.03, 0.06, { bevel: 0.01 }));
-  return b.build(0.5);
+  b.joint('sled', [0, 0.02, -0.2], () => {
+    both((s) => {
+      b.use(WOOD_PALE, { vary: 0.04, snow: 0.4 }).tube([[s * 0.135, 0.02, -0.47], [s * 0.138, 0.017, -0.1], [s * 0.13, 0.03, 0.02], [s * 0.115, 0.1, 0.075], [s * 0.1, 0.155, 0.06]], [0.016, 0.018, 0.018, 0.015, 0.01], 6);
+      for (const z of [-0.41, -0.22, -0.03]) pole(b, [s * 0.136, 0.02, z], [s * 0.125, 0.1, z], 0.012, WOOD_DARK, { around: 5, tip: 'none' });
+      knot(b, s * 0.112, 0.105, 0.072, 0.017);
+    });
+    for (const z of [-0.41, -0.22, -0.03]) pole(b, [-0.17, 0.1, z], [0.17, 0.1, z], 0.015, WOOD_DARK, { around: 5, both: true });
+    for (let k = 0; k < 6; k++) pole(b, [-0.125 + k * 0.05, 0.122, -0.46], [-0.125 + k * 0.05, 0.122, 0.03], 0.017, k % 2 ? WOOD : WOOD_PALE, { around: 5, both: true, bend: 0.2 });
+    // Le chargement sous une peau peinte, cordée ; dessus, une peau roulée.
+    cargo(b, 0, 0.13, -0.145, 0, () => {
+      const load = tilt(0.15, 0.13, 0.19, -0.3, 0.02, { close: 0.3 });
+      sheet(b, load, 6, 7, (_, j) => (j === 1 || j === 5 ? cream(b, 0) : team(b, 0)));
+      for (const v of [0.36, 0.64]) lashing(b, load, v);
+      cargo(b, 0, 0.3, -0.145, 0.12, () => rolled(b, 0, 0.3, -0.145, 0.05, 0.27, 0.036, HIDE[2], '#7a5232'));
+    });
+    cargo(b, -0.082, 0.137, -0.385, 0.3, () => jar(b, -0.082, -0.385, 1.0, CLAY, 0.137));
+    cargo(b, 0.03, 0.137, -0.4, 0.55, () => jar(b, 0.03, -0.4, 0.86, '#d08a52', 0.137));
+    cargo(b, 0.115, 0.137, -0.38, 0.8, () => basket(b, 0.115, -0.38, 0.62, '#d8344a', 0.137, 7));
+    b.use(HIDE[0], { vary: 0.03, snow: 0.5 }).move(0, 0.137, -0.33, () => b.box(0.3, 0.03, 0.06, { bevel: 0.01 }));
+  });
+  return b;
 };
 
 /** Bronze et Fer : un char bâché à roues pleines, un bœuf sous le joug. */
-const oxcart = (): MeshData => {
-  const b = new Builder(5102);
-  b.move(0, 0, 0.215, () => ox(b, '#b27145'));
-  // Le timon, le joug.
-  pole(b, [0, 0.16, -0.05], [0, 0.315, 0.33], 0.015, WOOD_DARK, { around: 6 });
-  b.use(WOOD, { snow: 0.4 }).tube([[-0.115, 0.29, 0.325], [-0.05, 0.32, 0.325], [0.05, 0.32, 0.325], [0.115, 0.29, 0.325]], [0.013, 0.018, 0.018, 0.013], 6);
-  both((s) => {
-    b.use(ROPE).tube([[s * 0.075, 0.305, 0.325], [s * 0.074, 0.22, 0.33], [0, 0.155, 0.335]], 0.006, 4);
-    b.use(WHITE, { tint: 1, snow: 0.2 }).move(s * 0.118, 0.285, 0.325, () => b.ball(0.02, 0.024, 0.02, { detail: 0 }));
-  });
-  // Le plateau et ses ridelles.
-  for (let k = 0; k < 5; k++) b.use(k % 2 ? '#a5784c' : '#b98b5c', { vary: 0.07 }).move(-0.112 + k * 0.056, 0.148, -0.225, () => b.box(0.053, 0.022, 0.48, { bevel: 0 }));
-  pole(b, [-0.2, 0.125, -0.22], [0.2, 0.125, -0.22], 0.018, WOOD_DARK, { both: true });
-  both((s) => {
-    b.use(WOOD, { vary: 0.05 }).move(s * 0.137, 0.17, -0.225, () => b.box(0.02, 0.07, 0.48, { bevel: 0.006 }));
-    // Roues pleines : trois planches, deux traverses de bronze.
-    wheel(b, s * 0.182, 0.13, -0.22, 0.13, 0.034, { rim: '#9a6d42', hub: BRONZE });
-    b.move(s * 0.201, 0.13, -0.22, () => b.pitch(0.35, () => {
-      b.use('#6f4a2c', { snow: 0.2 });
-      for (const q of [-1, 1]) b.move(0, 0, q * 0.062, () => b.box(0.004, 0.2, 0.024, { bevel: 0, middle: true }));
-      b.use('#5d3d26').move(-s * 0.0012, 0, 0, () => b.box(0.004, 0.05, 0.2, { bevel: 0, middle: true }));
+const oxcart = (): Rig => {
+  const b = new Rig(5102);
+  // Le timon tourne avec la bête, qui porte le joug.
+  b.joint('lead', [0, 0.16, -0.05], () => {
+    pole(b, [0, 0.16, -0.05], [0, 0.315, 0.33], 0.015, WOOD_DARK, { around: 6 });
+    b.move(0, 0, 0.215, () => ox(b, '#b27145', '#f1dcbd', () => {
+      b.use(WOOD, { snow: 0.4 }).tube([[-0.115, 0.29, 0.11], [-0.05, 0.32, 0.11], [0.05, 0.32, 0.11], [0.115, 0.29, 0.11]], [0.013, 0.018, 0.018, 0.013], 6);
+      both((s) => {
+        b.use(ROPE).tube([[s * 0.075, 0.305, 0.11], [s * 0.074, 0.22, 0.115], [0, 0.155, 0.12]], 0.006, 4);
+        b.use(WHITE, { tint: 1, snow: 0.2 }).move(s * 0.118, 0.285, 0.11, () => b.ball(0.02, 0.024, 0.02, { detail: 0 }));
+      });
     }));
   });
-  b.use(WOOD_PALE, { vary: 0.05 }).move(0, 0.17, 0.008, () => b.box(0.27, 0.05, 0.018, { bevel: 0.005 }));
-  // La bâche ronde, bordée de clair, trois arceaux.
-  const hood = tilt(0.15, 0.225, 0.235, -0.345, -0.005, { full: 0.85, lift: 0.03 });
-  sheet(b, hood, 7, 6, (_, j) => (j === 0 || j === 5 ? cream(b, 0) : team(b, 0)), 1, 1);
-  for (const v of [0.0, 0.5, 1]) b.use(WOOD_DARK, { snow: 0.4 }).tube(seq(8).map((u) => over(hood, u, Math.min(v, 0.97), v === 0.5 ? 0.006 : -0.004)), 0.0085, 4);
-  b.use('#3a2a20', { snow: 0, vary: 0 }).face([[-0.13, 0.17, -0.06], [0.13, 0.17, -0.06], [0.13, 0.33, -0.06], [0.06, 0.43, -0.06], [-0.06, 0.43, -0.06], [-0.13, 0.33, -0.06]]);
-  // Les jarres qui dépassent derrière, les lingots de cuivre dessous.
-  for (const [x, z, s, c] of [[-0.085, -0.378, 1.1, CLAY], [0.005, -0.375, 1.15, '#d08a52'], [0.09, -0.38, 1.05, '#b5602f']] as const) jar(b, x, z, s, c, 0.17);
-  sack(b, -0.06, 0.17, -0.022, 0.62);
-  b.move(0.065, 0.19, -0.02, () => b.pitch(0.15, () => oxhide(b, 0.5)));
-  return b.build(0.5);
+  // Roues pleines : trois planches, deux traverses de bronze.
+  both((s) => rolling(b, s * 0.182, 0.13, -0.22, 0.13, 0.034, { rim: '#9a6d42', hub: BRONZE }, () => b.move(s * 0.201, 0.13, -0.22, () => b.pitch(0.35, () => {
+    b.use('#6f4a2c', { snow: 0.2 });
+    for (const q of [-1, 1]) b.move(0, 0, q * 0.062, () => b.box(0.004, 0.2, 0.024, { bevel: 0, middle: true }));
+    b.use('#5d3d26').move(-s * 0.0012, 0, 0, () => b.box(0.004, 0.05, 0.2, { bevel: 0, middle: true }));
+  }))));
+  // Le plateau et ses ridelles.
+  b.joint('cart', [0, 0.13, -0.22], () => {
+    for (let k = 0; k < 5; k++) b.use(k % 2 ? '#a5784c' : '#b98b5c', { vary: 0.07 }).move(-0.112 + k * 0.056, 0.148, -0.225, () => b.box(0.053, 0.022, 0.48, { bevel: 0 }));
+    pole(b, [-0.2, 0.125, -0.22], [0.2, 0.125, -0.22], 0.018, WOOD_DARK, { both: true });
+    both((s) => b.use(WOOD, { vary: 0.05 }).move(s * 0.137, 0.17, -0.225, () => b.box(0.02, 0.07, 0.48, { bevel: 0.006 })));
+    b.use(WOOD_PALE, { vary: 0.05 }).move(0, 0.17, 0.008, () => b.box(0.27, 0.05, 0.018, { bevel: 0.005 }));
+    b.use('#3a2a20', { snow: 0, vary: 0 }).face([[-0.13, 0.17, -0.06], [0.13, 0.17, -0.06], [0.13, 0.33, -0.06], [0.06, 0.43, -0.06], [-0.06, 0.43, -0.06], [-0.13, 0.33, -0.06]]);
+    // La bâche ronde, bordée de clair, trois arceaux.
+    b.joint('cloth', [0, 0.2, -0.175], () => {
+      const hood = tilt(0.15, 0.225, 0.235, -0.345, -0.005, { full: 0.85, lift: 0.03 });
+      sheet(b, hood, 7, 6, (_, j) => (j === 0 || j === 5 ? cream(b, 0) : team(b, 0)), 1, 1);
+      for (const v of [0.0, 0.5, 1]) b.use(WOOD_DARK, { snow: 0.4 }).tube(seq(8).map((u) => over(hood, u, Math.min(v, 0.97), v === 0.5 ? 0.006 : -0.004)), 0.0085, 4);
+    });
+    // Les jarres qui dépassent derrière, un sac et un lingot de cuivre devant.
+    ([[-0.085, -0.378, 1.1, CLAY], [0.005, -0.375, 1.15, '#d08a52'], [0.09, -0.38, 1.05, '#b5602f']] as const).forEach(([x, z, s, c], k) => cargo(b, x, 0.17, z, 0.2 + k * 0.3, () => jar(b, x, z, s, c, 0.17)));
+    cargo(b, -0.06, 0.17, -0.022, 0.4, () => sack(b, -0.06, 0.17, -0.022, 0.62));
+    cargo(b, 0.065, 0.19, -0.02, 0.65, () => b.move(0.065, 0.19, -0.02, () => b.pitch(0.15, () => oxhide(b, 0.5))));
+  });
+  return b;
 };
 
 /** Un lingot de cuivre en peau de bœuf, à plat : deux moitiés, chacune en éventail depuis le centre. */
@@ -257,220 +310,285 @@ function oxhide(b: Builder, s = 1, color = COPPER): void {
 }
 
 /** Médiéval : une charrette à rais, bâche rayée, deux chevaux. */
-const wagon = (): MeshData => {
-  const b = new Builder(5103);
-  b.move(-0.1, 0, 0.23, () => horse(b, '#a4633c', '#f0dcb4'));
-  b.move(0.1, 0, 0.225, () => horse(b, '#d9c7ab', '#6b4a38', 0.02));
-  pole(b, [0, 0.13, -0.02], [0, 0.2, 0.37], 0.012, WOOD_DARK, { around: 5 });
-  pole(b, [-0.15, 0.17, 0.05], [0.15, 0.17, 0.05], 0.011, WOOD_DARK, { around: 5, both: true });
-  both((s) => {
-    b.use('#6b3f2a', { snow: 0.2 }).move(s * 0.1, 0.262, s < 0 ? 0.325 : 0.315, () => b.pitch(0.75, () => b.lathe([[0.056, -0.014], [0.068, 0], [0.056, 0.014]], 7)));
-    for (const q of [-1, 1]) b.use('#5d4030').tube([[s * 0.1 + q * 0.055, 0.25, 0.3], [s * 0.1 + q * 0.066, 0.225, 0.16], [s * 0.1 + q * 0.045, 0.17, 0.05]], 0.005, 3);
+const wagon = (): Rig => {
+  const b = new Rig(5103);
+  const iron = { rim: '#6d4a30', hub: IRON, spoke: '#c79a66', spokes: 6, sides: 10 };
+  const collar = (): void => {
+    b.use('#6b3f2a', { snow: 0.2 }).move(0, 0.262, 0.092, () => b.pitch(0.75, () => b.lathe([[0.056, -0.014], [0.068, 0], [0.056, 0.014]], 7)));
+    for (const q of [-1, 1]) b.use('#5d4030').tube([[q * 0.055, 0.25, 0.07], [q * 0.066, 0.225, -0.07], [q * 0.045, 0.17, -0.18]], 0.005, 3);
+  };
+  // L'avant-train : l'essieu, ses deux roues et l'attelage tournent ensemble.
+  b.joint('lead', [0, 0.1, -0.075], () => {
+    b.move(-0.1, 0, 0.23, () => horse(b, '#a4633c', '#f0dcb4', 0, 0, collar));
+    b.move(0.1, 0, 0.225, () => horse(b, '#d9c7ab', '#6b4a38', 0.02, 0.31, collar));
+    pole(b, [0, 0.12, -0.09], [0, 0.2, 0.37], 0.012, WOOD_DARK, { around: 5 });
+    pole(b, [-0.15, 0.17, 0.05], [0.15, 0.17, 0.05], 0.011, WOOD_DARK, { around: 5, both: true });
+    pole(b, [-0.17, 0.085, -0.075], [0.17, 0.085, -0.075], 0.013, IRON, { around: 4, tip: 'none' });
+    both((s) => rolling(b, s * 0.176, 0.085, -0.075, 0.085, 0.024, iron));
   });
+  both((s) => rolling(b, s * 0.176, 0.102, -0.355, 0.102, 0.024, iron));
   // La caisse, évasée, cerclée de fer.
-  for (let k = 0; k < 4; k++) b.use(k % 2 ? '#a5784c' : '#b98b5c', { vary: 0.06 }).move(-0.096 + k * 0.064, 0.155, -0.215, () => b.box(0.06, 0.02, 0.47, { bevel: 0 }));
-  both((s) => {
-    b.move(s * 0.135, 0.165, -0.215, () => b.roll(-s * 0.16, () => {
+  b.joint('cart', [0, 0.1, -0.215], () => {
+    for (let k = 0; k < 4; k++) b.use(k % 2 ? '#a5784c' : '#b98b5c', { vary: 0.06 }).move(-0.096 + k * 0.064, 0.155, -0.215, () => b.box(0.06, 0.02, 0.47, { bevel: 0 }));
+    both((s) => b.move(s * 0.135, 0.165, -0.215, () => b.roll(-s * 0.16, () => {
       b.use('#8d5f38', { vary: 0.04 }).box(0.018, 0.085, 0.47, { bevel: 0 });
       b.use(IRON, { snow: 0.3 });
       for (const z of [-0.2, 0.2]) b.move(s * 0.004, -0.004, z, () => b.box(0.02, 0.092, 0.018, { bevel: 0 }));
-    }));
-    wheel(b, s * 0.176, 0.102, -0.355, 0.102, 0.024, { rim: '#6d4a30', hub: IRON, spoke: '#c79a66', spokes: 6, sides: 10 });
-    wheel(b, s * 0.176, 0.085, -0.075, 0.085, 0.024, { rim: '#6d4a30', hub: IRON, spoke: '#c79a66', spokes: 6, sides: 10 });
+    })));
+    pole(b, [-0.17, 0.102, -0.355], [0.17, 0.102, -0.355], 0.013, IRON, { around: 4, tip: 'none' });
+    b.use('#8d5f38').move(0, 0.165, 0.018, () => b.box(0.25, 0.075, 0.016, { bevel: 0 }));
+    b.use('#3a2a20', { snow: 0, vary: 0 }).face([[-0.13, 0.2, -0.05], [0.13, 0.2, -0.05], [0.13, 0.36, -0.05], [0.07, 0.455, -0.05], [-0.07, 0.455, -0.05], [-0.13, 0.36, -0.05]]);
+    // La bâche : une bande sur deux, le bord en festons.
+    b.joint('cloth', [0, 0.23, -0.185], () => {
+      const hood = tilt(0.155, 0.25, 0.235, -0.37, 0.0, { full: 0.7 });
+      const n = 7;
+      sheet(b, hood, 6, n, (_, j) => (j % 2 ? cream(b, 0) : team(b, 0)), 1);
+      cream(b, 0);
+      shut(b, hood, 6);
+      for (let j = 0; j < n; j++) both((s) => {
+        const [p, q] = [hood(s < 0 ? 0 : 1, j / n), hood(s < 0 ? 0 : 1, (j + 1) / n)];
+        const m: Vec3 = [p[0] + s * 0.006, p[1] - 0.045, (p[2] + q[2]) / 2];
+        if (j % 2) cream(b, 0.004); else team(b, 0.004);
+        b.face(s < 0 ? [q, p, m] : [p, q, m]);
+      });
+      for (const v of [0.012, 0.97]) b.use(WOOD_DARK, { snow: 0.4 }).tube(seq(6).map((u) => over(hood, u, v, 0)), 0.009, 4);
+    });
+    // Tonneaux au bout du plateau, coffre du cocher, et sa lanterne qui se balance.
+    both((s) => cargo(b, s * 0.062, 0.175, -0.398, 0.5 + s * 0.2, () => keg(b, s * 0.062, 0.175, -0.398, 0.05, 0.15)));
+    cargo(b, 0.045, 0.24, -0.01, 0.1, () => b.use('#7a4a2c', { vary: 0.04 }).move(0.045, 0.24, -0.01, () => b.box(0.11, 0.05, 0.06, { bevel: 0 })));
+    b.joint('swing', [-0.1, 0.44, 0.022], () => b.move(-0.1, 0.44, 0.022, () => lantern(b, 0.8, IRON)));
   });
-  for (const [z, y] of [[-0.355, 0.102], [-0.075, 0.085]]) pole(b, [-0.17, y, z], [0.17, y, z], 0.013, IRON, { around: 4, tip: 'none' });
-  b.use('#8d5f38').move(0, 0.165, 0.018, () => b.box(0.25, 0.075, 0.016, { bevel: 0 }));
-  // La bâche : une bande sur deux, le bord en festons.
-  const hood = tilt(0.155, 0.25, 0.235, -0.37, 0.0, { full: 0.7 });
-  const n = 7;
-  sheet(b, hood, 6, n, (_, j) => (j % 2 ? cream(b, 0) : team(b, 0)), 1);
-  cream(b, 0);
-  shut(b, hood, 6);
-  for (let j = 0; j < n; j++) both((s) => {
-    const [p, q] = [hood(s < 0 ? 0 : 1, j / n), hood(s < 0 ? 0 : 1, (j + 1) / n)];
-    const m: Vec3 = [p[0] + s * 0.006, p[1] - 0.045, (p[2] + q[2]) / 2];
-    if (j % 2) cream(b, 0.004); else team(b, 0.004);
-    b.face(s < 0 ? [q, p, m] : [p, q, m]);
-  });
-  for (const v of [0.012, 0.97]) b.use(WOOD_DARK, { snow: 0.4 }).tube(seq(6).map((u) => over(hood, u, v, 0)), 0.009, 4);
-  b.use('#3a2a20', { snow: 0, vary: 0 }).face([[-0.13, 0.2, -0.05], [0.13, 0.2, -0.05], [0.13, 0.36, -0.05], [0.07, 0.455, -0.05], [-0.07, 0.455, -0.05], [-0.13, 0.36, -0.05]]);
-  // Tonneaux et sac au bout du plateau, coffre du cocher.
-  both((s) => keg(b, s * 0.062, 0.175, -0.398, 0.05, 0.15));
-  b.use('#7a4a2c', { vary: 0.04 }).move(0.045, 0.24, -0.01, () => b.box(0.11, 0.05, 0.06, { bevel: 0 }));
-  b.move(-0.1, 0.44, 0.022, () => lantern(b, 0.8, IRON));
-  return b.build(0.5);
+  return b;
 };
 
 /** Industriel : une locomotive routière et sa remorque. */
-const steamer = (): MeshData => {
-  const b = new Builder(5104);
+const steamer = (): Rig => {
+  const b = new Rig(5104);
   const GREEN = '#2f6350';
   const SPOKE = '#d9a441';
-  // La chaudière, ses cercles de laiton, la porte de la boîte à fumée.
-  b.move(0, 0.205, 0.11, () => b.pitch(Math.PI / 2, () => {
-    b.use(GREEN, { vary: 0, snow: 0.4 }).lathe([[0.07, 0], [0.07, 0.235]], 12);
-    b.use('#3a3d42', { snow: 0.3 }).lathe([[0.074, 0.235], [0.074, 0.31], [0.062, 0.325], [0, 0.33]], 12);
-    b.use(BRASS, { glow: 1, snow: 0.1, vary: 0 });
-    for (const y of [0.05, 0.14, 0.222]) b.move(0, y, 0, () => b.lathe([[0.07, 0], [0.079, 0.008], [0.07, 0.016]], 12));
-    b.move(0, 0.331, 0, () => b.lathe([[0.02, 0], [0, 0.012]], 6));
-  }));
-  // Le foyer, la plate-forme et le charbon.
-  b.use(GREEN, { vary: 0.02 }).move(0, 0.1, 0.075, () => b.box(0.15, 0.2, 0.11, { bevel: 0.014 }));
-  b.use(IRON, { vary: 0.02 }).move(0, 0.1, -0.015, () => b.box(0.2, 0.02, 0.12, { bevel: 0 }));
-  b.use(GREEN, { vary: 0.02 }).move(0, 0.12, -0.05, () => b.box(0.2, 0.1, 0.06, { bevel: 0.01 }));
-  for (let k = 0; k < 6; k++) b.use(k % 2 ? '#33313a' : '#25242b', { vary: 0.08 }).move(-0.07 + k * 0.028, 0.222, -0.05 + (k % 2) * 0.012, () => b.ball(0.024, 0.02, 0.022, { detail: 0, flat: true }));
-  // La cheminée évasée, le dôme.
-  b.move(0, 0.265, 0.385, () => {
-    b.use('#3a3d42', { snow: 0.3 }).lathe([[0.036, 0], [0.026, 0.03], [0.03, 0.17]], 10);
-    b.use(BRASS, { glow: 1, snow: 0.2, vary: 0 }).move(0, 0.17, 0, () => b.lathe([[0.03, 0], [0.052, 0.022], [0.052, 0.034], [0.03, 0.036]], 10));
-    b.use('#1d1c20', { snow: 0 }).move(0, 0.2, 0, () => b.lathe([[0.04, 0], [0, 0.001]], 8));
-  });
-  b.use(BRASS, { glow: 1, snow: 0.1, vary: 0 }).move(0, 0.265, 0.24, () => b.lathe([[0.03, 0], [0.03, 0.03], [0.018, 0.048], [0, 0.052]], 8));
-  // Le volant, sa bielle.
-  wheel(b, 0.098, 0.285, 0.17, 0.062, 0.018, { rim: IRON, hub: BRASS, spoke: SPOKE, spokes: 5, sides: 12 });
-  b.use(CHROME, { glow: 1, snow: 0 }).tube([[-0.055, 0.285, 0.12], [-0.055, 0.29, 0.3]], 0.008, 5);
-  both((s) => {
-    wheel(b, s * 0.15, 0.12, 0.045, 0.12, 0.045, { rim: '#4a4d52', hub: BRASS, spoke: SPOKE, spokes: 7, sides: 13 });
-    wheel(b, s * 0.11, 0.07, 0.35, 0.07, 0.034, { rim: '#4a4d52', hub: BRASS, spoke: SPOKE, spokes: 5, sides: 11 });
+  const spoked = (spokes: number, sides: number): Rim => ({ rim: '#4a4d52', hub: BRASS, spoke: SPOKE, spokes, sides });
+  b.joint('engine', [0, 0.12, 0.12], () => {
+    // La chaudière, ses cercles de laiton, la porte de la boîte à fumée.
+    b.move(0, 0.205, 0.11, () => b.pitch(Math.PI / 2, () => {
+      b.use(GREEN, { vary: 0, snow: 0.4 }).lathe([[0.07, 0], [0.07, 0.235]], 12);
+      b.use('#3a3d42', { snow: 0.3 }).lathe([[0.074, 0.235], [0.074, 0.31], [0.062, 0.325], [0, 0.33]], 12);
+      b.use(BRASS, { glow: 1, snow: 0.1, vary: 0 });
+      for (const y of [0.05, 0.14, 0.222]) b.move(0, y, 0, () => b.lathe([[0.07, 0], [0.079, 0.008], [0.07, 0.016]], 12));
+      b.move(0, 0.331, 0, () => b.lathe([[0.02, 0], [0, 0.012]], 6));
+    }));
+    // Le foyer, la plate-forme et le charbon.
+    b.use(GREEN, { vary: 0.02 }).move(0, 0.1, 0.075, () => b.box(0.15, 0.2, 0.11, { bevel: 0.014 }));
+    b.use(IRON, { vary: 0.02 }).move(0, 0.1, -0.015, () => b.box(0.2, 0.02, 0.12, { bevel: 0 }));
+    b.use(GREEN, { vary: 0.02 }).move(0, 0.12, -0.05, () => b.box(0.2, 0.1, 0.06, { bevel: 0.01 }));
+    cargo(b, 0, 0.222, -0.045, 0.5, () => { for (let k = 0; k < 6; k++) b.use(k % 2 ? '#33313a' : '#25242b', { vary: 0.08 }).move(-0.07 + k * 0.028, 0.222, -0.05 + (k % 2) * 0.012, () => b.ball(0.024, 0.02, 0.022, { detail: 0, flat: true })); });
+    // La cheminée évasée, qui se gonfle à chaque bouffée ; le dôme.
+    b.joint('stack', [0, 0.265, 0.385], () => b.move(0, 0.265, 0.385, () => {
+      b.use('#3a3d42', { snow: 0.3 }).lathe([[0.036, 0], [0.026, 0.03], [0.03, 0.17]], 10);
+      b.use(BRASS, { glow: 1, snow: 0.2, vary: 0 }).move(0, 0.17, 0, () => b.lathe([[0.03, 0], [0.052, 0.022], [0.052, 0.034], [0.03, 0.036]], 10));
+      b.use('#1d1c20', { snow: 0 }).move(0, 0.2, 0, () => b.lathe([[0.04, 0], [0, 0.001]], 8));
+    }), 0.21);
+    b.use(BRASS, { glow: 1, snow: 0.1, vary: 0 }).move(0, 0.265, 0.24, () => b.lathe([[0.03, 0], [0.03, 0.03], [0.018, 0.048], [0, 0.052]], 8));
+    // Le volant et sa manivelle ; la bielle, puis la tige qui entre dans le cylindre.
+    const [x, y, z, arm, long] = [-0.056, 0.29, 0.17, 0.021, 0.075];
+    b.joint('crank', [0, y, z], () => {
+      wheel(b, 0.098, y, z, 0.062, 0.018, { rim: IRON, hub: BRASS, spoke: SPOKE, spokes: 5, sides: 12 });
+      b.use(CHROME, { glow: 1, snow: 0 }).tube([[0.098, y, z], [x + 0.012, y, z]], 0.007, 5);
+      b.move(x + 0.013, y, z + arm / 2, () => b.box(0.008, 0.018, arm + 0.016, { bevel: 0, middle: true }));
+      b.tube([[x + 0.012, y, z + arm], [x - 0.008, y, z + arm]], 0.0055, 5);
+    });
+    b.joint('rod', [x, y, z + arm], () => {
+      b.use(BRASS, { glow: 1, snow: 0, vary: 0 }).move(x, y, z + arm + long / 2, () => b.box(0.008, 0.01, long, { bevel: 0, middle: true }));
+      b.move(x, y, z + arm, () => b.ball(0.012, 0.012, 0.012, { detail: 0 }));
+    }, arm, long);
+    b.joint('slide', [x, y, z + arm + long], () => {
+      b.use(IRON, { snow: 0 }).move(x, y, z + arm + long, () => b.box(0.016, 0.022, 0.018, { bevel: 0, middle: true }));
+      b.use(CHROME, { glow: 1, snow: 0 }).tube([[x, y, z + arm + long], [x, y, z + arm + long + 0.056]], 0.005, 5);
+    }, arm, long);
+    b.move(x, y, 0.278, () => b.pitch(Math.PI / 2, () => {
+      b.use(GREEN, { vary: 0, snow: 0.4 }).lathe([[0, 0], [0.021, 0.001], [0.021, 0.07], [0, 0.071]], 8);
+      b.use(BRASS, { glow: 1, snow: 0.1, vary: 0 });
+      for (const q of [0, 0.06]) b.move(0, q, 0, () => b.lathe([[0.02, 0], [0.025, 0.002], [0.025, 0.01], [0.02, 0.012]], 8));
+    }));
     // L'auvent sur ses quatre montants.
-    for (const z of [-0.07, 0.17]) b.use(BRASS, { snow: 0.2 }).tube([[s * 0.09, 0.2, z], [s * 0.1, 0.42, z]], 0.006, 4);
+    both((s) => { for (const q of [-0.07, 0.17]) b.use(BRASS, { snow: 0.2 }).tube([[s * 0.09, 0.2, q], [s * 0.1, 0.42, q]], 0.006, 4); });
+    const top = tilt(0.135, 0.415, 0.035, -0.095, 0.2);
+    cloth(b, top, 6, 3, () => team(b, 0));
+    b.use(CREAM, { vary: 0.02, snow: 0.5 });
+    both((s) => b.move(s * 0.134, 0.392, 0.0525, () => b.box(0.008, 0.034, 0.295, { bevel: 0 })));
+    for (const q of [-0.096, 0.201]) b.move(0, 0.392, q, () => b.box(0.27, 0.034, 0.008, { bevel: 0 }));
+    b.use(LAMP, { glow: 2, snow: 0, vary: 0 }).move(0, 0.292, 0.442, () => b.ball(0.02, 0.02, 0.014, { detail: 1 }));
+    b.use(BRASS, { snow: 0.2 }).move(0, 0.292, 0.425, () => b.pitch(Math.PI / 2, () => b.lathe([[0.012, -0.02], [0.026, 0.004], [0.026, 0.014]], 8)));
   });
-  b.use('#3a3d42').move(0, 0.07, 0.35, () => b.box(0.2, 0.024, 0.024, { bevel: 0, middle: true }));
-  const top = tilt(0.135, 0.415, 0.035, -0.095, 0.2);
-  cloth(b, top, 6, 3, () => team(b, 0));
-  b.use(CREAM, { vary: 0.02, snow: 0.5 });
-  both((s) => b.move(s * 0.134, 0.392, 0.0525, () => b.box(0.008, 0.034, 0.295, { bevel: 0 })));
-  for (const z of [-0.096, 0.201]) b.move(0, 0.392, z, () => b.box(0.27, 0.034, 0.008, { bevel: 0 }));
-  b.use(LAMP, { glow: 2, snow: 0, vary: 0 }).move(0, 0.292, 0.442, () => b.ball(0.02, 0.02, 0.014, { detail: 1 }));
-  b.use(BRASS, { snow: 0.2 }).move(0, 0.292, 0.425, () => b.pitch(Math.PI / 2, () => b.lathe([[0.012, -0.02], [0.026, 0.004], [0.026, 0.014]], 8)));
-  // La remorque.
-  b.use(IRON).tube([[0, 0.1, -0.06], [0, 0.1, -0.14]], 0.011, 5);
-  b.use('#8a5a36', { vary: 0.03 }).move(0, 0.1, -0.295, () => b.box(0.27, 0.026, 0.35, { bevel: 0.005 }));
-  both((s) => {
-    for (const z of [-0.39, -0.2]) {
-      wheel(b, s * 0.148, 0.062, z, 0.062, 0.026, { rim: '#4a4d52', hub: BRASS, sides: 10 });
-      b.use(SPOKE, { vary: 0, snow: 0.2 }).move(s * 0.1615, 0.062, z, () => b.roll(-s * Math.PI / 2, () => b.lathe([[0.046, 0], [0, 0.002]], 10)));
-    }
-    b.use('#a8703f', { vary: 0.04 }).move(s * 0.13, 0.125, -0.295, () => b.box(0.014, 0.062, 0.35, { bevel: 0.004 }));
+  both((s) => rolling(b, s * 0.15, 0.12, 0.045, 0.12, 0.045, spoked(7, 13)));
+  b.joint('steer', [0, 0.07, 0.35], () => {
+    b.use('#3a3d42').move(0, 0.07, 0.35, () => b.box(0.2, 0.024, 0.024, { bevel: 0, middle: true }));
+    b.use('#3a3d42').tube([[0, 0.07, 0.35], [0, 0.14, 0.35]], 0.016, 6);
+    both((s) => rolling(b, s * 0.11, 0.07, 0.35, 0.07, 0.034, spoked(5, 11)));
   });
-  for (const z of [-0.468, -0.122]) b.use('#a8703f', { vary: 0.04 }).move(0, 0.125, z, () => b.box(0.27, 0.062, 0.014, { bevel: 0.004 }));
-  const tarp = tilt(0.128, 0.18, 0.13, -0.34, -0.13, { close: 0.22 });
-  sheet(b, tarp, 6, 5, (_, j) => (j === 2 ? cream(b, 0) : team(b, 0)));
-  for (const v of [0.4, 0.6]) lashing(b, tarp, v, 0.006, 0.004);
-  crate(b, -0.062, 0.127, -0.405, 0.11, 0.06);
-  crate(b, 0.062, 0.127, -0.4, 0.1, -0.1, '#a8703f');
-  sack(b, -0.03, 0.226, -0.405, 0.5);
-  return b.build(0.5);
+  // La remorque, qui suit à son tour.
+  b.joint('tow', [0, 0.1, -0.06], () => {
+    b.use(IRON).tube([[0, 0.1, -0.06], [0, 0.1, -0.14]], 0.011, 5);
+    b.use('#8a5a36', { vary: 0.03 }).move(0, 0.1, -0.295, () => b.box(0.27, 0.026, 0.35, { bevel: 0.005 }));
+    both((s) => {
+      for (const z of [-0.39, -0.2]) rolling(b, s * 0.148, 0.062, z, 0.062, 0.026, spoked(5, 10));
+      b.use('#a8703f', { vary: 0.04 }).move(s * 0.13, 0.125, -0.295, () => b.box(0.014, 0.062, 0.35, { bevel: 0.004 }));
+    });
+    for (const z of [-0.468, -0.122]) b.use('#a8703f', { vary: 0.04 }).move(0, 0.125, z, () => b.box(0.27, 0.062, 0.014, { bevel: 0.004 }));
+    b.joint('cloth', [0, 0.14, -0.235], () => {
+      const tarp = tilt(0.128, 0.18, 0.13, -0.34, -0.13, { close: 0.22 });
+      sheet(b, tarp, 6, 5, (_, j) => (j === 2 ? cream(b, 0) : team(b, 0)));
+      for (const v of [0.4, 0.6]) lashing(b, tarp, v, 0.006, 0.004);
+    });
+    cargo(b, -0.062, 0.127, -0.405, 0.1, () => {
+      crate(b, -0.062, 0.127, -0.405, 0.11, 0.06);
+      cargo(b, -0.03, 0.226, -0.405, 0.25, () => sack(b, -0.03, 0.226, -0.405, 0.5));
+    });
+    cargo(b, 0.062, 0.127, -0.4, 0.6, () => crate(b, 0.062, 0.127, -0.4, 0.1, -0.1, '#a8703f'));
+  });
+  return b;
 };
 
 /** Atomique : un camion rond, chromé, deux tons. */
-const truck = (): MeshData => {
-  const b = new Builder(5105);
+const truck = (): Rig => {
+  const b = new Rig(5105);
   const PAINT = '#8fd0c0';
   const chrome = (): Builder => b.use(CHROME, { glow: 1, snow: 0.1, vary: 0 });
-  const tyre = (s: number, z: number, w = 0.04): void => {
-    b.move(s * 0.135, 0.075, z, () => b.roll(-s * Math.PI / 2, () => {
-      b.use('#33343a', { snow: 0.1, vary: 0 }).lathe([[0.072, -w / 2], [0.075, w * 0.3], [0.055, w / 2 + 0.002]], 12);
-      b.use('#fff6e6', { snow: 0, vary: 0 }).lathe([[0.055, w / 2 + 0.002], [0.036, w / 2 + 0.002]], 12);
-      chrome().lathe([[0.036, w / 2 + 0.002], [0, w / 2 + 0.016]], 9);
-    }));
-  };
-  both((s) => { tyre(s, 0.315); tyre(s, -0.32, 0.05); });
-  // Le châssis, le museau, la cabine et son toit crème.
-  b.use('#4a4d55').move(0, 0.085, -0.03, () => b.box(0.2, 0.035, 0.84, { bevel: 0 }));
-  b.use(PAINT, { vary: 0, snow: 0.4 });
-  pillow(b, 0, 0.185, 0.325, 0.1, 0.085, 0.125);
-  pillow(b, 0, 0.255, 0.125, 0.136, 0.137, 0.098);
-  both((s) => {
-    b.move(s * 0.118, 0.115, 0.315, () => b.ball(0.054, 0.078, 0.118, { shape: (v) => (v[1] < 0 ? 0.62 : 1) }));
+  // Des pavés sur la bande, des boulons sur l'enjoliveur : on voit la roue tourner.
+  const tyre = (way: string, s: number, z: number, w = 0.04): void => void b.joint(way, [s * 0.135, 0.075, z], () => b.move(s * 0.135, 0.075, z, () => b.roll(-s * Math.PI / 2, () => {
+    b.use('#33343a', { snow: 0.1, vary: 0 }).lathe([[0.071, -w / 2], [0.074, w * 0.3], [0.055, w / 2 + 0.002]], 12);
+    b.use('#51535c', { snow: 0.1, vary: 0 });
+    for (let k = 0; k < 9; k++) b.turn((k / 9) * TAU, () => b.move(0, -w * 0.08, 0.0725, () => b.box(0.014, w * 0.7, 0.007, { bevel: 0, middle: true })));
+    b.use('#fff6e6', { snow: 0, vary: 0 }).lathe([[0.055, w / 2 + 0.002], [0.036, w / 2 + 0.002]], 12);
+    chrome().lathe([[0.036, w / 2 + 0.002], [0, w / 2 + 0.016]], 9);
+    b.use('#4a4d55', { snow: 0, vary: 0 });
+    for (let k = 0; k < 5; k++) b.turn((k / 5) * TAU, () => b.move(0, w / 2 + 0.007, 0.024, () => b.box(0.01, 0.01, 0.012, { bevel: 0, middle: true })));
+  })), 0.075);
+  both((s) => { tyre('front', s, 0.315); tyre('wheel', s, -0.32, 0.05); });
+  b.joint('truck', [0, 0.09, 0], () => {
+    // Le châssis, le museau, la cabine et son toit crème.
+    b.use('#4a4d55').move(0, 0.085, -0.03, () => b.box(0.2, 0.035, 0.84, { bevel: 0 }));
     b.use(PAINT, { vary: 0, snow: 0.4 });
-  });
-  const cab = (yaw: number, up: number, k: number): Vec3 => {
-    const d: Vec3 = [Math.sin(yaw) * Math.cos(up), Math.sin(up), Math.cos(yaw) * Math.cos(up)];
-    const q = k * stout(4)(d);
-    return [d[0] * q * 0.136, 0.255 + d[1] * q * 0.137, 0.125 + d[2] * q * 0.098];
-  };
-  const panel = (from: number, to: number, low: number, high: number, k: number, n: number): void => {
-    for (let i = 0; i < n; i++) { const [p, q] = [lerp(from, to, i / n), lerp(from, to, (i + 1) / n)]; b.face([cab(p, low, k), cab(q, low, k), cab(q, high, k), cab(p, high, k)]); }
-  };
-  // Le toit crème, le pare-brise en deux, les vitres ; un jonc chromé autour.
-  b.use('#fff3dc', { vary: 0, snow: 0.6 });
-  pillow(b, 0, 0.375, 0.125, 0.119, 0.032, 0.088, 2, 3);
-  const panes: ReadonlyArray<readonly [number, number, number]> = [[-0.72, -0.05, 3], [0.05, 0.72, 3], [1.08, 1.98, 3], [-1.98, -1.08, 3], [2.62, 3.66, 3]];
-  for (const [p, q, n] of panes) {
+    pillow(b, 0, 0.185, 0.325, 0.1, 0.085, 0.125);
+    pillow(b, 0, 0.255, 0.125, 0.136, 0.137, 0.098);
+    both((s) => {
+      b.move(s * 0.118, 0.115, 0.315, () => b.ball(0.054, 0.078, 0.118, { shape: (v) => (v[1] < 0 ? 0.62 : 1) }));
+      b.use(PAINT, { vary: 0, snow: 0.4 });
+    });
+    const cab = (yaw: number, up: number, k: number): Vec3 => {
+      const d: Vec3 = [Math.sin(yaw) * Math.cos(up), Math.sin(up), Math.cos(yaw) * Math.cos(up)];
+      const q = k * stout(4)(d);
+      return [d[0] * q * 0.136, 0.255 + d[1] * q * 0.137, 0.125 + d[2] * q * 0.098];
+    };
+    const panel = (from: number, to: number, low: number, high: number, k: number, n: number): void => {
+      for (let i = 0; i < n; i++) { const [p, q] = [lerp(from, to, i / n), lerp(from, to, (i + 1) / n)]; b.face([cab(p, low, k), cab(q, low, k), cab(q, high, k), cab(p, high, k)]); }
+    };
+    // Le toit crème, le pare-brise en deux, les vitres ; un jonc chromé autour.
+    b.use('#fff3dc', { vary: 0, snow: 0.6 });
+    pillow(b, 0, 0.375, 0.125, 0.119, 0.032, 0.088, 2, 3);
+    const panes: ReadonlyArray<readonly [number, number, number]> = [[-0.72, -0.05, 3], [0.05, 0.72, 3], [1.08, 1.98, 3], [-1.98, -1.08, 3], [2.62, 3.66, 3]];
+    for (const [p, q, n] of panes) {
+      chrome();
+      panel(p - 0.05, q + 0.05, 0.13, 0.7, 1.025, n);
+      b.use('#4d8fae', { glow: 1, snow: 0, vary: 0 });
+      panel(p, q, 0.18, 0.65, 1.04, n);
+    }
+    // Calandre, pare-chocs, phares, baguettes.
     chrome();
-    panel(p - 0.05, q + 0.05, 0.13, 0.7, 1.025, n);
-    b.use('#4d8fae', { glow: 1, snow: 0, vary: 0 });
-    panel(p, q, 0.18, 0.65, 1.04, n);
-  }
-  // Calandre, pare-chocs, phares, baguettes.
-  chrome();
-  for (let k = 0; k < 4; k++) b.move(0, 0.13 + k * 0.023, 0.448 - k * k * 0.0016, () => b.box(0.135 - k * 0.012, 0.012, 0.018, { bevel: 0, middle: true }));
-  b.tube([[-0.165, 0.09, 0.42], [-0.12, 0.09, 0.458], [0.12, 0.09, 0.458], [0.165, 0.09, 0.42]], [0.01, 0.017, 0.017, 0.01], 6);
-  b.tube([[0, 0.274, 0.24], [0, 0.272, 0.4], [0, 0.245, 0.452]], [0.004, 0.008, 0.004], 5);
-  both((s) => {
-    b.move(s * 0.118, 0.155, 0.418, () => b.pitch(Math.PI / 2, () => b.lathe([[0.02, -0.03], [0.035, 0], [0.035, 0.012], [0.028, 0.014]], 9)));
-    b.move(s * 0.139, 0.235, 0.125, () => b.box(0.006, 0.01, 0.12, { bevel: 0, middle: true }));
+    for (let k = 0; k < 4; k++) b.move(0, 0.13 + k * 0.023, 0.448 - k * k * 0.0016, () => b.box(0.135 - k * 0.012, 0.012, 0.018, { bevel: 0, middle: true }));
+    b.tube([[-0.165, 0.09, 0.42], [-0.12, 0.09, 0.458], [0.12, 0.09, 0.458], [0.165, 0.09, 0.42]], [0.01, 0.017, 0.017, 0.01], 6);
+    b.tube([[0, 0.274, 0.24], [0, 0.272, 0.4], [0, 0.245, 0.452]], [0.004, 0.008, 0.004], 5);
+    both((s) => {
+      b.move(s * 0.118, 0.155, 0.418, () => b.pitch(Math.PI / 2, () => b.lathe([[0.02, -0.03], [0.035, 0], [0.035, 0.012], [0.028, 0.014]], 9)));
+      b.move(s * 0.139, 0.235, 0.125, () => b.box(0.006, 0.01, 0.12, { bevel: 0, middle: true }));
+    });
+    both((s) => b.use('#fff2c0', { glow: 2, snow: 0, vary: 0 }).move(s * 0.118, 0.155, 0.43, () => b.pitch(Math.PI / 2, () => b.lathe([[0.028, 0], [0.016, 0.009], [0, 0.012]], 9))));
+    // Le marchepied, le plateau.
+    both((s) => b.use(PAINT, { vary: 0, snow: 0.3 }).move(s * 0.135, 0.075, 0.03, () => b.box(0.05, 0.02, 0.4, { bevel: 0.008 })));
+    b.use('#fff3dc', { vary: 0, snow: 0.4 }).move(0, 0.13, -0.225, () => b.box(0.3, 0.06, 0.484, { bevel: 0.016 }));
+    chrome();
+    both((s) => b.move(s * 0.151, 0.162, -0.225, () => b.box(0.006, 0.014, 0.47, { bevel: 0, middle: true })));
+    both((s) => b.use(PAINT, { vary: 0, snow: 0.3 }).move(s * 0.128, 0.115, -0.32, () => b.ball(0.042, 0.075, 0.1, { shape: (v) => (v[1] < 0 ? 0.55 : 1) })));
+    // La bâche bombée ; derrière, des fûts de couleur.
+    b.joint('cloth', [0, 0.188, -0.165], () => {
+      const hood = tilt(0.142, 0.188, 0.2, -0.33, 0.0, { full: 0.55, close: 0.08 });
+      sheet(b, hood, 7, 5, (_, j) => (j === 2 ? cream(b, 0) : team(b, 0)));
+      cream(b, 0);
+      shut(b, hood, 7);
+    });
+    ([[-0.09, '#f0b43c'], [0.0, '#6fa9d8'], [0.09, '#ef8f6b']] as const).forEach(([x, c], k) => cargo(b, x, 0.19, -0.405, 0.1 + k * 0.33, () => {
+      b.use(c, { vary: 0.02, snow: 0.4 }).move(x, 0.19, -0.405, () => b.lathe([[0.04, 0], [0.04, 0.12], [0, 0.121]], 9));
+      b.use(mix(c, '#ffffff', 0.35), { vary: 0 });
+      for (const y of [0.036, 0.078]) b.move(x, 0.19 + y, -0.405, () => b.lathe([[0.04, 0], [0.0435, 0.004], [0.04, 0.008]], 9));
+    }));
+    // Les feux : ceux du frein grossissent, les clignotants ne se voient qu'allumés.
+    both((s) => {
+      b.joint('brake', [s * 0.115, 0.155, -0.466], () => b.use('#ff5a3c', { glow: 2, snow: 0, vary: 0 }).move(s * 0.115, 0.155, -0.466, () => b.ball(0.014, 0.014, 0.008, { detail: 0 })));
+      for (const p of [[s * 0.166, 0.165, 0.37], [s * 0.142, 0.172, -0.466]] as Vec3[]) {
+        b.use('#c9742c', { snow: 0, vary: 0 }).move(p[0], p[1], p[2], () => b.ball(0.012, 0.012, 0.01, { detail: 0 }));
+        b.joint('blink', p, () => b.use('#ffa21f', { glow: 2, snow: 0, vary: 0 }).move(p[0], p[1], p[2], () => b.ball(0.022, 0.022, 0.018, { detail: 1 })), s);
+      }
+    });
+    // Le pot d'échappement dressé derrière la cabine, et l'antenne à son fanion.
+    b.joint('pipe', [0.156, 0.1, 0.012], () => {
+      chrome().tube([[0.156, 0.1, 0.012], [0.156, 0.4, 0.012], [0.16, 0.43, 0.0]], [0.012, 0.012, 0.01], 7);
+      b.use('#4a4d55', { snow: 0 }).tube([[0.156, 0.19, 0.012], [0.156, 0.3, 0.012]], 0.017, 7);
+    }, 0.33);
+    b.joint('whip', [-0.09, 0.385, 0.075], () => {
+      b.use('#4a4d55', { snow: 0 }).tube([[-0.09, 0.385, 0.075], [-0.09, 0.47, 0.07], [-0.09, 0.56, 0.055]], [0.005, 0.004, 0.003], 4);
+      cloth(b, (u, v) => [-0.09 + Math.sin(u * 5) * 0.01 * u, 0.505 + v * 0.045 * (1 - u * 0.5) + u * 0.012, 0.062 - u * 0.085], 3, 1, () => team(b, 0.03), 0.002);
+    });
   });
-  both((s) => b.use('#fff2c0', { glow: 2, snow: 0, vary: 0 }).move(s * 0.118, 0.155, 0.43, () => b.pitch(Math.PI / 2, () => b.lathe([[0.028, 0], [0.016, 0.009], [0, 0.012]], 9))));
-  // Le marchepied, le plateau.
-  both((s) => b.use(PAINT, { vary: 0, snow: 0.3 }).move(s * 0.135, 0.075, 0.03, () => b.box(0.05, 0.02, 0.4, { bevel: 0.008 })));
-  b.use('#fff3dc', { vary: 0, snow: 0.4 }).move(0, 0.13, -0.225, () => b.box(0.3, 0.06, 0.484, { bevel: 0.016 }));
-  chrome();
-  both((s) => b.move(s * 0.151, 0.162, -0.225, () => b.box(0.006, 0.014, 0.47, { bevel: 0, middle: true })));
-  both((s) => b.use(PAINT, { vary: 0, snow: 0.3 }).move(s * 0.128, 0.115, -0.32, () => b.ball(0.042, 0.075, 0.1, { shape: (v) => (v[1] < 0 ? 0.55 : 1) })));
-  // La bâche bombée ; derrière, fûts et caisses de couleur.
-  const hood = tilt(0.142, 0.188, 0.2, -0.33, 0.0, { full: 0.55, close: 0.08 });
-  sheet(b, hood, 7, 5, (_, j) => (j === 2 ? cream(b, 0) : team(b, 0)));
-  cream(b, 0);
-  shut(b, hood, 7);
-  for (const [x, c] of [[-0.09, '#f0b43c'], [0.0, '#6fa9d8'], [0.09, '#ef8f6b']] as const) {
-    b.use(c, { vary: 0.02, snow: 0.4 }).move(x, 0.19, -0.405, () => b.lathe([[0.04, 0], [0.04, 0.12], [0, 0.121]], 9));
-    b.use(mix(c, '#ffffff', 0.35), { vary: 0 });
-    for (const y of [0.036, 0.078]) b.move(x, 0.19 + y, -0.405, () => b.lathe([[0.04, 0], [0.0435, 0.004], [0.04, 0.008]], 9));
-  }
-  both((s) => b.use('#ff5a3c', { glow: 2, snow: 0, vary: 0 }).move(s * 0.115, 0.155, -0.466, () => b.ball(0.014, 0.014, 0.008, { detail: 0 })));
-  return b.build(0.5);
+  return b;
 };
 
 /** Stellaire : un porteur à quatre rotors carénés, sa caisse pendue dessous. Le bas de la caisse est à y = 0,35. */
-const carrier = (): MeshData => {
-  const b = new Builder(5106);
+const carrier = (): Rig => {
+  const b = new Rig(5106, 0.35);
   const SHELL = '#f3f6fa';
   const LIGHT = '#6ff2ff';
   const y = 0.72;
   const glow = (): Builder => b.use(LIGHT, { glow: 2, snow: 0, vary: 0 });
-  // Le corps, sa coque à la couleur du joueur, l'œil devant.
-  b.use(SHELL, { vary: 0, snow: 0.3 });
-  pillow(b, 0, y - 0.012, 0, 0.066, 0.042, 0.23, 2, 3);
-  b.use(WHITE, { tint: 1, vary: 0, snow: 0.4 });
-  pillow(b, 0, y + 0.022, -0.02, 0.054, 0.04, 0.185, 2, 3);
-  b.use('#22303f', { glow: 1, snow: 0, vary: 0 }).move(0, y + 0.004, 0.195, () => b.ball(0.05, 0.032, 0.05));
-  glow().move(0, y + 0.004, 0.239, () => b.ball(0.018, 0.011, 0.01));
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const [x, z] = [sx * 0.1245, sz * 0.215];
-    b.use(SHELL, { vary: 0, snow: 0.2 }).tube([[sx * 0.03, y - 0.004, sz * 0.13], [sx * 0.068, y - 0.002, sz * 0.162]], [0.026, 0.022], 6);
-    b.move(x, y, z, () => {
-      b.use(SHELL, { vary: 0, snow: 0.5 }).lathe([[0.084, -0.026], [0.097, -0.026], [0.1, 0.0], [0.096, 0.026], [0.086, 0.03], [0.08, 0.012], [0.084, -0.026]], 14);
-      b.use(WHITE, { tint: 1, vary: 0, snow: 0.4 }).lathe([[0.101, -0.008], [0.103, 0], [0.1, 0.012]], 14);
-      glow().move(0, -0.029, 0, () => b.lathe([[0.082, 0.004], [0.09, 0], [0.097, 0.004]], 14));
-      b.use('#39434f', { snow: 0 }).lathe([[0.016, -0.02], [0.018, 0.012], [0, 0.024]], 7);
-      for (let k = 0; k < 3; k++) b.turn(k * 2.094 + sx + sz * 0.4, () => b.use('#8b98a6', { vary: 0, snow: 0.2 }).move(0, 0.004, 0.046, () => b.roll(0.35, () => b.box(0.022, 0.004, 0.068, { bevel: 0, middle: true }))));
-      b.use('#39434f', { snow: 0 }).move(0, -0.012, 0, () => b.box(0.165, 0.007, 0.011, { bevel: 0, middle: true }));
+  b.joint('drone', [0, y, 0], () => {
+    // Le corps, sa coque à la couleur du joueur, l'œil devant.
+    b.use(SHELL, { vary: 0, snow: 0.3 });
+    pillow(b, 0, y - 0.012, 0, 0.066, 0.042, 0.23, 2, 3);
+    b.use(WHITE, { tint: 1, vary: 0, snow: 0.4 });
+    pillow(b, 0, y + 0.022, -0.02, 0.054, 0.04, 0.185, 2, 3);
+    b.use('#22303f', { glow: 1, snow: 0, vary: 0 }).move(0, y + 0.004, 0.195, () => b.ball(0.05, 0.032, 0.05));
+    b.joint('eye', [0, y + 0.004, 0.195], () => glow().move(0, y + 0.004, 0.239, () => b.ball(0.018, 0.011, 0.01)));
+    for (const [z, up, when] of [[-0.228, 0.004, 0], [-0.09, 0.064, 0.5]]) b.joint('blink', [0, y + up, z], () => b.use('#ff6a4a', { glow: 2, snow: 0, vary: 0 }).move(0, y + up, z, () => b.ball(0.014, 0.012, 0.014, { detail: 0 })), 0, when);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const [x, z] = [sx * 0.1245, sz * 0.215];
+      b.use(SHELL, { vary: 0, snow: 0.2 }).tube([[sx * 0.03, y - 0.004, sz * 0.13], [sx * 0.068, y - 0.002, sz * 0.162]], [0.026, 0.022], 6);
+      // L'anneau s'incline pour pousser ; dedans, l'hélice tourne à l'inverse de ses voisines.
+      b.joint('duct', [x, y, z], () => b.move(x, y, z, () => {
+        b.use(SHELL, { vary: 0, snow: 0.5 }).lathe([[0.084, -0.026], [0.097, -0.026], [0.1, 0.0], [0.096, 0.026], [0.086, 0.03], [0.08, 0.012], [0.084, -0.026]], 14);
+        b.use(WHITE, { tint: 1, vary: 0, snow: 0.4 }).lathe([[0.101, -0.008], [0.103, 0], [0.1, 0.012]], 14);
+        glow().move(0, -0.029, 0, () => b.lathe([[0.082, 0.004], [0.09, 0], [0.097, 0.004]], 14));
+        b.use('#39434f', { snow: 0 }).move(0, -0.016, 0, () => b.box(0.165, 0.007, 0.011, { bevel: 0, middle: true }));
+        b.joint('rotor', [0, 0, 0], () => {
+          b.use('#39434f', { snow: 0 }).lathe([[0.016, -0.02], [0.018, 0.012], [0, 0.024]], 7);
+          for (let k = 0; k < 3; k++) b.turn(k * 2.094 + sx + sz * 0.4, () => b.use('#8b98a6', { vary: 0, snow: 0.2 }).move(0, 0.004, 0.046, () => b.roll(0.35, () => b.box(0.022, 0.004, 0.068, { bevel: 0, middle: true }))));
+        }, sx * sz);
+      }), sx, sz);
+    }
+    b.use('#39434f', { snow: 0.2 }).move(0, y - 0.075, 0, () => b.box(0.07, 0.035, 0.13, { bevel: 0.01 }));
+    // Les filins qui tiennent la caisse, et se déroulent pour la poser.
+    b.joint('cable', [0, y - 0.03, 0], () => {
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.use('#8b98a6', { snow: 0.2, vary: 0 }).tube([[sx * 0.035, y - 0.03, sz * 0.09], [sx * 0.085, 0.575, sz * 0.12]], 0.006, 4);
+    }, y - 0.03 - 0.575);
+    // La caisse : pans blancs, une sangle teinte, un joint de lumière, un voyant.
+    b.joint('crate', [0, 0.575, 0], () => {
+      b.use(SHELL, { vary: 0, snow: 0.6 }).move(0, 0.35, 0, () => b.box(0.23, 0.095, 0.31, { bevel: 0.026 }));
+      glow().move(0, 0.445, 0, () => b.box(0.215, 0.016, 0.295, { bevel: 0 }));
+      b.use(SHELL, { vary: 0, snow: 0.6 }).move(0, 0.461, 0, () => b.box(0.23, 0.115, 0.31, { bevel: 0.03 }));
+      for (const z of [-0.085, 0.085]) b.use(WHITE, { tint: 1, vary: 0, snow: 0.5 }).move(0, 0.463, z, () => b.box(0.24, 0.119, 0.055, { bevel: 0.008 }));
+      b.use('#39434f', { snow: 0.3 });
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.move(sx * 0.1, 0.35, sz * 0.14, () => b.box(0.045, 0.05, 0.045, { bevel: 0.012 }));
+      both((s) => glow().move(0, 0.52, s * 0.157, () => b.box(0.06, 0.022, 0.006, { bevel: 0, middle: true })));
     });
-  }
-  // Les bras qui tiennent la caisse.
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.use('#8b98a6', { snow: 0.2, vary: 0 }).tube([[sx * 0.035, y - 0.03, sz * 0.09], [sx * 0.085, 0.575, sz * 0.12]], 0.006, 4);
-  b.use('#39434f', { snow: 0.2 }).move(0, y - 0.075, 0, () => b.box(0.07, 0.035, 0.13, { bevel: 0.01 }));
-  // La caisse : pans blancs, une sangle teinte, un joint de lumière, un voyant.
-  b.use(SHELL, { vary: 0, snow: 0.6 }).move(0, 0.35, 0, () => b.box(0.23, 0.095, 0.31, { bevel: 0.026 }));
-  glow().move(0, 0.445, 0, () => b.box(0.215, 0.016, 0.295, { bevel: 0 }));
-  b.use(SHELL, { vary: 0, snow: 0.6 }).move(0, 0.461, 0, () => b.box(0.23, 0.115, 0.31, { bevel: 0.03 }));
-  for (const z of [-0.085, 0.085]) b.use(WHITE, { tint: 1, vary: 0, snow: 0.5 }).move(0, 0.463, z, () => b.box(0.24, 0.119, 0.055, { bevel: 0.008 }));
-  b.use('#39434f', { snow: 0.3 });
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.move(sx * 0.1, 0.35, sz * 0.14, () => b.box(0.045, 0.05, 0.045, { bevel: 0.012 }));
-  both((s) => glow().move(0, 0.52, s * 0.157, () => b.box(0.06, 0.022, 0.006, { bevel: 0, middle: true })));
-  return b.build(0.35);
+  });
+  return b;
 };
 
 // ---------------------------------------------------- convois par la mer
@@ -1276,6 +1394,10 @@ export const TRADE: Record<string, () => MeshData> = {
   ship1: outrigger,
   ship3: caravel,
   ship5: freighter,
+};
+
+/** Les convois : le jeu les remonte, et fait bouger chaque pièce. */
+export const CONVOYS: Record<string, () => Rig> = {
   convoy1: sledge,
   convoy2: oxcart,
   convoy3: wagon,

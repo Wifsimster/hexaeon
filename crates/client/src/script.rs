@@ -6,6 +6,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::input::ButtonState;
@@ -18,6 +19,7 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::render_resource::PipelineCache;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{Render, RenderApp, RenderSystems};
+use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use bevy::winit::WinitSettings;
 
@@ -46,6 +48,8 @@ enum Step {
     Write(String),
     Wheel(f32),
     Photo(String),
+    /// Filme tant de secondes : une image tous les trentièmes de seconde, l'horloge du jeu au pas de l'appareil.
+    Film(String, f32),
     /// Mesure les images par seconde, sans attendre l'écran.
     Pace(f32),
     /// Écrit le code du salon dans ce fichier, ou l'y attend et le tape.
@@ -111,6 +115,10 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "ecris" => Step::Write(rest.into()),
             "molette" => Step::Wheel(rest.parse().ok()?),
             "photo" => Step::Photo(rest.into()),
+            "film" => {
+                let (name, long) = rest.split_once(' ')?;
+                Step::Film(name.into(), long.parse().ok()?)
+            }
             "cadence" => Step::Pace(rest.parse().ok()?),
             "dit-le-code" => Step::Tell(rest.into()),
             "lit-le-code" => Step::Read(rest.into()),
@@ -127,6 +135,15 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
         .filter(|s| !s.is_empty())
         .map(|s| one(s).ok_or_else(|| format!("geste inconnu : « {s} »")))
         .collect()
+}
+
+/// Les images d'un film, par seconde.
+pub const FILM: f32 = 30.0;
+
+/// Range ce que l'on voit dans `captures/`.
+pub fn snap(commands: &mut Commands, name: &str) {
+    std::fs::create_dir_all("captures").ok();
+    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("captures/{name}.png")));
 }
 
 pub fn asked() -> Option<ScriptPlugin> {
@@ -356,10 +373,22 @@ fn play(
         }
         Step::Photo(name) => {
             if !begun {
-                std::fs::create_dir_all("captures").ok();
-                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("captures/{name}.png")));
+                snap(&mut commands, &name);
             }
             spent > 0.2
+        }
+        Step::Film(name, long) => {
+            if begun {
+                snap(&mut commands, &format!("{name}-{:03}", (spent * FILM).round()));
+            } else {
+                commands.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / FILM)));
+                script.spent = 0.0;
+            }
+            let over = begun && spent >= long;
+            if over {
+                commands.insert_resource(TimeUpdateStrategy::Automatic);
+            }
+            over
         }
         Step::Pace(s) => {
             window.present_mode = PresentMode::AutoNoVsync;
@@ -443,11 +472,13 @@ mod tests {
 
     #[test]
     fn scripts_read_well() {
-        let s = parse("photo menu; clique 20,50; glisse 10,20,30,40; tiens Haut 1.5; ctrl 1; empreinte 200").unwrap();
-        assert_eq!(s.len(), 6);
+        let s =
+            parse("photo menu; clique 20,50; glisse 10,20,30,40; tiens Haut 1.5; ctrl 1; empreinte 200; film quai 2.5").unwrap();
+        assert_eq!(s.len(), 7);
         assert_eq!(s[2], Step::Drag(vec2(10.0, 20.0), vec2(30.0, 40.0)));
         assert_eq!(s[3], Step::Hold(KeyCode::ArrowUp, 1.5));
         assert_eq!(s[4], Step::Letter('1', true));
+        assert_eq!(s[6], Step::Film("quai".into(), 2.5));
         assert!(parse("danse").unwrap_err().contains("danse") && parse("clique 3").is_err());
     }
 }
