@@ -89,7 +89,7 @@ pub struct Play {
 }
 
 impl Play {
-    fn new(map: Arc<GameMap>, me: u8, online: bool) -> Self {
+    pub fn new(map: Arc<GameMap>, me: u8, online: bool) -> Self {
         let rules = map.setup.rules;
         let mut world = World::on(map, rules);
         if !online {

@@ -6,5 +6,8 @@
 - **Un refus doit se voir à l'écran.** « La pente est trop forte » suivait les niveaux cachés des cases et interdisait jusqu'à un tiers du terrain libre, qui avait l'air plat. Adapter le sol plutôt que de refuser.
 - **Un essai qui passe doit encore exercer quelque chose** : `duo.py` pressait une touche qui ne choisissait plus personne. Regarder ses photos, pas seulement sa sortie.
 - **Mesurer la vitesse fenêtre au premier plan et machine au repos** : en arrière-plan, le système ralentit l'image.
-- **Ce que l'on bâtit ou forme se montre par son vrai modèle**, jamais par un logo : grand, détaillé, dans la couleur du joueur. Les pictogrammes sont pour les ordres et les matières.
+- **Ce qui existe dans le monde se montre par son vrai modèle**, jamais par un logo : bâtiments, gens et matières, grands et détaillés. Les pictogrammes ne sont que pour les ordres.
 - **Un réglage n'a qu'une place.** La langue est dans les réglages : la répéter à l'accueil encombre.
+- **Ce que personne ne trouve n'existe pas.** Réparer marchait depuis la 0.2, par un clic droit que rien n'annonçait. Chaque action a son bouton là où l'on en a besoin, avec sa touche et son prix.
+- **Un ordre ne dépense que ce qu'il annonce.** Les colons réparaient aussi les voisins, et la réserve de bois se vidait sans que l'on sache pourquoi.
+- **Essayer aussi sans carte graphique** (`WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`) quand on ajoute un rendu : quitter y prenait des minutes, et la publication de la 0.4.0 a échoué.

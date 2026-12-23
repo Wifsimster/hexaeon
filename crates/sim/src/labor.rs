@@ -25,6 +25,7 @@ const SEARCH: i32 = 16;
 const NEARBY: i32 = 16 * HEX;
 /// Un ouvrier rend un point sur tant à un bâtiment abîmé, tous les dix pas.
 const MEND: i32 = 80;
+const STROKE: u16 = 20;
 
 #[derive(PartialEq, Eq)]
 enum Step {
@@ -65,6 +66,7 @@ impl World {
                     }
                 }
                 Task::Build(site) => self.build(k, site),
+                Task::Mend(id) => self.mend(k, id),
                 Task::Gather(cell, good) => self.gather(k, cell, good),
                 Task::Work(shop) => self.craft(k, shop),
                 Task::Haul => {
@@ -268,27 +270,47 @@ impl World {
     fn build(&mut self, k: usize, site: u32) {
         let owner = self.units[k].owner;
         let Some(b) = self.building(site).filter(|b| b.owner == owner && b.hp > 0) else { return self.finish(k) };
-        let (done, make, full) = (b.done(), b.make, b.make.plan().hp);
-        if done && b.hp >= full {
+        if b.done() {
+            let make = b.make;
             return self.settle_in(k, site, make);
         }
         match self.approach_building(k, site) {
             Step::Walking => {}
             Step::Lost => self.abandon(k),
-            Step::There if !done => {
+            Step::There => {
                 self.units[k].busy = true;
                 self.raise(site);
             }
+        }
+    }
+
+    /// Chaque coup de marteau rend quelques points et coûte sa part. Sans de quoi le payer, on attend sur place. On ne
+    /// répare que ce qui est demandé : aller aussi chez les voisins viderait la réserve sans prévenir.
+    fn mend(&mut self, k: usize, id: u32) {
+        let owner = self.units[k].owner;
+        let Some(b) = self.building(id).filter(|b| b.owner == owner && b.hp > 0) else { return self.finish(k) };
+        if !b.hurt() {
+            return self.finish(k);
+        }
+        match self.approach_building(k, id) {
+            Step::Walking => {}
+            Step::Lost => self.abandon(k),
             Step::There => {
-                let pace = self.pace;
                 let u = &mut self.units[k];
+                u.wait = (u.wait + self.pace).min(STROKE);
                 u.busy = true;
-                u.wait += pace;
-                if u.wait >= 20 {
-                    u.wait = 0;
-                    if let Some(b) = self.building_mut(site) {
-                        b.hp = (b.hp + full / MEND).min(full);
-                    }
+                if u.wait < STROKE {
+                    return;
+                }
+                let Some(b) = self.building(id) else { return };
+                let full = b.make.plan().hp;
+                let to = (b.hp + full / MEND).min(full);
+                let cost = b.repairs(to);
+                let paid = self.pay(owner, &cost);
+                let u = &mut self.units[k];
+                (u.busy, u.wait) = (paid, if paid { 0 } else { STROKE });
+                if paid && let Some(b) = self.building_mut(id) {
+                    b.hp = to;
                 }
             }
         }
@@ -352,8 +374,10 @@ impl World {
             Target::Building(id) => {
                 let b = self.building(id)?;
                 let plan = b.make.plan();
-                if !b.done() || b.hp < plan.hp {
+                if !b.done() {
                     Some(Task::Build(id))
+                } else if b.hurt() {
+                    Some(Task::Mend(id))
                 } else if plan.recipe.is_some() && self.vacant(k, id) {
                     Some(Task::Work(id))
                 } else {

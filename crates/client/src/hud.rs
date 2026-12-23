@@ -22,6 +22,7 @@ use crate::look::studio::Studio;
 use crate::menu::{Fresher, update_chip};
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
+use crate::pose;
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
 use crate::text::{Lang, T};
@@ -34,6 +35,8 @@ const KEY: Vec2 = vec2(112.0, 104.0);
 const TALL: Vec2 = vec2(142.0, 154.0);
 /// La taille d'une photo sur un tel bouton.
 const PHOTO: f32 = 114.0;
+/// Celle d'une matière dans la barre du haut.
+const GOOD_SIZE: f32 = 50.0;
 const TIP: f32 = 330.0;
 
 /// La pause est ouverte.
@@ -70,6 +73,7 @@ enum Zone {
     News,
     Trouble,
     Tip,
+    Tag,
     Overlay,
 }
 
@@ -94,6 +98,8 @@ enum Live {
     Load,
     Staff,
     Left,
+    /// Ce que coûterait encore la remise à neuf des bâtiments choisis.
+    Owed(Good),
 }
 
 /// Ce que dit la bulle au survol.
@@ -261,6 +267,15 @@ fn idle(play: &Play) -> usize {
     mine(play).filter(|u| !u.kind.soldier() && u.idle()).count()
 }
 
+/// Le prix de ce qu'il reste à réparer parmi les bâtiments choisis.
+fn owed(play: &Play, picked: &Picked) -> Stock {
+    let hurt = picked.buildings.iter().filter_map(|id| play.world.building(*id)).filter(|b| b.hurt());
+    hurt.fold(Stock::default(), |sum, b| {
+        let more = b.repairs(b.make.plan().hp);
+        std::array::from_fn(|g| sum[g] + more[g])
+    })
+}
+
 /// Le texte, la part de sa jauge, et sa couleur quand elle compte.
 fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, Option<u32>) {
     let world = &play.world;
@@ -315,6 +330,7 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
             let text = lang.with(T::Workers, format!("{n}/{seats}"));
             (text, 0.0, Some(if n == 0 { WARN } else { INK }))
         }
+        Live::Owed(good) => plain(owed(play, picked)[good as usize].to_string()),
         Live::Left => {
             let cell = on.and_then(|on| if let Target::Node(cell) = on { Some(cell as usize) } else { None });
             plain(cell.map_or(String::new(), |c| world.land.left[c].to_string()))
@@ -377,15 +393,14 @@ fn gauge(p: &mut ChildSpawnerCommands, width: Val, height: f32, color: u32, live
     });
 }
 
-/// Un prix, en petites icônes ; ce qui manque est en rouge.
-fn price(p: &mut ChildSpawnerCommands, look: &Look, cost: &Stock, have: Option<&Stock>, size: f32) {
+/// Un prix, en petites photos ; ce qui manque est en rouge.
+fn price(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), cost: &Stock, have: Option<&Stock>, size: f32) {
     p.spawn((Node { column_gap: px(size * 0.45), ..row(0.0) }, Pickable::IGNORE)).with_children(|p| {
         for good in Good::ALL.into_iter().filter(|g| cost[*g as usize] > 0) {
             let n = cost[good as usize];
             let short = have.is_some_and(|have| have[good as usize] < n);
-            let (icon, _, color) = about::good(good);
-            p.spawn((row(2.0), Pickable::IGNORE)).with_children(|p| {
-                p.spawn(look.icon(icon, size + 2.0, color));
+            p.spawn((row(3.0), Pickable::IGNORE)).with_children(|p| {
+                p.spawn(studio.good(good, size * 1.6));
                 p.spawn(look.strong(&n.to_string(), size, if short { BAD } else { INK }));
             });
         }
@@ -402,6 +417,7 @@ fn draw(p: &mut ChildSpawnerCommands, look: &Look, studio: &Studio, sign: Sign, 
     match sign {
         Sign::Icon(icon) => p.spawn(look.icon(icon, size, color)),
         Sign::Photo(face, team) => p.spawn(studio.photo(face, team, size, 1.0)),
+        Sign::Good(good) => p.spawn(studio.good(good, size)),
     };
 }
 
@@ -450,16 +466,15 @@ fn goods(mut canvas: Canvas, map: Res<Keymap>) {
         return;
     }
     let lang = canvas.lang();
-    let Canvas { commands, look, session, .. } = &mut canvas;
+    let Canvas { commands, look, studio, session, .. } = &mut canvas;
     let Some(play) = &session.play else { return };
     commands.spawn((Part(Zone::Goods), centered(px(20), auto()), Pickable::IGNORE)).with_children(|p| {
-        let pad = UiRect::axes(px(12), px(8));
-        p.spawn((Tray, look.panel(Node { padding: pad, min_height: px(58), ..row(4.0) }))).with_children(|p| {
-            let cell = Node { padding: UiRect::axes(px(10), px(4)), ..row(9.0) };
+        let pad = UiRect::axes(px(12), px(5));
+        p.spawn((Tray, look.panel(Node { padding: pad, min_height: px(62), ..row(2.0) }))).with_children(|p| {
+            let cell = Node { padding: UiRect::axes(px(8), px(2)), ..row(8.0) };
             for good in Good::ALL.into_iter().filter(|g| known(play, *g)) {
-                let (icon, name, color) = about::good(good);
-                p.spawn((cell.clone(), Hovered::default(), Hint::new(name, T::GoodHint))).with_children(|p| {
-                    p.spawn(look.icon(icon, 26.0, color));
+                p.spawn((cell.clone(), Hovered::default(), Hint::new(about::good(good), T::GoodHint))).with_children(|p| {
+                    p.spawn(studio.good(good, GOOD_SIZE));
                     let number = Node { min_width: px(40), ..column(-3.0) };
                     p.spawn((number, Pickable::IGNORE)).with_children(|p| {
                         p.spawn((Live::Stock(good), look.title("0", 21.0)));
@@ -470,7 +485,7 @@ fn goods(mut canvas: Canvas, map: Res<Keymap>) {
             let line = Node { width: px(1), height: px(34), margin: UiRect::axes(px(6), px(0)), ..default() };
             p.spawn((line, BackgroundColor(Color::WHITE.with_alpha(0.18)), Pickable::IGNORE));
             p.spawn((cell, Hovered::default(), Hint::new(T::People, T::PeopleHint))).with_children(|p| {
-                p.spawn(look.icon(Icon::Users, 26.0, look.accent()));
+                p.spawn(studio.photo(Face::Folk(Kind::Settler), usize::from(play.me), GOOD_SIZE, 1.0));
                 p.spawn((Live::People, look.title("0/0", 21.0)));
             });
             if idle(play) > 0 {
@@ -530,15 +545,15 @@ fn game(mut canvas: Canvas) {
 // ------------------------------------------------------------ ce qui est choisi
 
 /// Une recette : ce qui entre, une flèche, ce qui sort.
-fn recipe(p: &mut ChildSpawnerCommands, look: &Look, recipe: &Recipe) {
+fn recipe(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), recipe: &Recipe) {
     p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
         if recipe.takes.iter().any(|n| *n > 0) {
-            price(p, look, &recipe.takes, None, 15.0);
+            price(p, (look, studio), &recipe.takes, None, 15.0);
             p.spawn(look.icon(Icon::Next, 16.0, SOFT));
         }
         let mut gives = [0; 6];
         gives[recipe.gives.0 as usize] = recipe.gives.1;
-        price(p, look, &gives, None, 15.0);
+        price(p, (look, studio), &gives, None, 15.0);
     });
 }
 
@@ -567,8 +582,8 @@ fn portrait(play: &Play, on: Target) -> Option<Portrait> {
             Portrait { sign: Sign::Photo(Face::House(b.make), team), name: about::make(b.make).name, team: Some(team) }
         }
         Target::Node(cell) => {
-            let (icon, name, _) = about::good(world.land.good(cell as usize)?);
-            Portrait { sign: icon.into(), name, team: None }
+            let good = world.land.good(cell as usize)?;
+            Portrait { sign: Sign::Good(good), name: about::good(good), team: None }
         }
     })
 }
@@ -587,7 +602,7 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
     if let Some(r) = &plan.recipe {
         p.spawn((row(16.0), Pickable::IGNORE)).with_children(|p| {
             p.spawn((Live::Staff, look.strong("", 16.0, INK)));
-            recipe(p, look, r);
+            recipe(p, (look, studio), r);
         });
         if play.world.staff(b.id) == 0 {
             p.spawn(look.text(lang.get(T::NoWorkers), 15.0, WARN));
@@ -689,7 +704,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 };
                 let (face, edge) = (BackgroundColor(rgb(color).with_alpha(0.22)), BorderColor::all(rgb(color)));
                 p.spawn((disc, face, edge, Pickable::IGNORE)).with_children(|p| {
-                    draw(p, look, studio, sign, if team.is_some() { 76.0 } else { 40.0 }, INK);
+                    draw(p, look, studio, sign, 76.0, INK);
                 });
                 p.spawn((Node { min_width: px(230), ..column(5.0) }, Pickable::IGNORE)).with_children(|p| {
                     p.spawn((row(12.0), Pickable::IGNORE)).with_children(|p| {
@@ -717,8 +732,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                         if let Target::Unit(id) = on
                             && let Some((good, _)) = play.unit(id).and_then(Unit::carried)
                         {
-                            let (icon, _, color) = about::good(good);
-                            p.spawn(look.icon(icon, 18.0, color));
+                            p.spawn(studio.good(good, 26.0));
                             p.spawn((Live::Load, look.strong("", 15.0, INK)));
                         }
                     });
@@ -769,6 +783,9 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
             ..slot(Do::Aim(how), Icon::Patrol, (T::Patrol, T::PatrolHint), label(Action::Patrol))
         },
     };
+    let repair =
+        |hint: T| Slot { on: mode == Mode::Repair, ..slot(Do::Repair, Icon::Wrench, (T::Repair, hint), label(Action::Repair)) };
+    let hurt = |b: &Building| b.owner == me && b.hurt();
     let stop = slot(Do::Stop, Icon::Stop, (T::Stop, T::StopHint), label(Action::Stop));
     let build = slot(Do::Build, Icon::Hammer, (T::Build, T::BuildHint), label(Action::Build));
     let poor = |cost: &Stock| if world.affords(me, cost) { String::new() } else { lang.get(T::TooPoor).into() };
@@ -788,15 +805,14 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
         return all.chain([back]).collect();
     }
     match picked.face(play) {
-        None => vec![
-            build,
-            slot(Do::Everyone, Icon::All, (T::Everyone, T::EveryoneHint), label(Action::Everyone)),
-            slot(Do::Army, Icon::Spear, (T::Army, T::ArmyHint), label(Action::Army)),
-        ],
+        None => {
+            let everyone = slot(Do::Everyone, Icon::All, (T::Everyone, T::EveryoneHint), label(Action::Everyone));
+            let army = slot(Do::Army, Icon::Spear, (T::Army, T::ArmyHint), label(Action::Army));
+            let repair = world.buildings.iter().any(hurt).then(|| repair(T::RepairHint));
+            [build, everyone, army].into_iter().chain(repair).collect()
+        }
         Some(Face::Folk(Kind::Settler)) => {
-            let repair = slot(Do::Repair, Icon::Wrench, (T::Repair, T::RepairHint), label(Action::Repair));
-            let repair = Slot { on: mode == Mode::Repair, ..repair };
-            vec![build, repair, aim(Walk::March), aim(Walk::Go), stop]
+            vec![build, repair(T::RepairHint), aim(Walk::March), aim(Walk::Go), stop]
         }
         Some(Face::Folk(_)) => {
             let hold = slot(Do::Hold, Icon::Shield, (T::Hold, T::HoldHint), label(Action::Hold));
@@ -809,6 +825,15 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                 return vec![slot(Do::Cancel, Icon::Trash, (T::GiveBack, T::GiveBackHint), label(Action::Cancel))];
             }
             let trains = make.plan().trains;
+            // Un bâtiment abîmé le dit d'abord.
+            let cost = owed(play, picked);
+            let short = Good::ALL.into_iter().any(|g| cost[g as usize] > 0 && world.stock[usize::from(me)][g as usize] == 0);
+            let broken = picked.buildings.iter().filter_map(|id| world.building(*id)).any(hurt);
+            let mend = broken.then(|| Slot {
+                cost,
+                warn: if short { lang.get(T::TooPoor).into() } else { String::new() },
+                ..repair(T::MendHint)
+            });
             let (here, coming, room) = world.people(me);
             let mut all: Vec<Slot> = trains
                 .iter()
@@ -824,13 +849,13 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                 })
                 .collect();
             if !trains.is_empty() {
-                let rally = slot(Do::Rally, Icon::Flag, (T::Rally, T::RallyHint), label(Action::Repair));
+                let rally = slot(Do::Rally, Icon::Flag, (T::Rally, T::RallyHint), label(Action::Rally));
                 all.push(Slot { on: mode == Mode::Rally, ..rally });
             }
             if make != Make::Hearth {
                 all.push(slot(Do::Cancel, Icon::Trash, (T::Raze, T::RazeHint), label(Action::Cancel)));
             }
-            all
+            mend.into_iter().chain(all).collect()
         }
     }
 }
@@ -839,7 +864,7 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
     let lang = canvas.lang();
     let alive = |play: &&Play| !play.world.out[usize::from(play.me)];
     let slots = canvas.session.play.as_ref().filter(alive).map(|play| slots(play, &picked, &map, lang));
-    let tell = |s: &Slot| format!("{:?}{}{}{}", s.what, s.key, s.on, s.warn);
+    let tell = |s: &Slot| format!("{:?}{}{}{}{:?}", s.what, s.key, s.on, s.warn, s.cost.map(|n| n > 0));
     let state = slots.as_ref().map(|all| all.iter().map(tell).collect::<String>());
     if !canvas.stale(Zone::Card, state) {
         return;
@@ -869,17 +894,27 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
             let blocked = !s.warn.is_empty();
             let tone = if blocked { look.quiet().still() } else { look.choice(s.on) };
             let ink = if blocked { SOFT } else { INK };
-            let hint = Hint { title: s.name, text: s.hint, key: s.key.clone(), cost: s.cost, warn: s.warn };
+            let cost = if s.what == Do::Repair { [0; 6] } else { s.cost };
+            let hint = Hint { title: s.name, text: s.hint, key: s.key.clone(), cost, warn: s.warn };
             p.spawn((look.button(node, tone, s.what), hint)).with_children(|p| {
                 match s.sign {
                     Sign::Icon(icon) => p.spawn(look.icon(icon, 30.0, if blocked { SOFT } else { look.accent() })),
+                    Sign::Good(good) => p.spawn(studio.good(good, 40.0)),
                     Sign::Photo(face, team) if blocked => p.spawn(studio.photo(face, team, PHOTO, 0.45)),
                     Sign::Photo(face, team) => p.spawn((studio.photo(face, team, PHOTO, 1.0), look.halo())),
                 };
                 p.spawn(look.strong(lang.get(s.name), 14.0, ink))
                     .insert(TextLayout::new(Justify::Center, LineBreak::WordBoundary));
-                if s.cost.iter().any(|n| *n > 0) {
-                    price(p, look, &s.cost, Some(have), 12.0);
+                if s.what == Do::Repair {
+                    // Son prix baisse à chaque coup de marteau : il vit sur place.
+                    p.spawn((row(5.0), Pickable::IGNORE)).with_children(|p| {
+                        for good in Good::ALL.into_iter().filter(|g| s.cost[*g as usize] > 0) {
+                            p.spawn(studio.good(good, 19.0));
+                            p.spawn((Live::Owed(good), look.strong("", 12.0, INK)));
+                        }
+                    });
+                } else if s.cost.iter().any(|n| *n > 0) {
+                    price(p, (look, studio), &s.cost, Some(have), 12.0);
                 }
                 let corner = Node { position_type: PositionType::Absolute, left: px(5), top: px(5), ..default() };
                 p.spawn((corner, Pickable::IGNORE)).with_children(|p| key(p, look, &s.key));
@@ -888,10 +923,9 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
     });
 }
 
-/// Ce que l'on attend de la main : où cliquer, comment tourner, ou pourquoi ce n'est pas possible.
-fn advice(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
+/// Ce que l'on attend de la main : où cliquer, et avec quoi.
+fn advice(mut canvas: Canvas, picked: Res<Picked>) {
     let lang = canvas.lang();
-    let turn = map.label(Action::Turn, lang);
     let nothing = picked.units.is_empty() && picked.buildings.is_empty() && picked.look.is_none();
     let text = canvas.session.play.as_ref().and_then(|play| {
         let plain = |icon, text: T| Some((icon, lang.get(text).to_string(), INK));
@@ -900,10 +934,7 @@ fn advice(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
             Mode::Aim(_) => plain(Icon::Sword, T::PickEnemy),
             Mode::Repair => plain(Icon::Wrench, T::RepairHint),
             Mode::Rally => plain(Icon::Flag, T::RallyHint),
-            Mode::Place(_) => match picked.ghost.and_then(|g| g.no) {
-                Some(no) => Some((Icon::Stop, about::no(no, lang), BAD)),
-                None => Some((Icon::Hammer, lang.with(T::PlaceHint, &turn), INK)),
-            },
+            Mode::Place(make) => Some((Icon::Hammer, lang.get(about::make(make).name).into(), INK)),
             Mode::Build => plain(Icon::Hammer, T::BuildHint),
             Mode::None if nothing && play.seconds() < 45 => plain(Icon::All, T::Nothing),
             Mode::None => None,
@@ -920,9 +951,67 @@ fn advice(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
         let node = Node { padding: UiRect::axes(px(18), px(10)), ..row(11.0) };
         // Un simple bandeau : on doit pouvoir viser à travers.
         p.spawn((look.theme().panel(node), Pickable::IGNORE)).with_children(|p| {
-            p.spawn(look.icon(icon, 20.0, if color == BAD { BAD } else { look.accent() }));
+            p.spawn(look.icon(icon, 20.0, look.accent()));
             p.spawn(look.strong(&text, 17.0, color));
+            if !matches!(picked.mode, Mode::Place(_)) {
+                return;
+            }
+            for (cap, what) in
+                [(T::KeyClick, T::Build), (T::KeyWheel, T::PlaceTurn), (T::KeyShift, T::PlaceMore), (T::KeyEscape, T::PlaceStop)]
+            {
+                p.spawn((Node { margin: UiRect::left(px(8)), ..row(6.0) }, Pickable::IGNORE)).with_children(|p| {
+                    key(p, look, lang.get(cap));
+                    p.spawn(look.text(lang.get(what), 16.0, SOFT));
+                });
+            }
         });
+    });
+}
+
+/// Au bout de la souris, pendant que l'on pose : pourquoi ce n'est pas possible, ou ce qu'il faut savoir de l'endroit.
+fn label(
+    mut canvas: Canvas,
+    picked: Res<Picked>,
+    ui: Res<UiScale>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    mut parts: Query<(&Part, &mut Node)>,
+) {
+    let lang = canvas.lang();
+    let cursor = window.single().ok().and_then(|w| Some((w.cursor_position()? / ui.0, w.size() / ui.0)));
+    let ghost = picked.ghost.filter(|_| cursor.is_some()).zip(canvas.session.play.as_ref()).map(|(g, play)| {
+        let at = (g.x, g.z);
+        let far = || pose::haul(play, g.make, at).filter(|(_, far)| *far).map(|_| (lang.get(T::FarDepot).to_string(), WARN));
+        let goods = if g.no.is_none() && g.make == Make::Store { pose::within_reach(play, at) } else { vec![] };
+        (g.no.map(|no| (about::no(no, lang), BAD)).or_else(far), goods)
+    });
+    let ghost = ghost.filter(|(text, goods)| text.is_some() || !goods.is_empty());
+    // À droite de la souris, ou à gauche s'il n'y a plus la place.
+    let spot = cursor.map_or(default(), |(at, size)| {
+        let left = at.x > size.x - 380.0;
+        let (near, far) = (px(at.x + 26.0), px(size.x - at.x + 18.0));
+        (if left { auto() } else { near }, if left { far } else { auto() }, px((at.y + 18.0).min(size.y - 60.0)))
+    });
+    if !canvas.stale(Zone::Tag, ghost.as_ref().map(|g| format!("{g:?}"))) {
+        for (_, mut node) in parts.iter_mut().filter(|(part, _)| part.0 == Zone::Tag) {
+            (node.left, node.right, node.top) = spot;
+        }
+        return;
+    }
+    let Canvas { commands, look, studio, .. } = &mut canvas;
+    let Some((text, goods)) = ghost else { return };
+    let (left, right, top) = spot;
+    let node = Node { padding: UiRect::axes(px(13), px(7)), ..row(12.0) };
+    let node = Node { position_type: PositionType::Absolute, left, right, top, ..node };
+    commands.spawn((Part(Zone::Tag), look.theme().panel(node), GlobalZIndex(3), Pickable::IGNORE)).with_children(|p| {
+        if let Some((text, color)) = text {
+            p.spawn(look.strong(&text, 16.0, color));
+        }
+        for (good, n) in goods {
+            p.spawn((row(5.0), Pickable::IGNORE)).with_children(|p| {
+                p.spawn(studio.good(good, 30.0));
+                p.spawn(look.strong(&n.to_string(), 16.0, INK));
+            });
+        }
     });
 }
 
@@ -1004,7 +1093,7 @@ fn tip(
     }
     let (Some((e, hint, _, node, at)), Ok(window)) = (over, window.single()) else { return };
     let lang = canvas.lang();
-    let Canvas { commands, look, session, .. } = &mut canvas;
+    let Canvas { commands, look, studio, session, .. } = &mut canvas;
     let k = ui.0 * window.scale_factor();
     let rect = |node: &ComputedNode, at: &UiGlobalTransform| Rect::from_center_size(at.translation / k, node.size() / k);
     let near = rect(node, at);
@@ -1031,7 +1120,7 @@ fn tip(
         });
         p.spawn(look.text(lang.get(hint.text), 16.0, SOFT));
         if hint.cost.iter().any(|n| *n > 0) {
-            price(p, look, &hint.cost, have.as_ref(), 16.0);
+            price(p, (look, studio), &hint.cost, have.as_ref(), 16.0);
         }
         if !hint.warn.is_empty() {
             p.spawn(look.strong(&hint.warn, 16.0, BAD));
@@ -1165,7 +1254,7 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        let zones = (age, goods, game, chosen, card, advice, news, trouble, tip, overlay);
+        let zones = (age, goods, game, chosen, card, advice, label, news, trouble, tip, overlay);
         app.init_resource::<Paused>()
             .init_resource::<Watching>()
             .add_observer(act)

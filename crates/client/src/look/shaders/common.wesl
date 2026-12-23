@@ -24,6 +24,7 @@ struct Sky {
     shallow: vec4<f32>,
     deep: vec4<f32>,      // couleur, demi-côté de la carte
     trail: vec4<f32>,     // où commence la carte des pas et du brouillard, puis une unité dans cette carte
+    wash: vec4<f32>,      // un voile de couleur sur les choses, et sa force
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;

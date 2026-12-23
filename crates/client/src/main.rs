@@ -16,6 +16,7 @@ mod menu;
 mod minimap;
 mod options;
 mod palette;
+mod pose;
 mod relief;
 mod script;
 mod settings;

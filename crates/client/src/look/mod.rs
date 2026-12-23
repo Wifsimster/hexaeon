@@ -37,6 +37,7 @@ pub struct Sky {
     shallow: Vec4,
     deep: Vec4,
     trail: Vec4,
+    wash: Vec4,
 }
 
 /// Une couleur de la palette, en lumière.
@@ -84,6 +85,7 @@ impl Default for Sky {
             shallow: tone(0x5bd0c4, 0.8, 0.0),
             deep: tone(0x1a72a4, 0.8, 1.0),
             trail: Vec4::ZERO,
+            wash: Vec4::ZERO,
         }
     }
 }
@@ -217,13 +219,16 @@ pub struct Paints {
     pub ground: Handle<Paint>,
     pub grass: Handle<Paint>,
     pub water: Handle<Paint>,
+    /// Le bâtiment que l'on s'apprête à poser : là où il tient, et là où il ne tient pas.
+    pub ghost: [Handle<Paint>; 2],
     /// Celle des choses, sans vent ni nuages ni brouillard, où que l'on soit : pour les photos.
     still: Handle<Paint>,
 }
 
 impl Paints {
-    fn all(&self) -> [&Handle<Paint>; 4] {
-        [&self.thing, &self.ground, &self.grass, &self.water]
+    fn all(&self) -> [&Handle<Paint>; 6] {
+        let [good, bad] = &self.ghost;
+        [&self.thing, &self.ground, &self.grass, &self.water, good, bad]
     }
 
     /// Une autre île : toutes les matières lisent ses cartes.
@@ -247,14 +252,15 @@ fn mix(mut commands: Commands, sky: Res<Sky>, mut images: ResMut<Assets<Image>>,
     };
     let still = make(sky.still(), Kind::Thing);
     let [thing, ground, grass, water] = [Kind::Thing, Kind::Ground, Kind::Grass, Kind::Water].map(|kind| make(*sky, kind));
-    commands.insert_resource(Paints { thing, ground, grass, water, still });
+    let ghost = [vec4(0.72, 1.0, 0.76, 0.2), vec4(1.0, 0.13, 0.07, 0.8)].map(|wash| make(Sky { wash, ..*sky }, Kind::Thing));
+    commands.insert_resource(Paints { thing, ground, grass, water, ghost, still });
 }
 
 fn spread(sky: Res<Sky>, paints: Res<Paints>, mut all: ResMut<Assets<Paint>>) {
     if sky.is_changed() {
         for handle in paints.all() {
             if let Some(mut p) = all.get_mut(handle) {
-                p.sky = *sky;
+                p.sky = Sky { wash: p.sky.wash, ..*sky };
             }
         }
     }

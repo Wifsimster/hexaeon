@@ -53,6 +53,14 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - À l'étape 3, chaque époque a ses modèles : la planche se refera en changeant d'époque.
 - La langue se choisit dans les réglages, plus à l'accueil.
 
+## Bâtir et réparer sans effort : ce qui a été fait
+
+- [x] Poser : un aimant glisse l'ébauche le long des voisins jusqu'à la place libre la plus proche. La façade se tourne seule vers le chemin, la récolte ou le foyer.
+- [x] Tourner : la molette, T, ou garder le clic et tirer. Ctrl et la molette pour le zoom pendant ce temps.
+- [x] Voir : l'ébauche glisse, pivote et rougit ; la raison du refus est écrite près de la souris ; un trait montre le dépôt le plus proche et dit s'il est loin.
+- [x] Réparer : un bouton avec son prix sur le bâtiment abîmé, trois colons y vont puis reprennent leur travail. R marche sans personne de choisi. Cela coûte la moitié du prix, coup de marteau par coup de marteau. L'ordinateur répare aussi.
+- [x] Les matières sont photographiées sur leurs vrais modèles : barre du haut, prix, recettes et charges.
+
 ## À décider en jouant
 
 - La chaîne du minerai à l'arme est-elle amusante ? À juger souris en main avant les 122 formes de l'étape 3.

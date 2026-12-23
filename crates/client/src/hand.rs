@@ -5,19 +5,21 @@
 use std::f32::consts::TAU;
 
 use bevy::ecs::system::SystemParam;
+use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
 use sim::works::QUEUE_MAX;
 use sim::{Building, Command, Good, Kind, Make, No, Rally, Target, Task, Unit, Walk, World as Sim};
 
 use crate::about;
-use crate::eye::{Eye, Lens, Posed};
+use crate::eye::{Eye, Lens, Posed, notches};
 use crate::game::{Isle, Play, Session};
 use crate::herald::Herald;
 use crate::hud::Paused;
 use crate::keys::{Action, DIGITS, Keys};
 use crate::marks::{Ink, Marks};
 use crate::options::Options;
+use crate::pose;
 use crate::relief::{Relief, place, unplace};
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
@@ -33,6 +35,13 @@ const TWICE: f32 = 0.35;
 /// Le temps de confirmer une démolition.
 const SURE: f32 = 3.0;
 const PING: f32 = 0.5;
+/// Combien de colons partent réparer à chaque demande.
+const MENDERS: usize = 3;
+/// Un cran de molette, et une pression sur la touche, en 256e de tour.
+const NOTCH: i32 = 8;
+const PRESS: i32 = 16;
+/// Il faut tirer d'autant, en tuiles, pour que le clic tourne au lieu de poser.
+const PULL: f32 = 0.45;
 
 #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Hand;
@@ -98,8 +107,22 @@ pub struct Ghost {
     pub make: Make,
     pub x: i32,
     pub z: i32,
-    pub turn: u8,
     pub no: Option<No>,
+    /// Là où l'image en est : elle rejoint sa place et son angle en glissant.
+    pub at: Vec2,
+    pub angle: f32,
+    /// L'endroit que montre la souris.
+    pub aim: Vec2,
+    /// Le clic est enfoncé : on le tourne.
+    pub held: bool,
+}
+
+/// Le clic qui pose est enfoncé : le bâtiment ne bouge plus, il se tourne.
+#[derive(Clone, Copy)]
+struct Anchor {
+    spot: (i32, i32),
+    from: Vec2,
+    pulled: bool,
 }
 
 #[derive(Resource)]
@@ -117,9 +140,11 @@ pub struct Picked {
     pub over: Option<Target>,
     /// Parmi plusieurs sortes, celle dont on montre les ordres.
     focus: usize,
+    /// La façade du bâtiment que l'on pose, si la personne l'a tournée elle-même, et la fraction de cran en attente.
     turn: u8,
-    /// Le bouton est enfoncé : le bâtiment ne bouge plus, il se tourne.
-    anchor: Option<(i32, i32)>,
+    turned: bool,
+    spin: f32,
+    anchor: Option<Anchor>,
     groups: [(Vec<u32>, Vec<u32>); 10],
     last: Option<(f32, Target)>,
     recalled: Option<(f32, usize)>,
@@ -143,6 +168,8 @@ impl Default for Picked {
             focus: 0,
             // La façade vers la personne qui joue.
             turn: 64,
+            turned: false,
+            spin: 0.0,
             anchor: None,
             groups: Default::default(),
             last: None,
@@ -196,18 +223,10 @@ impl Picked {
         self.units.iter().filter_map(|id| world.unit(*id)).filter(|u| !u.kind.soldier())
     }
 
-    /// Ceux qui iront bâtir là : les colons choisis, sinon le plus proche, de préférence sans travail.
-    fn crew(&self, play: &Play, (x, z): (i32, i32)) -> Vec<u32> {
+    /// Ceux qui iront bâtir ou réparer là : les colons choisis, sinon les plus proches.
+    fn crew(&self, play: &Play, at: (i32, i32), n: usize) -> Vec<u32> {
         let chosen: Vec<u32> = self.settlers(&play.world).map(|u| u.id).collect();
-        if !chosen.is_empty() {
-            return chosen;
-        }
-        let far = |u: &&Unit| {
-            let away = sim::math::length(u.x - x, u.z - z);
-            (if u.idle() { away } else { away * 3 + 8 * sim::grid::HEX }, u.id)
-        };
-        let free = play.world.units.iter().filter(|u| u.owner == play.me && !u.kind.soldier());
-        free.filter(|u| !matches!(u.task, Task::Build(_))).min_by_key(far).map(|u| u.id).into_iter().collect()
+        if chosen.is_empty() { helpers(play, at, n) } else { chosen }
     }
 
     /// Les bâtiments choisis qui forment ce métier, du moins au plus occupé.
@@ -234,7 +253,6 @@ impl Picked {
         let folk = |kind: fn(Kind) -> bool| self.units.iter().any(|id| world.unit(*id).is_some_and(|u| kind(u.kind)));
         let keep = match self.mode {
             Mode::Aim(_) => folk(|_| true),
-            Mode::Repair => folk(|k| !k.soldier()),
             Mode::Rally => !self.buildings.is_empty(),
             _ => true,
         };
@@ -244,12 +262,24 @@ impl Picked {
     }
 }
 
+/// Les colons les plus proches, de préférence sans travail. Ceux qui ont déjà un marteau en main y restent.
+fn helpers(play: &Play, (x, z): (i32, i32), n: usize) -> Vec<u32> {
+    let far = |u: &Unit| {
+        let away = sim::math::length(u.x - x, u.z - z);
+        (if u.idle() { away } else { away * 3 + 8 * sim::grid::HEX }, u.id)
+    };
+    let free = play.world.units.iter().filter(|u| u.owner == play.me && !u.kind.soldier());
+    let mut free: Vec<_> = free.filter(|u| !matches!(u.task, Task::Build(_) | Task::Mend(_))).map(far).collect();
+    free.sort_unstable();
+    free.into_iter().take(n).map(|(_, id)| id).collect()
+}
+
 /// Une orientation de la simulation, telle que la tourne un modèle dont la façade regarde vers +z.
 pub fn facing(turn: u8) -> f32 {
     TAU / 4.0 - f32::from(turn) / 256.0 * TAU
 }
 
-fn turn_to(way: Vec2) -> u8 {
+pub fn turn_to(way: Vec2) -> u8 {
     (way.y.atan2(way.x) / TAU * 256.0).round().rem_euclid(256.0) as u8
 }
 
@@ -368,7 +398,6 @@ fn listen(
         asks.write(Ask(Do::Train(kind)));
         return;
     }
-    let shop = !picked.buildings.is_empty();
     for (action, what) in [
         (Action::Attack, Do::Aim(Walk::March)),
         (Action::Move, Do::Aim(Walk::Go)),
@@ -376,8 +405,8 @@ fn listen(
         (Action::Stop, Do::Stop),
         (Action::Hold, Do::Hold),
         (Action::Build, Do::Build),
-        // La même lettre règle le ralliement d'un bâtiment.
-        (Action::Repair, if shop { Do::Rally } else { Do::Repair }),
+        (Action::Repair, Do::Repair),
+        (Action::Rally, Do::Rally),
         (Action::Cancel, Do::Cancel),
         (Action::Everyone, Do::Everyone),
         (Action::Army, Do::Army),
@@ -417,13 +446,35 @@ fn obey(
         let toggle = |mode: Mode| if picked.mode == mode { Mode::None } else { mode };
         match *what {
             Do::Aim(how) if !units.is_empty() => picked.mode = toggle(Mode::Aim(how)),
-            Do::Repair if picked.settlers(world).next().is_some() => picked.mode = toggle(Mode::Repair),
-            Do::Rally if !picked.buildings.is_empty() => picked.mode = toggle(Mode::Rally),
+            Do::Repair => {
+                let hurt = picked.buildings.iter().filter_map(|id| world.building(*id)).filter(|b| b.hurt());
+                let hurt: Vec<_> = hurt.map(|b| (b.id, b.x, b.z)).collect();
+                if hurt.is_empty() {
+                    picked.mode = toggle(Mode::Repair);
+                }
+                let mut sent = Vec::new();
+                for (id, x, z) in hurt {
+                    let near = helpers(play, (x, z), MENDERS + sent.len()).into_iter().filter(|u| !sent.contains(u));
+                    let units: Vec<u32> = near.take(MENDERS).collect();
+                    if units.is_empty() {
+                        herald.refuse(lang.get(T::NoHands).into());
+                        break;
+                    }
+                    sent.extend(&units);
+                    orders.push(Command::Use { units, on: Target::Building(id), after: false });
+                    picked.ping(place(&world.map, x, z), Ink::Good);
+                }
+            }
+            Do::Rally
+                if picked.buildings.iter().filter_map(|id| world.building(*id)).any(|b| !b.make.plan().trains.is_empty()) =>
+            {
+                picked.mode = toggle(Mode::Rally);
+            }
             Do::Build => picked.mode = toggle(Mode::Build),
             Do::Place(make) => match world.knows(me, make) {
                 Err(no) => herald.refuse(about::no(no, lang)),
                 Ok(()) if !world.affords(me, &make.plan().cost) => herald.refuse(lang.get(T::TooPoor).into()),
-                Ok(()) => (picked.mode, picked.anchor) = (Mode::Place(make), None),
+                Ok(()) => (picked.mode, picked.anchor, picked.turned) = (Mode::Place(make), None, false),
             },
             Do::Back => picked.mode = if matches!(picked.mode, Mode::Place(_)) { Mode::Build } else { Mode::None },
             Do::Stop if !units.is_empty() => orders.push(Command::Stop { units }),
@@ -571,29 +622,6 @@ fn follow(session: Res<Session>, mut picked: ResMut<Picked>, mut eye: ResMut<Eye
     picked.follow = to;
 }
 
-/// Le meilleur endroit tout près de la souris : juste à côté quand là, exactement, cela gêne.
-fn settle(play: &Play, make: Make, (x, z): (i32, i32)) -> ((i32, i32), Result<(), No>) {
-    let fits = |x, z| play.world.fits(play.me, make, x, z);
-    let here = fits(x, z);
-    if here.is_ok() {
-        return ((x, z), here);
-    }
-    let around = (1..8).flat_map(|ring| (0..24).map(move |a| sim::math::around(x, z, a, ring * 190)));
-    // Le contrôle des passages est le seul qui coûte : on ne l'essaie que quelques fois.
-    let mut tries = 0;
-    for (x, z) in around {
-        match fits(x, z) {
-            Ok(()) => return ((x, z), Ok(())),
-            Err(No::Path) => tries += 1,
-            Err(_) => {}
-        }
-        if tries > 4 {
-            break;
-        }
-    }
-    ((x, z), here)
-}
-
 /// La souris sur l'île.
 #[allow(clippy::too_many_arguments)]
 fn touch(
@@ -601,7 +629,7 @@ fn touch(
     view: View,
     keys: Keys,
     settings: Res<Settings>,
-    buttons: Res<ButtonInput<MouseButton>>,
+    (buttons, wheel): (Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseScroll>),
     (over, paused, options): (Res<OverUi>, Res<Paused>, Res<Options>),
     (mut taps, mut sound): (MessageReader<Tap>, Sound),
     (mut session, mut picked, mut herald): (ResMut<Session>, ResMut<Picked>, ResMut<Herald>),
@@ -629,34 +657,45 @@ fn touch(
     let right = buttons.just_pressed(MouseButton::Right) && ray.is_some();
     let mut orders: Vec<Command> = Vec::new();
 
-    // Poser un bâtiment : un clic le pose, tirer avant de lâcher le tourne.
-    picked.ghost = None;
+    // Poser un bâtiment : un clic le pose, tirer avant de lâcher le tourne, la molette aussi.
+    let was = picked.ghost.take();
     if let Mode::Place(make) = picked.mode {
-        if keys.just(Action::Turn) {
-            picked.turn = picked.turn.wrapping_add(if shift { 240 } else { 16 });
+        picked.spin += if ctrl || ray.is_none() { 0.0 } else { notches(&wheel) };
+        let whole = picked.spin.trunc();
+        picked.spin -= whole;
+        let press = if keys.just(Action::Turn) { if shift { -PRESS } else { PRESS } } else { 0 };
+        let by = whole as i32 * NOTCH + press;
+        if by != 0 {
+            (picked.turn, picked.turned) = ((i32::from(picked.turn) + by).rem_euclid(256) as u8, true);
         }
-        if picked.anchor.is_none()
-            && let Some(at) = ground
-        {
-            let (spot, found) = settle(play, make, unplace(&world.map, at));
-            if left {
-                picked.anchor = Some(spot);
-            } else {
-                picked.ghost = Some(Ghost { make, x: spot.0, z: spot.1, turn: picked.turn, no: found.err() });
+        let was = was.filter(|g| g.make == make);
+        let mut show = |(x, z): (i32, i32), turn: u8, no: Option<No>, held: bool| {
+            let (to, angle) = (place(&world.map, x, z), facing(turn));
+            let aim = ground.unwrap_or(to);
+            let (at, angle) = was.map_or((to, angle), |g| {
+                let ease = |rate: f32| 1.0 - (-rate * time.delta_secs()).exp();
+                let gap = (angle - g.angle + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0;
+                (g.at.lerp(to, ease(26.0)), g.angle + gap * ease(16.0))
+            });
+            picked.ghost = Some(Ghost { make, x, z, no, at, angle, aim, held });
+        };
+        if let Some(mut anchor) = picked.anchor {
+            let (x, z) = anchor.spot;
+            if let Some(at) = ground {
+                anchor.pulled |= at.distance(anchor.from) > PULL;
+                if anchor.pulled {
+                    (picked.turn, picked.turned) = (turn_to(at - place(&world.map, x, z)), true);
+                }
             }
-        }
-        if let Some((x, z)) = picked.anchor {
             let found = world.can_place(me, make, x, z);
-            if let Some(way) = ground.map(|g| g - place(&world.map, x, z)).filter(|w| w.length() > radius(make) * 0.75) {
-                picked.turn = turn_to(way);
-            }
-            picked.ghost = Some(Ghost { make, x, z, turn: picked.turn, no: found.err() });
+            show((x, z), picked.turn, found.err(), true);
+            picked.anchor = Some(anchor);
             if !buttons.pressed(MouseButton::Left) {
                 picked.anchor = None;
-                let units = picked.crew(play, (x, z));
+                let units = picked.crew(play, (x, z), 1);
                 match found {
                     Err(no) => herald.refuse(about::no(no, settings.lang)),
-                    Ok(()) if units.is_empty() => {}
+                    Ok(()) if units.is_empty() => herald.refuse(settings.lang.get(T::NoHands).into()),
                     Ok(()) => {
                         orders.push(Command::Build { units, make, x, z, turn: picked.turn, after: shift });
                         if !shift {
@@ -665,12 +704,25 @@ fn touch(
                     }
                 }
             }
+        } else if let Some(aim) = ground {
+            let (spot, no) = pose::settle(play, make, unplace(&world.map, aim), was.map(|g| (g.x, g.z)));
+            let no = no.or((!world.affords(me, &make.plan().cost)).then_some(No::Poor));
+            if !picked.turned {
+                picked.turn = pose::outlook(play, make, spot);
+            }
+            show(spot, picked.turn, no, false);
+            match no.filter(|_| left) {
+                Some(no) => herald.refuse(about::no(no, settings.lang)),
+                None if left => picked.anchor = Some(Anchor { spot, from: aim, pulled: false }),
+                None => {}
+            }
         }
         if right {
             (picked.mode, picked.ghost, picked.anchor) = (Mode::None, None, None);
         }
     } else if left {
         let at = ground.unwrap_or_default();
+        let mut stay = shift;
         match picked.mode {
             Mode::Aim(how) => {
                 let foe = picked.over.filter(|on| play.owner(*on).is_some_and(|owner| owner != me));
@@ -683,14 +735,18 @@ fn touch(
                 picked.ping(at, if how == Walk::Go { Ink::Good } else { Ink::Bad });
             }
             Mode::Repair => {
-                let hurt = |on: &Target| {
-                    matches!(on, Target::Building(id) if world.building(*id)
-                    .is_some_and(|b| b.owner == me && (!b.done() || b.hp < b.make.plan().hp)))
-                };
-                if let Some(on) = picked.over.filter(hurt) {
-                    let units = picked.settlers(world).map(|u| u.id).collect();
-                    orders.push(Command::Use { units, on, after: shift });
-                    picked.ping(at, Ink::Good);
+                let house = picked.over.and_then(|on| if let Target::Building(id) = on { world.building(id) } else { None });
+                if let Some(b) = house.filter(|b| b.owner == me) {
+                    let units = picked.crew(play, (b.x, b.z), MENDERS);
+                    if b.done() && !b.hurt() {
+                        herald.refuse(settings.lang.get(T::NotHurt).into());
+                        stay = true;
+                    } else if units.is_empty() {
+                        herald.refuse(settings.lang.get(T::NoHands).into());
+                    } else {
+                        orders.push(Command::Use { units, on: Target::Building(b.id), after: shift });
+                        picked.ping(at, Ink::Good);
+                    }
                 }
             }
             Mode::Rally => {
@@ -699,7 +755,7 @@ fn touch(
             }
             _ => picked.drag = cursor,
         }
-        if picked.drag.is_none() && !shift {
+        if picked.drag.is_none() && !stay {
             picked.mode = Mode::None;
         }
     } else if right {
@@ -846,6 +902,12 @@ fn trace(
         };
         marks.circle(relief, at, far, if foe { Ink::Bad } else { Ink::White });
     }
+    // Ceux qui ont besoin d'un marteau.
+    if picked.mode == Mode::Repair {
+        for b in world.buildings.iter().filter(|b| b.owner == play.me && b.hurt()) {
+            marks.circle(relief, place(&world.map, b.x, b.z), radius(b.make) + 0.3, Ink::Warn);
+        }
+    }
     // Maj enfoncée : le chemin que l'on a déjà tracé.
     if keys.shift() {
         for u in picked.units.iter().take(24).filter_map(|id| world.unit(*id)) {
@@ -854,7 +916,7 @@ fn trace(
                 let (to, ink) = match task {
                     Task::Go(p) => (Some(place(&world.map, p.x, p.z)), Ink::Good),
                     Task::March(p) | Task::Patrol(p, _) => (Some(place(&world.map, p.x, p.z)), Ink::Bad),
-                    Task::Build(id) | Task::Work(id) => (spot(play, Target::Building(*id)), Ink::White),
+                    Task::Build(id) | Task::Mend(id) | Task::Work(id) => (spot(play, Target::Building(*id)), Ink::White),
                     Task::Gather(cell, _) => (spot(play, Target::Node(*cell)), Ink::White),
                     Task::Attack(on) => (spot(play, *on), Ink::Bad),
                     _ => (None, Ink::White),

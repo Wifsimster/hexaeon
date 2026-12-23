@@ -1,4 +1,4 @@
-//! Le studio : une photo de chaque bâtiment et de chaque métier, prise sur les vrais modèles, pour les boutons.
+//! Le studio : une photo de chaque bâtiment, de chaque métier et de chaque matière, prise sur les vrais modèles.
 //!
 //! Dans un coin que l'œil du jeu ne voit pas, les modèles attendent en rang devant un fond vide. On les prend dans les
 //! couleurs de chaque joueur, puis le studio ferme : ensuite, ce ne sont plus que des images.
@@ -12,7 +12,7 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
-use sim::{Kind, Make};
+use sim::{Good, Kind, Make};
 
 use super::library::{Library, Model, SIZE, tag};
 use super::{Grade, Paints, sunlight, textures};
@@ -24,7 +24,8 @@ use crate::town;
 /// Le côté d'une photo, en points.
 const CELL: usize = 256;
 const ACROSS: usize = 4;
-const FACES: usize = Make::ALL.len() + Kind::ALL.len();
+const PEOPLE: usize = Make::ALL.len() + Kind::ALL.len();
+const FACES: usize = PEOPLE + Good::ALL.len();
 const DOWN: usize = FACES.div_ceil(ACROSS);
 /// Une pellicule : tout le monde, dans les couleurs d'un joueur.
 const FILM: (usize, usize) = (ACROSS * CELL, DOWN * CELL);
@@ -69,22 +70,39 @@ impl FromWorld for Studio {
     }
 }
 
-/// Dans l'ordre des photos.
-fn faces() -> impl Iterator<Item = Face> {
-    Make::ALL.map(Face::House).into_iter().chain(Kind::ALL.map(Face::Folk))
+/// Ce que l'on photographie.
+#[derive(Clone, Copy)]
+enum Subject {
+    Face(Face),
+    Good(Good),
 }
 
-fn rank(face: Face) -> usize {
-    match face {
-        Face::House(make) => make as usize,
-        Face::Folk(kind) => Make::ALL.len() + kind as usize,
+/// Dans l'ordre des photos.
+fn subjects() -> impl Iterator<Item = Subject> {
+    let faces = Make::ALL.map(Face::House).into_iter().chain(Kind::ALL.map(Face::Folk));
+    faces.map(Subject::Face).chain(Good::ALL.map(Subject::Good))
+}
+
+fn rank(subject: Subject) -> usize {
+    match subject {
+        Subject::Face(Face::House(make)) => make as usize,
+        Subject::Face(Face::Folk(kind)) => Make::ALL.len() + kind as usize,
+        Subject::Good(good) => PEOPLE + good as usize,
     }
 }
 
 impl Studio {
     /// Sa photo dans les couleurs de ce joueur. `light` : 1 pour la montrer telle quelle.
     pub fn photo(&self, face: Face, team: usize, size: f32, light: f32) -> impl Bundle + use<> {
-        let k = rank(face);
+        self.print(rank(Subject::Face(face)), team, size, light)
+    }
+
+    /// Celle d'une matière : elle n'est à personne.
+    pub fn good(&self, good: Good, size: f32) -> impl Bundle + use<> {
+        self.print(rank(Subject::Good(good)), 0, size, 1.0)
+    }
+
+    fn print(&self, k: usize, team: usize, size: f32, light: f32) -> impl Bundle + use<> {
         let at = vec2((k % ACROSS) as f32, (team * DOWN + k / ACROSS) as f32) * CELL as f32;
         let rect = Some(Rect::from_corners(at, at + CELL as f32));
         let color = Color::srgb(light, light, light);
@@ -102,17 +120,36 @@ struct Prop;
 #[derive(Component)]
 struct Sitter(u32);
 
-/// Qui pose, et à quelle taille.
-fn dressed(library: &Library, face: Face) -> (Model, f32) {
-    match face {
-        Face::Folk(kind) => (person(library, kind, 0, 0, false, Gear::Usual), 1.0),
-        Face::House(make) => {
+/// Qui pose, à quelle taille, et de combien il se tourne.
+fn dressed(library: &Library, subject: Subject) -> (Model, f32, f32) {
+    match subject {
+        Subject::Face(Face::Folk(kind)) => (person(library, kind, 0, 0, false, Gear::Usual), 1.0, TURN),
+        // Une hache et un marteau croisés, face à l'appareil.
+        Subject::Good(Good::Tools) => {
+            let mut model = Model::default();
+            for (name, lean, near) in [("stone:axe", -0.72, 0.0), ("stone:hammer", 0.72, 0.06)] {
+                let turn = Quat::from_rotation_z(lean);
+                model.add(library.model(name), Transform::from_rotation(turn).with_translation(vec3(0.0, 0.0, near)), None);
+            }
+            (model, SIZE, 0.25)
+        }
+        Subject::Good(good) => {
+            let name = match good {
+                Good::Food => "carried:food",
+                Good::Wood => "pile:wood",
+                Good::Stone => "pile:stone",
+                Good::Ore => "pile:ore",
+                Good::Tools | Good::Metal => "pile:metal",
+            };
+            (library.model(name).clone(), SIZE, TURN)
+        }
+        Subject::Face(Face::House(make)) => {
             let mut model = library.model(&town::shape(make, 0)).clone();
             model.trim(-SOIL);
             if make == Make::Hearth {
                 model.add(library.model("flame"), Transform::from_translation(town::FIRE).with_scale(Vec3::splat(0.8)), None);
             }
-            (model, SIZE)
+            (model, SIZE, TURN)
         }
     }
 }
@@ -137,9 +174,9 @@ fn open(
     let way = vec3(0.0, PITCH.sin(), PITCH.cos());
     let eye = Transform::from_translation(PLACE + way * AWAY).looking_at(PLACE, Vec3::Y);
     let (right, up) = (*eye.right(), *eye.up());
-    for (k, face) in faces().enumerate() {
-        let (model, size) = dressed(&library, face);
-        let turn = Quat::from_rotation_y(TURN);
+    for (k, subject) in subjects().enumerate() {
+        let (model, size, turn) = dressed(&library, subject);
+        let turn = Quat::from_rotation_y(turn);
         // Ce qu'il occupe vu d'ici, pour qu'il remplisse sa case sans en sortir.
         let seen = model.points().map(|p| turn * p * size).map(|p| vec2(p.dot(right), p.dot(up)));
         let (low, high) = seen.fold((Vec2::MAX, Vec2::MIN), |(low, high), p| (low.min(p), high.max(p)));
@@ -273,8 +310,8 @@ mod tests {
 
     #[test]
     fn everyone_has_their_own_photo() {
-        assert!(faces().enumerate().all(|(k, face)| rank(face) == k));
-        assert_eq!(faces().count(), FACES);
+        assert!(subjects().enumerate().all(|(k, subject)| rank(subject) == k));
+        assert_eq!(subjects().count(), FACES);
     }
 
     #[test]

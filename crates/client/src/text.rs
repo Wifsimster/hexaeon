@@ -176,6 +176,9 @@ texts! {
     BuildHint: "Place a building anywhere, at any angle.", "Poser un bâtiment où l'on veut, dans n'importe quel sens.", "Coloca un edificio donde quieras, en cualquier ángulo.";
     Repair: "Repair", "Réparer", "Reparar";
     RepairHint: "Click on a damaged building.", "Clique sur un bâtiment abîmé.", "Haz clic en un edificio dañado.";
+    MendHint: "Sends the three nearest settlers. Press again for more.", "Y envoie les trois colons les plus proches. Encore une fois : trois de plus.", "Envía a los tres colonos más cercanos. Otra vez: tres más.";
+    NotHurt: "This building is in good shape", "Ce bâtiment n'a rien", "Este edificio está intacto";
+    NoHands: "No settler is free", "Aucun colon de libre", "Ningún colono está libre";
     Rally: "Rally point", "Ralliement", "Reunión";
     RallyHint: "Where newcomers go. Place it on a resource and they gather it.", "Où vont les nouveaux venus. Sur une ressource, ils la récoltent.", "Adónde van los recién llegados. Sobre un recurso, lo recolectan.";
     Raze: "Demolish", "Démolir", "Demoler";
@@ -203,7 +206,10 @@ texts! {
     TooClose: "Leave room to walk between buildings", "Laisse passer les gens entre les bâtiments", "Deja paso entre los edificios";
     NotSeenYet: "Explore this place first", "Explore d'abord cet endroit", "Explora antes este lugar";
     BlocksPath: "This would block the way", "Cela fermerait le passage", "Esto cerraría el paso";
-    PlaceHint: "Click to build, drag or {} to turn, Shift for several", "Clic : bâtir. Glisser ou {} : tourner. Maj : en poser plusieurs", "Clic: construir. Arrastrar o {}: girar. Mayús: varios";
+    PlaceTurn: "Turn", "Tourner", "Girar";
+    PlaceMore: "Several", "Plusieurs", "Varios";
+    PlaceStop: "Cancel", "Annuler", "Cancelar";
+    FarDepot: "Far from any storehouse: long walks", "Loin de tout dépôt : longs trajets", "Lejos de todo almacén: trayectos largos";
     PickEnemy: "Click a place or an enemy", "Clique sur un endroit ou un ennemi", "Haz clic en un lugar o un enemigo";
     Attacked: "We are under attack!", "On nous attaque !", "¡Nos atacan!";
     Finished: "{}: finished", "{} : terminé", "{}: terminado";
@@ -226,7 +232,7 @@ texts! {
     HelpSelect: "Left click or drag: select", "Clic gauche ou glisser : choisir", "Clic izquierdo o arrastrar: elegir";
     HelpMove: "Right click: move, gather, build or attack", "Clic droit : aller, récolter, bâtir ou attaquer", "Clic derecho: ir, recolectar, construir o atacar";
     HelpCamera: "Arrows, edges or middle button: camera", "Flèches, bords ou clic molette : caméra", "Flechas, bordes o botón central: cámara";
-    HelpZoom: "Wheel: zoom", "Molette : zoom", "Rueda: zoom";
+    HelpZoom: "Wheel: zoom, or turn the building you place", "Molette : zoom, ou tourner le bâtiment que l'on pose", "Rueda: zoom, o girar el edificio que colocas";
     HelpGroups: "Ctrl + 1 to 9: create a group", "Ctrl + 1 à 9 : créer un groupe", "Ctrl + 1 a 9: crear un grupo";
     Updating: "Update: {}%", "Mise à jour : {} %", "Actualización: {} %";
     UpdateReady: "Version {} is ready. Restart", "La version {} est prête. Relancer", "La versión {} está lista. Reiniciar";
@@ -316,6 +322,7 @@ texts! {
     DoPatrol: "Patrol", "Patrouiller", "Patrullar";
     DoBuild: "Build", "Bâtir", "Construir";
     DoRepair: "Repair", "Réparer", "Reparar";
+    DoRally: "Rally point", "Point de ralliement", "Punto de reunión";
     DoCancel: "Cancel, demolish", "Annuler, démolir", "Cancelar, demoler";
     DoTurn: "Turn the building", "Tourner le bâtiment", "Girar el edificio";
     DoEveryone: "All units", "Toutes les unités", "Todas las unidades";
@@ -334,6 +341,9 @@ texts! {
     DoFaster: "Faster", "Accélérer", "Acelerar";
     DoSlower: "Slower", "Ralentir", "Ralentizar";
     DoMap: "Resize the minimap", "Agrandir la carte", "Ampliar el minimapa";
+    KeyClick: "Click", "Clic", "Clic";
+    KeyWheel: "Wheel", "Molette", "Rueda";
+    KeyShift: "Shift", "Maj", "Mayús";
     KeySpace: "Space", "Espace", "Espacio";
     KeyTab: "Tab", "Tab", "Tab";
     KeyEnter: "Enter", "Entrée", "Intro";
