@@ -11,3 +11,5 @@
 - **Ce que personne ne trouve n'existe pas.** Réparer marchait depuis la 0.2, par un clic droit que rien n'annonçait. Chaque action a son bouton là où l'on en a besoin, avec sa touche et son prix.
 - **Un ordre ne dépense que ce qu'il annonce.** Les colons réparaient aussi les voisins, et la réserve de bois se vidait sans que l'on sache pourquoi.
 - **Essayer aussi sans carte graphique** (`WGPU_ADAPTER_NAME="Microsoft Basic Render Driver"`) quand on ajoute un rendu : quitter y prenait des minutes, et la publication de la 0.4.0 a échoué.
+- **Ce qui apparaît ne déplace pas ce que l'on est en train de presser.** Une ligne d'état s'ajoutait sous les boutons − et + : au clic suivant, la souris était à côté.
+- **Mesurer une partie entière avant de choisir quoi améliorer.** Ordinateur contre ordinateur, les chiffres montrent en une minute ce qu'on ne voit pas en jouant dix minutes.

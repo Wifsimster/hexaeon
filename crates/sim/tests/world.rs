@@ -78,7 +78,7 @@ fn the_same_game_on_every_machine() {
     }
 }
 
-const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 3307161965), (Fog::Full, 1285023429)];
+const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 2577203750), (Fog::Full, 1446573361)];
 
 #[test]
 fn a_different_order_changes_the_hash() {

@@ -196,6 +196,9 @@ texts! {
     Site: "Under construction", "En chantier", "En construcción";
     Workers: "Workers: {}", "Au travail : {}", "Trabajadores: {}";
     NoWorkers: "Nobody works here. Send settlers with a right click.", "Personne n'y travaille. Envoie des colons d'un clic droit.", "Nadie trabaja aquí. Envía colonos con clic derecho.";
+    Reserve: "Fill the reserve to", "Remplir la réserve jusqu'à", "Llenar la reserva hasta";
+    ReserveHint: "Beyond this, the workers wait instead of using up your goods. Applies to all your workshops of this kind.", "Au-delà, les ouvriers attendent au lieu d'épuiser tes matières. Vaut pour tous tes ateliers de cette sorte.", "Más allá, los obreros esperan en vez de agotar tus materias. Vale para todos tus talleres de este tipo.";
+    ReserveFull: "The reserve is full: they are waiting.", "La réserve est pleine : ils attendent.", "La reserva está llena: esperan.";
     NoRoom: "Not enough housing: build a hut", "Plus de logement : bâtis une hutte", "Falta alojamiento: construye una choza";
     TooPoor: "Not enough resources", "Pas assez de ressources", "Faltan recursos";
     NeedsFirst: "First build: {}", "Il faut d'abord : {}", "Primero construye: {}";

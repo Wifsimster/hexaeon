@@ -34,7 +34,10 @@ confirmation la première fois. Ensuite, il se met à jour tout seul.
 
 Les colons récoltent, bâtissent et travaillent. Les huttes logent de nouveaux habitants, les dépôts raccourcissent les trajets, les
 champs nourrissent tout le monde. La pierre et le bois font des outils à l'atelier ; le minerai devient du métal à la fonderie ; outils
-et métal arment les guerriers. On gagne quand il ne reste plus un foyer en face.
+et métal arment les guerriers. Un atelier s'arrête quand la réserve est pleine ; sa fiche dit jusqu'où la remplir. On gagne quand
+il ne reste plus un foyer en face.
+
+![La fiche d'un atelier dont la réserve est pleine](docs/atelier.jpg)
 
 | Pour | Faire |
 | --- | --- |

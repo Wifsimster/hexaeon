@@ -14,6 +14,10 @@ pub struct Bot {
     wave: usize,
     /// Le foyer que l'on est en train d'attaquer.
     raid: Option<u32>,
+    /// Ceux qui sont partis l'attaquer, et combien ils étaient. Les renforts attendent l'assaut suivant : un par un, ils
+    /// se feraient tuer un par un.
+    squad: Vec<u32>,
+    strong: usize,
 }
 
 /// Ce que vaut chaque niveau.
@@ -54,10 +58,13 @@ const WISHES: [(Make, usize, usize); 17] = [
 /// Un ennemi à cette distance d'un bâtiment fait sonner l'alarme.
 const ALARM: i32 = 9 * HEX;
 const REACH: i32 = 26 * HEX;
+/// Une récolte à cette distance de tout dépôt en mérite un, tant que l'on n'en a pas déjà trop.
+const REMOTE: i32 = 11 * HEX;
+const STORES: usize = 6;
 
 impl Bot {
     pub fn new(player: u8, level: Level) -> Self {
-        Self { player, level, wave: 0, raid: None }
+        Self { player, level, wave: 0, raid: None, squad: Vec::new(), strong: 0 }
     }
 
     fn skill(&self) -> Skill {
@@ -121,10 +128,13 @@ impl Bot {
             let target = rivals.min_by_key(|b| (length(b.x - home.x, b.z - home.z), b.id))?;
             self.raid = Some(target.id);
             self.wave += 1;
+            self.squad = army.iter().map(|u| u.id).collect();
+            self.strong = army.len();
             return march(army.iter().map(|u| u.id).collect(), target.x, target.z);
         };
         // L'assaut a échoué : les survivants rentrent.
-        if army.len() * 3 < skill.wave.0 {
+        let army: Vec<&Unit> = army.into_iter().filter(|u| self.squad.contains(&u.id)).collect();
+        if army.len() * 3 < self.strong {
             self.raid = None;
             let units = army.iter().map(|u| u.id).collect();
             return Some(Command::Move { units, x: home.x, z: home.z, how: Walk::Go, after: false });
@@ -218,7 +228,15 @@ impl<'a> Turn<'a> {
             self.raise(Make::Hut);
             return;
         }
-        let wish = WISHES.iter().find(|(make, n, from)| self.settlers.len() >= *from && self.count(*make) < *n);
+        // La récolte s'est éloignée : un dépôt la rejoint, sinon tout le temps passe en trajets.
+        if self.count(Make::Store) < STORES && self.remote().is_some() && self.place(Make::Store).is_some() {
+            self.raise(Make::Store);
+            return;
+        }
+        // Quand la réserve déborde, on voit plus grand.
+        let rich = [Good::Food, Good::Wood, Good::Stone].iter().all(|&g| self.have(g) > 250);
+        let size = self.settlers.len() + if rich { 12 } else { 0 };
+        let wish = WISHES.iter().find(|(make, n, from)| size >= *from && self.count(*make) < *n);
         if let Some((make, ..)) = wish {
             let need = make.plan().needs;
             // Ce qu'il faut avoir d'abord, si on l'a perdu.
@@ -269,7 +287,8 @@ impl<'a> Turn<'a> {
         let luck = hash_int(hash_int(HASH, self.w.tick as i32), i32::from(self.me));
         let (cx, cz, from) = match make {
             Make::Store => {
-                let good = if self.count(Make::Store) == 0 { Good::Wood } else { Good::Stone };
+                let usual = if self.count(Make::Store) == 0 { Good::Wood } else { Good::Stone };
+                let good = self.remote().unwrap_or(usual);
                 let (x, z) = self.node(good, (hearth.x, hearth.z), 6 * STEP_X)?;
                 (x, z, 1500)
             }
@@ -309,6 +328,17 @@ impl<'a> Turn<'a> {
         far.min_by_key(|((cx, cz), c)| (length(cx - x, cz - z), *c)).map(|(center, _)| center)
     }
 
+    /// Ce que l'on ne trouve plus qu'à bonne distance de tous ses dépôts.
+    fn remote(&self) -> Option<Good> {
+        let hearth = self.hearth?;
+        let near = |g: Good| self.node(g, (hearth.x, hearth.z), 0);
+        let far = |(x, z): (i32, i32)| {
+            let depots = self.buildings.iter().filter(|b| b.make.depot());
+            depots.map(|b| length(b.x - x, b.z - z)).min().is_some_and(|d| d > REMOTE)
+        };
+        [Good::Wood, Good::Stone, Good::Ore].into_iter().find(|&g| near(g).is_some_and(far))
+    }
+
     /// Chaque oisif trouve à faire, là où l'on en manque le plus.
     fn employ(&mut self) {
         let mut idle: Vec<&Unit> = self.settlers.iter().copied().filter(|u| u.idle()).collect();
@@ -327,6 +357,12 @@ impl<'a> Turn<'a> {
             self.buildings.iter().copied().filter(|b| b.done() && b.make.plan().recipe.is_some()).collect();
         for shop in shops {
             let Some(recipe) = &shop.make.plan().recipe else { continue };
+            if self.w.full(self.me, recipe.gives.0) {
+                // La réserve est pleine : ses ouvriers ont mieux à faire.
+                let staff = self.settlers.iter().filter(|u| u.task == Task::Work(shop.id) && u.carried().is_none());
+                idle.extend(staff);
+                continue;
+            }
             let vacant = shop.make.plan().seats.saturating_sub(self.w.staff(shop.id));
             let plenty = self.w.stock[self.me as usize][recipe.gives.0 as usize] > 150;
             if vacant == 0 || plenty {
@@ -349,7 +385,7 @@ impl<'a> Turn<'a> {
         let used: Vec<usize> = (0..4).filter(|&g| shares[g] > 0).collect();
         let rich = used.iter().copied().filter(|&g| hands[g] > 2).max_by_key(|&g| stock[g]);
         let poor = used.iter().map(|&g| stock[g]).min().unwrap_or(0);
-        if let Some(rich) = rich.filter(|&g| stock[g] > 300 && poor < 100)
+        if let Some(rich) = rich.filter(|&g| stock[g] > 300 && (poor < 100 || stock[g] > 3 * poor))
             && let Some(u) = self.settlers.iter().find(|u| wins(u) == Some(rich) && u.carried().is_none())
             && idle.is_empty()
         {
@@ -392,5 +428,38 @@ impl<'a> Turn<'a> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mapgen::{MapSize, Rules, Setup};
+
+    #[test]
+    fn newcomers_wait_for_the_next_assault() {
+        let setup = Setup { seed: "RENFORT".into(), size: MapSize::Small, players: 2, rules: Rules::default() };
+        let mut world = World::new(&setup);
+        let home = world.buildings[0].clone();
+        for _ in 0..12 {
+            world.born(0, Kind::Hunter, home.x, home.z);
+        }
+        world.tick = 6000;
+        let mut bot = Bot::new(0, Level::Normal);
+        let skill = bot.skill();
+        let Some(Command::Move { units, how: Walk::March, .. }) = bot.command_army(&world, &skill) else {
+            panic!("assez nombreux, ils partent")
+        };
+        assert_eq!(units.len(), 14);
+        let late = world.born(0, Kind::Hunter, home.x, home.z);
+        let late = world.units[late].id;
+        match bot.command_army(&world, &skill) {
+            Some(Command::Move { units, .. } | Command::Use { units, .. }) => assert!(!units.contains(&late)),
+            other => panic!("{other:?}"),
+        }
+        // Presque tous sont tombés : ceux qui restent rentrent, et l'on repart plus nombreux.
+        world.units.retain(|u| !units[..12].contains(&u.id));
+        assert!(matches!(bot.command_army(&world, &skill), Some(Command::Move { how: Walk::Go, .. })));
+        assert!(bot.command_army(&world, &skill).is_none());
     }
 }

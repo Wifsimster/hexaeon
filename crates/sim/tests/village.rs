@@ -210,6 +210,32 @@ fn builders_go_back_to_what_they_did() {
 
 /// Réparer coûte la moitié du prix, s'arrête quand on n'a plus de quoi, passe au voisin abîmé, puis rend chacun à son travail.
 #[test]
+fn a_workshop_stops_when_the_reserve_is_full() {
+    let mut world = world("RESERVE");
+    rich(&mut world);
+    let crew = settlers(&world);
+    let shop = build(&mut world, crew.clone(), Make::Workshop);
+    finish(&mut world, shop);
+    let tools = |world: &World| world.stock[0][Good::Tools as usize];
+    world.stock[0][Good::Tools as usize] = 0;
+    order(&mut world, Command::Enough { good: Good::Tools, most: 20 });
+    wait(&mut world, 6000);
+    let full = tools(&world);
+    assert!((20..=30).contains(&full), "{full}");
+    let wood = world.stock[0][Good::Wood as usize];
+    wait(&mut world, 1000);
+    assert_eq!((tools(&world), world.stock[0][Good::Wood as usize]), (full, wood));
+    // On en dépense : le travail reprend tout seul.
+    world.stock[0][Good::Tools as usize] = 0;
+    wait(&mut world, 1500);
+    assert!(tools(&world) >= 10);
+    // On ne plafonne pas ce qui sort du sol, et un nombre absurde ne casse rien.
+    order(&mut world, Command::Enough { good: Good::Wood, most: 0 });
+    order(&mut world, Command::Enough { good: Good::Tools, most: i32::MIN });
+    assert_eq!(world.enough[0][..], [i32::MAX, i32::MAX, i32::MAX, i32::MAX, 0, 200]);
+}
+
+#[test]
 fn a_damaged_building_is_mended_for_half_its_price() {
     let mut world = world("REPARER");
     rich(&mut world);
