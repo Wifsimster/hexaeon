@@ -1,12 +1,12 @@
 //! Le héraut : ce qui arrive loin des yeux, et pourquoi un ordre n'est pas suivi.
 
 use bevy::prelude::*;
-use sim::{Building, Event};
+use sim::{Building, Event, Make};
 
 use crate::about::{self, Sign};
 use crate::game::{Play, Session};
-use crate::hand::Face;
 use crate::icons::Icon;
+use crate::look::studio::Shot;
 use crate::relief::place;
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
@@ -82,7 +82,7 @@ impl Herald {
     fn hear(&mut self, (session, play): (&Session, &Play), event: &Event, lang: Lang, sound: &mut Sound) {
         let (world, me) = (&play.world, play.me);
         let at = |x, z| place(&world.map, x, z);
-        let photo = |b: &Building| Sign::Photo(Face::House(b.make), usize::from(b.owner));
+        let photo = |b: &Building| Sign::Photo(Shot::House(b.make, b.ground), usize::from(b.owner));
         match event {
             Event::Hurt { owner, x, z, .. } => {
                 if *owner == me || play.sees(*x, *z) {
@@ -101,14 +101,14 @@ impl Herald {
             Event::Trained(id) if world.unit(*id).is_some_and(|u| u.owner == me) => sound.play(Noise::Ready),
             Event::Built(id) => {
                 if let Some(b) = world.building(*id).filter(|b| b.owner == me) {
-                    let text = lang.with(T::Finished, lang.get(about::make(b.make).name));
+                    let text = lang.with(T::Finished, lang.get(about::make(b.make, b.ground).name));
                     sound.play(Noise::Built);
                     self.say(photo(b), text, GOOD, Some(at(b.x, b.z)));
                 }
             }
             // Celui que l'on démolit soi-même n'est pas une nouvelle.
             Event::Fell(b) if b.owner == me && b.done() && self.near_fight(at(b.x, b.z)) => {
-                let text = lang.with(T::Lost, lang.get(about::make(b.make).name));
+                let text = lang.with(T::Lost, lang.get(about::make(b.make, b.ground).name));
                 self.say(photo(b), text, BAD, Some(at(b.x, b.z)));
             }
             Event::Out(who) if *who != me => {
@@ -128,6 +128,13 @@ fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>,
     let herald = herald.bypass_change_detection();
     if herald.game != session.games || session.play.is_none() {
         *herald = Herald { game: session.games, count: herald.count, ..default() };
+        // Au tout début, on dit où l'on est né.
+        if let Some(play) = session.play.as_ref().filter(|play| play.world.tick < 40) {
+            let (home, lang) = (play.home(), settings.lang);
+            let (name, hint) = about::ground(home);
+            let sign = Sign::Photo(Shot::House(Make::Hearth, home), usize::from(play.me));
+            herald.say(sign, format!("{}. {}", lang.get(name), lang.get(hint)), INK, None);
+        }
     }
     let Some(play) = &session.play else { return };
     let dt = time.delta_secs();

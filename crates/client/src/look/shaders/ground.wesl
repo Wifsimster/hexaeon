@@ -50,12 +50,59 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let n3 = noise(p * 0.9 + 0.5).g;
     let n4 = noise(p * 2.3 + 0.1).g;
     let drift = noise(p * 0.09 + 0.2).g;
-    let sandy = smoothstep(0.42, 0.58, shape.g + (n1 - 0.5) * 0.42 + (drift - 0.5) * 0.4 + (n4 - 0.5) * 0.22);
+    let raw = textureSample(soil_map, clamped, map_at(P.xz));
+    let land = lands(ways.r, raw, (n4 - 0.5) * 0.9 + (n3 - 0.5) * 0.6);
+    let soil = land.soil;
+    let marsh = soil.x;
+    let ash = soil.y;
+    let stony = soil.z;
+    let heat = clamp(raw.y - 1.0, 0.0, 1.0);
+    let shore = land.shore;
+    let loose = (drift - 0.5) * (0.4 + 0.5 * shore);
+    let sandy = smoothstep(0.42, 0.58, shape.g + (n1 - 0.5) * 0.42 + loose + (n4 - 0.5) * 0.22);
 
-    var grass = meadow(P.xz);
+    var grass = turf(P.xz, soil, shore);
     grass *= 0.9 + 0.16 * n3 + 0.06 * n2;
     grass = mix(grass, grass * vec3(0.72, 0.78, 0.62), smoothstep(0.1, 0.9, shape.a) * 0.8);
+
+    // Le sous-bois : de la terre noire, et des feuilles mortes par plaques.
+    if (soil.w > 0.01) {
+        let bed = soil.w * smoothstep(0.38, 0.62, n1 * 0.6 + drift * 0.4 + shape.a * 0.16);
+        let leaf = noise(p * 2.7 + 0.2);
+        let fallen = smoothstep(0.34, 0.24, leaf.a) * smoothstep(0.42, 0.6, noise(p * 0.45 + 0.6).r + shape.a * 0.12);
+        grass = mix(grass, vec3(0.088, 0.062, 0.03) * (0.8 + 0.5 * n3), bed * 0.62);
+        grass = mix(grass, mix(vec3(0.25, 0.105, 0.03), vec3(0.3, 0.19, 0.05), leaf.r), fallen * soil.w * 0.72);
+    }
+
+    // Le marais : la boue luit, et l'eau affleure dans les creux.
+    let low = noise(p * 0.19 + 0.71).r * 0.6 + n3 * 0.28 + n1 * 0.12;
+    let edge = smoothstep(1.3, 0.1, coast);
+    let mud = marsh * smoothstep(0.47, 0.56, low + edge * 0.2);
+    let pool = marsh * smoothstep(0.655, 0.68, low + (n1 - 0.5) * 0.1) * smoothstep(0.3, 0.5, coast) * smoothstep(0.96, 0.985, N.y) * (1.0 - smoothstep(0.1, 0.4, ways.g));
+    let slime = mix(vec3(0.05, 0.036, 0.021), vec3(0.082, 0.062, 0.034), n3) * (0.9 + 0.2 * n2);
+    grass = mix(grass, slime, mud * 0.86);
+    grass = mix(grass, vec3(0.012, 0.019, 0.015), pool);
+
+    // La cendre : des coulées sombres, d'autres brunes, et la rouille qui les suit.
+    let cinder = noise(p * 1.35 + 0.17);
+    if (ash > 0.0) {
+        let flow = noise(vec2(p.x * 0.3 + p.y * 0.17, p.y * 0.09 - p.x * 0.15) + (n1 - 0.5) * 0.2);
+        var dust = mix(vec3(0.036, 0.031, 0.033), vec3(0.098, 0.079, 0.07), smoothstep(0.3, 0.72, drift * 0.55 + n1 * 0.45));
+        dust = mix(dust, vec3(0.142, 0.058, 0.036), smoothstep(0.54, 0.78, flow.g * 0.72 + n3 * 0.28) * 0.7);
+        dust *= 0.88 + 0.24 * n3;
+        // Des scories, par traînées.
+        let strewn = smoothstep(0.54, 0.68, noise(p * 0.21 + 0.43).r * 0.65 + n3 * 0.35) * smoothstep(0.78, 0.93, N.y);
+        let chip = (n4 - 0.5) * 0.09;
+        let coal = noise(p * 0.62 + 0.29);
+        dust = mix(dust, dust * mix(0.35, 1.7, step(0.62, cinder.g)), smoothstep(0.15, 0.1, cinder.a + chip) * strewn);
+        dust = mix(dust, mix(vec3(0.02, 0.017, 0.02), vec3(0.13, 0.06, 0.04), step(0.6, coal.r)), smoothstep(0.12, 0.09, coal.a + chip) * strewn);
+        grass = mix(grass, dust, ash);
+    }
+
     var sand = sky.sand.rgb * (0.86 + 0.2 * n1 + 0.1 * n2);
+    sand = mix(sand, slime * 1.25, marsh);
+    sand = mix(sand, vec3(0.05, 0.043, 0.044) * (0.8 + 0.4 * n1), ash);
+    sand = mix(sand, vec3(0.36, 0.34, 0.31) * (0.8 + 0.3 * n3), stony * 0.8);
     let ripple = sin(coast * 26.0 + n1 * 9.0) * 0.5 + 0.5;
     sand *= 1.0 - 0.05 * ripple * smoothstep(0.9, 0.2, coast);
     let tide = smoothstep(0.5, 0.75, noise(p * 0.33 + 0.9).r) * smoothstep(2.6, 0.6, coast);
@@ -64,27 +111,44 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     var c = mix(grass, sand, sandy);
 
     let wear = smoothstep(0.35, 0.75, ways.g + (n1 - 0.5) * 0.5) * 0.75;
-    let earth = sky.earth.rgb * (0.84 + 0.26 * n3 + 0.08 * n2);
+    // Chaque région a sa terre battue.
+    var clay = mix(sky.earth.rgb, vec3(0.36, 0.33, 0.28), stony * 0.75);
+    clay = mix(clay, vec3(0.3, 0.2, 0.105), soil.w * 0.6);
+    clay = mix(clay, vec3(0.2, 0.142, 0.078), marsh);
+    clay = mix(clay, vec3(0.17, 0.134, 0.115), ash);
+    let earth = clay * (0.84 + 0.26 * n3 + 0.08 * n2);
     c = mix(c, mix(earth, c, 0.35), wear * (1.0 - sandy));
 
     // La roche affleure là où c'est raide, en gros blocs.
     let steep = smoothstep(0.8, 0.6, N.y);
-    let rock_edge = smoothstep(0.42, 0.56, max(ways.b, steep) + (n3 - 0.5) * 0.22 + (n4 - 0.5) * 0.14);
+    // En montagne, des dalles percent partout l'herbe rase.
+    let slab = stony * smoothstep(0.4, 0.66, drift * 0.35 + n1 * 0.4 + n3 * 0.25) * 0.78 * (1.0 - sandy);
+    let rock_edge = smoothstep(0.42, 0.56, max(max(ways.b, steep * (1.0 - 0.6 * ash) * (1.0 - 0.9 * marsh)), slab) + (n3 - 0.5) * 0.22 + (n4 - 0.5) * 0.14);
     if (rock_edge > 0.0) {
         let side = pow(abs(N.xz), vec2(4.0)) + 1e-4;
         let k = side / (side.x + side.y);
         let one = blocks(vec2(P.z, P.y) * 3.4);
         let two = blocks(vec2(P.x, P.y) * 3.4);
+        let flat = smoothstep(0.78, 0.93, N.y);
         var rock = (one.tone * k.x + two.tone * k.y) * (0.86 + 0.24 * n3);
-        // La mousse gagne ce qui est presque plat.
-        rock = mix(rock, grass * 0.8, smoothstep(0.78, 0.93, N.y) * 0.75 * smoothstep(2.4, 1.2, P.y));
-        c = mix(c, rock, rock_edge);
-        let lean = vec3(two.tilt.x * k.y, one.tilt.y * k.x + two.tilt.y * k.y, one.tilt.x * k.x);
-        N = normalize(N + lean * rock_edge * smoothstep(0.92, 0.7, N.y));
+        // La mousse gagne ce qui est presque plat, sauf en montagne et sur la cendre.
+        rock = mix(rock, grass * 0.8, flat * 0.75 * smoothstep(2.4, 1.2, P.y) * (1.0 - stony) * (1.0 - ash));
+        var lean = vec3(two.tilt.x * k.y, one.tilt.y * k.x + two.tilt.y * k.y, one.tilt.x * k.x) * smoothstep(0.92, 0.7, N.y);
+        if (stony * flat > 0.0) {
+            let top = blocks(P.xz * 1.9);
+            rock = mix(rock, top.tone * vec3(1.12, 1.1, 1.06) * (0.9 + 0.2 * n3), stony * flat);
+            lean += vec3(top.tilt.x, 0.0, top.tilt.y) * 0.3 * stony * flat;
+        }
+        // Du basalte, que la rouille prend par endroits.
+        let lava = rock * mix(vec3(0.2, 0.175, 0.18), vec3(0.62, 0.23, 0.13), smoothstep(0.6, 0.78, drift * 0.4 + n3 * 0.6));
+        c = mix(c, mix(rock, lava, max(ash, smoothstep(0.05, 0.35, raw.y))), rock_edge);
+        N = normalize(N + lean * rock_edge);
     }
+    // Des éclats de pierre claire sur l'herbe rase.
+    c = mix(c, mix(vec3(0.3, 0.285, 0.26), vec3(0.5, 0.47, 0.42), n4), stony * (1.0 - sandy) * smoothstep(0.15, 0.1, cinder.a) * smoothstep(0.45, 0.6, n1) * 0.9);
 
     // Les chemins naissent des pas : l'herbe s'use par plaques, puis la terre battue gagne.
-    let street = max(ways.r, trail_at(P.xz));
+    let street = trail_at(P.xz);
     let paved = sky.earth.w;
     let ragged = street + (n3 - 0.5) * mix(0.34, 0.1, paved) + (n4 - 0.5) * 0.16;
     let way = smoothstep(0.44, 0.56, ragged);
@@ -113,7 +177,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     }
 
     // La neige tient sur les sommets, bleue dans les creux.
-    let snow = smoothstep(2.75, 3.15, P.y + (n1 - 0.5) * 0.9) * smoothstep(0.45, 0.75, N.y + (n3 - 0.5) * 0.25);
+    let snow = smoothstep(2.75, 3.15, P.y + (n1 - 0.5) * 0.9) * smoothstep(0.45, 0.75, N.y + (n3 - 0.5) * 0.25) * (1.0 - ash);
     c = mix(c, mix(vec3(0.5, 0.61, 0.8), vec3(0.68, 0.72, 0.78), smoothstep(0.25, 0.65, n3)), snow);
 
     // Un gué : des galets ronds sur du sable mouillé.
@@ -130,16 +194,30 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let under = max(-P.y * 0.55, 0.0);
     if (under > 0.0) {
         let deep = clamp(under, 0.0, 1.0);
-        c = mix(c, sky.sand.rgb, 0.6) * mix(vec3(0.82, 0.92, 0.86), vec3(0.3, 0.66, 0.66), smoothstep(0.02, 0.4, deep));
+        c = mix(c, sand, 0.6) * mix(vec3(0.82, 0.92, 0.86), vec3(0.3, 0.66, 0.66), smoothstep(0.02, 0.4, deep));
         let k = p * 0.42;
         let t = globals.time * 0.045;
         let caustic = min(noise(k + vec2(t, t * 0.7)).a, noise(k * 1.13 - vec2(t * 0.8, t)).a);
-        c *= 1.0 + pow(1.0 - caustic, 6.0) * 1.1 * (1.0 - deep);
+        c *= 1.0 + pow(1.0 - caustic, 6.0) * 1.1 * (1.0 - deep) * (1.0 - marsh) * (0.25 + 0.75 * land.shore);
     }
     let ao = mix(1.0, 0.82, smoothstep(0.2, 1.0, shape.a));
+    N = normalize(mix(N, vec3(0.0, 1.0, 0.0), pool));
     var o = lit(c, N, P, ao, 0.0, in.clip.xy);
     let V = normalize(view.world_position.xyz - P);
     let H = normalize(V + sky.sun.xyz);
-    o += sky.sun_col.rgb * wet * 0.25 * pow(clamp(dot(N, H), 0.0, 1.0), 60.0) * 1.5;
+    o += sky.sun_col.rgb * wet * 0.25 * pow(clamp(dot(N, H), 0.0, 1.0), 60.0) * 1.5 * (1.0 - 0.9 * marsh);
+    if (marsh > 0.0) {
+        // La boue prend un reflet gras, les flaques le ciel entier.
+        let slick = normalize(N + vec3(n4 - 0.5, 0.0, n3 - 0.5) * 0.35);
+        o += sky.top.rgb * mud * (1.0 - pool) * 0.13 * pow(clamp(dot(slick, H), 0.0, 1.0), 14.0) * 2.0;
+        let glass = mix(vec3(0.1, 0.125, 0.075), sky.haze.rgb * vec3(0.38, 0.38, 0.26), smoothstep(0.35, 0.7, noise(p * 0.12 - V.xz * 0.2).r));
+        o = mix(o, glass, pool * (0.4 + 0.5 * pow(1.0 - clamp(V.y, 0.0, 1.0), 2.0)));
+    }
+    if (heat > 0.0) {
+        // Près de la lave, le feu se voit par des veines qui serpentent dans la croûte.
+        let vein = abs(noise(p * 0.34 + (vec2(n3, n4) - 0.5) * 0.1).r - 0.5);
+        let open = smoothstep(0.035, 0.006, vein) * smoothstep(0.35, 0.65, n3 * 0.6 + heat * 0.6);
+        o += vec3(2.2, 0.46, 0.05) * open * smoothstep(0.1, 0.8, heat) + vec3(0.2, 0.042, 0.007) * heat * heat;
+    }
     return vec4(hazed(o, P), 1.0);
 }

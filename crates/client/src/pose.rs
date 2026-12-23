@@ -127,13 +127,13 @@ fn path(world: &World, make: Make, at: Spot) -> Option<Vec2> {
     let r = make.plan().radius;
     let worn = |way: Vec2| [250, 750, 1250].map(|far| point(at, way, r + far)).map(|(x, z)| world.trails.at(x, z) as f32);
     let all: Vec<(Vec2, f32)> = ways().map(|way| (way, worn(way).iter().sum())).collect();
-    // Trois directions voisines pèsent ensemble : la façade tourne sans à-coups quand on longe le sentier.
-    let beside = |k: usize| [k + WAYS - 1, k, k + 1].map(|j| all[j % WAYS]);
+    // Tout un quart de tour pèse ensemble : la façade regarde le sentier bien en face, et tourne sans à-coups quand on le longe.
+    let beside = |k: usize| all.iter().cycle().skip(k + WAYS - WAYS / 8).take(WAYS / 4 + 1);
     let best = (0..WAYS).max_by(|&a, &b| {
-        let sum = |k: usize| beside(k).iter().map(|(_, n)| n).sum::<f32>();
+        let sum = |k: usize| beside(k).map(|(_, n)| n).sum::<f32>();
         sum(a).total_cmp(&sum(b))
     })?;
-    (all[best].1 > PATH).then(|| beside(best).iter().map(|(way, n)| *way * *n).sum())
+    (all[best].1 > PATH).then(|| beside(best).map(|(way, n)| *way * *n).sum())
 }
 
 /// Les cases où l'on trouve de quoi récolter autour d'ici, parmi celles que l'on connaît.
@@ -171,7 +171,7 @@ pub fn haul(play: &Play, make: Make, at: Spot) -> Option<(&Building, bool)> {
 mod tests {
     use super::*;
     use crate::hand::facing;
-    use sim::{Command, GameMap, MapSize, Order, Rules, Setup};
+    use sim::{Command, GameMap, MapSize, Order, Setup};
     use std::sync::Arc;
 
     fn play() -> Play {

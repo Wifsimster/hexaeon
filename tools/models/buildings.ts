@@ -431,14 +431,16 @@ export function axe(b: Builder, long: number, s = 1, blade: string = FLINT): voi
   b.use(ROPE, { vary: 0.05 }).move(0, long - 0.045 * s, 0, () => b.box(0.05 * s, 0.062 * s, 0.05 * s, { bevel: 0.012 * s, middle: true }));
 }
 /** Une peau tendue à sécher dans un cadre, face à +z. */
-export function stretched(b: Builder, w: number, h: number, color: string): void {
-  for (const s of [-1, 1]) pole(b, [s * w * 0.55, -0.2, 0], [s * w * 0.5, h + 0.06, 0], 0.014, WOOD_DARK, { around: 5 });
-  for (const y of [0.09, h]) pole(b, [-w * 0.68, y, 0.008], [w * 0.68, y, 0.008], 0.012, WOOD, { around: 5, both: true });
-  const m = (0.09 + h) / 2;
-  const q = (h - 0.09) / 2;
-  b.use(color, { vary: 0.03, snow: 0.1 }).move(0, m, 0.01, () => b.slab(([[-0.3, -0.82], [0, -0.62], [0.3, -0.82], [0.36, -0.4], [0.27, 0], [0.38, 0.45], [0.2, 0.62], [0.07, 0.84], [-0.07, 0.84], [-0.2, 0.62], [-0.38, 0.45], [-0.27, 0], [-0.36, -0.4]] as const).map(([x, y]) => [x * w, y * q] as const), 0.012));
-  b.use(ROPE, { vary: 0 });
-  for (const [x, y] of [[-0.3, -0.82], [0.3, -0.82], [-0.38, 0.45], [0.38, 0.45], [0.07, 0.84], [-0.07, 0.84]]) b.tube([[x * w, m + y * q, 0.016], [x * w * (Math.abs(y) > 0.7 ? 1 : 1.4), Math.abs(y) > 0.7 ? m + Math.sign(y) * q : m + y * q * 1.05, 0.012]], 0.005, 3);
+export function stretched(b: Builder, w: number, h: number, color: string, wood: string = WOOD_DARK): void {
+  for (const s of [-1, 1]) pole(b, [s * w * 0.55, -0.2, 0], [s * w * 0.5, h + 0.06, 0], 0.014, wood, { around: 5 });
+  for (const y of [0.09, h]) pole(b, [-w * 0.68, y, 0.008], [w * 0.68, y, 0.008], 0.012, wood, { around: 5, both: true });
+  const [m, q] = [(0.09 + h) / 2, (h - 0.09) / 2];
+  const rim = ([[-0.3, -0.82], [0, -0.62], [0.3, -0.82], [0.36, -0.4], [0.27, 0], [0.38, 0.45], [0.2, 0.62], [0.07, 0.84], [-0.07, 0.84], [-0.2, 0.62], [-0.38, 0.45], [-0.27, 0], [-0.36, -0.4]] as const).map(([x, y]): Vec3 => [x * w * 1.18, m + y * q, 0.014]);
+  for (const [k, p] of rim.entries()) {
+    const e = rim[(k + 1) % rim.length];
+    b.use(color, { vary: 0.03, snow: 0.2 }).face([[0, m, 0.026], p, e]).face([[0, m, 0.012], [e[0], e[1], 0.004], [p[0], p[1], 0.004]], 0.85);
+    if (Math.abs(p[1] - m) > q * 0.8 || Math.abs(p[0]) > w * 0.44) b.use(ROPE, { vary: 0 }).tube([p, [p[0] * 1.15, m + Math.sign(p[1] - m) * Math.min(q, Math.abs(p[1] - m) * 1.2), 0.01]], 0.005, 3);
+  }
 }
 
 // ---------------------------------------------------------- chantiers

@@ -7,24 +7,26 @@ use std::sync::Arc;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::{NoFrustumCulling, VisibilityRange};
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
-use sim::terrain::{Deposit, MOUNTAIN, Water};
-use sim::works::{BERRY_CELL, ROCK_CELL};
+use sim::terrain::{Biome, Deposit, MOUNTAIN, Water};
+use sim::works::{BERRY_CELL, PEAT_CELL, ROCK_CELL};
 use sim::{Building, Event, Fog, GameMap};
 
 use crate::game::{Isle, Session};
 use crate::look::library::{Library, Model, SIZE, piece, tag};
 use crate::look::{Paint, Paints, Sky};
 use crate::palette::TEAMS;
-use crate::relief::{Relief, dice, place};
+use crate::relief::{CROWN, FOOT, Relief, dice, place, seed_at, value};
 use crate::settings::Settings;
 use crate::town::radius;
+use crate::volcano;
 
 /// Un carré du sol fait un seul maillage ; le sol a tant de mailles par rayon d'hexagone.
 const PATCH: f32 = 16.0;
 const MESH: usize = 3;
-const GROVES: u32 = 10;
+/// Combien de bosquets différents par région.
+const GROVES: u32 = 7;
 /// Un arbre a trois versions : de près, à mi-distance, et de loin.
 const TREES: [f32; 2] = [34.0, 70.0];
 /// Fleurs et champignons ne se voient que de près.
@@ -36,6 +38,12 @@ const STRETCH: [f32; 3] = [0.6, 1.0, 1.4];
 const OAKS: [u32; 3] = [0x68b548, 0x57a645, 0x7cbd4c];
 const BIRCHES: [u32; 3] = [0x8ecb58, 0x82c254, 0x9ed464];
 const PINES: [u32; 3] = [0x4d9668, 0x43895f, 0x5aa06c];
+/// En forêt, les cimes serrées sont plus sombres.
+const DEEP_OAKS: [u32; 3] = [0x4b9440, 0x3f8639, 0x5ba043];
+const DEEP_PINES: [u32; 3] = [0x3a7f58, 0x336f4f, 0x478a5e];
+const WILLOWS: [u32; 3] = [0x86a15e, 0x759355, 0x98ad69];
+/// Au bord de mer, le sel les a pâlis.
+const SHORE_PINES: [u32; 3] = [0x7fa878, 0x729a70, 0x8fb283];
 const BUSHES: [u32; 3] = [0x64ad4a, 0x589f48, 0x74b850];
 
 /// En dessous de cette part, un gisement a l'air entamé.
@@ -86,8 +94,10 @@ struct Seen {
 /// Les modèles composés d'avance ; les autres viennent de la bibliothèque.
 #[derive(Resource)]
 struct Props {
-    /// Un bosquet, dans ses trois versions.
-    groves: Vec<[Handle<Mesh>; 3]>,
+    /// Les bosquets de chaque région, chacun dans ses trois versions.
+    groves: [Vec<[Handle<Mesh>; 3]>; Biome::ALL.len()],
+    /// Les pics d'une région de cendres.
+    dark: Vec<Handle<Mesh>>,
     berries: Vec<Handle<Mesh>>,
     /// Des buissons presque nus.
     picked: Vec<Handle<Mesh>>,
@@ -97,33 +107,74 @@ fn at(x: f32, y: f32, z: f32, turn: f32, size: f32) -> Transform {
     Transform::from_xyz(x, y, z).with_rotation(Quat::from_rotation_y(turn)).with_scale(Vec3::splat(size))
 }
 
-/// Trois arbres autour du milieu de la case, que l'on traverse à pied.
-fn grove(library: &Library, variant: u32, detail: usize) -> Model {
+/// Les arbres d'une région : combien par case, à quelle distance du milieu, leur taille, et de combien ils penchent.
+struct Stand {
+    count: u32,
+    far: (f32, f32),
+    size: (f32, f32),
+    lean: f32,
+}
+
+/// Quelques arbres autour du milieu de la case, que l'on traverse à pied.
+fn grove(library: &Library, land: Biome, variant: u32, detail: usize) -> Model {
+    let stand = |count, far, size, lean| Stand { count, far, size, lean };
+    let Stand { count, far, size, lean } = match land {
+        Biome::Meadow => stand(3, (0.5, 0.72), (0.78, 1.2), 0.0),
+        Biome::Forest => stand(4, (0.52, 0.86), (0.85, 1.32), 0.0),
+        Biome::Marsh => stand(2, (0.42, 0.66), (0.85, 1.2), 0.05),
+        Biome::Mountain => stand(3, (0.45, 0.78), (0.6, 1.08), 0.0),
+        Biome::Volcano => stand(2, (0.35, 0.75), (0.85, 1.3), 0.08),
+        Biome::Coast => stand(2, (0.35, 0.7), (0.62, 0.95), 0.3),
+    };
     let mut all = Model::default();
-    for k in 0..3 {
-        let s = variant * 41 + k * 7;
-        let a = (k as f32 + dice(s) * 0.7) / 3.0 * TAU;
-        let far = 0.5 + dice(s + 1) * 0.22;
-        let size = SIZE * (0.8 + dice(s + 2) * 0.42);
-        let foot = at(a.sin() * far, -0.04, a.cos() * far, dice(s + 3) * TAU, size);
+    for k in 0..count {
+        let s = variant * 41 + k * 7 + land as u32 * 577;
+        let a = (k as f32 + dice(s) * 0.7) / count as f32 * TAU;
+        let far = far.0 + dice(s + 1) * (far.1 - far.0);
+        let size = SIZE * (size.0 + dice(s + 2) * (size.1 - size.0));
+        let mut foot = at(a.sin() * far, -0.04, a.cos() * far, dice(s + 3) * TAU, size);
+        // Le vent du large les couche tous du même côté, chacun plus ou moins.
+        foot.rotation = Quat::from_rotation_z(-lean * (0.5 + 0.7 * dice(s + 7))) * foot.rotation;
         let h = (dice(s + 4) * 0.55 + dice(variant * 5) * 0.45).clamp(0.0, 1.0);
-        let pick = (dice(s + 5) * 3.0) as usize;
-        let (name, forms, colors) = match h {
-            h if h > 0.6 => ("pine", 2, PINES),
-            h if h < 0.2 => ("birch", 2, BIRCHES),
-            _ => ("oak", 3, OAKS),
+        let (name, forms, colors) = match land {
+            Biome::Meadow if h > 0.46 => ("birch", 2, BIRCHES),
+            Biome::Meadow => ("oak", 3, OAKS),
+            Biome::Forest if h > 0.56 => ("pine", 2, DEEP_PINES),
+            Biome::Forest => ("oak", 3, DEEP_OAKS),
+            Biome::Marsh => ("willow", 2, WILLOWS),
+            Biome::Mountain => ("pine", 2, PINES),
+            Biome::Volcano => ("snag", 3, [0xff_ffff; 3]),
+            Biome::Coast => ("pine", 2, SHORE_PINES),
         };
         let form = (dice(s + 6) * forms as f32) as usize;
-        let light = ["", "~"].get(detail);
-        if let Some(light) = light {
-            all.add(library.model(&format!("{name}Trunk{form}{light}")), foot, None);
-            all.add(library.model(&format!("{name}{form}{light}")), foot, Some(colors[pick]));
+        let color = Some(colors[(dice(s + 5) * 3.0) as usize]);
+        if let Some(light) = ["", "~"].get(detail) {
+            // Un arbre brûlé n'a plus de feuilles : il tient en un seul modèle.
+            if name != "snag" {
+                all.add(library.model(&format!("{name}Trunk{form}{light}")), foot, None);
+            }
+            all.add(library.model(&format!("{name}{form}{light}")), foot, color);
         } else {
-            let far = if name == "pine" { "speckPine" } else { ["speckOak0", "speckOak1"][form % 2] };
-            all.add(library.model(far), foot, Some(colors[pick]));
+            let far = match name {
+                "pine" => "speckPine",
+                "willow" => "speckWillow",
+                "snag" => "speckSnag",
+                _ => ["speckOak0", "speckOak1"][form % 2],
+            };
+            all.add(library.model(far), foot, color);
         }
     }
     all
+}
+
+/// Le même maillage, noirci : la roche d'un volcan.
+fn charred(mut mesh: Mesh) -> Mesh {
+    if let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
+        for c in colors {
+            *c = [c[0] * 0.36, c[1] * 0.31, c[2] * 0.32, c[3]];
+        }
+    }
+    mesh
 }
 
 /// Trois buissons couverts de baies, ou presque nus.
@@ -143,9 +194,11 @@ fn berries(library: &Library, variant: u32, full: bool) -> Model {
 }
 
 fn prepare(mut commands: Commands, library: Res<Library>, mut meshes: ResMut<Assets<Mesh>>) {
-    let groves = (0..GROVES).map(|v| [0, 1, 2].map(|d| meshes.add(grove(&library, v, d).mesh()))).collect();
+    let groves =
+        Biome::ALL.map(|b| (0..GROVES).map(|v| [0, 1, 2].map(|d| meshes.add(grove(&library, b, v, d).mesh()))).collect());
+    let dark = (0..3).map(|k| meshes.add(charred(library.model(&format!("crag{k}")).mesh()))).collect();
     let [berries, picked] = [true, false].map(|full| (0..3).map(|v| meshes.add(berries(&library, v, full).mesh())).collect());
-    commands.insert_resource(Props { groves, berries, picked });
+    commands.insert_resource(Props { groves, dark, berries, picked });
 }
 
 /// Un morceau de sol, ou rien s'il est au fond de l'eau.
@@ -181,6 +234,7 @@ struct Gardener<'a, 'w, 's> {
     library: &'a mut Library,
     meshes: &'a mut Assets<Mesh>,
     paints: &'a Paints,
+    props: &'a Props,
     relief: &'a Relief,
 }
 
@@ -195,8 +249,35 @@ impl Gardener<'_, '_, '_> {
     fn small(&mut self, name: &str, p: Vec2, turn: f32, size: f32, tint: u32) {
         // La seconde teinte noire dit au shader que les pas l'effacent.
         let fragile = tag(tint, 0);
-        let rank = dice((p.x * 977.0) as i32 as u32 ^ (p.y * 1013.0) as i32 as u32);
+        let rank = dice(seed_at(p));
         self.put(name, p, 0.0, turn, size * SIZE, tint).insert((fragile, Seen { from: 0.0, to: SMALL, rank }, NotShadowCaster));
+    }
+
+    /// Un caillou ou un buisson, que l'on ôte pour bâtir.
+    fn lump(&mut self, name: &str, p: Vec2, turn: f32, size: f32) {
+        self.put(name, p, 0.05, turn, SIZE * size, 0xff_ffff).insert(Loose);
+    }
+
+    /// Une mare : des nénuphars au milieu, des roseaux au bord.
+    fn pond(&mut self, i: usize, p: Vec2) {
+        for k in 0..5 {
+            let s = i as u32 * 29 + k * 5 + 9000;
+            let p = p + vec2(dice(s) - 0.5, dice(s + 1) - 0.5) * 2.1;
+            let (coast, turn, size) = (self.relief.coast(p), dice(s + 2) * TAU, 0.7 + dice(s + 3) * 0.5);
+            if coast < -0.3 && dice(s + 4) < 0.55 {
+                self.float("lilypads", p, turn, size);
+            } else if (-0.3..0.35).contains(&coast) {
+                self.small("reeds", p, turn, size + 0.35, 0xff_ffff);
+            }
+        }
+    }
+
+    /// Posé sur l'eau.
+    fn float(&mut self, name: &str, p: Vec2, turn: f32, size: f32) {
+        let mesh = self.library.mesh(name, self.meshes);
+        let look = piece(self.paints, mesh, 0xff_ffff, 0xff_ffff);
+        let seen = Seen { from: 0.0, to: SMALL, rank: dice(seed_at(p)) };
+        self.commands.spawn((Grown, look, at(p.x, 0.015, p.y, turn, size * SIZE), seen, NotShadowCaster));
     }
 
     fn cell(&mut self, map: &GameMap, i: usize, p: Vec2) {
@@ -205,7 +286,13 @@ impl Gardener<'_, '_, '_> {
         let h = dice(seed);
         let turn = dice(seed + 1) * TAU;
         let aside = p + vec2(dice(seed + 2) - 0.5, dice(seed + 3) - 0.5) * 1.1;
+        let land = t.biome[i];
+        // Le cône d'un volcan reste nu : voir `mount`.
+        if self.relief.on_cone(p, FOOT - 1.4) {
+            return;
+        }
         match (t.water[i], t.level[i]) {
+            (Water::River, _) if land == Biome::Marsh => self.pond(i, p),
             (Water::Ocean, _) => {
                 let coast = self.relief.coast(p);
                 if (-3.0..-0.9).contains(&coast) && h > 0.94 {
@@ -221,43 +308,134 @@ impl Gardener<'_, '_, '_> {
             (Water::Ford, _) => {}
             (_, MOUNTAIN) => {
                 if h > 0.45 {
-                    let name = format!("crag{}", (h * 1000.0) as u32 % 3);
-                    self.put(&name, aside, 0.25, turn, SIZE * (0.7 + dice(seed + 4) * 0.7), 0xff_ffff);
+                    let (k, size) = ((h * 1000.0) as u32 % 3, SIZE * (0.7 + dice(seed + 4) * 0.7));
+                    if land == Biome::Volcano {
+                        let place = at(aside.x, self.relief.height(aside) - 0.25, aside.y, turn, size);
+                        let look = piece(self.paints, self.props.dark[k as usize].clone(), 0xff_ffff, 0xff_ffff);
+                        self.commands.spawn((Grown, look, place));
+                    } else {
+                        self.put(&format!("crag{k}"), aside, 0.25, turn, size, 0xff_ffff);
+                    }
+                }
+            }
+            (_, 1) if land == Biome::Marsh => {
+                if h < 0.5 {
+                    self.small("reeds", aside, turn, 1.2, 0xff_ffff);
                 }
             }
             (_, 1) => {
                 if h > 0.86 {
                     self.small("shells", aside, turn, 1.1, 0xff_ffff);
-                } else if h < 0.16 && self.relief.coast(aside) < 1.2 {
-                    self.small("reeds", aside, turn, 1.0, 0xff_ffff);
                 }
             }
-            _ if t.forest[i] => {
-                if h < 0.5 {
-                    self.small("fern", aside, turn, 1.0 + h, 0x5f9c4a);
+            _ if self.relief.way(p)[1] > 0.3 => {}
+            _ => self.ground(land, t.forest[i], (i, h), (p, aside), turn),
+        }
+    }
+
+    /// Les petites choses d'une région. `h` : le tirage de cette case.
+    fn ground(&mut self, land: Biome, wooded: bool, (i, h): (usize, f32), (p, aside): (Vec2, Vec2), turn: f32) {
+        let other = p - (aside - p);
+        // Les fleurs, la bruyère et les éboulis vont par nappes.
+        let drift = (p / 7.0).floor();
+        let kind = seed_at(drift) % 6;
+        let patch = value(p / 5.5, 57);
+        match land {
+            Biome::Forest => {
+                if h < 0.62 {
+                    self.small("fern", aside, turn, 1.1 + h, if wooded { 0x4f8a40 } else { 0x5f9c4a });
+                    if h < 0.3 {
+                        self.small("fern", other, turn * 2.0, 1.5 - h, 0x558f42);
+                    }
                 } else if h > 0.84 {
                     self.small("mushrooms", aside, turn, 1.0, 0xff_ffff);
+                } else if h > 0.8 && !wooded {
+                    self.lump(&format!("rock{}", i % 3), aside, turn, 0.55);
                 }
             }
-            _ => {
-                if self.relief.way(p)[1] > 0.3 {
-                    return;
+            _ if wooded => {
+                let name = match land {
+                    Biome::Marsh => "bogflower",
+                    Biome::Mountain => "heather",
+                    Biome::Volcano => ["cinder0", "cinder1"][i % 2],
+                    _ => "fern",
+                };
+                if h < 0.3 {
+                    self.small(name, aside, turn, 1.0 + h, 0x5f9c4a);
                 }
-                if h < 0.3 && t.grid.near(i).filter(|&j| t.forest[j]).count() >= 2 {
-                    self.small("fern", aside, turn, 0.9 + h, 0x6aa84e);
-                } else if h > 0.52 {
-                    // Les fleurs vont par nappes de la même couleur.
-                    let drift = (p / 7.0).floor();
-                    let kind = (dice((drift.x as i32 * 31 + drift.y as i32 * 977) as u32) * 6.0) as u32;
+            }
+            Biome::Meadow => {
+                if h > 0.52 {
                     self.small(&format!("flowers{kind}"), aside, turn, 0.9 + h * 0.3, 0xff_ffff);
                     if h > 0.76 {
-                        self.small(&format!("flowers{}", (kind + 2) % 6), p - (aside - p), turn * 2.0, 1.0, 0xff_ffff);
+                        self.small(&format!("flowers{}", (kind + 2) % 6), other, turn * 2.0, 1.0, 0xff_ffff);
                     }
                 } else if h > 0.49 {
-                    self.put(&format!("rock{}", (h * 1e4) as u32 % 3), aside, 0.05, turn, SIZE * 0.5, 0xff_ffff).insert(Loose);
+                    self.lump(&format!("rock{}", i % 3), aside, turn, 0.5);
+                }
+            }
+            Biome::Marsh => {
+                if h < 0.34 * (0.4 + patch) {
+                    self.small("bogflower", aside, turn, 0.9 + h, 0xff_ffff);
+                } else if h > 0.72 {
+                    self.small("reeds", aside, turn, 0.5 + h * 0.7, 0xff_ffff);
+                }
+            }
+            Biome::Mountain => {
+                if patch > 0.56 && h < 0.5 {
+                    self.small("heather", aside, turn, 0.9 + h * 0.6, 0xff_ffff);
+                    if h < 0.2 {
+                        self.small("heather", other, turn * 2.0, 1.1, 0xff_ffff);
+                    }
+                } else if h > 0.8 {
+                    self.lump("scree", aside, turn, 0.8 + (h - 0.8) * 3.0);
+                } else if h > 0.74 {
+                    self.lump(&format!("rock{}", i % 3), aside, turn, 0.7);
+                }
+            }
+            Biome::Volcano => {
+                if h < 0.36 {
+                    self.lump(["cinder0", "cinder1"][i % 2], aside, turn, 0.8 + h * 2.0);
+                } else if h > 0.9 && patch > 0.4 {
+                    self.small("ashlily", aside, turn, 1.0, 0xff_ffff);
+                }
+            }
+            Biome::Coast => {
+                if h > 0.86 {
+                    self.small(&format!("flowers{}", [1, 4][i % 2]), aside, turn, 0.9, 0xff_ffff);
+                } else if h > 0.8 {
+                    self.lump(&format!("rock{}", i % 3), aside, turn, 0.5);
                 }
             }
         }
+    }
+
+    /// Un volcan : sa couronne, son lac de lave, sa fumée, et quelques fumerolles sur ses pentes.
+    fn mount(&mut self, fire: Vec3, plume: &Handle<Mesh>) {
+        let middle = fire.xz();
+        // La brèche de la couronne regarde l'œil : on y voit la lave.
+        let seed = seed_at(middle);
+        let turn = (dice(seed) - 0.5) * 0.7 - 0.3;
+        for (name, high) in [("crater", self.relief.lip()), ("lava", fire.y)] {
+            let mesh = self.library.mesh(name, self.meshes);
+            let look = piece(self.paints, mesh, 0xff_ffff, 0xff_ffff);
+            self.commands.spawn((Grown, look, at(middle.x, high, middle.y, turn, CROWN)));
+        }
+        self.smoke(fire, 1.0, plume);
+        for k in 0..4 {
+            let s = seed + k * 17;
+            let a = (k as f32 + 0.2 + dice(s) * 0.6) / 4.0 * TAU;
+            let p = middle + vec2(a.sin(), a.cos()) * (3.5 + dice(s + 1) * 1.1);
+            let up = Quat::from_rotation_arc(Vec3::Y, self.relief.normal(p).lerp(Vec3::Y, 0.35).normalize());
+            let mut vent = self.put("vent", p, 0.02, 0.0, SIZE * (0.8 + dice(s + 2) * 0.35), 0xff_ffff);
+            vent.insert(Loose).entry::<Transform>().and_modify(move |mut at| at.rotation = up);
+            self.smoke(vec3(p.x, self.relief.height(p) + 0.2, p.y), 0.2, plume);
+        }
+    }
+
+    fn smoke(&mut self, from: Vec3, size: f32, plume: &Handle<Mesh>) {
+        let place = Transform::from_translation(from).with_scale(Vec3::splat(size));
+        self.commands.spawn((Grown, volcano::plume(plume.clone(), self.paints), place));
     }
 
     /// Le foyer d'un peuple, pour l'île du menu : en jeu, c'est un bâtiment comme les autres.
@@ -359,6 +537,16 @@ fn settle(
     isle.relief = Some(Arc::new(new));
 }
 
+/// La pierre d'une région : le volcan n'a que des orgues de basalte.
+fn rock(land: Biome) -> &'static str {
+    if land == Biome::Volcano { "basalt" } else { "stone" }
+}
+
+/// Ce que contient une case neuve.
+fn whole(deposit: Deposit) -> u16 {
+    if deposit == Deposit::Peat { PEAT_CELL } else { ROCK_CELL }
+}
+
 /// Tout ce qui pousse, à neuf : une autre île, une partie qui commence ou qui finit.
 #[allow(clippy::too_many_arguments)]
 fn plant(
@@ -388,8 +576,18 @@ fn plant(
         let (x, z) = t.grid.center(i);
         place(map, x, z)
     };
-    let mut gardener =
-        Gardener { commands: commands.reborrow(), library: &mut library, meshes: &mut meshes, paints: &paints, relief };
+    let plume = (!relief.fires.is_empty()).then(|| meshes.add(volcano::puffs()));
+    let mut gardener = Gardener {
+        commands: commands.reborrow(),
+        library: &mut library,
+        meshes: &mut meshes,
+        paints: &paints,
+        props: &props,
+        relief,
+    };
+    for (fire, plume) in relief.fires.iter().zip(plume.iter().cycle()) {
+        gardener.mount(*fire, plume);
+    }
     for i in 0..t.grid.len() {
         let (seed, p) = (i as u32, spot(i));
         let turn = dice(seed + 9) * TAU;
@@ -401,7 +599,7 @@ fn plant(
         let name = match t.deposit[i] {
             Deposit::None => {
                 if t.forest[i] {
-                    let kinds = &props.groves[(dice(seed) * GROVES as f32) as usize];
+                    let kinds = &props.groves[t.biome[i] as usize][(dice(seed) * GROVES as f32) as usize];
                     let ranges = [(0.0, TREES[0]), (TREES[0], TREES[1]), (TREES[1], 1e5)];
                     for (mesh, (from, to)) in kinds.iter().zip(ranges) {
                         let look = piece(&paints, mesh.clone(), 0xff_ffff, 0xff_ffff);
@@ -417,7 +615,7 @@ fn plant(
                 crops.0.insert(seed, (all, false));
                 continue;
             }
-            Deposit::Stone => "stone",
+            Deposit::Stone => rock(t.biome[i]),
             Deposit::Ore => "ore",
             Deposit::Coal => "coal",
             Deposit::Oil => "oil",
@@ -477,7 +675,8 @@ fn harvest(
                 commands.entity(e).despawn();
             }
         }
-        if !tree {
+        // Un tronc brûlé ne laisse pas de souche d'où repartiraient des pousses.
+        if !tree || t.biome[cell as usize] == Biome::Volcano {
             continue;
         }
         let (x, z) = t.grid.center(cell as usize);
@@ -507,8 +706,12 @@ fn harvest(
         let (deposit, left) = (t.deposit[cell as usize], f32::from(world.land.left[cell as usize]));
         let mesh = match deposit {
             Deposit::Berries if left < f32::from(BERRY_CELL) * LOW => props.picked[cell as usize % 3].clone(),
-            Deposit::Stone | Deposit::Ore if left < f32::from(ROCK_CELL) * LOW => {
-                let name = if deposit == Deposit::Stone { "stone" } else { "ore" };
+            Deposit::Stone | Deposit::Ore | Deposit::Peat if left < f32::from(whole(deposit)) * LOW => {
+                let name = match deposit {
+                    Deposit::Stone => rock(t.biome[cell as usize]),
+                    Deposit::Ore => "ore",
+                    _ => "peat",
+                };
                 library.mesh(&format!("{name}Low{}", cell % 3), &mut meshes)
             }
             _ => continue,

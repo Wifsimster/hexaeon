@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use sim::GameMap;
 use sim::grid::HEX;
-use sim::terrain::{MOUNTAIN, Water};
+use sim::terrain::{Biome, Deposit, MOUNTAIN, Water};
 
 /// Points de mesure par rayon d'hexagone.
 const FINE: f32 = 5.0;
@@ -15,6 +15,16 @@ const FINE: f32 = 5.0;
 const MARGIN: f32 = 12.0;
 /// La mer est à zéro.
 const LEVELS: [f32; 5] = [0.0, 0.0, 0.26, 1.15, 2.1];
+/// Un volcan : la taille de sa couronne de roches, le pied de cette couronne, la hauteur où elle se pose, et la
+/// profondeur du lac de feu.
+pub const CROWN: f32 = 1.5;
+const LIP: f32 = 1.34 * CROWN;
+const SUMMIT: f32 = 5.6;
+const DEEP: f32 = 0.5;
+/// Ses pentes meurent à cette distance de son milieu.
+pub const FOOT: f32 = 6.4;
+/// Le point le plus haut de l'île, roches comprises.
+const CEILING: f32 = 7.5;
 
 /// De la simulation à l'écran : un rayon d'hexagone vaut 1, et le milieu de l'île est à l'origine.
 pub fn place(map: &GameMap, x: i32, z: i32) -> Vec2 {
@@ -35,6 +45,12 @@ pub fn dice(seed: u32) -> f32 {
     ((h ^ (h >> 16)) >> 8) as f32 / 16_777_216.0
 }
 
+/// Une graine propre à cet endroit, assez petite pour que l'on y ajoute sans déborder.
+pub fn seed_at(p: Vec2) -> u32 {
+    let (x, y) = ((p.x * 64.0) as i32 as u32, (p.y * 64.0) as i32 as u32);
+    (dice(x.wrapping_mul(7919) ^ y.wrapping_mul(104_729)) * 1e6) as u32
+}
+
 pub fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -51,6 +67,28 @@ pub fn value(p: Vec2, seed: u32) -> f32 {
     };
     at(0, 0).lerp(at(1, 0), f.x).lerp(at(0, 1).lerp(at(1, 1), f.x), f.y)
 }
+
+/// Un écart doux, de -0,5 à 0,5 dans chaque sens, pour plier une frontière.
+fn sway(p: Vec2, seed: u32) -> Vec2 {
+    vec2(value(p, seed), value(p, seed + 1)) - 0.5
+}
+
+/// Le cône d'un volcan à cette distance de son milieu : sa hauteur, et combien une crête affleure entre deux ravines.
+fn cone(from: Vec2, seed: u32) -> (f32, f32) {
+    let r = from.length();
+    let way = from.normalize_or(Vec2::Y);
+    // Les ravines descendent en serpentant un peu, et le pied n'est pas rond.
+    let turn = Vec2::from_angle((value(from * 0.7, seed) - 0.5) * 0.5).rotate(way);
+    let ridge = value(turn * 3.1 + 40.0, seed + 1);
+    let far = r * (1.0 + (value(way * 1.2 + 9.0, seed + 2) - 0.5) * 0.34 * smooth(LIP, 4.0, r));
+    let slope = 0.95 + (SUMMIT - 0.95) * (-(far - LIP).max(0.0) / 1.75).exp();
+    let gully = (ridge - 0.5) * 0.85 * smooth(LIP, 3.2, r) * (1.0 - smooth(4.6, FOOT, r));
+    let bowl = (DEEP + 0.7) * (1.0 - smooth(0.83 * CROWN, 1.27 * CROWN, r));
+    (slope + gully - bowl, smooth(0.5, 0.72, ridge) * smooth(LIP - 0.3, 2.6, r) * (1.0 - smooth(4.0, 5.6, r)))
+}
+
+/// De combien, au plus, la frontière dessinée entre deux régions s'écarte de la vraie.
+const STRAY: f32 = 0.45;
 
 /// La largeur du talus autour d'un replat, et la marge que l'on laisse aux voisins.
 const BANK: f32 = 1.3;
@@ -87,8 +125,13 @@ pub struct Relief {
     pub n: usize,
     /// Distance à la côte (négative en mer), part de sable, hauteur, part de forêt.
     pub shape: Arc<Vec<[f32; 4]>>,
-    /// Route, terre battue, montagne, gué.
+    /// Bord de mer (sous l'eau : la part de mer, contre celle des rivières), terre battue, montagne, gué.
     pub ways: Arc<Vec<[f32; 4]>>,
+    /// La part de chaque région : marais, cendre, roche, sous-bois ; ce qui reste est un pré. Au-delà de 1, la cendre est
+    /// brûlante : on approche de la lave.
+    pub soil: Arc<Vec<[f32; 4]>>,
+    /// Le lac de lave de chaque volcan.
+    pub fires: Vec<Vec3>,
     /// Tous les replats, dans l'ordre où ils ont été taillés, puis les mêmes rangés par endroits.
     pads: Vec<Arc<Pad>>,
     drawers: HashMap<IVec2, Vec<Arc<Pad>>>,
@@ -169,7 +212,8 @@ impl Relief {
         let homes: Vec<Vec2> = map.starts.iter().map(|&s| spots[s]).collect();
         let at = |k: usize| vec2((k % n) as f32 + 0.5, (k / n) as f32 + 0.5) / FINE - half;
         let mut dry = vec![0.0_f32; n * n];
-        let mut mix = vec![[0.0_f32; 5]; n * n];
+        let mut mix = vec![[0.0, 0.0, 0.0, 0.0, 0.0, 1.0_f32]; n * n];
+        let craters: Vec<Vec2> = t.craters.iter().map(|&c| spots[c]).collect();
         for k in 0..n * n {
             let p = at(k);
             // Les bords ondulent : rien ne laisse deviner un hexagone.
@@ -178,12 +222,15 @@ impl Relief {
             let q = p + bend * 1.5;
             let (x, z) = unplace(map, q);
             let Some(own) = t.grid.cell_at(x, z) else { continue };
-            let (mut all, mut land) = (0.0, 0.0);
+            let (mut all, mut land, mut sea) = (0.0, 0.0, 0.0);
             // Verdure, forêt, hauteur, montagne, gué.
             let mut sum = [0.0_f32; 5];
             for &j in &rings[own] {
                 let g = (-spots[j].distance_squared(q) / 2.3).exp();
                 all += g;
+                sea += if t.water[j] == Water::Ocean { g } else { 0.0 };
+                // Une mare n'a pas de plage.
+                sum[0] += if t.water[j] == Water::River && t.biome[j] == Biome::Marsh { g } else { 0.0 };
                 if !matches!(t.water[j], Water::Land | Water::Ford) {
                     continue;
                 }
@@ -203,7 +250,8 @@ impl Relief {
                 dry[k] = (land / all).lerp(sure, near);
             }
             // La hauteur se partage entre les terres seulement : une rive ne s'affaisse pas à cause de l'eau voisine.
-            mix[k] = [sum[0] / all, sum[1] / all, sum[2] / land.max(0.001), sum[3] / all, sum[4] / all];
+            let salt = sea / (all - land).max(0.001);
+            mix[k] = [sum[0] / all, sum[1] / all, sum[2] / land.max(0.001), sum[3] / all, sum[4] / all, salt];
         }
         let inland = distances(|k| dry[k] > 0.46, n);
         let offshore = distances(|k| dry[k] <= 0.46, n);
@@ -212,27 +260,85 @@ impl Relief {
         // Les niveaux aussi se fondent l'un dans l'autre, sans marches ni angles.
         let mut shape = vec![[0.0; 4]; n * n];
         let mut ways = vec![[0.0; 4]; n * n];
+        let mut soil = vec![[0.0; 4]; n * n];
+        let peat: Vec<Vec2> = (0..t.grid.len()).filter(|&i| t.deposit[i] == Deposit::Peat).map(|i| spots[i]).collect();
+        // Bord de mer, puis les régions dans l'ordre de `soil`. La frontière ondule de moins d'une demi-case, et pas du tout
+        // au milieu des cases : un bâtiment a l'air chez lui là où on le pose.
+        let land = |p: Vec2| {
+            let (x, z) = unplace(map, p);
+            let Some(own) = t.grid.cell_at(x, z) else { return [0.0; 6] };
+            let stray = sway(p * 0.4, 41) * 0.8 + sway(p * 1.05, 43) * 0.8 + sway(p * 2.3, 45) * 0.5;
+            let q = p + stray.clamp_length_max(STRAY) * smooth(0.1, 0.8, spots[own].distance(p));
+            let (x, z) = unplace(map, q);
+            let (mut all, mut kinds) = (0.001, [0.0_f32; 6]);
+            for j in t.grid.cell_at(x, z).into_iter().flat_map(|own| t.grid.near(own).chain([own])) {
+                if t.water[j] == Water::Ocean {
+                    continue;
+                }
+                let g = (-spots[j].distance_squared(q) / 1.15).exp();
+                all += g;
+                let kind = match t.biome[j] {
+                    Biome::Coast => 0,
+                    Biome::Marsh => 1,
+                    Biome::Volcano => 2,
+                    Biome::Mountain => 3,
+                    Biome::Forest => 4,
+                    Biome::Meadow => 5,
+                };
+                kinds[kind] += g;
+            }
+            // Là où trois régions se touchent aussi, elles se partagent tout le sol.
+            let kinds = kinds.map(|v| smooth(0.15, 0.85, v / all));
+            let all = kinds.iter().sum::<f32>().max(0.001);
+            kinds.map(|v| v / all)
+        };
         for k in 0..n * n {
-            let (p, s, [green, wood, level, peak, ford]) = (at(k), shore[k], mix[k]);
+            let (p, s, [green, wood, level, peak, ford, salt]) = (at(k), shore[k], mix[k]);
+            let [coast, marsh, ash, rock, under, _] = land(p);
+            // Sous l'eau, ce canal dit où est la mer : une rivière n'en est pas, même tout près de son embouchure.
+            let coast = salt.min(1.0).lerp(coast, smooth(-0.15, 0.1, s));
             let sandy = if s < 0.0 { 1.0 } else { 1.0 - smooth(0.3, 0.62, green) };
             let y = if s < 0.0 {
                 -1.7 * (1.0 - (s * 0.42).exp())
             } else {
+                // Le marais est plat, la montagne tourmentée.
+                let wild = 1.0 - 0.75 * marsh + 0.7 * rock;
                 let calm = homes.iter().map(|h| smooth(3.0, 8.0, h.distance(p))).fold(1.0, f32::min);
                 let hills = (value(p / 8.0, 21) - 0.4) * 0.5 + (value(p / 3.4, 22) - 0.5) * 0.12;
                 let rough = (value(p * 1.15, 23) - 0.45) * 1.1 + (value(p * 2.6, 24) - 0.5) * 0.45;
-                0.34 * (smooth(-0.35, 2.0, s) - smooth(-0.35, 2.0, 0.0))
+                (0.34 * (smooth(-0.35, 2.0, s) - smooth(-0.35, 2.0, 0.0))
                     + s.min(3.0) * 0.02
                     + (1.0 - sandy) * 0.14 * smooth(0.0, 0.5, s)
-                    + level * smooth(0.0, 1.1, s)
-                    + hills * (0.2 + 0.8 * calm) * smooth(0.8, 4.0, s) * (1.0 - peak)
+                    + level * smooth(0.0, 1.1, s))
+                    * (1.0 - 0.45 * marsh)
+                    + hills * wild * (0.2 + 0.8 * calm) * smooth(0.8, 4.0, s) * (1.0 - peak)
                     + rough * smooth(0.45, 0.95, peak)
             };
+            let (mut y, mut bare, mut ash, mut heat) = (y, smooth(0.35, 0.7, peak), ash, 0.0_f32);
+            for (c, r) in craters.iter().map(|c| (c, c.distance(p))).filter(|(_, r)| *r < FOOT) {
+                let grip = (1.0 - smooth(4.2, FOOT, r)) * smooth(0.0, 1.2, s);
+                let (high, ridge) = cone(p - *c, seed_at(*c));
+                // Tout le cône est de cendre, même quand il descend dans une région voisine.
+                (y, bare, ash) = (y.lerp(high, grip), bare.lerp(ridge, grip), ash.max(smooth(0.08, 0.4, grip)));
+                heat = heat.max(1.0 - smooth(1.2, 3.6, r));
+            }
             shape[k] = [s, sandy, y, (wood * 1.15).min(1.0)];
-            let worn = homes.iter().map(|h| 1.0 - smooth(0.6, 2.9, h.distance(p))).fold(0.0, f32::max);
-            ways[k] = [0.0, worn, smooth(0.35, 0.7, peak), ford];
+            let worn = homes.iter().map(|h| 1.0 - smooth(0.6, 2.9, h.distance(p)));
+            // Autour d'une tourbière, le sol est retourné : aucune herbe ne pousse à travers.
+            let worn = worn.chain(peat.iter().map(|c| 1.0 - smooth(0.75, 1.35, c.distance(p)))).fold(0.0, f32::max);
+            ways[k] = [coast, worn, bare, ford];
+            soil[k] = [marsh, if heat > 0.0 { 1.0 + heat } else { ash }, rock, under];
         }
-        Self { half, n, shape: Arc::new(shape), ways: Arc::new(ways), pads: Vec::new(), drawers: HashMap::new() }
+        Self {
+            half,
+            n,
+            shape: Arc::new(shape),
+            ways: Arc::new(ways),
+            soil: Arc::new(soil),
+            fires: craters.iter().map(|c| vec3(c.x, SUMMIT - DEEP, c.y)).collect(),
+            pads: Vec::new(),
+            drawers: HashMap::new(),
+        }
     }
 
     /// Le même sol, avant que l'on y bâtisse.
@@ -280,9 +386,25 @@ impl Relief {
         let shore = smooth(0.0, 0.35, self.coast(p));
         pads.iter().fold(wild, |y, pad| y.lerp(pad.y, pad.grip(p) * shore))
     }
-    pub fn way(&self, p: Vec2) -> [f32; 4] {
+    fn near(&self, p: Vec2) -> usize {
         let q = ((p + self.half) * FINE).clamp(Vec2::ZERO, Vec2::splat(self.n as f32 - 1.0)).as_uvec2();
-        self.ways[q.y as usize * self.n + q.x as usize]
+        q.y as usize * self.n + q.x as usize
+    }
+    pub fn way(&self, p: Vec2) -> [f32; 4] {
+        self.ways[self.near(p)]
+    }
+    pub fn soil(&self, p: Vec2) -> [f32; 4] {
+        self.soil[self.near(p)]
+    }
+
+    /// La hauteur où se pose la couronne d'un volcan.
+    pub fn lip(&self) -> f32 {
+        SUMMIT
+    }
+
+    /// Est-on sur un volcan, à cette distance ou moins de son milieu ?
+    pub fn on_cone(&self, p: Vec2, reach: f32) -> bool {
+        self.fires.iter().any(|f| f.xz().distance(p) < reach)
     }
 
     pub fn normal(&self, p: Vec2) -> Vec3 {
@@ -303,8 +425,7 @@ impl Relief {
             return None;
         }
         let at = |d: f32| from + way * d;
-        // Rien ne dépasse six rayons d'hexagone.
-        let mut d = ((6.0 - from.y) / way.y).max(0.0);
+        let mut d = ((CEILING - from.y) / way.y).max(0.0);
         let end = -from.y / way.y;
         while d < end {
             let p = at(d);
@@ -326,7 +447,7 @@ impl Relief {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::{MapSize, Rules, Setup};
+    use sim::{MapSize, Setup};
 
     #[test]
     fn a_building_stands_on_flat_ground_and_leaves_its_neighbors_alone() {
@@ -352,6 +473,62 @@ mod tests {
         assert!(gap(&two, at, 1.0) < 1e-3 && gap(&two, next, 1.1) < 1e-3);
         assert_eq!(two.since(&one).map(<[_]>::len), Some(1));
         assert!(wild.since(&two).is_none() && two.bare().height(next) == wild.height(next));
+    }
+
+    #[test]
+    fn a_volcano_towers_over_its_island_and_holds_its_lava() {
+        // GEYSER et ROSEAU ont un volcan du côté négatif de la carte.
+        for seed in ["GEYSER", "ROSEAU", "POSE"] {
+            let relief = Relief::new(&GameMap::generate(&Setup::new(seed, MapSize::Small, 2)));
+            assert!(!relief.fires.is_empty());
+            let spots = (-35..35).flat_map(|j| (-35..35).map(move |i| vec2(i as f32, j as f32)));
+            let other = spots.filter(|p| !relief.on_cone(*p, FOOT)).map(|p| relief.height(p)).fold(0.0, f32::max);
+            for fire in &relief.fires {
+                assert!(relief.height(fire.xz()) < fire.y && fire.y < relief.lip());
+                let rim = (0..24).map(|k| relief.height(fire.xz() + Vec2::from_angle(k as f32 * 0.262) * CROWN * 1.3));
+                let low = rim.fold(f32::MAX, f32::min);
+                assert!(low > fire.y && low > other + 1.0, "{seed} : couronne à {low}, autre sommet à {other}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_ground_says_the_same_as_the_rule() {
+        for seed in ["MOUSSE", "GEYSER", "BRAISE", "CENDRE"] {
+            let map = GameMap::generate(&Setup::new(seed, MapSize::Small, 2));
+            let (relief, t) = (Relief::new(&map), &map.terrain);
+            let spot = |i: usize| {
+                let (x, z) = t.grid.center(i);
+                place(&map, x, z)
+            };
+            // La région que l'on voit ici, et sa part.
+            let shown = |p: Vec2| {
+                let ([marsh, ash, rock, wood], coast) = (relief.soil(p), relief.way(p)[0]);
+                let meadow = 1.0 - coast - marsh - ash - rock - wood;
+                let all = [
+                    (Biome::Meadow, meadow),
+                    (Biome::Coast, coast),
+                    (Biome::Marsh, marsh),
+                    (Biome::Volcano, ash),
+                    (Biome::Mountain, rock),
+                    (Biome::Forest, wood),
+                ];
+                all.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap()
+            };
+            for i in (0..t.grid.len()).filter(|&i| matches!(t.water[i], Water::Land | Water::Ford)) {
+                for (k, far) in (0..12).flat_map(|k| [0.0, 0.3, 0.8].map(|far| (k, far))) {
+                    let p = spot(i) + Vec2::from_angle(k as f32 * 0.524) * far;
+                    if relief.coast(p) < 0.2 || relief.on_cone(p, FOOT) {
+                        continue;
+                    }
+                    let (land, part) = shown(p);
+                    // Au milieu d'une case, sa région ; au bord, tout au plus une demi-case de la voisine.
+                    let sure = far > 0.5 || (land == t.biome[i] && part > 0.5);
+                    let near = t.grid.near(i).chain([i]).any(|j| t.biome[j] == land && spot(j).distance(p) < 1.7);
+                    assert!(sure && near, "{seed}, case {i} à {far} : {part} de {land:?} au lieu de {:?}", t.biome[i]);
+                }
+            }
+        }
     }
 
     #[test]

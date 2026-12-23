@@ -9,12 +9,12 @@ use bevy::ui_widgets::Activate;
 use net::update::{Update as Fresh, Updates, browse, relaunch, update};
 use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, WORDS_MAX, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
-use sim::{Fog, Level, Make, MapSize, Rules, Setup, Wealth};
+use sim::{Fog, Homes, Level, Make, MapSize, Rules, Setup, Wealth};
 
+use crate::about;
 use crate::game::{Isle, Session, Status, new_seed};
-use crate::hand::Face;
 use crate::icons::Icon;
-use crate::look::studio::Studio;
+use crate::look::studio::{Shot, Studio};
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::saves::{Shelf, now};
@@ -65,6 +65,7 @@ enum Act {
     Size(MapSize),
     /// Autant de joueurs, soi compris.
     Count(u8),
+    Homes(Homes),
     Level(Level),
     Wealth(Wealth),
     Fog(Fog),
@@ -130,7 +131,7 @@ impl Menu {
         session.leave();
         self.page = page;
         self.sure = None;
-        let last = shelf.all.first().map(|a| &a.setup);
+        let last = shelf.last().map(|(_, a)| &a.setup);
         let known = last.is_some_and(|last| last.seed == isle.wanted.seed);
         let setup = settings.setup(if known { new_seed() } else { isle.wanted.seed.clone() });
         isle.wanted = match (page, last) {
@@ -185,10 +186,11 @@ fn act(
         Act::Quit => {
             exit.write(AppExit::Success);
         }
-        Act::Size(_) | Act::Count(_) | Act::Level(_) | Act::Wealth(_) | Act::Fog(_) | Act::Pop(_) | Act::Fast => {
+        Act::Size(_) | Act::Count(_) | Act::Homes(_) | Act::Level(_) | Act::Wealth(_) | Act::Fog(_) | Act::Pop(_) | Act::Fast => {
             match act {
                 Act::Size(size) => settings.size = size,
                 Act::Count(players) => settings.players = players,
+                Act::Homes(homes) => settings.homes = homes,
                 Act::Level(level) => settings.level = level,
                 Act::Wealth(wealth) => settings.wealth = wealth,
                 Act::Fog(fog) => settings.fog = fog,
@@ -285,11 +287,12 @@ fn typing(
             Key::Enter => {
                 let full = menu.code.len() == CODE_LEN;
                 let was = menu.field;
+                let last = shelf.last().map_or(0, |(k, _)| k);
                 menu.edit(None, &settings, &isle);
                 // Entrée finit d'abord ce que l'on écrit. Le choix visé au clavier s'appuie tout seul, voir `Steered`.
                 let main: &[Act] = match was {
                     Some(Field::Code) if full => &[Act::Join],
-                    None if !focus.shown => &[Act::Resume(0), Act::Launch, Act::Start],
+                    None if !focus.shown => &[Act::Resume(last), Act::Launch, Act::Start],
                     _ => &[],
                 };
                 if let Some((e, _)) = acts.iter().find(|(_, a)| main.contains(a)) {
@@ -471,6 +474,28 @@ impl Draw<'_> {
         });
         let hint = if self.copied { (T::Copied, GOOD) } else { (T::SeedHint, SOFT) };
         p.spawn(self.look.text(self.t(hint.0), 15.0, hint.1));
+        self.home_land(p);
+    }
+
+    /// Le terrain où l'on naîtrait sur cette île. La place reste prise pendant qu'elle se dessine.
+    fn home_land(&self, p: &mut ChildSpawnerCommands) {
+        let me = self.session.room.as_ref().map_or(0, |r| usize::from(r.you));
+        let node = Node {
+            min_height: px(86),
+            padding: UiRect::axes(px(14), px(6)),
+            border_radius: BorderRadius::all(px(10)),
+            flex_shrink: 0.0,
+            ..row(16.0)
+        };
+        p.spawn((node, BackgroundColor(Color::WHITE.with_alpha(0.06)))).with_children(|p| {
+            let Some(home) = self.isle.ready().filter(|map| me < map.starts.len()).map(|map| map.home(me)) else { return };
+            let (name, hint) = about::ground(home);
+            p.spawn(self.studio.photo(Shot::House(Make::Hearth, home), me, 74.0, 1.0));
+            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
+                p.spawn(self.look.strong(&self.lang.with(T::BornIn, self.t(name).to_lowercase()), 19.0, INK));
+                p.spawn(self.look.text(self.t(hint), 15.0, SOFT));
+            });
+        });
     }
 
     /// Une règle de la partie : son nom, puis ses choix. Qui ne choisit pas lit seulement ce qui est retenu.
@@ -504,6 +529,9 @@ impl Draw<'_> {
             let all = Level::ALL.map(|l| (names[l as usize], l == rules.level, Act::Level(l)));
             self.rule(p, open, T::Level, &all);
         }
+        let names = [T::HomesVaried, T::HomesSame].map(|t| self.t(t));
+        let homes = self.isle.wanted.homes;
+        self.rule(p, open, T::Homes, &Homes::ALL.map(|h| (names[h as usize], h == homes, Act::Homes(h))));
         let names = [T::WealthLow, T::WealthNormal, T::WealthHigh].map(|t| self.t(t));
         self.rule(p, open, T::Wealth, &Wealth::ALL.map(|w| (names[w as usize], w == rules.wealth, Act::Wealth(w))));
         let names = [T::FogFull, T::FogCharted, T::FogClear].map(|t| self.t(t));
@@ -533,15 +561,15 @@ impl Draw<'_> {
 
     /// La partie rangée, avant tout le reste : c'est elle que l'on vient reprendre.
     fn kept(&self, p: &mut ChildSpawnerCommands) {
-        let Some(kept) = self.shelf.all.first() else { return };
+        let Some((k, kept)) = self.shelf.last() else { return };
         let node = Node {
             justify_content: JustifyContent::FlexStart,
             column_gap: px(16),
             padding: UiRect::axes(px(18), px(10)),
             ..default()
         };
-        p.spawn((self.look.button(node, self.look.choice(true), Act::Resume(0)), Lead)).with_children(|p| {
-            p.spawn(self.studio.photo(Face::House(Make::Hearth), usize::from(kept.me), 84.0, 1.0));
+        p.spawn((self.look.button(node, self.look.choice(true), Act::Resume(k)), Lead)).with_children(|p| {
+            p.spawn(self.studio.photo(Shot::House(Make::Hearth, kept.home), usize::from(kept.me), 84.0, 1.0));
             p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
                 p.spawn(self.look.strong(self.t(T::Continue), 27.0, INK));
                 let about = format!("{} · {} · {}", self.t(T::Stone), clock(kept.seconds), kept.setup.seed);
@@ -575,15 +603,18 @@ impl Draw<'_> {
                         padding: UiRect::axes(px(14), px(8)),
                         ..default()
                     };
-                    let mut card = p.spawn(self.look.button(node, self.look.quiet(), Act::Resume(k)));
-                    if k == 0 {
+                    // Son île n'existe plus : la ligne s'éteint, et ne sert plus qu'à l'effacer.
+                    let (tone, light, ink) =
+                        if kept.fits() { (self.look.quiet(), 1.0, INK) } else { (self.look.quiet().still(), 0.4, SOFT) };
+                    let mut card = p.spawn(self.look.button(node, tone, Act::Resume(k)));
+                    if self.shelf.last().is_some_and(|(first, _)| first == k) {
                         card.insert(Lead);
                     }
                     card.with_children(|p| {
-                        p.spawn(self.studio.photo(Face::House(Make::Hearth), usize::from(kept.me), 60.0, 1.0));
+                        p.spawn(self.studio.photo(Shot::House(Make::Hearth, kept.home), usize::from(kept.me), 60.0, light));
                         p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
                             p.spawn(row(12.0)).with_children(|p| {
-                                p.spawn(self.look.strong(&format!("{} · {}", kept.setup.seed, clock(kept.seconds)), 21.0, INK));
+                                p.spawn(self.look.strong(&format!("{} · {}", kept.setup.seed, clock(kept.seconds)), 21.0, ink));
                                 if kept.wished {
                                     p.spawn(self.look.text(self.t(T::Wished), 15.0, self.look.accent()));
                                 }
@@ -591,7 +622,11 @@ impl Draw<'_> {
                             let level = [T::LevelEasy, T::LevelNormal, T::LevelHard][kept.setup.rules.level as usize];
                             let more = format!("{} · {}", self.lang.with(T::AtLevel, self.t(level)), self.ago(kept.when));
                             let sure = self.menu.sure == Some(k);
-                            let (text, color) = if sure { (self.t(T::EraseSure), BAD) } else { (more.as_str(), SOFT) };
+                            let (text, color) = match (sure, kept.fits()) {
+                                (true, _) => (self.t(T::EraseSure), BAD),
+                                (_, false) => (self.t(T::OldSave), SOFT),
+                                _ => (more.as_str(), SOFT),
+                            };
                             p.spawn(self.look.text(text, 16.0, color));
                         });
                     });

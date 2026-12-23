@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sim::{Fog, Level, MapSize, Rules, Setup, Wealth};
+use sim::{Fog, Homes, Level, MapSize, Rules, Setup, Wealth};
 
 use crate::text::Lang;
 
@@ -148,6 +148,7 @@ pub struct Settings {
     /// La dernière partie préparée.
     pub size: MapSize,
     pub players: u8,
+    pub homes: Homes,
     pub level: Level,
     pub wealth: Wealth,
     pub fog: Fog,
@@ -191,6 +192,7 @@ impl Default for Settings {
             scale: 100,
             size: MapSize::Medium,
             players: 2,
+            homes: Homes::default(),
             // On apprend en jouant la première.
             level: Level::Easy,
             wealth: rules.wealth,
@@ -295,7 +297,7 @@ impl Settings {
     /// La dernière partie préparée, sur cette île.
     pub fn setup(&self, seed: String) -> Setup {
         let rules = Rules { level: self.level, wealth: self.wealth, pop: self.pop, fast: self.fast, fog: self.fog };
-        Setup { rules, ..Setup::new(seed, self.size, self.players.clamp(2, self.size.max_players())) }
+        Setup { rules, homes: self.homes, ..Setup::new(seed, self.size, self.players.clamp(2, self.size.max_players())) }
     }
 }
 
@@ -389,10 +391,10 @@ mod tests {
     fn the_last_game_comes_back() {
         let rules = Rules { level: Level::Hard, wealth: Wealth::Low, pop: 50, fast: true, fog: Fog::Charted };
         let Rules { level, wealth, pop, fast, fog } = rules;
-        let s = Settings { size: MapSize::Large, players: 4, level, wealth, pop, fast, fog, ..default() };
+        let s = Settings { size: MapSize::Large, players: 4, homes: Homes::Same, level, wealth, pop, fast, fog, ..default() };
         let again = read(&serde_json::to_string(&s).unwrap()).unwrap();
         let setup = again.setup("ILE".into());
-        assert_eq!((setup.size, setup.players, setup.rules), (MapSize::Large, 4, rules));
+        assert_eq!((setup.size, setup.players, setup.homes, setup.rules), (MapSize::Large, 4, Homes::Same, rules));
         assert!(setup.valid());
         // Une petite île n'a que deux places, mais on n'oublie pas que l'on en voulait quatre.
         assert_eq!(Settings { size: MapSize::Small, ..again }.setup("ILE".into()).players, 2);

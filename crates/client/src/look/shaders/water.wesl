@@ -20,9 +20,15 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let shape = textureSampleLevel(shape_map, clamped, uv, 0.0);
     let coast = (shape.r - length(edge)) * TILE;
     let t = globals.time;
+    // L'eau d'un marais dort : ni vague, ni écume, ni fond.
+    let inside = step(length(edge), 0.0);
+    let sea = smoothstep(0.3, 0.7, shore_at(P.xz));
+    let still = smoothstep(0.3, 0.6, soil_at(P.xz).x) * inside * (1.0 - sea);
+    // Une rivière n'a qu'un mince liseré, et l'eau y paraît tout de suite profonde.
+    let brook = (1.0 - sea) * (1.0 - still) * inside;
     let n1 = noise(p * 0.11 + vec2(t * 0.008, t * 0.005)).r;
     let n2 = noise(p * 0.27 - vec2(t * 0.013, -t * 0.009)).g;
-    let swash = sin(t * 0.55 + n1 * 5.0) * 0.09;
+    let swash = sin(t * 0.55 + n1 * 5.0) * 0.09 * (1.0 - still);
     let d = -coast + swash - 0.06;
 
     let e = vec2(0.012, 0.0);
@@ -34,15 +40,15 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let far_eye = distance(view.world_position.xyz, P);
     // Au loin, les vagues se fondent en grands plis au lieu de grésiller.
     let away = smoothstep(30.0, 190.0, far_eye);
-    let calm = mix(1.0, 0.16, away);
+    let calm = mix(1.0, 0.16, away) * (1.0 - 0.88 * still);
     let q3 = p * 1.7 + vec2(t * 0.045, -t * 0.03);
-    let chop = (vec2(noise(q3).r, noise(q3 + 0.5).r) - 0.5) * 0.12 * (1.0 - smoothstep(12.0, 50.0, far_eye));
+    let chop = (vec2(noise(q3).r, noise(q3 + 0.5).r) - 0.5) * 0.12 * (1.0 - smoothstep(12.0, 50.0, far_eye)) * (1.0 - 0.8 * still);
     let N = normalize(vec3((h0 - hx) * 2.4 * calm + chop.x, 1.0, (h0 - hz) * 2.4 * calm + chop.y));
     let lace = noise(p * 0.34 + vec2(t * 0.014, 0.0)).a;
     let sparkle = noise(p * 1.9 + vec2(t * 0.05, -t * 0.03)).b;
     if (d < 0.0) { discard; }
 
-    let deep = 1.0 - exp(-d * 0.62);
+    let deep = 1.0 - exp(-d * mix(0.62, 2.6, brook));
     let far = smoothstep(2.5, 11.0, d + (n1 - 0.5) * 3.0);
     var body = mix(sky.shallow.rgb, sky.deep.rgb, smoothstep(0.0, 0.95, deep));
     body = mix(body, sky.deep.rgb * 0.72, far);
@@ -51,12 +57,17 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let stream = noise(p * vec2(0.021, 0.034) + vec2(t * 0.0011, 0.0)).g;
     body *= 0.84 + 0.36 * smoothstep(0.3, 0.7, stream) * (0.4 + 0.6 * far);
 
+    // Brune au bord, presque noire au milieu, avec des voiles de lentilles d'eau.
+    let weed = smoothstep(0.56, 0.66, noise(p * 0.5 + 0.2).r * 0.7 + noise(p * 1.9).b * 0.3 + smoothstep(0.7, 0.1, d) * 0.1);
+    let bog = mix(mix(vec3(0.075, 0.07, 0.03), vec3(0.016, 0.028, 0.021), smoothstep(0.0, 0.7, d)), vec3(0.1, 0.15, 0.03), weed * 0.8);
+    body = mix(body, bog, still);
+
     let V = normalize(view.world_position.xyz - P);
     let sh = shadow_at(P, vec3(0.0, 1.0, 0.0), in.clip.xy) * cloud_at(P.xz);
     let light = sky.sun_col.rgb * sh * 0.62 + sky.top.rgb * 0.85;
     var c = body * light;
     let fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
-    let mirror = sky_at(reflect(-V, N).y);
+    let mirror = sky_at(reflect(-V, N).y) * mix(vec3(1.0), vec3(0.62, 0.62, 0.36), still);
     c = mix(c, mirror * 0.95, clamp(fres * 0.8 + 0.04, 0.0, mix(0.72, 0.5, away)));
     let H = normalize(V + sky.sun.xyz);
     let spec = smoothstep(0.35, 0.75, pow(clamp(dot(N, H), 0.0, 1.0), 260.0)) * 0.8;
@@ -76,9 +87,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let life = noise(p * 0.06 + vec2(t * 0.006, 3.0)).r;
     let ridge = noise(p * vec2(0.16, 0.5) + vec2(t * 0.02, t * 0.008)).g;
     let sheep = smoothstep(0.79, 0.815, ridge + (life - 0.5) * 0.3) * smoothstep(1.6, 3.0, d) * (1.0 - smoothstep(45.0, 90.0, far_eye)) * smoothstep(0.62, 0.4, lace);
-    let foam = clamp(brim + wave * 0.85 + sheep * 0.8, 0.0, 1.0);
+    let foam = clamp(brim + wave * 0.85 + sheep * 0.8, 0.0, 1.0) * (1.0 - still) * (1.0 - 0.72 * brook);
     c = mix(c, vec3(0.95, 0.98, 1.0) * (sky.sun_col.rgb * sh * 0.55 + sky.top.rgb * 0.9), foam);
-    var a = clamp(mix(0.3, 1.0, smoothstep(0.0, 0.62, deep)) + foam + fres * 0.4, 0.0, 1.0);
+    var a = clamp(mix(0.3, 1.0, smoothstep(0.0, 0.62, deep)) + foam + fres * 0.4 + still * 0.6, 0.0, 1.0);
     a *= smoothstep(0.0, 0.035, d);
     return vec4(hazed(c, P), a);
 }

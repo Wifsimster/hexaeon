@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use net::link::{Link, News};
 use net::{CHECK_EVERY, Entry, FromRelay, Refusal, Room, Ticket, ToRelay};
 use relay::Relay;
-use sim::{Command, MapSize, Order, Rules, Setup, TICKS_PER_TURN, Walk, World};
+use sim::{Command, MapSize, Order, Setup, TICKS_PER_TURN, Walk, World};
 use tokio::net::TcpListener;
 
 fn relay() -> String {

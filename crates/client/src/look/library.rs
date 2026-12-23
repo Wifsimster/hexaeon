@@ -1,6 +1,8 @@
 //! Les modèles fabriqués par `tools/models`, et de quoi en assembler plusieurs en un seul.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, MeshTag, PrimitiveTopology};
@@ -79,53 +81,103 @@ impl Model {
     }
 }
 
-struct Reader<'a>(&'a [u8]);
+/// Un modèle tel qu'il est dans le fichier, écrit par `tools/models/pack.ts`. Il se déplie quand on en a besoin.
+struct Packed {
+    count: usize,
+    size: usize,
+    body: Cow<'static, [u8]>,
+    /// Déplié, s'il sert à en assembler d'autres.
+    open: OnceLock<Model>,
+}
 
-impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> &'a [u8] {
-        let (a, b) = self.0.split_at(n);
-        self.0 = b;
-        a
+/// Coupe en deux : ce qui se lit, et la suite.
+fn cut<'a>(from: &mut &'a [u8], n: usize) -> &'a [u8] {
+    let (a, b) = from.split_at(n);
+    *from = b;
+    a
+}
+
+/// Des nombres rangés par écarts, tous les octets faibles d'abord.
+fn words(from: &mut &[u8], n: usize) -> Vec<u16> {
+    let (low, high) = (cut(from, n), cut(from, n));
+    let gaps = low.iter().zip(high).map(|(l, h)| u16::from_le_bytes([*l, *h])).map(|f| f >> 1 ^ (f & 1).wrapping_neg());
+    gaps.scan(0u16, |was, gap| {
+        *was = was.wrapping_add(gap);
+        Some(*was)
+    })
+    .collect()
+}
+
+/// Quatre octets par sommet, rangés de même. Le dernier peut manquer.
+fn quads(from: &mut &[u8], n: usize, wide: usize) -> Vec<[u8; 4]> {
+    let mut all = vec![[0; 4]; n];
+    for k in 0..wide {
+        let mut was = 0u8;
+        for (q, gap) in all.iter_mut().zip(cut(from, n)) {
+            was = was.wrapping_add(*gap);
+            q[k] = was;
+        }
     }
-    fn count(&mut self) -> usize {
-        self.take(4).iter().rev().fold(0, |all, b| all << 8 | usize::from(*b))
-    }
-    fn quads(&mut self, n: usize) -> Vec<[u8; 4]> {
-        self.take(n * 4).as_chunks::<4>().0.to_vec()
+    all
+}
+
+impl Packed {
+    fn unpack(&self) -> Model {
+        let body = miniz_oxide::inflate::decompress_to_vec_zlib(&self.body).expect("models.bin abîmé");
+        let (mut from, n) = (&body[..], self.count);
+        let [x, y, z] = [(); 3].map(|()| words(&mut from, n));
+        let far = |v: u16| f32::from(v as i16) / 4096.0;
+        let pos = (0..n).map(|i| [x[i], y[i], z[i]].map(far)).collect();
+        let nrm = quads(&mut from, n, 3).iter().map(|q| [q[0], q[1], q[2]].map(|b| f32::from(b as i8) / 127.0)).collect();
+        let (col, mat) = (quads(&mut from, n, 4), quads(&mut from, n, 4));
+        let idx = words(&mut from, self.size).into_iter().map(u32::from).collect();
+        Model { pos, nrm, col, mat, idx }
     }
 }
 
 /// Tous les modèles, par nom ; `nom~` est la version allégée.
 #[derive(Resource)]
 pub struct Library {
-    models: HashMap<String, Model>,
+    models: HashMap<String, Packed>,
     meshes: HashMap<String, Handle<Mesh>>,
 }
 
 impl Library {
-    fn read() -> HashMap<String, Model> {
+    fn read() -> HashMap<String, Packed> {
         // `--modeles fichier` : pour voir des modèles que l'on dessine, sans recompiler le jeu.
         let other = option("--modeles").map(|f| std::fs::read(&f).unwrap_or_else(|e| panic!("{f} : {e}")));
-        let packed = other.as_deref().unwrap_or(include_bytes!("../../models.bin"));
-        let raw = miniz_oxide::inflate::decompress_to_vec_zlib(packed).expect("models.bin abîmé");
-        let mut r = Reader(&raw);
-        let mut models = HashMap::new();
-        while !r.0.is_empty() {
-            let len = usize::from(r.take(1)[0]);
-            let name = String::from_utf8_lossy(r.take(len)).into_owned();
-            let (n, count) = (r.count(), r.count());
-            let pos = r.take(n * 12).as_chunks::<12>().0.iter();
-            let pos = pos.map(|c| [0, 4, 8].map(|k| f32::from_le_bytes([c[k], c[k + 1], c[k + 2], c[k + 3]]))).collect();
-            let nrm = r.quads(n).iter().map(|q| [q[0], q[1], q[2]].map(|b| f32::from(b as i8) / 127.0)).collect();
-            let (col, mat) = (r.quads(n), r.quads(n));
-            let idx = r.quads(count).into_iter().map(u32::from_le_bytes).collect();
-            models.insert(name, Model { pos, nrm, col, mat, idx });
+        let all: Cow<'static, [u8]> = other.map_or(include_bytes!("../../models.bin").into(), Cow::Owned);
+        let (mut from, mut models) = (&all[..], HashMap::new());
+        while !from.is_empty() {
+            let long = usize::from(cut(&mut from, 1)[0]);
+            let name = String::from_utf8_lossy(cut(&mut from, long)).into_owned();
+            let [count, size, body] =
+                [(); 3].map(|()| cut(&mut from, 4).iter().rev().fold(0, |all, b| all << 8 | usize::from(*b)));
+            let at = all.len() - from.len();
+            cut(&mut from, body);
+            // Ceux du jeu restent dans l'exécutable : rien n'est copié.
+            let body = match &all {
+                Cow::Borrowed(all) => Cow::Borrowed(&all[at..at + body]),
+                Cow::Owned(all) => Cow::Owned(all[at..at + body].to_vec()),
+            };
+            models.insert(name, Packed { count, size, body, open: OnceLock::new() });
         }
         models
     }
 
-    pub fn model(&self, name: &str) -> &Model {
+    fn packed(&self, name: &str) -> &Packed {
         self.models.get(name).unwrap_or_else(|| panic!("modèle inconnu : {name}"))
+    }
+
+    /// Un modèle qui sert à en assembler d'autres : il reste déplié.
+    pub fn model(&self, name: &str) -> &Model {
+        let packed = self.packed(name);
+        packed.open.get_or_init(|| packed.unpack())
+    }
+
+    /// Un modèle à soi, dont on ne garde rien ici.
+    pub fn copy(&self, name: &str) -> Model {
+        self.packed(name).unpack()
     }
 
     pub fn has(&self, name: &str) -> bool {
@@ -136,7 +188,7 @@ impl Library {
         if let Some(m) = self.meshes.get(name) {
             return m.clone();
         }
-        let m = meshes.add(self.model(name).mesh());
+        let m = meshes.add(self.copy(name).mesh());
         self.meshes.insert(name.into(), m.clone());
         m
     }
@@ -170,7 +222,9 @@ mod tests {
     fn every_model_is_whole() {
         let all = Library::read();
         assert!(all.len() > 200);
-        for (name, m) in &all {
+        for (name, packed) in &all {
+            let m = packed.unpack();
+            assert!(!m.idx.is_empty(), "{name}");
             assert!(m.pos.iter().flatten().all(|v| v.is_finite()), "{name}");
             assert!(m.idx.iter().all(|i| (*i as usize) < m.pos.len()), "{name}");
             assert_eq!(m.idx.len() % 3, 0, "{name}");

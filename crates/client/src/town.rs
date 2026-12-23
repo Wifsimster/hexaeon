@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use sim::grid::HEX;
-use sim::{Building, Event, Make, Target};
+use sim::{Biome, Building, Event, Make, Target};
 
 use crate::eye::{Eye, Lens, Posed};
 use crate::game::{Isle, Play, Session};
@@ -33,16 +33,21 @@ pub fn radius(make: Make) -> f32 {
     make.plan().radius as f32 / HEX as f32
 }
 
-/// Sa hauteur, pour le désigner et pour poser sa barre de vie.
-pub fn tall(make: Make) -> f32 {
-    match make {
-        Make::Hearth => 2.4,
-        Make::Hut | Make::Barracks => 1.7,
-        Make::Store | Make::Workshop => 1.5,
-        Make::Field => 0.7,
-        Make::Smelter | Make::Camp => 1.9,
-        Make::Tower => 3.1,
-    }
+/// Sa hauteur, pour le désigner et pour poser sa barre de vie. Celles de la prairie, de la forêt, du marais, de la montagne,
+/// du volcan et de la côte, relevées sur les modèles, fanions à part.
+pub fn tall(make: Make, ground: Biome) -> f32 {
+    let all = match make {
+        Make::Hearth => [2.4, 3.1, 2.4, 2.7, 2.4, 2.4],
+        Make::Hut => [1.7, 1.7, 1.7, 1.5, 1.5, 1.7],
+        Make::Store => [1.5, 1.9, 1.7, 1.5, 1.3, 1.4],
+        Make::Field => [0.7, 0.8, 0.7, 0.8, 0.8, 0.8],
+        Make::Workshop => [1.5, 1.9, 1.7, 1.6, 1.7, 1.7],
+        Make::Smelter => [1.9, 1.6, 1.6, 2.2, 1.6, 1.5],
+        Make::Camp => [1.9, 2.5, 1.7, 1.7, 1.6, 1.7],
+        Make::Barracks => [1.7, 1.6, 1.7, 1.8, 1.6, 1.7],
+        Make::Tower => [3.1, 4.1, 3.5, 3.5, 3.3, 3.5],
+    };
+    all[ground as usize]
 }
 
 fn name(make: Make) -> &'static str {
@@ -59,9 +64,24 @@ fn name(make: Make) -> &'static str {
     }
 }
 
-/// Le modèle d'un bâtiment fini.
-pub fn shape(make: Make, form: u32) -> String {
-    format!("make:{}{form}", name(make))
+/// Le nom d'une étape d'un bâtiment sur ce terrain. Ceux de la prairie n'ont pas de suffixe.
+fn stage(what: &str, make: Make, ground: Biome, form: u32) -> String {
+    let land = match ground {
+        // On ne naît pas au bord de l'eau : ce foyer-là n'a pas été dessiné.
+        Biome::Coast if make == Make::Hearth => "",
+        Biome::Meadow => "",
+        Biome::Forest => ".forest",
+        Biome::Marsh => ".marsh",
+        Biome::Mountain => ".mountain",
+        Biome::Volcano => ".volcano",
+        Biome::Coast => ".coast",
+    };
+    format!("{what}:{}{land}{form}", name(make))
+}
+
+/// Le modèle d'un bâtiment fini, tel qu'on le fait sur ce terrain.
+pub fn shape(make: Make, ground: Biome, form: u32) -> String {
+    stage("make", make, ground, form)
 }
 
 /// Un village n'a pas deux huttes pareilles côte à côte.
@@ -72,9 +92,8 @@ fn form(make: Make, id: u32) -> u32 {
 fn model(b: &Building) -> String {
     let part = b.built as f32 / b.whole() as f32;
     match part {
-        p if p >= 1.0 => shape(b.make, form(b.make, b.id)),
-        p if p >= 0.4 => format!("site:{}1", name(b.make)),
-        _ => format!("site:{}0", name(b.make)),
+        p if p >= 1.0 => shape(b.make, b.ground, form(b.make, b.id)),
+        p => stage("site", b.make, b.ground, u32::from(p >= 0.4)),
     }
 }
 
@@ -101,7 +120,7 @@ struct Ruin(f32);
 struct Puff(Vec3, f32);
 
 #[derive(Component)]
-struct Preview(Make);
+struct Preview(Make, Biome);
 
 #[derive(Component)]
 struct RallyFlag;
@@ -225,7 +244,7 @@ fn raise(
             house.blaze = blaze;
             blazes.iter().filter(|(_, on)| on.parent() == e).for_each(|(f, _)| commands.entity(f).despawn());
             let flame = mesh("flame", false);
-            let high = tall(b.make) / SIZE;
+            let high = tall(b.make, b.ground) / SIZE;
             commands.entity(e).with_children(|p| {
                 for k in 0..blaze as u32 {
                     let s = b.id * 31 + k * 7;
@@ -320,7 +339,7 @@ fn mark(
             Bars::Hurt => part < 1.0,
             Bars::Picked => false,
         };
-        let over = vec3(at.x, relief.floor(at) + tall(b.make) + 0.25, at.y);
+        let over = vec3(at.x, relief.floor(at) + tall(b.make, b.ground) + 0.25, at.y);
         let wide = radius(b.make) * 1.1;
         if !b.done() && b.owner == play.me {
             marks.bar(camera, over, (wide, 0.1), b.built as f32 / b.whole() as f32, Ink::White);
@@ -380,9 +399,11 @@ fn haunt(
     let mut at = upright(relief, ghost.at, ghost.angle);
     at.translation.y += 0.06;
     let paint = &paints.ghost[usize::from(ghost.no.is_some())];
+    // Il prend la forme du terrain que l'on survole.
+    let ground = picked.ground;
     let mut there = false;
     for (e, preview, mut old, mut worn) in &mut shown {
-        if preview.0 == ghost.make {
+        if (preview.0, preview.1) == (ghost.make, ground) {
             there = true;
             old.set_if_neq(at);
             if worn.0 != *paint {
@@ -393,9 +414,9 @@ fn haunt(
         }
     }
     if !there {
-        let shape = library.mesh(&shape(ghost.make, 0), &mut meshes);
-        let tint = tag(TEAMS[usize::from(play.me)], WHITE);
-        commands.spawn((Preview(ghost.make), Mesh3d(shape), MeshMaterial3d(paint.clone()), tint, at, NotShadowCaster));
+        let shape = library.mesh(&shape(ghost.make, ground, 0), &mut meshes);
+        let look = (Mesh3d(shape), MeshMaterial3d(paint.clone()), tag(TEAMS[usize::from(play.me)], WHITE));
+        commands.spawn((Preview(ghost.make, ground), look, at, NotShadowCaster));
     }
 }
 
@@ -461,7 +482,7 @@ fn fly(
             let Some(&to) = ends.get(&a.on) else { continue };
             let from = place(&world.map, a.from.0, a.from.1);
             let high = match a.by {
-                Target::Building(id) => world.building(id).map_or(1.5, |b| tall(b.make) * 0.75),
+                Target::Building(id) => world.building(id).map_or(1.5, |b| tall(b.make, b.ground) * 0.75),
                 _ => 0.6,
             };
             let deep = if matches!(a.on, Target::Building(_)) { 0.7 } else { 0.4 };
@@ -506,5 +527,21 @@ impl Plugin for TownPlugin {
     fn build(&self, app: &mut App) {
         let after = (raise, crumble, drift, mark, haunt, rally, fly).after(Hand).after(Posed);
         app.add_systems(Startup, prepare).add_systems(Update, after);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_building_is_drawn_on_every_ground() {
+        let library = Library::default();
+        for (make, ground) in Make::ALL.into_iter().flat_map(|m| Biome::ALL.map(|g| (m, g))) {
+            let forms = (0..6).map(|id| shape(make, ground, form(make, id)));
+            for model in forms.chain([0, 1].map(|step| stage("site", make, ground, step))) {
+                assert!(library.has(&model) && library.has(&format!("{model}~")), "{model}");
+            }
+        }
     }
 }

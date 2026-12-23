@@ -418,10 +418,13 @@ fn peat_is_wood() {
     let mut world = born_in(Biome::Marsh, "TOURBE");
     let grid = world.land.grid();
     let home = world.map.starts[0];
-    let peat = (0..grid.len()).filter(|&c| world.land.terrain.deposit[c] == Deposit::Peat).min_by_key(|&c| grid.distance(c, home));
+    let peat =
+        (0..grid.len()).filter(|&c| world.land.terrain.deposit[c] == Deposit::Peat).min_by_key(|&c| grid.distance(c, home));
     let (crew, on) = (settlers(&world), Target::Node(peat.unwrap() as u32));
     let before = world.stock[0];
     order(&mut world, Command::Use { units: crew, on, after: false });
     wait(&mut world, 1500);
-    assert!(world.stock[0][Good::Wood as usize] > before[Good::Wood as usize] && world.stock[0][Good::Food as usize] == before[0]);
+    assert!(
+        world.stock[0][Good::Wood as usize] > before[Good::Wood as usize] && world.stock[0][Good::Food as usize] == before[0]
+    );
 }

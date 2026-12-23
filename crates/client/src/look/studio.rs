@@ -12,19 +12,20 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
-use sim::{Good, Kind, Make};
+use sim::{Biome, Good, Kind, Make};
 
 use super::library::{Library, Model, SIZE, tag};
 use super::{Grade, Paints, sunlight, textures};
 use crate::folk::{Gear, SKINS, person};
-use crate::hand::Face;
 use crate::palette::TEAMS;
 use crate::town;
 
 /// Le côté d'une photo, en points.
-const CELL: usize = 256;
-const ACROSS: usize = 4;
-const PEOPLE: usize = Make::ALL.len() + Kind::ALL.len();
+const CELL: usize = 192;
+const ACROSS: usize = 8;
+/// Un bâtiment a une photo par terrain.
+const HOUSES: usize = Make::ALL.len() * Biome::ALL.len();
+const PEOPLE: usize = HOUSES + Kind::ALL.len();
 const FACES: usize = PEOPLE + Good::ALL.len();
 const DOWN: usize = FACES.div_ceil(ACROSS);
 /// Une pellicule : tout le monde, dans les couleurs d'un joueur.
@@ -39,7 +40,7 @@ const FILL: f32 = 0.95;
 /// L'appareil regarde un peu de haut, et chacun lui montre deux côtés.
 const PITCH: f32 = 0.5;
 const TURN: f32 = 0.62;
-const AWAY: f32 = 40.0;
+const AWAY: f32 = 60.0;
 /// Sous l'île : en altitude, les toits se couvrent de neige.
 const PLACE: Vec3 = Vec3::new(0.0, -100.0, 0.0);
 /// Ce que l'on garde du sol sous un bâtiment, en tuiles. Le reste de ses fondations est fait pour les pentes.
@@ -71,38 +72,32 @@ impl FromWorld for Studio {
 }
 
 /// Ce que l'on photographie.
-#[derive(Clone, Copy)]
-enum Subject {
-    Face(Face),
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shot {
+    /// Un bâtiment, tel qu'on le fait sur ce terrain.
+    House(Make, Biome),
+    Folk(Kind),
     Good(Good),
 }
 
 /// Dans l'ordre des photos.
-fn subjects() -> impl Iterator<Item = Subject> {
-    let faces = Make::ALL.map(Face::House).into_iter().chain(Kind::ALL.map(Face::Folk));
-    faces.map(Subject::Face).chain(Good::ALL.map(Subject::Good))
+fn shots() -> impl Iterator<Item = Shot> {
+    let houses = Make::ALL.into_iter().flat_map(|make| Biome::ALL.map(|ground| Shot::House(make, ground)));
+    houses.chain(Kind::ALL.map(Shot::Folk)).chain(Good::ALL.map(Shot::Good))
 }
 
-fn rank(subject: Subject) -> usize {
-    match subject {
-        Subject::Face(Face::House(make)) => make as usize,
-        Subject::Face(Face::Folk(kind)) => Make::ALL.len() + kind as usize,
-        Subject::Good(good) => PEOPLE + good as usize,
+fn rank(shot: Shot) -> usize {
+    match shot {
+        Shot::House(make, ground) => make as usize * Biome::ALL.len() + ground as usize,
+        Shot::Folk(kind) => HOUSES + kind as usize,
+        Shot::Good(good) => PEOPLE + good as usize,
     }
 }
 
 impl Studio {
     /// Sa photo dans les couleurs de ce joueur. `light` : 1 pour la montrer telle quelle.
-    pub fn photo(&self, face: Face, team: usize, size: f32, light: f32) -> impl Bundle + use<> {
-        self.print(rank(Subject::Face(face)), team, size, light)
-    }
-
-    /// Celle d'une matière : elle n'est à personne.
-    pub fn good(&self, good: Good, size: f32) -> impl Bundle + use<> {
-        self.print(rank(Subject::Good(good)), 0, size, 1.0)
-    }
-
-    fn print(&self, k: usize, team: usize, size: f32, light: f32) -> impl Bundle + use<> {
+    pub fn photo(&self, shot: Shot, team: usize, size: f32, light: f32) -> impl Bundle + use<> {
+        let k = rank(shot);
         let at = vec2((k % ACROSS) as f32, (team * DOWN + k / ACROSS) as f32) * CELL as f32;
         let rect = Some(Rect::from_corners(at, at + CELL as f32));
         let color = Color::srgb(light, light, light);
@@ -111,6 +106,11 @@ impl Studio {
             Node { width: px(size), height: px(size), flex_shrink: 0.0, ..default() },
             Pickable::IGNORE,
         )
+    }
+
+    /// Celle d'une matière : elle n'est à personne.
+    pub fn good(&self, good: Good, size: f32) -> impl Bundle + use<> {
+        self.photo(Shot::Good(good), 0, size, 1.0)
     }
 }
 
@@ -121,11 +121,11 @@ struct Prop;
 struct Sitter(u32);
 
 /// Qui pose, à quelle taille, et de combien il se tourne.
-fn dressed(library: &Library, subject: Subject) -> (Model, f32, f32) {
-    match subject {
-        Subject::Face(Face::Folk(kind)) => (person(library, kind, 0, 0, false, Gear::Usual), 1.0, TURN),
+fn dressed(library: &Library, shot: Shot) -> (Model, f32, f32) {
+    match shot {
+        Shot::Folk(kind) => (person(library, kind, 0, 0, false, Gear::Usual), 1.0, TURN),
         // Une hache et un marteau croisés, face à l'appareil.
-        Subject::Good(Good::Tools) => {
+        Shot::Good(Good::Tools) => {
             let mut model = Model::default();
             for (name, lean, near) in [("stone:axe", -0.72, 0.0), ("stone:hammer", 0.72, 0.06)] {
                 let turn = Quat::from_rotation_z(lean);
@@ -133,7 +133,7 @@ fn dressed(library: &Library, subject: Subject) -> (Model, f32, f32) {
             }
             (model, SIZE, 0.25)
         }
-        Subject::Good(good) => {
+        Shot::Good(good) => {
             let name = match good {
                 Good::Food => "carried:food",
                 Good::Wood => "pile:wood",
@@ -141,10 +141,10 @@ fn dressed(library: &Library, subject: Subject) -> (Model, f32, f32) {
                 Good::Ore => "pile:ore",
                 Good::Tools | Good::Metal => "pile:metal",
             };
-            (library.model(name).clone(), SIZE, TURN)
+            (library.copy(name), SIZE, TURN)
         }
-        Subject::Face(Face::House(make)) => {
-            let mut model = library.model(&town::shape(make, 0)).clone();
+        Shot::House(make, ground) => {
+            let mut model = library.copy(&town::shape(make, ground, 0));
             model.trim(-SOIL);
             if make == Make::Hearth {
                 model.add(library.model("flame"), Transform::from_translation(town::FIRE).with_scale(Vec3::splat(0.8)), None);
@@ -174,8 +174,8 @@ fn open(
     let way = vec3(0.0, PITCH.sin(), PITCH.cos());
     let eye = Transform::from_translation(PLACE + way * AWAY).looking_at(PLACE, Vec3::Y);
     let (right, up) = (*eye.right(), *eye.up());
-    for (k, subject) in subjects().enumerate() {
-        let (model, size, turn) = dressed(&library, subject);
+    for (k, shot) in shots().enumerate() {
+        let (model, size, turn) = dressed(&library, shot);
         let turn = Quat::from_rotation_y(turn);
         // Ce qu'il occupe vu d'ici, pour qu'il remplisse sa case sans en sortir.
         let seen = model.points().map(|p| turn * p * size).map(|p| vec2(p.dot(right), p.dot(up)));
@@ -315,8 +315,12 @@ mod tests {
 
     #[test]
     fn everyone_has_their_own_photo() {
-        assert!(subjects().enumerate().all(|(k, subject)| rank(subject) == k));
-        assert_eq!(subjects().count(), FACES);
+        assert!(shots().enumerate().all(|(k, shot)| rank(shot) == k));
+        assert_eq!(shots().count(), FACES);
+        // Aucune carte graphique n'accepte à coup sûr une image plus haute.
+        assert!(FILM.1 * TEAMS.len() <= 8192, "{FILM:?}");
+        // La première rangée ne doit pas passer derrière l'appareil.
+        assert!(STEP * (ACROSS + DOWN) as f32 + ROOM < AWAY);
     }
 
     #[test]

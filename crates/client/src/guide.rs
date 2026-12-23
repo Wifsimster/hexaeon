@@ -16,7 +16,7 @@ use crate::hand::{Do, Face, Hand, Mode, Picked};
 use crate::hud::draw;
 use crate::icons::Icon;
 use crate::keys::{Action, Keymap};
-use crate::look::studio::Studio;
+use crate::look::studio::{Shot, Studio};
 use crate::marks::{Ink, Marks};
 use crate::relief::place;
 use crate::settings::Settings;
@@ -109,12 +109,12 @@ impl Step {
         }
     }
 
-    fn sign(self, me: u8) -> Sign {
-        let photo = |face: Face| Sign::Photo(face, usize::from(me));
+    fn sign(self, play: &Play) -> Sign {
+        let photo = |shot: Shot| Sign::Photo(shot, usize::from(play.me));
         match self {
             Self::Gather(good) => Sign::Good(good),
-            Self::Train(kind, _) => photo(Face::Folk(kind)),
-            Self::Build(make) | Self::Fill(make) => photo(Face::House(make)),
+            Self::Train(kind, _) => photo(Shot::Folk(kind)),
+            Self::Build(make) | Self::Fill(make) => photo(Shot::House(make, play.home())),
             Self::Attack => Icon::Sword.into(),
             Self::Free => Icon::Eon.into(),
         }
@@ -125,7 +125,7 @@ impl Step {
         let label = |a: Action| map.label(a, settings.lang);
         match self {
             Self::Train(kind, _) => vec![about::kind(kind).letter.into()],
-            Self::Build(make) => vec![label(Action::Build), about::make(make).letter.into()],
+            Self::Build(make) => vec![label(Action::Build), about::letter(make).into()],
             Self::Attack => vec![label(Action::Army), label(Action::Attack)],
             Self::Gather(_) | Self::Fill(_) | Self::Free => vec![],
         }
@@ -135,7 +135,8 @@ impl Step {
     fn spot(self, play: &Play) -> Option<Spot> {
         let world = &play.world;
         let home = owned(play).find(|b| b.make == Make::Hearth)?;
-        let house = |b: &Building| Spot { at: place(&world.map, b.x, b.z), far: radius(b.make) + 0.25, tall: tall(b.make) };
+        let house =
+            |b: &Building| Spot { at: place(&world.map, b.x, b.z), far: radius(b.make) + 0.25, tall: tall(b.make, b.ground) };
         match self {
             Self::Gather(good) => {
                 let grid = world.land.grid();
@@ -291,7 +292,12 @@ fn card(
     let play = session.play.as_ref().filter(|_| guide.game != 0);
     let ((step, text), lang) = (guide.step(), settings.lang);
     let missing = guide.missing();
-    let text = missing.map_or_else(|| lang.get(text).into(), |g| lang.with(T::StepSeek, lang.get(about::good(g)).to_lowercase()));
+    let text = match (missing, step, play) {
+        (Some(good), ..) => lang.with(T::StepSeek, lang.get(about::good(good)).to_lowercase()),
+        // Le même bâtiment n'a pas le même nom partout.
+        (None, Step::Build(make), Some(play)) => lang.with(text, lang.get(about::make(make, play.home()).name).to_lowercase()),
+        _ => lang.get(text).into(),
+    };
     // Ce qu'il manque pour le payer, et combien on en a déjà formé.
     let lacks = play.map_or(vec![], |play| {
         let cost = match step {
@@ -326,7 +332,7 @@ fn card(
     };
     commands.spawn((Card, look.panel(node))).with_children(|p| {
         let frame = Node { width: px(58), height: px(58), justify_content: JustifyContent::Center, flex_shrink: 0.0, ..row(0.0) };
-        let sign = missing.map_or(step.sign(play.me), |_| Step::Train(Kind::Hunter, 0).sign(play.me));
+        let sign = missing.map_or(step.sign(play), |_| Step::Train(Kind::Hunter, 0).sign(play));
         p.spawn((frame, Pickable::IGNORE)).with_children(|p| match sign {
             _ if won => {
                 p.spawn(look.icon(Icon::Check, 40.0, GOOD));
@@ -398,7 +404,7 @@ mod tests {
     use std::sync::Arc;
 
     use sim::bot::Bot;
-    use sim::{GameMap, Level, MapSize, Rules, Setup};
+    use sim::{GameMap, Level, MapSize, Setup};
 
     use super::*;
 

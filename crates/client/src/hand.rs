@@ -8,8 +8,9 @@ use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
+use sim::terrain::Water;
 use sim::works::QUEUE_MAX;
-use sim::{Building, Command, Good, Kind, Make, No, Rally, Target, Task, Unit, Walk, World as Sim};
+use sim::{Biome, Building, Command, Good, Kind, Make, No, Rally, Target, Task, Unit, Walk, World as Sim};
 
 use crate::about;
 use crate::eye::{Eye, Lens, Posed, notches};
@@ -136,6 +137,8 @@ pub struct Picked {
     pub look: Option<Target>,
     pub mode: Mode,
     pub ghost: Option<Ghost>,
+    /// Le terrain où l'on bâtirait : sous le bâtiment que l'on pose, sinon celui que l'on regarde.
+    pub ground: Biome,
     /// D'où part le cadre de sélection, en pixels.
     pub drag: Option<Vec2>,
     /// Ce qui est sous la souris.
@@ -165,6 +168,7 @@ impl Default for Picked {
             look: None,
             mode: Mode::None,
             ghost: None,
+            ground: Biome::Meadow,
             drag: None,
             over: None,
             focus: 0,
@@ -200,6 +204,12 @@ impl Picked {
     pub fn face(&self, play: &Play) -> Option<Face> {
         let faces = self.faces(play);
         faces.get(self.focus % faces.len().max(1)).map(|f| f.0)
+    }
+
+    /// Le terrain du premier bâtiment choisi de cette sorte.
+    pub fn ground_of(&self, play: &Play, make: Make) -> Biome {
+        let all = self.buildings.iter().filter_map(|id| play.world.building(*id));
+        all.into_iter().find(|b| b.make == make).map_or(play.home(), |b| b.ground)
     }
 
     /// Ceux de ce groupe qui sont encore là : des unités, ou des bâtiments s'il n'y a qu'eux.
@@ -309,7 +319,7 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
             return None;
         }
         let sides = [(-half - root.sqrt()) / a, (-half + root.sqrt()) / a];
-        let heights = [(foot + tall(b.make) - from.y) / way.y, (foot - from.y) / way.y];
+        let heights = [(foot + tall(b.make, b.ground) - from.y) / way.y, (foot - from.y) / way.y];
         let (first, last) = (sides[0].max(heights[0]), sides[1].min(heights[1]));
         (first < last).then_some((first, b.id))
     });
@@ -390,7 +400,7 @@ fn listen(
     }
     // Les lettres des listes passent avant les autres : elles n'y valent que là.
     if matches!(picked.mode, Mode::Build | Mode::Place(_)) && !keys.just(Action::Turn) {
-        if let Some(make) = Make::BUILDABLE.into_iter().find(|m| keys.letter(about::make(*m).letter)) {
+        if let Some(make) = Make::BUILDABLE.into_iter().find(|m| keys.letter(about::letter(*m))) {
             asks.write(Ask(Do::Place(make)));
             return;
         }
@@ -475,7 +485,10 @@ fn obey(
             Do::Build => picked.mode = toggle(Mode::Build),
             Do::Place(make) => match world.knows(me, make) {
                 Err(no) => herald.refuse(about::no(no, lang)),
-                Ok(()) if !world.affords(me, &make.form(play.home()).cost) => herald.refuse(lang.get(T::TooPoor).into()),
+                // Ce qui est trop cher ici ne l'est peut-être pas un peu plus loin.
+                Ok(()) if !Biome::ALL.iter().any(|g| world.affords(me, &make.form(*g).cost)) => {
+                    herald.refuse(lang.get(T::TooPoor).into());
+                }
                 Ok(()) => (picked.mode, picked.anchor, picked.turned) = (Mode::Place(make), None, false),
             },
             Do::Back => picked.mode = if matches!(picked.mode, Mode::Place(_)) { Mode::Build } else { Mode::None },
@@ -635,7 +648,7 @@ fn touch(
     keys: Keys,
     settings: Res<Settings>,
     (buttons, wheel): (Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseScroll>),
-    (over, paused, options): (Res<OverUi>, Res<Paused>, Res<Options>),
+    (over, paused, options, eye): (Res<OverUi>, Res<Paused>, Res<Options>, Res<Eye>),
     (mut taps, mut sound): (MessageReader<Tap>, Sound),
     (mut session, mut picked, mut herald): (ResMut<Session>, ResMut<Picked>, ResMut<Herald>),
 ) {
@@ -783,6 +796,12 @@ fn touch(
         } else {
             orders.extend(order(play, picked, *at, None, shift).map(|o| o.0));
         }
+    }
+
+    let here = picked.ghost.map_or_else(|| unplace(&world.map, eye.to), |g| (g.x, g.z));
+    // Au-dessus de la mer, on garde le dernier.
+    if let Some(cell) = world.land.cell(here.0, here.1).filter(|&c| world.map.terrain.water[c] != Water::Ocean) {
+        picked.ground = world.map.terrain.biome[cell];
     }
 
     // Choisir : un clic, deux clics, ou un cadre.
