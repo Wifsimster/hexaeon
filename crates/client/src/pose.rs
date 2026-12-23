@@ -177,7 +177,7 @@ mod tests {
     fn play() -> Play {
         let setup = Setup::new("POSE", MapSize::Small, 2);
         let mut play = Play::new(Arc::new(GameMap::generate(&setup)), 0, false);
-        play.world.stock[0] = [5000; 6];
+        play.world.stock[0] = [5000; 7];
         play
     }
 

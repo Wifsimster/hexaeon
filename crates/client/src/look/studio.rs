@@ -19,6 +19,8 @@ use super::{Grade, Paints, sunlight, textures};
 use crate::folk::{Gear, SKINS, person};
 use crate::palette::TEAMS;
 use crate::town;
+use crate::trade::{self, STALLS};
+use crate::ui::Look;
 
 /// Le côté d'une photo, en points.
 const CELL: usize = 192;
@@ -26,7 +28,8 @@ const ACROSS: usize = 8;
 /// Un bâtiment a une photo par terrain.
 const HOUSES: usize = Make::ALL.len() * Biome::ALL.len();
 const PEOPLE: usize = HOUSES + Kind::ALL.len();
-const FACES: usize = PEOPLE + Good::ALL.len();
+const GOODS: usize = PEOPLE + Good::ALL.len();
+const FACES: usize = GOODS + STALLS;
 const DOWN: usize = FACES.div_ceil(ACROSS);
 /// Une pellicule : tout le monde, dans les couleurs d'un joueur.
 const FILM: (usize, usize) = (ACROSS * CELL, DOWN * CELL);
@@ -57,7 +60,8 @@ const NEXT: u32 = 8;
 pub struct Studio {
     /// Les pellicules de tous les joueurs, l'une sous l'autre.
     sheet: Handle<Image>,
-    dyes: Option<[u32; 4]>,
+    /// Les couleurs des joueurs, et l'époque de leurs convois et de leur monnaie.
+    dyes: Option<([u32; 4], usize)>,
     taken: Vec<u8>,
     /// Depuis combien de temps, et d'images, la pose est bonne.
     steady: f32,
@@ -78,12 +82,13 @@ pub enum Shot {
     House(Make, Biome),
     Folk(Kind),
     Good(Good),
+    Stall(usize),
 }
 
 /// Dans l'ordre des photos.
 fn shots() -> impl Iterator<Item = Shot> {
     let houses = Make::ALL.into_iter().flat_map(|make| Biome::ALL.map(|ground| Shot::House(make, ground)));
-    houses.chain(Kind::ALL.map(Shot::Folk)).chain(Good::ALL.map(Shot::Good))
+    houses.chain(Kind::ALL.map(Shot::Folk)).chain(Good::ALL.map(Shot::Good)).chain((0..STALLS).map(Shot::Stall))
 }
 
 fn rank(shot: Shot) -> usize {
@@ -91,6 +96,7 @@ fn rank(shot: Shot) -> usize {
         Shot::House(make, ground) => make as usize * Biome::ALL.len() + ground as usize,
         Shot::Folk(kind) => HOUSES + kind as usize,
         Shot::Good(good) => PEOPLE + good as usize,
+        Shot::Stall(k) => GOODS + k,
     }
 }
 
@@ -112,6 +118,11 @@ impl Studio {
     pub fn good(&self, good: Good, size: f32) -> impl Bundle + use<> {
         self.photo(Shot::Good(good), 0, size, 1.0)
     }
+
+    /// Celle d'un comptoir, selon sa forme.
+    pub fn stall(&self, k: usize, size: f32) -> impl Bundle + use<> {
+        self.photo(Shot::Stall(k), 0, size, 1.0)
+    }
 }
 
 /// Tout ce que contient le studio, et parmi cela ceux qui posent, avec leur peau.
@@ -121,8 +132,15 @@ struct Prop;
 struct Sitter(u32);
 
 /// Qui pose, à quelle taille, et de combien il se tourne.
-fn dressed(library: &Library, shot: Shot) -> (Model, f32, f32) {
+fn dressed(library: &Library, shot: Shot, age: usize) -> (Model, f32, f32) {
     match shot {
+        Shot::Folk(Kind::Caravan) => (library.copy(&trade::convoy(age)), SIZE, TURN),
+        Shot::Good(Good::Coin) => (library.copy(&trade::coin(age)), SIZE, TURN),
+        Shot::Stall(k) => {
+            let mut model = library.copy(&format!("outpost{k}"));
+            model.trim(-SOIL);
+            (model, SIZE, TURN)
+        }
         Shot::Folk(kind) => (person(library, kind, 0, 0, false, Gear::Usual), 1.0, TURN),
         // Une hache et un marteau croisés, face à l'appareil.
         Shot::Good(Good::Tools) => {
@@ -139,7 +157,7 @@ fn dressed(library: &Library, shot: Shot) -> (Model, f32, f32) {
                 Good::Wood => "pile:wood",
                 Good::Stone => "pile:stone",
                 Good::Ore => "pile:ore",
-                Good::Tools | Good::Metal => "pile:metal",
+                Good::Tools | Good::Metal | Good::Coin => "pile:metal",
             };
             (library.copy(name), SIZE, TURN)
         }
@@ -158,15 +176,15 @@ fn dressed(library: &Library, shot: Shot) -> (Model, f32, f32) {
 fn open(
     mut commands: Commands,
     mut studio: ResMut<Studio>,
-    (library, paints): (Res<Library>, Res<Paints>),
+    (library, paints, look): (Res<Library>, Res<Paints>, Res<Look>),
     (mut meshes, mut images): (ResMut<Assets<Mesh>>, ResMut<Assets<Image>>),
     old: Query<Entity, With<Prop>>,
 ) {
     let dyes = [0, 1, 2, 3].map(|k| TEAMS[k]);
-    if studio.dyes == Some(dyes) {
+    if studio.dyes == Some((dyes, look.age)) {
         return;
     }
-    (studio.dyes, studio.steady, studio.count) = (Some(dyes), 0.0, 0);
+    (studio.dyes, studio.steady, studio.count) = (Some((dyes, look.age)), 0.0, 0);
     studio.taken.clear();
     old.iter().for_each(|e| commands.entity(e).despawn());
 
@@ -175,7 +193,7 @@ fn open(
     let eye = Transform::from_translation(PLACE + way * AWAY).looking_at(PLACE, Vec3::Y);
     let (right, up) = (*eye.right(), *eye.up());
     for (k, shot) in shots().enumerate() {
-        let (model, size, turn) = dressed(&library, shot);
+        let (model, size, turn) = dressed(&library, shot, look.age);
         let turn = Quat::from_rotation_y(turn);
         // Ce qu'il occupe vu d'ici, pour qu'il remplisse sa case sans en sortir.
         let seen = model.points().map(|p| turn * p * size).map(|p| vec2(p.dot(right), p.dot(up)));
@@ -241,7 +259,7 @@ fn develop(
     mut sitters: Query<(&mut MeshTag, &Sitter)>,
     props: Query<Entity, With<Prop>>,
 ) {
-    let Some(dyes) = studio.dyes.filter(|_| props.contains(film.entity)) else { return };
+    let Some((dyes, _)) = studio.dyes.filter(|_| props.contains(film.entity)) else { return };
     if !whole(&film.data) {
         (studio.steady, studio.count) = (0.0, 0);
         return;

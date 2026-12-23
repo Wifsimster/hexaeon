@@ -60,7 +60,7 @@ const PLOT: Vec2 = vec2(796.0, 170.0);
 const FINE: f32 = 2.0;
 /// La demi-épaisseur d'un trait, dans l'image.
 const HALF: f32 = 1.25 * FINE;
-const CELL: f32 = 98.0;
+const CELL: f32 = 85.0;
 /// L'aplat sous sa propre courbe.
 const WASH: f32 = 0.035;
 
@@ -158,8 +158,9 @@ impl Show<'_> {
     /// Un joueur par ligne. Le meilleur de chaque colonne ressort.
     pub fn table(&self, p: &mut ChildSpawnerCommands) {
         let (look, lang, world) = (self.look, self.lang, &self.play.world);
-        let columns: [(T, fn(&Tale) -> i32, bool); 6] = [
+        let columns: [(T, fn(&Tale) -> i32, bool); 7] = [
             (T::Gathered, |t| t.gathered, true),
+            (T::Traded, |t| t.traded, true),
             (T::Settlers, |t| t.settlers, true),
             (T::Soldiers, |t| t.soldiers, true),
             (T::Losses, |t| t.lost, false),

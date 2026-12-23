@@ -29,6 +29,7 @@ mod talk;
 mod text;
 mod theme;
 mod town;
+mod trade;
 mod ui;
 mod units;
 mod vitrine;
@@ -71,6 +72,7 @@ fn main() {
             guide::GuidePlugin,
             tale::TalePlugin,
             town::TownPlugin,
+            trade::TradePlugin,
             herald::HeraldPlugin,
             talk::TalkPlugin,
             season::SeasonPlugin,

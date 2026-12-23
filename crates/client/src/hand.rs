@@ -26,6 +26,7 @@ use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
 use crate::text::T;
 use crate::town::{radius, tall};
+use crate::trade;
 use crate::ui::OverUi;
 use crate::units::{seen, spot};
 
@@ -55,6 +56,8 @@ pub enum Mode {
     Aim(Walk),
     Repair,
     Rally,
+    /// On cherche où envoyer les caravanes.
+    Route,
     /// La liste des bâtiments est ouverte.
     Build,
     Place(Make),
@@ -88,6 +91,11 @@ pub enum Do {
     Home,
     LastAlert,
     Follow,
+    /// Montrer où vont les caravanes ; en envoyer là ; choisir ce qu'elles vendent et ce qu'elles rapportent.
+    Route,
+    Trade(Target),
+    Sell(Option<Good>),
+    Buy(Option<Good>),
 }
 
 #[derive(Message)]
@@ -232,7 +240,7 @@ impl Picked {
     }
 
     fn settlers<'a>(&'a self, world: &'a Sim) -> impl Iterator<Item = &'a Unit> {
-        self.units.iter().filter_map(|id| world.unit(*id)).filter(|u| !u.kind.soldier())
+        self.units.iter().filter_map(|id| world.unit(*id)).filter(|u| u.kind == Kind::Settler)
     }
 
     /// Ceux qui iront bâtir ou réparer là : les colons choisis, sinon les plus proches.
@@ -259,6 +267,7 @@ impl Picked {
         self.buildings.retain(|id| world.building(*id).is_some());
         let there = |on| match on {
             Target::Node(cell) => world.land.left[cell as usize] > 0,
+            Target::Post(_) => true,
             _ => play.owner(on).is_some(),
         };
         self.look = self.look.filter(|on| there(*on));
@@ -266,6 +275,7 @@ impl Picked {
         let keep = match self.mode {
             Mode::Aim(_) => folk(|_| true),
             Mode::Rally => !self.buildings.is_empty(),
+            Mode::Route => trade::market(play, self).is_some(),
             _ => true,
         };
         if !keep {
@@ -280,7 +290,7 @@ fn helpers(play: &Play, (x, z): (i32, i32), n: usize) -> Vec<u32> {
         let away = sim::math::length(u.x - x, u.z - z);
         (if u.idle() { away } else { away * 3 + 8 * sim::grid::HEX }, u.id)
     };
-    let free = play.world.units.iter().filter(|u| u.owner == play.me && !u.kind.soldier());
+    let free = play.world.units.iter().filter(|u| u.owner == play.me && u.kind == Kind::Settler);
     let mut free: Vec<_> = free.filter(|u| !matches!(u.task, Task::Build(_) | Task::Mend(_))).map(far).collect();
     free.sort_unstable();
     free.into_iter().take(n).map(|(_, id)| id).collect()
@@ -303,14 +313,17 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
         let p = seen(play, u);
         let foot = relief.floor(p);
         let gap = (1..5).map(|k| far(vec3(p.x, foot + k as f32 * 0.2, p.y))).fold(f32::MAX, f32::min);
-        (gap < 0.34).then_some((gap, u.id))
+        let wide = if u.kind == Kind::Caravan { 0.6 } else { 0.34 };
+        (gap < wide).then_some((gap / wide, u.id))
     });
     if let Some((_, id)) = near.min_by(|a, b| a.0.total_cmp(&b.0)) {
         return Some(Target::Unit(id));
     }
     // Un bâtiment est un cylindre ; on garde le premier que le rayon traverse.
-    let hit = play.buildings().filter_map(|b| {
-        let (p, r) = (place(&world.map, b.x, b.z), radius(b.make) * 0.92);
+    let houses = play.buildings().map(|b| (Target::Building(b.id), (b.x, b.z), radius(b.make), tall(b.make, b.ground)));
+    let posts = trade::posts(play).map(|(k, p)| (Target::Post(k), (p.x, p.z), trade::radius(), trade::TALL));
+    let hit = houses.chain(posts).filter_map(|(on, (x, z), wide, high)| {
+        let (p, r) = (place(&world.map, x, z), wide * 0.92);
         let foot = relief.floor(p);
         let (o, d) = (from.xz() - p, way.xz());
         let (a, half, c) = (d.length_squared(), o.dot(d), o.length_squared() - r * r);
@@ -319,12 +332,12 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
             return None;
         }
         let sides = [(-half - root.sqrt()) / a, (-half + root.sqrt()) / a];
-        let heights = [(foot + tall(b.make, b.ground) - from.y) / way.y, (foot - from.y) / way.y];
+        let heights = [(foot + high - from.y) / way.y, (foot - from.y) / way.y];
         let (first, last) = (sides[0].max(heights[0]), sides[1].min(heights[1]));
-        (first < last).then_some((first, b.id))
+        (first < last).then_some((first, on))
     });
-    if let Some((_, id)) = hit.min_by(|a, b| a.0.total_cmp(&b.0)) {
-        return Some(Target::Building(id));
+    if let Some((_, on)) = hit.min_by(|a, b| a.0.total_cmp(&b.0)) {
+        return Some(on);
     }
     // Un arbre se touche par son feuillage : on descend le long du rayon jusqu'au sol.
     let ground = relief.hit(ray)?;
@@ -373,8 +386,11 @@ impl View<'_, '_> {
 /// L'ordre que donne un clic droit à cet endroit, et la couleur dont on le marque.
 fn order(play: &Play, picked: &Picked, at: Vec2, on: Option<Target>, after: bool) -> Option<(Command, Ink)> {
     let (x, z) = unplace(&play.world.map, at);
+    if let Some((market, to)) = trade::market(play, picked).zip(on.filter(|on| trade::trades(play, *on))) {
+        return Some((trade::send(market, to), Ink::Good));
+    }
     if picked.units.is_empty() {
-        let trains = |id: &&u32| play.world.building(**id).is_some_and(|b| !b.make.plan().trains.is_empty());
+        let trains = |id: &&u32| play.world.building(**id).is_some_and(Building::rallies);
         let buildings: Vec<u32> = picked.buildings.iter().filter(trains).copied().collect();
         let on = on.filter(|on| !matches!(on, Target::Unit(_)));
         return (!buildings.is_empty()).then_some((Command::Rally { buildings, to: Rally { x, z, on } }, Ink::White));
@@ -452,11 +468,12 @@ fn obey(
         let mine = |test: &dyn Fn(&Unit) -> bool| -> Vec<u32> {
             world.units.iter().filter(|u| u.owner == me && test(u)).map(|u| u.id).collect()
         };
-        let idle = |u: &Unit| !u.kind.soldier() && u.idle();
+        let idle = |u: &Unit| u.kind == Kind::Settler && u.idle();
         let mut orders = Vec::new();
         // Redemander la même visée l'annule.
         let toggle = |mode: Mode| if picked.mode == mode { Mode::None } else { mode };
-        match *what {
+        let what = if *what == Do::Rally { trade::rally(play, &picked).unwrap_or(*what) } else { *what };
+        match what {
             Do::Aim(how) if !units.is_empty() => picked.mode = toggle(Mode::Aim(how)),
             Do::Repair => {
                 let hurt = picked.buildings.iter().filter_map(|id| world.building(*id)).filter(|b| b.hurt());
@@ -477,9 +494,7 @@ fn obey(
                     picked.ping(place(&world.map, x, z), Ink::Good);
                 }
             }
-            Do::Rally
-                if picked.buildings.iter().filter_map(|id| world.building(*id)).any(|b| !b.make.plan().trains.is_empty()) =>
-            {
+            Do::Rally if picked.buildings.iter().filter_map(|id| world.building(*id)).any(Building::rallies) => {
                 picked.mode = toggle(Mode::Rally);
             }
             Do::Build => picked.mode = toggle(Mode::Build),
@@ -497,18 +512,24 @@ fn obey(
             Do::Train(kind) => {
                 let schools = picked.schools(world, kind);
                 let Some(school) = schools.iter().find(|b| b.queue.len() < QUEUE_MAX) else { continue };
+                let caravan = kind == Kind::Caravan;
+                if caravan && !world.hires(school) {
+                    herald.refuse(lang.get(T::EnoughCaravans).into());
+                    continue;
+                }
                 let (here, _, room) = world.people(me);
-                let waiting: usize = world.buildings.iter().filter(|b| b.owner == me).map(|b| b.queue.len()).sum();
+                let schools = world.buildings.iter().filter(|b| b.owner == me && b.make != Make::Market);
+                let waiting: usize = schools.map(|b| b.queue.len()).sum();
                 let cost = &kind.trade().cost;
                 if !world.affords(me, cost) {
                     herald.refuse(lang.get(T::TooPoor).into());
                     continue;
                 }
-                if here + waiting >= room {
+                if !caravan && here + waiting >= room {
                     herald.refuse(lang.get(T::NoRoom).into());
                 }
                 // Avec Maj, toute la file d'un coup.
-                let left = if keys.shift() { QUEUE_MAX - school.queue.len() } else { 1 };
+                let left = if keys.shift() && !caravan { QUEUE_MAX - school.queue.len() } else { 1 };
                 orders.extend((0..left).map(|_| Command::Train { building: school.id, kind }));
             }
             Do::Enough(good, by) => {
@@ -535,7 +556,7 @@ fn obey(
                     }
                 }
             }
-            Do::Everyone => picked.choose(mine(&|_| true), vec![]),
+            Do::Everyone => picked.choose(mine(&|u| u.kind != Kind::Caravan), vec![]),
             Do::Army => picked.choose(mine(&|u| u.kind.soldier()), vec![]),
             Do::IdleWorkers => {
                 let all = mine(&idle);
@@ -584,6 +605,16 @@ fn obey(
                     eye.go(at);
                 }
             }
+            Do::Route if trade::market(play, &picked).is_some() => picked.mode = toggle(Mode::Route),
+            Do::Trade(to) => {
+                if let Some(market) = trade::market(play, &picked).or(trade::closest(play, to)) {
+                    orders.push(trade::send(market, to));
+                    if let Some(at) = spot(play, to) {
+                        picked.ping(at, Ink::Good);
+                    }
+                }
+            }
+            Do::Sell(_) | Do::Buy(_) => orders.extend(trade::choose(play, &picked, what)),
             Do::Follow => picked.follow = if picked.follow.is_some() || units.is_empty() { None } else { Some(eye.to) },
             _ => {}
         }
@@ -771,13 +802,23 @@ fn touch(
                 orders.extend(order(play, picked, at, picked.over, false).map(|o| o.0));
                 picked.ping(at, Ink::White);
             }
+            Mode::Route => {
+                let to = picked.over.filter(|on| trade::trades(play, *on));
+                if let Some((market, to)) = trade::market(play, picked).zip(to) {
+                    orders.push(trade::send(market, to));
+                    picked.ping(spot(play, to).unwrap_or(at), Ink::Good);
+                } else {
+                    herald.refuse(settings.lang.get(T::PickPost).into());
+                    stay = true;
+                }
+            }
             _ => picked.drag = cursor,
         }
         if picked.drag.is_none() && !stay {
             picked.mode = Mode::None;
         }
     } else if right {
-        if matches!(picked.mode, Mode::Aim(_) | Mode::Repair | Mode::Rally) {
+        if matches!(picked.mode, Mode::Aim(_) | Mode::Repair | Mode::Rally | Mode::Route) {
             picked.mode = Mode::None;
         } else if let Some(at) = ground
             && let Some((command, ink)) = order(play, picked, at, picked.over, shift)
@@ -824,6 +865,11 @@ fn touch(
         if start.distance(end) > CLICK {
             let area = Rect::from_corners(start, end);
             units = folk(area, None);
+            // Les caravanes ont leur route : un cadre ne les prend que si elles sont seules.
+            let walks = |id: &u32| world.unit(*id).is_some_and(|u| u.kind != Kind::Caravan);
+            if units.iter().any(walks) {
+                units.retain(walks);
+            }
             if units.is_empty() {
                 buildings = houses(area, None);
             }
@@ -899,7 +945,7 @@ fn trace(
         marks.ring(relief, *at, 0.75 * (1.0 - age), *ink);
     }
     let world = &play.world;
-    let aims = matches!(picked.mode, Mode::Aim(_) | Mode::Repair | Mode::Rally);
+    let aims = matches!(picked.mode, Mode::Aim(_) | Mode::Repair | Mode::Rally | Mode::Route);
     if let Some(on) = picked.over.filter(|_| aims || !picked.units.is_empty())
         && let Some(at) = spot(play, on)
     {
@@ -913,6 +959,7 @@ fn trace(
                 marks.circle(relief, at, radius(make) + 0.16, ink);
             }
             Target::Node(_) => marks.circle(relief, at, 0.85, ink),
+            Target::Post(_) => marks.circle(relief, at, trade::radius() + 0.16, ink),
         }
     }
     if let Some(on) = picked.look
@@ -923,6 +970,7 @@ fn trace(
             Target::Building(id) => play.building(id).map_or(1.0, |b| radius(b.make) + 0.12),
             Target::Unit(_) => 0.4,
             Target::Node(_) => 0.85,
+            Target::Post(_) => trade::radius() + 0.12,
         };
         marks.circle(relief, at, far, if foe { Ink::Bad } else { Ink::White });
     }
@@ -930,6 +978,12 @@ fn trace(
     if picked.mode == Mode::Repair {
         for b in world.buildings.iter().filter(|b| b.owner == play.me && b.hurt()) {
             marks.circle(relief, place(&world.map, b.x, b.z), radius(b.make) + 0.3, Ink::Warn);
+        }
+    }
+    // Où peuvent aller les caravanes.
+    if picked.mode == Mode::Route {
+        for (_, post) in trade::posts(play) {
+            marks.circle(relief, place(&world.map, post.x, post.z), trade::radius() + 0.3, Ink::Warn);
         }
     }
     // Maj enfoncée : le chemin que l'on a déjà tracé.

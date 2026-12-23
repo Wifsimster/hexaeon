@@ -48,6 +48,7 @@ pub fn tall(make: Make, ground: Biome) -> f32 {
         Make::Camp => [1.9, 2.5, 1.7, 1.7, 1.6, 1.7],
         Make::Barracks => [1.7, 1.6, 1.7, 1.8, 1.6, 1.7],
         Make::Tower => [3.1, 4.1, 3.5, 3.5, 3.3, 3.5],
+        Make::Market => [1.6, 1.9, 1.5, 1.5, 1.5, 1.7],
     };
     all[ground as usize]
 }
@@ -63,6 +64,7 @@ fn name(make: Make) -> &'static str {
         Make::Camp => "camp",
         Make::Barracks => "barracks",
         Make::Tower => "tower",
+        Make::Market => "market",
     }
 }
 

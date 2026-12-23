@@ -44,7 +44,7 @@ enum Step {
     Free,
 }
 
-const STEPS: [(Step, T); 14] = [
+const STEPS: [(Step, T); 15] = [
     (Step::Gather(Good::Wood), T::StepWood),
     (Step::Train(Kind::Settler, 7), T::StepSettler),
     (Step::Build(Make::Hut), T::StepHut),
@@ -56,6 +56,7 @@ const STEPS: [(Step, T); 14] = [
     (Step::Gather(Good::Ore), T::StepOre),
     (Step::Build(Make::Barracks), T::StepBarracks),
     (Step::Train(Kind::Warrior, 3), T::StepWarriors),
+    (Step::Build(Make::Market), T::StepMarket),
     (Step::Attack, T::StepAttack),
     (Step::Winter, T::StepWinter),
     (Step::Free, T::StepFree),

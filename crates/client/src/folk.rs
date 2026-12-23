@@ -60,6 +60,7 @@ const SETTLER: Someone =
 const HUNTER: Someone = Someone { hair: &["fringe"], back: "javelins", wide: 0.95, ..SETTLER };
 const WARRIOR: Someone = Someone { hair: &["mane"], back: "cape", wide: 1.18, tall: 1.05, ..SETTLER };
 
+/// Une caravane n'est pas quelqu'un : elle n'a pas de ligne ici.
 const CAST: [[Someone; LOOKS]; 3] = [
     [
         Someone { wide: 1.06, ..SETTLER },
@@ -569,6 +570,7 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
                 Good::Ore => "carried:ore",
                 Good::Tools => "carried:tools",
                 Good::Metal => "carried:metal",
+                Good::Coin => "coin1",
             };
             let name = if library.has(name) { name } else { "carried:stone" };
             if hugged(good) {
@@ -605,7 +607,8 @@ mod tests {
         let weigh = |m: Model| m.mesh().indices().map_or(0, |i| i.len() / 3);
         let loads = [Good::Food, Good::Wood, Good::Stone, Good::Ore, Good::Tools, Good::Metal].map(Gear::Load);
         let all = [Gear::Usual, Gear::Axe, Gear::Pick, Gear::Hoe, Gear::Hammer].into_iter().chain(loads);
-        for (gear, kind, look) in all.flat_map(|g| Kind::ALL.into_iter().flat_map(move |k| (0..LOOKS).map(move |l| (g, k, l)))) {
+        let folk = [Kind::Settler, Kind::Hunter, Kind::Warrior];
+        for (gear, kind, look) in all.flat_map(|g| folk.into_iter().flat_map(move |k| (0..LOOKS).map(move |l| (g, k, l)))) {
             // Au repos, rien ne manque : ni l'arme lancée, ni ce qu'on porte.
             for (light, most) in [(false, 9000), (true, 2500)] {
                 let count = weigh(person(&library, kind, look, 0, light, gear));

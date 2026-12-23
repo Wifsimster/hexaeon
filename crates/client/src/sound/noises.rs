@@ -31,10 +31,12 @@ pub enum Noise {
     Defeat,
     /// L'hiver approche, ou s'en va.
     Season,
+    /// On nous paie.
+    Coin,
 }
 
 impl Noise {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Click,
         Self::Tick,
         Self::Refused,
@@ -48,6 +50,7 @@ impl Noise {
         Self::Victory,
         Self::Defeat,
         Self::Season,
+        Self::Coin,
     ];
 
     pub fn bus(self) -> Bus {
@@ -57,7 +60,7 @@ impl Noise {
     /// Ceux que l'on entend sans cesse ont plusieurs prises : deux fois la même de suite sonne faux.
     pub fn takes(self) -> Vec<Vec<u8>> {
         let count = match self {
-            Self::Click | Self::Order | Self::Placed => 3,
+            Self::Click | Self::Order | Self::Placed | Self::Coin => 3,
             Self::Hit | Self::Fall => 4,
             _ => 1,
         };
@@ -163,6 +166,14 @@ impl Noise {
                     );
                 }
                 (a.dark(1100.0).room(0.4, 1.4), 0.5)
+            }
+            // Une poignée de coquillages dans la main.
+            Self::Coin => {
+                let mut c = c(0.6);
+                for (at, note, loud) in [(0.0, 93.0, 0.7), (0.05, 98.0, 1.0), (0.12, 95.0, 0.6), (0.19, 100.0, 0.5)] {
+                    c = c.wood(at, loud, note + up).hiss((at, 0.012), 0.35 * loud, |_| (4200.0, 1.6), ping);
+                }
+                (c.room(0.14, 0.5), 0.24)
             }
             Self::Victory => {
                 let mut v = c(5.2);

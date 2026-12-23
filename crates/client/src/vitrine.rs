@@ -59,6 +59,7 @@ fn someone(library: &Library, what: &str, light: bool) -> Model {
         Some("ore") => Gear::Load(Good::Ore),
         Some("tools") => Gear::Load(Good::Tools),
         Some("metal") => Gear::Load(Good::Metal),
+        Some("coin") => Gear::Load(Good::Coin),
         _ => Gear::Usual,
     };
     person(library, kind, look, pose, light, gear)

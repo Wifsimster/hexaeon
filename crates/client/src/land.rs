@@ -20,6 +20,7 @@ use crate::palette::TEAMS;
 use crate::relief::{CROWN, FOOT, Relief, dice, place, seed_at, value};
 use crate::settings::Settings;
 use crate::town::radius;
+use crate::trade;
 use crate::volcano;
 
 /// Un carré du sol fait un seul maillage ; le sol a tant de mailles par rayon d'hexagone.
@@ -511,7 +512,15 @@ fn settle(
         for b in play.buildings() {
             if known.1.insert(b.id) {
                 let (at, r) = disc(b);
-                new.level(at, r, play.buildings().filter(|n| n.id != b.id && known.1.contains(&n.id)).map(disc));
+                let posts = trade::grounds(play).filter(|(id, ..)| known.1.contains(id)).map(|(_, at, r)| (at, r));
+                let near = play.buildings().filter(|n| n.id != b.id && known.1.contains(&n.id)).map(disc);
+                new.level(at, r, near.chain(posts));
+                fresh.push(at);
+            }
+        }
+        for (id, at, r) in trade::grounds(play) {
+            if known.1.insert(id) {
+                new.level(at, r, play.buildings().map(disc));
                 fresh.push(at);
             }
         }
@@ -696,6 +705,12 @@ fn harvest(
     for b in play.buildings() {
         if cleared.1.insert(b.id) {
             loose.iter().filter(|(_, at)| covers(b, at.translation.xz())).for_each(|(e, _)| commands.entity(e).despawn());
+        }
+    }
+    for (id, p, r) in trade::grounds(play) {
+        if cleared.1.insert(id) {
+            let under = loose.iter().filter(|(_, at)| at.translation.xz().distance(p) < r + 0.2);
+            under.for_each(|(e, _)| commands.entity(e).despawn());
         }
     }
     *wait -= time.delta_secs();
