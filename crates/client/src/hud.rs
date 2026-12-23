@@ -14,6 +14,7 @@ use sim::{Building, Command, Good, Kind, Make, Stock, Target, Task, Unit, Walk};
 
 use crate::about::{self, Sign};
 use crate::game::{Isle, Play, Session, Status};
+use crate::guide::Guide;
 use crate::hand::{Ask, CLICK, Do, Face, Hand, Mode, Picked};
 use crate::herald::{Herald, Notice};
 use crate::icons::Icon;
@@ -425,7 +426,7 @@ fn square(p: &mut ChildSpawnerCommands, look: &Look, icon: Icon, on: bool, act: 
     });
 }
 
-fn draw(p: &mut ChildSpawnerCommands, look: &Look, studio: &Studio, sign: Sign, size: f32, color: u32) {
+pub fn draw(p: &mut ChildSpawnerCommands, look: &Look, studio: &Studio, sign: Sign, size: f32, color: u32) {
     match sign {
         Sign::Icon(icon) => p.spawn(look.icon(icon, size, color)),
         Sign::Photo(face, team) => p.spawn(studio.photo(face, team, size, 1.0)),
@@ -891,12 +892,22 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
     }
 }
 
-fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
+/// Le liseré du bouton que montrent les premiers pas.
+#[derive(Component)]
+struct Lure;
+
+fn glow(time: Res<Time<Real>>, mut all: Query<&mut BorderColor, With<Lure>>) {
+    let k = 0.55 + 0.45 * (time.elapsed_secs() * 5.5).sin();
+    all.iter_mut().for_each(|mut edge| *edge = BorderColor::all(rgb(WARN).with_alpha(k)));
+}
+
+fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Guide>) {
     let lang = canvas.lang();
     let alive = |play: &&Play| !play.world.out[usize::from(play.me)];
     let slots = canvas.session.play.as_ref().filter(alive).map(|play| slots(play, &picked, &map, lang));
     let tell = |s: &Slot| format!("{:?}{}{}{}{:?}", s.what, s.key, s.on, s.warn, s.cost.map(|n| n > 0));
-    let state = slots.as_ref().map(|all| all.iter().map(tell).collect::<String>());
+    let lure = canvas.session.play.as_ref().and_then(|play| guide.lure(play, &picked));
+    let state = slots.as_ref().map(|all| format!("{}{lure:?}", all.iter().map(tell).collect::<String>()));
     if !canvas.stale(Zone::Card, state) {
         return;
     }
@@ -949,6 +960,19 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
                 }
                 let corner = Node { position_type: PositionType::Absolute, left: px(5), top: px(5), ..default() };
                 p.spawn((corner, Pickable::IGNORE)).with_children(|p| key(p, look, &s.key));
+                if lure == Some(s.what) && !blocked {
+                    let edge = Node {
+                        position_type: PositionType::Absolute,
+                        left: px(-4),
+                        right: px(-4),
+                        top: px(-4),
+                        bottom: px(-4),
+                        border: px(3).all(),
+                        border_radius: look.theme().corners(0.7),
+                        ..default()
+                    };
+                    p.spawn((Lure, edge, BorderColor::all(Color::NONE), Pickable::IGNORE));
+                }
             });
         }
     });
@@ -958,7 +982,7 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
 fn advice(mut canvas: Canvas, picked: Res<Picked>) {
     let lang = canvas.lang();
     let nothing = picked.units.is_empty() && picked.buildings.is_empty() && picked.look.is_none();
-    let text = canvas.session.play.as_ref().and_then(|play| {
+    let text = canvas.session.play.as_ref().and_then(|_| {
         let plain = |icon, text: T| Some((icon, lang.get(text).to_string(), INK));
         match picked.mode {
             Mode::Aim(Walk::Go) => plain(Icon::Move, T::PickTarget),
@@ -967,7 +991,6 @@ fn advice(mut canvas: Canvas, picked: Res<Picked>) {
             Mode::Rally => plain(Icon::Flag, T::RallyHint),
             Mode::Place(make) => Some((Icon::Hammer, lang.get(about::make(make).name).into(), INK)),
             Mode::Build => plain(Icon::Hammer, T::BuildHint),
-            Mode::None if nothing && play.seconds() < 45 => plain(Icon::All, T::Nothing),
             Mode::None => None,
         }
     });
@@ -1047,13 +1070,14 @@ fn label(
 }
 
 /// Les nouvelles, sous l'époque. Un clic y mène.
-fn news(mut canvas: Canvas, herald: Res<Herald>) {
-    let state = (!herald.notices.is_empty()).then(|| format!("{:?}", herald.notices.iter().map(|n| n.id).collect::<Vec<_>>()));
+fn news(mut canvas: Canvas, herald: Res<Herald>, guide: Res<Guide>) {
+    let shown: Vec<u32> = herald.notices.iter().map(|n| n.id).collect();
+    let state = (!shown.is_empty()).then(|| format!("{shown:?}{}", guide.tall));
     if !canvas.stale(Zone::News, state) {
         return;
     }
     let Canvas { commands, look, studio, .. } = &mut canvas;
-    let node = Node { position_type: PositionType::Absolute, left: px(20), top: px(112), ..column(7.0) };
+    let node = Node { position_type: PositionType::Absolute, left: px(20), top: px(112.0 + guide.tall), ..column(7.0) };
     commands.spawn((Part(Zone::News), node, Pickable::IGNORE)).with_children(|p| {
         for Notice { sign, text, color, place, .. } in &herald.notices {
             let node =
@@ -1296,9 +1320,9 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         let zones = (age, goods, game, chosen, card, advice, label, news, trouble, tip, overlay);
-        app.init_resource::<Paused>()
-            .init_resource::<Watching>()
-            .add_observer(act)
-            .add_systems(Update, (keys.before(Listened).before(Hand), (zones, tell).chain().after(Hand).before(Steered), band));
+        app.init_resource::<Paused>().init_resource::<Watching>().add_observer(act).add_systems(
+            Update,
+            (keys.before(Listened).before(Hand), (zones, tell).chain().after(Hand).before(Steered), band, glow),
+        );
     }
 }
