@@ -1,0 +1,161 @@
+//! Les modèles fabriqués par `tools/models`, et de quoi en assembler plusieurs en un seul.
+
+use std::collections::HashMap;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::mesh::{Indices, MeshTag, PrimitiveTopology};
+use bevy::prelude::*;
+
+use super::{Paint, Paints};
+
+/// Une tuile de Petit Peuple, en rayons.
+pub const SIZE: f32 = 1.4;
+
+#[derive(Clone, Default)]
+pub struct Model {
+    pos: Vec<[f32; 3]>,
+    nrm: Vec<[f32; 3]>,
+    /// Couleur sRGB, puis l'ouverture vers le ciel.
+    col: Vec<[u8; 4]>,
+    /// Balancement au vent, neige, lueur, teinte.
+    mat: Vec<[u8; 4]>,
+    idx: Vec<u32>,
+}
+
+/// La couleur d'un sommet blanc, une fois teinté.
+fn dyed(c: [u8; 4], tint: u32) -> [u8; 4] {
+    let [_, r, g, b] = tint.to_be_bytes();
+    let k = |a: u8, b: u8| {
+        let lin = |v: u8| Srgba::gamma_function(f32::from(v) / 255.0);
+        (Srgba::gamma_function_inverse(lin(a) * lin(b)) * 255.0).round() as u8
+    };
+    [k(c[0], r), k(c[1], g), k(c[2], b), c[3]]
+}
+
+impl Model {
+    /// Ajoute une pièce. `dye` fixe la première teinte ; sans elle, c'est l'étiquette de l'instance qui la donne.
+    pub fn add(&mut self, part: &Model, at: Transform, dye: Option<u32>) {
+        let first = self.pos.len() as u32;
+        self.pos.extend(part.pos.iter().map(|p| at.transform_point(Vec3::from(*p)).to_array()));
+        self.nrm.extend(part.nrm.iter().map(|n| (at.rotation * (Vec3::from(*n) / at.scale)).normalize_or(Vec3::Y).to_array()));
+        for (c, m) in part.col.iter().zip(&part.mat) {
+            // 127 : la première teinte ; 254 : la seconde.
+            let first_tint = (64..191).contains(&m[3]);
+            match dye {
+                Some(tint) if first_tint => {
+                    self.col.push(dyed(*c, tint));
+                    self.mat.push([m[0], m[1], m[2], 0]);
+                }
+                _ => {
+                    self.col.push(*c);
+                    self.mat.push(*m);
+                }
+            }
+        }
+        self.idx.extend(part.idx.iter().map(|i| i + first));
+    }
+
+    pub fn mesh(&self) -> Mesh {
+        let byte = |b: u8| f32::from(b) / 255.0;
+        let pairs = |a: usize, b: usize| self.mat.iter().map(|m| [byte(m[a]), byte(m[b])]).collect::<Vec<_>>();
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos.clone())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nrm.clone())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, pairs(0, 2))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, pairs(3, 1))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.col.iter().map(|c| c.map(byte)).collect::<Vec<_>>())
+            .with_inserted_indices(Indices::U32(self.idx.clone()))
+    }
+}
+
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> &'a [u8] {
+        let (a, b) = self.0.split_at(n);
+        self.0 = b;
+        a
+    }
+    fn count(&mut self) -> usize {
+        self.take(4).iter().rev().fold(0, |all, b| all << 8 | usize::from(*b))
+    }
+    fn quads(&mut self, n: usize) -> Vec<[u8; 4]> {
+        self.take(n * 4).as_chunks::<4>().0.to_vec()
+    }
+}
+
+/// Tous les modèles, par nom ; `nom~` est la version allégée.
+#[derive(Resource)]
+pub struct Library {
+    models: HashMap<String, Model>,
+    meshes: HashMap<String, Handle<Mesh>>,
+}
+
+impl Library {
+    fn read() -> HashMap<String, Model> {
+        let raw = miniz_oxide::inflate::decompress_to_vec_zlib(include_bytes!("../../models.bin")).expect("models.bin abîmé");
+        let mut r = Reader(&raw);
+        let mut models = HashMap::new();
+        while !r.0.is_empty() {
+            let len = usize::from(r.take(1)[0]);
+            let name = String::from_utf8_lossy(r.take(len)).into_owned();
+            let (n, count) = (r.count(), r.count());
+            let pos = r.take(n * 12).as_chunks::<12>().0.iter();
+            let pos = pos.map(|c| [0, 4, 8].map(|k| f32::from_le_bytes([c[k], c[k + 1], c[k + 2], c[k + 3]]))).collect();
+            let nrm = r.quads(n).iter().map(|q| [q[0], q[1], q[2]].map(|b| f32::from(b as i8) / 127.0)).collect();
+            let (col, mat) = (r.quads(n), r.quads(n));
+            let idx = r.quads(count).into_iter().map(u32::from_le_bytes).collect();
+            models.insert(name, Model { pos, nrm, col, mat, idx });
+        }
+        models
+    }
+
+    pub fn model(&self, name: &str) -> &Model {
+        self.models.get(name).unwrap_or_else(|| panic!("modèle inconnu : {name}"))
+    }
+
+    pub fn mesh(&mut self, name: &str, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
+        if let Some(m) = self.meshes.get(name) {
+            return m.clone();
+        }
+        let m = meshes.add(self.model(name).mesh());
+        self.meshes.insert(name.into(), m.clone());
+        m
+    }
+}
+
+impl Default for Library {
+    fn default() -> Self {
+        Self { models: Self::read(), meshes: HashMap::new() }
+    }
+}
+
+/// Deux teintes serrées dans une étiquette : le shader les déplie.
+pub fn tag(a: u32, b: u32) -> MeshTag {
+    let short = |c: u32| {
+        let [_, r, g, b] = c.to_be_bytes().map(|v| f32::from(v) / 255.0);
+        ((r * 31.0).round() as u32) << 11 | ((g * 63.0).round() as u32) << 5 | (b * 31.0).round() as u32
+    };
+    MeshTag::new(short(a) | short(b) << 16)
+}
+
+/// Tout ce qu'il faut pour dessiner un modèle, à l'échelle de l'île.
+pub fn piece(paints: &Paints, mesh: Handle<Mesh>, a: u32, b: u32) -> (Mesh3d, MeshMaterial3d<Paint>, MeshTag) {
+    (Mesh3d(mesh), MeshMaterial3d(paints.thing.clone()), tag(a, b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_model_is_whole() {
+        let all = Library::read();
+        assert!(all.len() > 200);
+        for (name, m) in &all {
+            assert!(m.pos.iter().flatten().all(|v| v.is_finite()), "{name}");
+            assert!(m.idx.iter().all(|i| (*i as usize) < m.pos.len()), "{name}");
+            assert_eq!(m.idx.len() % 3, 0, "{name}");
+        }
+    }
+}

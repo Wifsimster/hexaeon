@@ -1,0 +1,58 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod eye;
+mod folk;
+mod game;
+mod hud;
+mod icons;
+mod land;
+mod look;
+mod menu;
+mod minimap;
+mod palette;
+mod relief;
+mod script;
+mod settings;
+mod text;
+mod theme;
+mod ui;
+mod units;
+mod window;
+
+use bevy::prelude::*;
+use bevy::window::{PresentMode, WindowResolution};
+use bevy_embedded_assets::{EmbeddedAssetPlugin, PluginMode};
+
+fn main() {
+    let script = script::asked();
+    let resolution = WindowResolution::new(1600, 900);
+    let window = Window {
+        title: "Hexaeon".into(),
+        // Une photo a la même taille sur tous les écrans.
+        resolution: if script.is_some() { resolution.with_scale_factor_override(1.0) } else { resolution },
+        present_mode: PresentMode::AutoVsync,
+        ..default()
+    };
+    let mut app = App::new();
+    app.add_plugins((
+        EmbeddedAssetPlugin { mode: PluginMode::ReplaceDefault },
+        DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }),
+        settings::SettingsPlugin,
+        game::GamePlugin,
+        look::LookPlugin,
+        land::LandPlugin,
+        eye::EyePlugin,
+        units::UnitsPlugin,
+        ui::UiPlugin,
+        menu::MenuPlugin,
+        hud::HudPlugin,
+        minimap::MinimapPlugin,
+        window::WindowPlugin,
+    ));
+    let search = script.is_none() && app.world().resource::<settings::Settings>().updates;
+    app.insert_resource(menu::Fresher(net::update::update(settings::VERSION, search)));
+    if let Some(script) = script {
+        app.add_plugins(script);
+    }
+    app.run();
+}

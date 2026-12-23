@@ -1,0 +1,281 @@
+//! La matière du monde, celle de Petit Peuple : une lumière d'après-midi, des coups de pinceau, de l'herbe et du vent.
+
+pub mod grass;
+pub mod library;
+mod textures;
+
+use bevy::core_pipeline::fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::prelude::*;
+use bevy::render::RenderApp;
+use bevy::render::extract_component::ExtractComponent;
+use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
+use bevy::shader::ShaderRef;
+use sim::grid::HEX;
+use sim::trails::{BEFORE, MESH};
+
+use crate::game::Session;
+use crate::palette::rgb;
+use crate::relief::{Relief, place};
+
+/// Le ciel, tel que le lisent tous les shaders. Mêmes champs que `Sky` dans `common.wesl`.
+#[derive(Clone, Copy, ShaderType, Resource, Debug)]
+pub struct Sky {
+    sun: Vec4,
+    sun_col: Vec4,
+    top: Vec4,
+    gnd: Vec4,
+    haze: Vec4,
+    zenith: Vec4,
+    wind: Vec4,
+    grass_a: Vec4,
+    grass_b: Vec4,
+    grass_c: Vec4,
+    sand: Vec4,
+    earth: Vec4,
+    shallow: Vec4,
+    deep: Vec4,
+    trail: Vec4,
+}
+
+/// Une couleur de la palette, en lumière.
+fn tone(hex: u32, k: f32, w: f32) -> Vec4 {
+    (LinearRgba::from(rgb(hex)).to_vec3() * k).extend(w)
+}
+
+pub fn haze() -> Color {
+    let c = tone(0xc6e6f6, 0.95, 1.0);
+    Color::linear_rgb(c.x, c.y, c.z)
+}
+
+/// Vers le soleil.
+pub const SUN: Vec3 = Vec3::new(-0.56, 0.66, 0.36);
+
+impl Default for Sky {
+    fn default() -> Self {
+        Self {
+            sun: SUN.normalize().extend(0.0),
+            sun_col: tone(0xffe6b8, 2.65, 0.96),
+            top: tone(0xaad0fa, 0.77, 0.17),
+            gnd: tone(0xadb280, 0.45, 0.3),
+            haze: tone(0xc6e6f6, 0.95, 0.0026),
+            zenith: tone(0x2f86ea, 1.05, 60.0),
+            wind: vec4(0.86, 0.5, 0.42, 1.0),
+            grass_a: tone(0x92b350, 0.5, 0.0),
+            grass_b: tone(0x699e4a, 0.5, 0.0),
+            grass_c: tone(0xc2bf66, 0.5, 0.0),
+            sand: tone(0xf2daa4, 0.6, 0.0),
+            earth: tone(0xd2ac7a, 0.7, 0.0),
+            shallow: tone(0x5bd0c4, 0.8, 0.0),
+            deep: tone(0x1a72a4, 0.8, 1.0),
+            trail: Vec4::ZERO,
+        }
+    }
+}
+
+impl Sky {
+    /// La brume commence à cette distance de l'œil.
+    pub fn clear_until(&mut self, far: f32) {
+        self.zenith.w = far;
+    }
+    /// Les cartes de l'île couvrent un carré de ce demi-côté.
+    pub fn over(&mut self, half: f32) {
+        self.deep.w = half;
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Kind {
+    Thing,
+    Ground,
+    Grass,
+    Water,
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Clone)]
+#[bind_group_data(Kind)]
+pub struct Paint {
+    #[uniform(0)]
+    sky: Sky,
+    #[texture(1)]
+    #[sampler(2)]
+    noise: Handle<Image>,
+    #[texture(3)]
+    #[sampler(4)]
+    shape: Handle<Image>,
+    #[texture(5)]
+    ways: Handle<Image>,
+    #[texture(6)]
+    cobble: Handle<Image>,
+    #[texture(7)]
+    trail: Handle<Image>,
+    kind: Kind,
+}
+
+impl From<&Paint> for Kind {
+    fn from(p: &Paint) -> Self {
+        p.kind
+    }
+}
+
+fn shader_of(kind: Kind) -> Handle<Shader> {
+    // Un identifiant fixe par matière : `specialize` ne peut rien aller chercher ailleurs.
+    let id = 0x6e8a_e0b1_0000_4000_8000_0000_0000_0000_u128 + kind as u128;
+    Handle::Uuid(bevy::asset::uuid::Uuid::from_u128(id), std::marker::PhantomData)
+}
+
+impl Material for Paint {
+    fn vertex_shader() -> ShaderRef {
+        ShaderRef::Handle(shader_of(Kind::Thing))
+    }
+    fn fragment_shader() -> ShaderRef {
+        ShaderRef::Handle(shader_of(Kind::Thing))
+    }
+    fn alpha_mode(&self) -> AlphaMode {
+        if self.kind == Kind::Water { AlphaMode::Blend } else { AlphaMode::Opaque }
+    }
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        let shadow = descriptor.label.as_ref().is_some_and(|l| l.contains("prepass") || l.contains("shadow"));
+        if !shadow {
+            descriptor.vertex.shader = shader_of(key.bind_group_data);
+            if let Some(f) = &mut descriptor.fragment {
+                f.shader = shader_of(key.bind_group_data);
+            }
+            if key.bind_group_data == Kind::Grass {
+                descriptor.primitive.cull_mode = None;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// L'étalonnage final, porté par la caméra.
+#[derive(Component, ExtractComponent, Clone, Copy, ShaderType)]
+#[extract_app(RenderApp)]
+pub struct Grade {
+    /// Couleur des ombres et exposition ; couleur des lumières et saturation ; vignette, gris, rien, temps.
+    tint: Vec4,
+    warm: Vec4,
+    lens: Vec4,
+}
+
+impl Default for Grade {
+    fn default() -> Self {
+        Self { tint: vec4(0.94, 0.97, 1.11, 0.72), warm: vec4(1.03, 1.0, 0.95, 1.03), lens: vec4(0.24, 0.0, 0.0, 0.0) }
+    }
+}
+
+impl FullscreenMaterial for Grade {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/grade.wesl".into()
+    }
+}
+
+/// Une matière par sorte de chose.
+#[derive(Resource)]
+pub struct Paints {
+    pub thing: Handle<Paint>,
+    pub ground: Handle<Paint>,
+    pub grass: Handle<Paint>,
+    pub water: Handle<Paint>,
+}
+
+impl Paints {
+    fn all(&self) -> [&Handle<Paint>; 4] {
+        [&self.thing, &self.ground, &self.grass, &self.water]
+    }
+
+    /// Une autre île : toutes les matières lisent ses cartes.
+    pub fn lay(&self, relief: &Relief, images: &mut Assets<Image>, paints: &mut Assets<Paint>) {
+        let (shape, ways) =
+            (images.add(textures::chart(&relief.shape, relief.n)), images.add(textures::chart(&relief.ways, relief.n)));
+        for handle in self.all() {
+            if let Some(mut p) = paints.get_mut(handle) {
+                (p.shape, p.ways) = (shape.clone(), ways.clone());
+            }
+        }
+    }
+}
+
+/// Le sol tassé par les pas : relu de la partie quelques fois par seconde.
+fn tread(
+    time: Res<Time<Real>>,
+    session: Res<Session>,
+    paints: Res<Paints>,
+    (mut images, mut all, mut sky): (ResMut<Assets<Image>>, ResMut<Assets<Paint>>, ResMut<Sky>),
+    mut last: Local<(f32, u32)>,
+) {
+    let (now, tick) = (time.elapsed_secs(), session.play.as_ref().map_or(0, |p| p.world.tick));
+    if now - last.0 < 0.3 || tick == last.1 {
+        return;
+    }
+    *last = (now, tick);
+    let image = match &session.play {
+        None => images.add(textures::chart(&[[0.0; 4]], 1)),
+        Some(play) => {
+            let trails = &play.world.trails;
+            let first = place(&play.world.map, -BEFORE, -BEFORE);
+            let unit = HEX as f32 / MESH as f32;
+            let to = vec4(first.x, first.y, unit / trails.w as f32, unit / trails.h as f32);
+            if sky.trail != to {
+                sky.trail = to;
+            }
+            images.add(textures::trodden(trails))
+        }
+    };
+    for handle in paints.all() {
+        if let Some(mut p) = all.get_mut(handle) {
+            p.trail = image.clone();
+        }
+    }
+}
+
+fn mix(mut commands: Commands, sky: Res<Sky>, mut images: ResMut<Assets<Image>>, mut paints: ResMut<Assets<Paint>>) {
+    let (noise, cobble) = (images.add(textures::noise()), images.add(textures::cobble()));
+    let blank = images.add(textures::chart(&[[0.0; 4]], 1));
+    let mut make = |kind| {
+        let (shape, ways) = (blank.clone(), blank.clone());
+        paints.add(Paint { sky: *sky, noise: noise.clone(), shape, ways, cobble: cobble.clone(), trail: blank.clone(), kind })
+    };
+    let (thing, ground) = (make(Kind::Thing), make(Kind::Ground));
+    commands.insert_resource(Paints { thing, ground, grass: make(Kind::Grass), water: make(Kind::Water) });
+}
+
+fn spread(sky: Res<Sky>, paints: Res<Paints>, mut all: ResMut<Assets<Paint>>) {
+    if sky.is_changed() {
+        for handle in paints.all() {
+            if let Some(mut p) = all.get_mut(handle) {
+                p.sky = *sky;
+            }
+        }
+    }
+}
+
+pub struct LookPlugin;
+
+impl Plugin for LookPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((MaterialPlugin::<Paint>::default(), FullscreenMaterialPlugin::<Grade>::default()));
+        let mut shaders = app.world_mut().resource_mut::<Assets<Shader>>();
+        for (kind, name, own) in [
+            (Kind::Thing, "thing", include_str!("shaders/thing.wesl")),
+            (Kind::Ground, "ground", include_str!("shaders/ground.wesl")),
+            (Kind::Grass, "grass", include_str!("shaders/grass.wesl")),
+            (Kind::Water, "water", include_str!("shaders/water.wesl")),
+        ] {
+            let source = format!("{}\n{own}", include_str!("shaders/common.wesl"));
+            let _ = shaders.insert(&shader_of(kind), Shader::from_wesl(source, format!("embedded://hexaeon/{name}.wesl")));
+        }
+        app.init_resource::<Sky>()
+            .init_resource::<library::Library>()
+            .add_systems(PreStartup, mix)
+            .add_systems(Update, (grass::grow, tread))
+            .add_systems(PostUpdate, spread);
+    }
+}

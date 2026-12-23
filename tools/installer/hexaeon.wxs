@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- L'installeur Windows (WiX 3.14) : dans le dossier de la personne, sans droits d'administration.
+     Le jeu s'y met ensuite à jour tout seul (crates/net/src/update.rs). Fabriqué par build.ps1. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!-- UpgradeCode : ne jamais le changer, sinon chaque version s'installerait à côté de la précédente. -->
+  <Product Id="*" Name="Hexaeon" Language="1033" Version="$(var.Version)" Manufacturer="Wifsimster" UpgradeCode="8D3E3C55-6B0E-4C0F-9B63-6E0B0E2F7A16">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64" Description="Hexaeon $(var.Version)" />
+    <MajorUpgrade AllowDowngrades="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- « a » : toujours écrire le programme. Sinon, rouvrir le MSI après une mise à jour automatique
+         garderait le fichier, plus récent, puis l'effacerait avec l'ancienne version. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <Property Id="ARPPRODUCTICON" Value="hexaeon.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Icon Id="hexaeon.ico" SourceFile="$(var.Icon)" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="Programs" Name="Programs">
+          <Directory Id="Home" Name="Hexaeon" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <Feature Id="Game" Level="1">
+      <Component Id="Program" Directory="Home" Guid="0B4C1C0E-2F43-4B9B-8B8B-3A0E6C6E5D21" Win64="yes">
+        <RegistryValue Root="HKCU" Key="Software\Hexaeon" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+        <File Id="Exe" Name="Hexaeon.exe" Source="$(var.Exe)" />
+        <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="Hexaeon" Target="[Home]Hexaeon.exe" WorkingDirectory="Home" Icon="hexaeon.ico" />
+        <Shortcut Id="Desk" Directory="DesktopFolder" Name="Hexaeon" Target="[Home]Hexaeon.exe" WorkingDirectory="Home" Icon="hexaeon.ico" />
+        <!-- Ce que la mise à jour automatique a pu laisser. -->
+        <RemoveFile Id="Leftovers" Name="Hexaeon.exe.*" On="uninstall" />
+        <RemoveFolder Id="RemoveHome" Directory="Home" On="uninstall" />
+        <RemoveFolder Id="RemovePrograms" Directory="Programs" On="uninstall" />
+      </Component>
+    </Feature>
+
+    <!-- Rouvrir le même MSI remet le jeu en état. -->
+    <SetProperty Id="REINSTALL" Value="ALL" Before="CostInitialize" Sequence="execute">Installed AND NOT REMOVE</SetProperty>
+
+    <!-- Une fois installé, le jeu s'ouvre ; pas dans une installation silencieuse. -->
+    <CustomAction Id="Play" Directory="Home" ExeCommand="&quot;[Home]Hexaeon.exe&quot;" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="Play" After="InstallFinalize">NOT REMOVE AND UILevel &gt; 2</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>
