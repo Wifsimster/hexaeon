@@ -203,12 +203,21 @@ pub enum Status {
     Reconnecting,
 }
 
+/// Un mot dit au salon. Le nom y reste, même si son auteur est parti.
+pub struct Said {
+    pub seat: usize,
+    pub name: String,
+    pub words: String,
+}
+
 #[derive(Resource)]
 pub struct Session {
     pub play: Option<Play>,
     /// Combien de parties ont commencé : l'île est refaite à neuf à chacune.
     pub games: u32,
     pub room: Option<Room>,
+    /// Tout ce qui s'est dit au salon.
+    pub said: Vec<Said>,
     pub status: Status,
     pub error: Option<T>,
     /// Derrière un verrou : Bevy veut pouvoir partager la ressource entre fils d'exécution.
@@ -225,6 +234,7 @@ impl Default for Session {
             play: None,
             games: 0,
             room: None,
+            said: Vec::new(),
             status: Status::Idle,
             error: None,
             link: None,
@@ -291,6 +301,12 @@ impl Session {
                 self.room = Some(room);
                 self.status = Status::Seated;
                 self.lost = None;
+            }
+            FromRelay::Said { player, words } => {
+                let seat = usize::from(player);
+                if let Some(who) = self.room.as_ref().and_then(|r| r.seats.get(seat)) {
+                    self.said.push(Said { seat, name: who.name.clone(), words });
+                }
             }
             FromRelay::Start(setup) => {
                 if self.play.is_none() {

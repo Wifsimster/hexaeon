@@ -120,6 +120,9 @@ pub struct Settings {
     /// En centièmes, comme les volumes et les vitesses.
     pub bright: u16,
     pub details: Details,
+    /// Le jeu s'ouvre ici pour la première fois : il cherche encore la qualité qui convient, voir `look::detail`.
+    #[serde(skip)]
+    pub first: bool,
 
     pub volume: u16,
     pub music: u16,
@@ -168,6 +171,7 @@ impl Default for Settings {
             show_fps: false,
             bright: 100,
             details: Details::default(),
+            first: false,
             volume: 80,
             music: 50,
             effects: 80,
@@ -223,7 +227,7 @@ fn read(text: &str) -> Option<Settings> {
 impl Settings {
     fn load() -> Self {
         let Some((file, text)) = file().and_then(|f| fs::read_to_string(&f).ok().map(|t| (f, t))) else {
-            return Self::default();
+            return Self { first: true, ..Self::default() };
         };
         read(&text).unwrap_or_else(|| {
             // Illisible : on en garde une copie avant d'écrire par-dessus.

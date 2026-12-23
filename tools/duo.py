@@ -77,7 +77,7 @@ try:
     host = play(
         "hote",
         RELAY,
-        f"clique 15,53; attend 0.4; photo duo-multi; tape Entree; dit-le-code {code}; joueurs 2; attend 1; photo duo-salon; "
+        f"clique 15,53; attend 0.4; photo duo-multi; clique 20,56; dit-le-code {code}; joueurs 2; attend 1; photo duo-salon; "
         "tape Entree; empreinte 40; touche a; clicdroit 70,30; empreinte 200; clicdroit 30,60; empreinte 400; photo duo-hote; attend 2",
     )
     guest = play(

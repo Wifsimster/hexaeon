@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
 use net::{CODE_LEN, CODE_LETTERS, Entry, FromRelay, MESSAGE_MAX, PROTOCOL, Refusal, Room, Seat, ToRelay};
-use net::{clean_code, clean_name, pack, unpack};
+use net::{clean_code, clean_name, clean_words, pack, unpack};
 use rand::Rng;
 use sim::{Order, Setup, TURN_MS};
 use tokio::net::{TcpListener, TcpStream};
@@ -21,6 +21,8 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 const ROOMS_MAX: usize = 200;
 const GUESTS_MAX: usize = 1000;
 const ORDERS_PER_TURN: usize = 12;
+/// On ne coupe pas la parole aux autres : un mot à la fois.
+const WORDS_EVERY: Duration = Duration::from_millis(350);
 const PING_EVERY: Duration = Duration::from_secs(8);
 const SILENCE: Duration = Duration::from_secs(30);
 /// Une partie que tout le monde a quittée attend un retour, puis s'efface.
@@ -35,6 +37,7 @@ struct Player {
     out: Option<Sender<Arc<Vec<u8>>>>,
     /// Combien d'ordres dans le tour en cours.
     given: usize,
+    spoke: Option<Instant>,
 }
 
 struct Table {
@@ -183,7 +186,7 @@ impl Relay {
         let mut hub = self.hub();
         let mut rng = rand::rng();
         let secret: u64 = rng.random();
-        let player = Player { name: name.into(), secret, out: Some(out.clone()), given: 0 };
+        let player = Player { name: name.into(), secret, out: Some(out.clone()), given: 0, spoke: None };
         match entry {
             Entry::Create(setup) => {
                 if hub.tables.len() >= ROOMS_MAX || !setup.valid() {
@@ -276,6 +279,14 @@ impl Relay {
                 if k == 0 && !table.started && setup.valid() {
                     table.setup = setup;
                     table.tell_room(code);
+                }
+            }
+            ToRelay::Say(words) => {
+                let words = clean_words(&words);
+                let player = &mut table.players[k];
+                if !words.is_empty() && player.spoke.is_none_or(|t| t.elapsed() > WORDS_EVERY) {
+                    player.spoke = Some(Instant::now());
+                    table.tell(&FromRelay::Said { player: k as u8, words });
                 }
             }
             ToRelay::Start => {

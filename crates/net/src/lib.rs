@@ -10,6 +10,8 @@ use sim::{Command, Order, Setup};
 /// À augmenter dès que les messages changent.
 pub const PROTOCOL: u32 = 2;
 pub const NAME_MAX: usize = 16;
+/// Ce que l'on dit au salon, en une fois.
+pub const WORDS_MAX: usize = 120;
 /// Un ordre à quatre cents unités tient largement dedans.
 pub const MESSAGE_MAX: usize = 8 << 10;
 /// Tous les combien de tours chacun envoie l'empreinte de sa partie.
@@ -43,6 +45,8 @@ pub enum ToRelay {
         entry: Entry,
     },
     Setup(Setup),
+    /// Un mot à toute la tablée.
+    Say(String),
     Start,
     Command(Command),
     Check {
@@ -79,6 +83,10 @@ pub enum Refusal {
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum FromRelay {
     Room(Room),
+    Said {
+        player: u8,
+        words: String,
+    },
     Start(Setup),
     Turn(Vec<Order>),
     /// Les tours manqués, jusqu'à `until` exclu. Ceux qui sont vides ne sont pas cités.
@@ -99,9 +107,18 @@ pub fn unpack<T: for<'a> Deserialize<'a>>(bytes: &[u8]) -> Option<T> {
     postcard::from_bytes(bytes).ok()
 }
 
+/// Rien d'invisible, rien de trop long.
+fn clean(text: &str, most: usize) -> String {
+    let kept: String = text.trim_start().chars().filter(|c| !c.is_control()).take(most).collect();
+    kept.trim_end().to_owned()
+}
+
 pub fn clean_name(name: &str) -> String {
-    let kept: String = name.chars().filter(|c| !c.is_control()).take(NAME_MAX).collect();
-    kept.trim().to_owned()
+    clean(name, NAME_MAX)
+}
+
+pub fn clean_words(words: &str) -> String {
+    clean(words, WORDS_MAX)
 }
 
 pub fn clean_code(code: &str) -> String {

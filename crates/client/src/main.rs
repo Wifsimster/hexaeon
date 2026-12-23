@@ -20,6 +20,7 @@ mod relief;
 mod script;
 mod settings;
 mod sound;
+mod talk;
 mod text;
 mod theme;
 mod town;
@@ -64,6 +65,7 @@ fn main() {
             hand::HandPlugin,
             town::TownPlugin,
             herald::HeraldPlugin,
+            talk::TalkPlugin,
         ),
     ));
     if let Some(names) = settings::option("--vitrine") {

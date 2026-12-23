@@ -30,13 +30,14 @@ struct Bot {
     turn: u32,
     desync: bool,
     refused: Option<Refusal>,
+    said: Vec<(u8, String)>,
     lost: bool,
 }
 
 impl Bot {
     fn new(url: &str, version: &str, entry: Entry) -> Self {
         let link = Link::open(url, version, "Bot", entry);
-        Self { link, room: None, world: None, turn: 0, desync: false, refused: None, lost: false }
+        Self { link, room: None, world: None, turn: 0, desync: false, refused: None, said: Vec::new(), lost: false }
     }
 
     fn play(&mut self, orders: &[Order]) {
@@ -55,6 +56,7 @@ impl Bot {
             match news {
                 News::Lost => self.lost = true,
                 News::Message(FromRelay::Room(room)) => self.room = Some(room),
+                News::Message(FromRelay::Said { player, words }) => self.said.push((player, words)),
                 News::Message(FromRelay::Start(setup)) => self.world = self.world.take().or_else(|| Some(World::new(&setup))),
                 News::Message(FromRelay::Turn(orders)) => self.play(&orders),
                 News::Message(FromRelay::History { until, turns }) => {
@@ -133,6 +135,26 @@ fn two_players_see_the_same_game_and_one_comes_back() {
     }
     assert!(!a.desync && !fresh.desync);
     assert!(a.world.as_ref().unwrap().units.iter().any(|u| u.goal.is_some()));
+}
+
+#[test]
+fn the_table_hears_what_is_said() {
+    let (mut a, mut b, _) = pair(&relay());
+    let all = |b: &[&mut Bot], n: usize| b.iter().all(|b| b.said.len() == n);
+    b.link.send(ToRelay::Say(" 11\n".into()));
+    until(&mut [&mut a, &mut b], "un mot", |b| all(b, 1));
+    assert_eq!(a.said[0], (1, "11".to_owned()));
+    // Rien, puis trop long, puis trop vite.
+    std::thread::sleep(Duration::from_millis(400));
+    for words in ["  ", &"é".repeat(500), "encore"] {
+        b.link.send(ToRelay::Say(words.into()));
+    }
+    a.link.send(ToRelay::Say("fini".into()));
+    until(&mut [&mut a, &mut b], "la suite", |b| all(b, 3));
+    std::thread::sleep(Duration::from_millis(200));
+    a.pump();
+    let long: Vec<usize> = a.said.iter().filter(|s| s.0 == 1).map(|s| s.1.chars().count()).collect();
+    assert_eq!(long, [2, net::WORDS_MAX]);
 }
 
 #[test]

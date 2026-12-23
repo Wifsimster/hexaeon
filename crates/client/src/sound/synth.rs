@@ -82,6 +82,18 @@ pub fn breath(u: f32) -> f32 {
     (u * 7.0).min(1.0) * ((1.0 - u) * 3.5).min(1.0)
 }
 
+/// Ce que la bouche amplifie quand elle dit cette voyelle, chez quelqu'un de petit.
+fn lips(vowel: char) -> [f32; 3] {
+    match vowel {
+        'a' => [880.0, 1450.0, 2950.0],
+        'e' => [480.0, 2250.0, 3050.0],
+        'i' => [320.0, 2650.0, 3500.0],
+        'o' => [530.0, 980.0, 2800.0],
+        'u' => [370.0, 860.0, 2600.0],
+        _ => [270.0, 1100.0, 2300.0],
+    }
+}
+
 pub struct Clip {
     pub data: Vec<f32>,
     dice: Dice,
@@ -165,6 +177,75 @@ impl Clip {
             self = self.tone((at, life * 1.6), amp * force, Wave::Sine, move |_| f, |u| (-6.0 * u).exp());
         }
         self.hiss((at, 0.012), amp * 0.35, |_| (1900.0, 1.2), ping)
+    }
+
+    /// Une syllabe : une consonne ou non, une voyelle, puis `?` si la voix monte, `.` si elle tombe, `!` si elle claque.
+    /// `mm` : bouche fermée.
+    pub fn sing(mut self, (at, seconds): (f32, f32), say: &str, note: f32) -> Self {
+        let mood = say.chars().last().filter(|c| "?.!".contains(*c)).unwrap_or(' ');
+        let said: Vec<char> = say.trim_end_matches(mood).chars().collect();
+        let (Some(&last), first) = (said.last(), said.first().filter(|_| said.len() > 1)) else { return self };
+        let to = lips(last);
+        // D'où part la bouche, combien de temps elle y reste, combien elle met à s'ouvrir, et la voix en attendant.
+        let (from, stay, open, voiced) = match first {
+            Some('w') => (lips('u'), 0.03, 0.07, 0.7),
+            Some('y') => (lips('i'), 0.03, 0.06, 0.7),
+            Some('m' | 'n') => (lips('m'), 0.05, 0.03, 0.4),
+            Some('l' | 'r') => ([360.0, 1300.0, 2700.0], 0.03, 0.05, 0.45),
+            Some('b' | 'g') => ([300.0, 900.0, 2300.0], 0.025, 0.04, 0.2),
+            Some('d') => ([300.0, 2000.0, 2900.0], 0.025, 0.04, 0.2),
+            Some('h' | 'f' | 's') => (to, 0.04, 0.02, 0.0),
+            Some('p' | 't' | 'k') => (to, 0.035, 0.01, 0.0),
+            _ => (to, 0.0, 0.02, 1.0),
+        };
+        let hard = if voiced > 0.0 { 0.45 } else { 1.0 };
+        self = match first {
+            Some('h') => self.hiss((at, 0.07), 0.17, |_| (to[1], 1.6), swell),
+            Some('f') => self.hiss((at, 0.08), 0.2, |_| (3800.0, 1.0), swell),
+            Some('s') => self.hiss((at, 0.08), 0.2, |_| (6500.0, 2.0), swell),
+            Some('p' | 'b') => self.hiss((at + stay - 0.012, 0.022), 0.22 * hard, |_| (900.0, 1.0), ping),
+            Some('t' | 'd') => self.hiss((at + stay - 0.012, 0.025), 0.26 * hard, |_| (4200.0, 1.4), ping),
+            Some('k' | 'g') => self.hiss((at + stay - 0.012, 0.03), 0.26 * hard, |_| (2100.0, 2.0), ping),
+            _ => self,
+        };
+        // Un `y` ou un `w` après une autre consonne : la bouche passe aussi par là.
+        let from = said
+            .get(1)
+            .filter(|c| said.len() > 2 && "yw".contains(**c))
+            .map_or(from, |c| lips(if *c == 'y' { 'i' } else { 'u' }));
+        let (start, n) = self.spread(at, seconds);
+        let (mut p, mut was) = (0.0_f32, 0.0);
+        let mut mouth = [Sieve::default(); 3];
+        for k in 0..n {
+            let (t, u) = (k as f32 / RATE, k as f32 / n as f32);
+            let late = ((u - 0.35) / 0.65).max(0.0);
+            let bend = match mood {
+                '?' => 6.0 * late,
+                '.' => -7.0 * late,
+                '!' => 4.0 * (-t * 14.0).exp() - 2.0 * late,
+                _ => 0.8 * swell(u),
+            };
+            let shiver = 0.22 * (t * 5.6 * TAU).sin() * (t * 2.5 - 0.4).clamp(0.0, 1.0);
+            p = (p + hz(note + bend + shiver) / RATE).fract();
+            // Le souffle que laissent passer les cordes vocales, qui se ferment d'un coup.
+            let gap = match p {
+                p if p < 0.55 => 0.5 - 0.5 * (PI * p / 0.55).cos(),
+                p if p < 0.75 => (FRAC_PI_2 * (p - 0.55) / 0.2).cos(),
+                _ => 0.0,
+            };
+            let voice = (gap - was) * 12.0 + (self.dice.next() - 0.5) * 0.05 * gap;
+            was = gap;
+            let opened = ((t - stay) / open).clamp(0.0, 1.0);
+            let loud = voiced + (1.0 - voiced) * opened;
+            let shape = (t / 0.012).min(1.0) * ((seconds - t) / 0.05).clamp(0.0, 1.0) * if mood == '!' { 1.25 } else { 1.0 };
+            let mut out = 0.0;
+            for (f, (sieve, amp)) in mouth.iter_mut().zip([1.0, 0.62, 0.3]).enumerate() {
+                let hz = from[f] + (to[f] - from[f]) * opened;
+                out += sieve.pass(voice, hz, 7.0).1 / 7.0 * amp;
+            }
+            self.data[start + k] += out * loud * shape;
+        }
+        self
     }
 
     /// Coupe ce qui dépasse cette fréquence.

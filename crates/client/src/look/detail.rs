@@ -10,12 +10,14 @@ use bevy::mesh::MeshTag;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
+use bevy::render::renderer::RenderAdapterInfo;
 use bevy::window::PrimaryWindow;
+use wgpu_types::DeviceType;
 
 use super::Grade;
 use super::library::tag;
 use crate::palette::{TEAMS, rgb};
-use crate::settings::{Settings, Smooth};
+use crate::settings::{Details, Settings, Smooth};
 
 fn tune(
     mut commands: Commands,
@@ -123,11 +125,61 @@ fn dye(settings: Res<Settings>, mut tags: Query<&mut MeshTag>, mut faces: Query<
     }
 }
 
+/// Une image plus lente que cela est lente, et l'on en juge sur tant de secondes.
+const SLOW: f32 = 1.0 / 45.0;
+const TRIAL: f32 = 4.0;
+
+/// À la première ouverture, la qualité baisse toute seule tant que l'image traîne. Dès que la personne choisit
+/// elle-même, ou aux ouvertures suivantes, le jeu n'y touche plus.
+fn suit(
+    time: Res<Time<Real>>,
+    card: Res<RenderAdapterInfo>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    mut settings: ResMut<Settings>,
+    mut given: Local<Option<Details>>,
+    mut slow: Local<f32>,
+    mut seen: Local<f32>,
+) {
+    if !settings.first {
+        return;
+    }
+    let Some(was) = *given else {
+        // La carte d'un portable léger commence en bas.
+        if card.device_type != DeviceType::DiscreteGpu {
+            settings.details = Details::PRESETS[0];
+        }
+        *given = Some(settings.details);
+        return;
+    };
+    if was != settings.details || settings.limit != 0 {
+        settings.first = false;
+        return;
+    }
+    // Derrière une autre fenêtre, le jeu ralentit exprès.
+    if !window.single().is_ok_and(|w| w.focused) {
+        (*slow, *seen) = (0.0, 0.0);
+        return;
+    }
+    let dt = time.delta_secs();
+    *seen += dt;
+    *slow += if dt > SLOW { dt } else { 0.0 };
+    if *seen < TRIAL {
+        return;
+    }
+    if *slow > *seen * 0.6
+        && let Some(k) = settings.details.quality().filter(|k| *k > 0)
+    {
+        settings.details = Details::PRESETS[k - 1];
+        *given = Some(settings.details);
+    }
+    (*slow, *seen) = (0.0, 0.0);
+}
+
 pub struct DetailPlugin;
 
 impl Plugin for DetailPlugin {
     fn build(&self, app: &mut App) {
         // Les couleurs d'abord : tout ce qui se dessine ensuite prend déjà les bonnes.
-        app.add_systems(PreUpdate, dye).add_systems(Update, (tune, shrink));
+        app.add_systems(PreUpdate, dye).add_systems(Update, (suit, tune, shrink).chain());
     }
 }

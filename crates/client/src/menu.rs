@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 use bevy::ui_widgets::Activate;
 use net::update::{Update as Fresh, Updates, browse, relaunch};
-use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, clean_code};
+use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, WORDS_MAX, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
 use sim::{Level, MapSize, Rules, Setup, Wealth};
 
@@ -16,6 +16,7 @@ use crate::icons::Icon;
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::settings::{Settings, VERSION};
+use crate::talk;
 use crate::text::{Lang, T};
 use crate::ui::*;
 
@@ -32,6 +33,8 @@ enum Field {
     Seed,
     Name,
     Code,
+    /// La discussion du salon.
+    Talk,
 }
 
 #[derive(Resource, Default)]
@@ -106,7 +109,7 @@ impl Menu {
             Some(Field::Seed) => isle.wanted.seed.clone(),
             Some(Field::Name) => settings.name.clone(),
             Some(Field::Code) => self.code.clone(),
-            None => String::new(),
+            Some(Field::Talk) | None => String::new(),
         };
         self.field = field;
     }
@@ -218,6 +221,9 @@ fn typing(
         keys.clear();
         return;
     }
+    if menu.field == Some(Field::Talk) && session.room.is_none() {
+        menu.edit(None, &settings, &isle);
+    }
     let ctrl = codes.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     for k in keys.read().filter(|k| k.state == ButtonState::Pressed) {
         match &k.logical_key {
@@ -225,6 +231,10 @@ fn typing(
             Key::Escape if menu.page != Page::Home => {
                 let back = if session.room.is_some() { menu.page } else { Page::Home };
                 menu.go(back, &mut session, &mut isle, &settings);
+            }
+            // On reste au champ : la conversation continue.
+            Key::Enter if menu.field == Some(Field::Talk) && !menu.draft.is_empty() => {
+                session.tell(ToRelay::Say(std::mem::take(&mut menu.draft)));
             }
             Key::Enter => {
                 let full = menu.code.len() == CODE_LEN;
@@ -241,12 +251,15 @@ fn typing(
                 }
             }
             key => {
-                let Some(field) = menu.field else { continue };
+                // Au salon, ce que l'on tape sans rien viser est pour les autres.
+                let speaks = session.room.is_some() && *key != Key::Space;
+                let Some(field) = menu.field.or(speaks.then_some(Field::Talk)) else { continue };
                 let Some(draft) = write(&menu.draft, key, ctrl, &mut clipboard) else { continue };
                 let draft = match field {
                     Field::Seed => clean_seed(&draft).chars().take(SEED_MAX).collect(),
                     Field::Code => clean_code(&draft),
                     Field::Name => draft.chars().filter(|c| !c.is_control()).take(NAME_MAX).collect(),
+                    Field::Talk => draft.chars().filter(|c| !c.is_control()).take(WORDS_MAX).collect(),
                 };
                 match field {
                     Field::Seed if !draft.is_empty() && draft != isle.wanted.seed => {
@@ -255,6 +268,7 @@ fn typing(
                     Field::Seed => {}
                     Field::Name => settings.name.clone_from(&draft),
                     Field::Code => menu.code.clone_from(&draft),
+                    Field::Talk => menu.field = Some(field),
                 }
                 menu.draft = draft;
             }
@@ -600,8 +614,9 @@ fn draw(
     } else {
         let shown = (menu.page, menu.field, &menu.draft, &menu.code, copied, settings.lang, &settings.name);
         format!(
-            "{shown:?}{:?}{:?}{:?}{:?}{}{update:?}",
+            "{shown:?}{:?}{}{:?}{:?}{:?}{}{update:?}",
             session.room,
+            session.said.len(),
             session.status,
             session.error,
             isle.wanted,
@@ -679,6 +694,10 @@ fn draw(
                 Page::Multi => d.multi(p),
             }
         });
+        if session.room.is_some() {
+            let draft = (menu.field == Some(Field::Talk)).then_some(menu.draft.as_str());
+            talk::panel(p, (look, lang), &session.said, Act::Edit(Field::Talk), draft);
+        }
         p.spawn(Node { min_height: px(40), ..row(18.0) }).with_children(|p| {
             p.spawn(look.text(VERSION, 15.0, SOFT));
             update_chip(p, look, lang, &update);

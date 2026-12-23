@@ -4,6 +4,7 @@
 //! `sound.play_at(Noise::Hit, place)` pour ce qui se passe quelque part sur l'île.
 
 mod air;
+mod cries;
 mod noises;
 mod synth;
 
@@ -16,37 +17,53 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
 
+pub use cries::asked;
 pub use noises::Noise;
 
+use self::cries::CRIES;
 use crate::eye::Eye;
 use crate::settings::{Settings, option};
 
-/// Un bruit demandé, partout ou à un endroit du sol.
+/// Un son demandé, partout ou à un endroit du sol, et sa vitesse.
 #[derive(Message, Clone, Copy)]
-pub struct Play(Noise, Option<Vec2>);
+pub struct Play(Track, Option<Vec2>, f32);
 
 #[derive(SystemParam)]
 pub struct Sound<'w>(MessageWriter<'w, Play>);
 
 impl Sound<'_> {
     pub fn play(&mut self, noise: Noise) {
-        self.0.write(Play(noise, None));
+        self.0.write(Play(Track::Noise(noise), None, 1.0));
+    }
+
+    /// Une réplique du salon. Chaque place a sa voix.
+    pub fn cry(&mut self, number: u8, seat: usize) {
+        self.0.write(Play(Track::Cry(number), None, [1.0, 1.16, 0.86, 1.07][seat % 4]));
     }
 
     /// Un bruit que l'on entend moins de loin, et plus du tout hors de l'écran.
-    // Les combats et les chantiers s'en serviront.
-    #[allow(dead_code)]
     pub fn play_at(&mut self, noise: Noise, place: Vec2) {
-        self.0.write(Play(noise, Some(place)));
+        self.0.write(Play(Track::Noise(noise), Some(place), 1.0));
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Track {
+pub enum Track {
     Noise(Noise),
+    Cry(u8),
     Sea,
     Wind,
     Song(usize),
+}
+
+impl Track {
+    fn bus(self) -> Bus {
+        match self {
+            Self::Noise(noise) => noise.bus(),
+            Self::Cry(_) | Self::Sea | Self::Wind => Bus::Effects,
+            Self::Song(_) => Bus::Music,
+        }
+    }
 }
 
 /// Ce que chaque curseur règle.
@@ -92,6 +109,7 @@ struct Hush(f32);
 fn make(track: Track) -> Vec<Vec<u8>> {
     match track {
         Track::Noise(noise) => noise.takes(),
+        Track::Cry(n) => CRIES.iter().filter(|c| c.number == n).map(|c| synth::wav(&c.clip().data, 1)).collect(),
         Track::Sea => vec![synth::wav(&air::sea(), 2)],
         Track::Wind => vec![synth::wav(&air::wind(), 2)],
         Track::Song(k) => vec![synth::wav(&air::song(k), 2)],
@@ -105,7 +123,9 @@ fn bake() -> Bank {
     if option("--script").is_none() || std::env::args().any(|a| a == "--son") {
         std::thread::spawn(move || {
             let noises = Noise::ALL.map(Track::Noise);
-            for track in noises.into_iter().chain([Track::Song(0), Track::Sea, Track::Wind, Track::Song(1)]) {
+            let cries = CRIES.iter().map(|c| Track::Cry(c.number));
+            let air = [Track::Song(0), Track::Sea, Track::Wind, Track::Song(1)];
+            for track in noises.into_iter().chain(air).chain(cries) {
                 // Plus personne n'écoute : le jeu se ferme.
                 if send.send((track, make(track))).is_err() {
                     return;
@@ -150,25 +170,25 @@ fn emit(
     (bank, eye, settings, hush): (Res<Bank>, Res<Eye>, Res<Settings>, Res<Hush>),
     mut asked: MessageReader<Play>,
     voices: Query<(), With<Voice>>,
-    mut last: Local<HashMap<Noise, (f32, usize)>>,
+    mut last: Local<HashMap<Track, (f32, usize)>>,
 ) {
     let now = time.elapsed_secs();
     let mut free = VOICES.saturating_sub(voices.iter().count());
-    for &Play(noise, place) in asked.read() {
+    for &Play(track, place, speed) in asked.read() {
         let loud = place.map_or(1.0, |p| nearby(p, eye.at, eye.far));
-        let full = loud * gain(&settings, noise.bus()) * hush.0;
-        let (when, take) = last.get(&noise).copied().unwrap_or((f32::MIN, 0));
+        let full = loud * gain(&settings, track.bus()) * hush.0;
+        let (when, take) = last.get(&track).copied().unwrap_or((f32::MIN, 0));
         if full < 0.004 || free == 0 || now - when < GAP {
             continue;
         }
-        let Some(all) = bank.ready.get(&Track::Noise(noise)) else { continue };
+        let Some(all) = bank.ready.get(&track) else { continue };
         // Jamais deux fois de suite la même prise.
         let take = (take + 1) % all.len();
-        last.insert(noise, (now, take));
+        last.insert(track, (now, take));
         free -= 1;
-        debug!("{noise:?} à {full:.3}");
-        let how = PlaybackSettings::DESPAWN.with_volume(Volume::Linear(full));
-        commands.spawn((Voice { bus: noise.bus(), loud }, AudioPlayer(all[take].clone()), how));
+        debug!("{track:?} à {full:.3}");
+        let how = PlaybackSettings::DESPAWN.with_volume(Volume::Linear(full)).with_speed(speed);
+        commands.spawn((Voice { bus: track.bus(), loud }, AudioPlayer(all[take].clone()), how));
     }
 }
 
@@ -248,7 +268,8 @@ mod tests {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/atelier/sons");
         std::fs::create_dir_all(&folder).unwrap();
         let all = Noise::ALL.map(Track::Noise);
-        for track in all.into_iter().chain([Track::Sea, Track::Wind, Track::Song(0), Track::Song(1)]) {
+        let cries = CRIES.iter().map(|c| Track::Cry(c.number));
+        for track in all.into_iter().chain([Track::Sea, Track::Wind, Track::Song(0), Track::Song(1)]).chain(cries) {
             for (k, bytes) in make(track).into_iter().enumerate() {
                 let name = format!("{track:?}-{k}").replace(['(', ')'], "-");
                 let data = samples(&bytes);
