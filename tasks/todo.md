@@ -12,7 +12,10 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - Solo et multijoueur (2 à 4) dans la V1, sur la même simulation déterministe ; relais, code à partager, pas de compte.
 - Îles tirées d'une graine, trois tailles. 150 habitants par joueur, 600 unités en tout, 60 images par seconde sur un portable ordinaire.
 - Victoire par conquête ou par la Merveille stellaire.
-- 20 lignées de bâtiments, environ 122 formes : chaque bâtiment se transforme d'une époque à l'autre (coût, arrêt pendant les travaux), choisit une branche A ou B à l'ère industrielle, et gagne à être près de certains voisins.
+- **Le sol fait la civilisation.** Six terrains : prairie, forêt, marais, montagne, volcan, côte. Un bouton, un bâtiment différent selon le sol ; mêmes matières en haut, autres façons de les obtenir. Chacun part d'un terrain différent, ou du même pour tous au choix.
+- **Survivre** : manger toute l'année, se chauffer l'hiver. En manquer ralentit le village et l'empêche de grandir, sans tuer personne.
+- **Une partie ne ressemble pas à la précédente** : chaque île a son caractère, tiré de la graine ; le terrain change par la faute de ceux qui l'habitent, d'une époque à l'autre ; à chaque époque, une tradition à choisir parmi trois, tirées de la façon dont on a joué.
+- 20 lignées de bâtiments, environ 122 formes : chaque bâtiment se transforme d'une époque à l'autre (coût, arrêt pendant les travaux), prend la forme de son terrain (à la place des branches A et B), et gagne à être près de certains voisins.
 - 8 ressources brutes, 8 transformées, l'énergie et le savoir. Stock commun, convois visibles jusqu'au dépôt, production automatique avec priorités. La barre ne montre que les ressources de l'époque.
 - **Brouillard de guerre**, au choix avant la partie : île inconnue (d'office), île connue, ou aucun. On ne bâtit que là où l'on est déjà allé. Un bâtiment adverse reste affiché tel qu'on l'a vu la dernière fois.
 - **Changer d'époque** se décide au Foyer : du savoir, des matières, et quelques bâtiments déjà transformés. Pendant les travaux, le Foyer ne forme personne.
@@ -24,7 +27,8 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 
 - [x] **1. Le socle** : île, déplacements, sentiers, deux joueurs synchronisés, menus, six habits, installeur, mise à jour
 - [x] **2. La première boucle** : récolter, bâtir en pose libre, se battre ; la chaîne du minerai à l'arme
-- [ ] **3. Les six époques** : passage au Foyer, savoir et découvertes, frise, lignées, branches, recettes, voisinages
+- [ ] **2 bis. Le sol et les saisons** : terrains, faim et hiver, caractère de l'île
+- [ ] **3. Les six époques** : passage au Foyer, savoir et découvertes, frise, lignées, traditions, le terrain que l'on dompte, abîme puis répare, recettes, voisinages
 - [ ] **4. Seul** : adversaire qui part en éclaireur au lieu de tout savoir, tutoriel ; sauvegarde et vitesses faites
 - [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
 - [ ] **6. Finitions** : sons, équilibre, vitesse
@@ -70,6 +74,26 @@ Mesuré sur cinq îles, ordinateur contre ordinateur, et en jouant le début.
 - [x] Reprendre une partie : seul, elle s'enregistre toutes les minutes et en partant ; « Continuer » à l'accueil la reprend avec sa caméra et ses groupes. F5, ou la pause, garde un moment à part. Une page les liste, pour reprendre ou supprimer. Une partie finie s'efface. Avant : fermer la fenêtre perdait tout.
 - [x] Premiers pas : douze étapes, du premier arbre au premier assaut, une à la fois. Un cercle et une flèche montrent où, un liseré quel bouton. Ce que l'on fait de soi-même se saute. Si la pierre ou le minerai est encore dans la brume, on envoie d'abord les chasseurs. À la première installation, la difficulté proposée est « Facile » : en normal, l'assaut arrivait à 5 min 30, à la huitième étape.
 - [x] Bilan : quand la partie est finie, un tableau dit ce que chacun a récolté, formé, bâti et perdu, et une courbe montre habitants, soldats ou récoltes du début à la fin ; la souris y lit un instant. On le retrouve dans la pause. La simulation compte, donc une partie reprise n'oublie rien. Avant : « Victoire », et trois boutons.
+
+## Le sol et les saisons : le plan
+
+Trois livraisons, chacune jouable seule.
+
+- [ ] **Les terrains.** L'île est partagée en régions, chaque foyer dans la sienne ; la côte fait le tour. Un bâtiment prend la forme, le prix et la recette du sol où on le pose, et l'ébauche change sous la souris.
+
+  | Terrain | Nourriture | Bâtir | Ce qu'il a, ce qui lui manque |
+  | --- | --- | --- | --- |
+  | Prairie | champ : le plus de bras, rien l'hiver | bois | place ; peu de bois |
+  | Forêt | ruches : peu chères, rien l'hiver | rondins | bois partout ; pas de place |
+  | Marais | nasses, toute l'année | roseaux, sur pilotis | tourbe, qui compte comme du bois ; pierre loin, on y marche lentement |
+  | Montagne | chèvres, toute l'année | pierre | pierre et minerai ; peu de bois |
+  | Volcan | jardin de cendre, toute l'année | basalte | ateliers et fonderies sans bois ; presque pas de bois |
+  | Côte | pêcherie, toute l'année | bois flotté | ouverte à tous |
+
+- [ ] **La faim et l'hiver.** Chacun mange. L'année tourne, l'hiver couvre l'île de neige : champs et ruches s'arrêtent, chaque maison brûle du bois, sauf au volcan. La saison se lit en haut à gauche.
+- [ ] **Le caractère de l'île.** Une règle tirée de la graine et annoncée au départ : marées, long hiver, forêt envahissante, brume qui revient, volcan qui se réveille, île paisible. La forêt repousse là où on la laisse tranquille.
+
+L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, chaque terrain contre chaque autre.
 
 ## À décider en jouant
 
