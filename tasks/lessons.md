@@ -6,3 +6,5 @@
 - **Un refus doit se voir à l'écran.** « La pente est trop forte » suivait les niveaux cachés des cases et interdisait jusqu'à un tiers du terrain libre, qui avait l'air plat. Adapter le sol plutôt que de refuser.
 - **Un essai qui passe doit encore exercer quelque chose** : `duo.py` pressait une touche qui ne choisissait plus personne. Regarder ses photos, pas seulement sa sortie.
 - **Mesurer la vitesse fenêtre au premier plan et machine au repos** : en arrière-plan, le système ralentit l'image.
+- **Ce que l'on bâtit ou forme se montre par son vrai modèle**, jamais par un logo : grand, détaillé, dans la couleur du joueur. Les pictogrammes sont pour les ordres et les matières.
+- **Un réglage n'a qu'une place.** La langue est dans les réglages : la répéter à l'accueil encombre.

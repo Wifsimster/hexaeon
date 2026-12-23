@@ -1,10 +1,11 @@
 //! Le héraut : ce qui arrive loin des yeux, et pourquoi un ordre n'est pas suivi.
 
 use bevy::prelude::*;
-use sim::Event;
+use sim::{Building, Event};
 
-use crate::about;
+use crate::about::{self, Sign};
 use crate::game::{Play, Session};
+use crate::hand::Face;
 use crate::icons::Icon;
 use crate::relief::place;
 use crate::settings::Settings;
@@ -24,7 +25,7 @@ pub const PULSE: f32 = 4.0;
 #[derive(Clone, PartialEq, Debug)]
 pub struct Notice {
     pub id: u32,
-    pub icon: Icon,
+    pub sign: Sign,
     pub text: String,
     pub color: u32,
     pub place: Option<Vec2>,
@@ -45,14 +46,14 @@ pub struct Herald {
 }
 
 impl Herald {
-    pub fn say(&mut self, icon: Icon, text: String, color: u32, place: Option<Vec2>) {
+    pub fn say(&mut self, sign: impl Into<Sign>, text: String, color: u32, place: Option<Vec2>) {
         // Répétée, une nouvelle ne prend pas une ligne de plus.
         if let Some(old) = self.notices.iter_mut().find(|n| n.text == text && n.place.is_none() && place.is_none()) {
             old.age = 0.0;
             return;
         }
         self.count += 1;
-        self.notices.push(Notice { id: self.count, icon, text, color, place, age: 0.0 });
+        self.notices.push(Notice { id: self.count, sign: sign.into(), text, color, place, age: 0.0 });
         if self.notices.len() > MOST {
             self.notices.remove(0);
         }
@@ -81,6 +82,7 @@ impl Herald {
     fn hear(&mut self, (session, play): (&Session, &Play), event: &Event, lang: Lang, sound: &mut Sound) {
         let (world, me) = (&play.world, play.me);
         let at = |x, z| place(&world.map, x, z);
+        let photo = |b: &Building| Sign::Photo(Face::House(b.make), usize::from(b.owner));
         match event {
             Event::Hurt { owner, x, z, .. } => {
                 if *owner == me || play.sees(*x, *z) {
@@ -99,16 +101,15 @@ impl Herald {
             Event::Trained(id) if world.unit(*id).is_some_and(|u| u.owner == me) => sound.play(Noise::Ready),
             Event::Built(id) => {
                 if let Some(b) = world.building(*id).filter(|b| b.owner == me) {
-                    let about = about::make(b.make);
-                    let text = lang.with(T::Finished, lang.get(about.name));
+                    let text = lang.with(T::Finished, lang.get(about::make(b.make).name));
                     sound.play(Noise::Built);
-                    self.say(about.icon, text, GOOD, Some(at(b.x, b.z)));
+                    self.say(photo(b), text, GOOD, Some(at(b.x, b.z)));
                 }
             }
             // Celui que l'on démolit soi-même n'est pas une nouvelle.
             Event::Fell(b) if b.owner == me && b.done() && self.near_fight(at(b.x, b.z)) => {
-                let about = about::make(b.make);
-                self.say(about.icon, lang.with(T::Lost, lang.get(about.name)), BAD, Some(at(b.x, b.z)));
+                let text = lang.with(T::Lost, lang.get(about::make(b.make).name));
+                self.say(photo(b), text, BAD, Some(at(b.x, b.z)));
             }
             Event::Out(who) if *who != me => {
                 let name = session.name(*who, lang);

@@ -52,7 +52,6 @@ enum Act {
     Go(Page),
     Options,
     Quit,
-    Speak(Lang),
     Size(MapSize),
     /// Autant de joueurs, soi compris.
     Count(u8),
@@ -151,7 +150,6 @@ fn act(
         Act::Quit => {
             exit.write(AppExit::Success);
         }
-        Act::Speak(lang) => settings.speak(Some(lang)),
         Act::Size(_) | Act::Count(_) | Act::Level(_) | Act::Wealth(_) | Act::Fog(_) | Act::Pop(_) | Act::Fast => {
             match act {
                 Act::Size(size) => settings.size = size,
@@ -671,26 +669,15 @@ fn draw(
         ColorStop::new(night(0.0), percent(62)),
     ]);
     commands.spawn((Screen, Modal(0), screen, BackgroundGradient(vec![shade.into()]), Pickable::IGNORE)).with_children(|p| {
-        p.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::FlexStart, ..default() })
-            .with_children(|p| {
-                p.spawn(column(0.0)).with_children(|p| {
-                    p.spawn(row(20.0)).with_children(|p| {
-                        p.spawn(look.icon(Icon::Eon, 66.0, look.accent()));
-                        p.spawn((look.title("HEXAEON", 82.0), LetterSpacing::Px(5.0)));
-                    });
-                    if menu.page == Page::Home {
-                        p.spawn(look.text(lang.get(T::Tagline), 23.0, SOFT));
-                    }
-                });
-                p.spawn(row(8.0)).with_children(|p| {
-                    for l in Lang::ALL {
-                        let node = Node { padding: UiRect::axes(px(13), px(7)), ..default() };
-                        p.spawn(look.button(node, look.choice(l == lang), Act::Speak(l))).with_children(|p| {
-                            p.spawn(look.strong(l.code(), 17.0, if l == lang { INK } else { SOFT }));
-                        });
-                    }
-                });
+        p.spawn(column(0.0)).with_children(|p| {
+            p.spawn(row(20.0)).with_children(|p| {
+                p.spawn(look.icon(Icon::Eon, 66.0, look.accent()));
+                p.spawn((look.title("HEXAEON", 82.0), LetterSpacing::Px(5.0)));
             });
+            if menu.page == Page::Home {
+                p.spawn(look.text(lang.get(T::Tagline), 23.0, SOFT));
+            }
+        });
         let mut page = p.spawn(Node { width: px(620), min_height: px(0), ..column(12.0) });
         if turned {
             page.insert(Rise::from(-34.0, 0.0));

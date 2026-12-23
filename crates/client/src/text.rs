@@ -12,10 +12,6 @@ pub enum Lang {
 impl Lang {
     pub const ALL: [Self; 3] = [Self::En, Self::Fr, Self::Es];
 
-    pub fn code(self) -> &'static str {
-        ["EN", "FR", "ES"][self as usize]
-    }
-
     /// La langue de Windows, ou l'anglais.
     pub fn of_system() -> Self {
         Self::among(sys_locale::get_locales())

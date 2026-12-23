@@ -21,6 +21,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use bevy::winit::WinitSettings;
 
+use crate::eye::Lens;
 use crate::game::{Isle, Session};
 use crate::options::Options;
 use crate::relief::place;
@@ -197,7 +198,7 @@ fn play(
         ResMut<Session>,
         ResMut<Options>,
     ),
-    camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    camera: Query<(&Camera, &GlobalTransform), With<Lens>>,
     photos: Query<(), With<Screenshot>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -307,10 +308,12 @@ fn play(
                 };
                 typed.write(KeyboardInput { key_code: k, logical_key, ..letter(' ', screen) });
             }
-            if spent >= s {
+            // Jamais dans l'image où elle s'enfonce : le message écrit plus haut l'enfoncerait une seconde fois.
+            let done = begun && spent >= s;
+            if done {
                 keys.release(k);
             }
-            spent >= s
+            done
         }
         Step::Letter(c, ctrl) => {
             let digit = "123456789".find(c).map(|k| {

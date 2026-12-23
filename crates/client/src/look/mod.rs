@@ -3,6 +3,7 @@
 mod detail;
 pub mod grass;
 pub mod library;
+pub mod studio;
 mod textures;
 pub mod veil;
 
@@ -49,7 +50,21 @@ pub fn haze() -> Color {
 }
 
 /// Vers le soleil.
-pub const SUN: Vec3 = Vec3::new(-0.56, 0.66, 0.36);
+const SUN: Vec3 = Vec3::new(-0.56, 0.66, 0.36);
+
+/// Le soleil, sans ce qui décide de la finesse de ses ombres.
+pub fn sunlight() -> impl Bundle {
+    (
+        DirectionalLight {
+            illuminance: 10_000.0,
+            shadow_maps_enabled: true,
+            shadow_depth_bias: 0.04,
+            shadow_normal_bias: 1.4,
+            ..default()
+        },
+        Transform::default().looking_to(-SUN, Vec3::Y),
+    )
+}
 
 impl Default for Sky {
     fn default() -> Self {
@@ -77,6 +92,11 @@ impl Sky {
     /// La brume commence à cette distance de l'œil.
     pub fn clear_until(&mut self, far: f32) {
         self.zenith.w = far;
+    }
+    /// Ni vent, ni nuages, ni brume.
+    fn still(mut self) -> Self {
+        (self.wind.z, self.gnd.w, self.haze.w) = (0.0, 0.0, 0.0);
+        self
     }
     /// Les cartes de l'île couvrent un carré de ce demi-côté.
     pub fn over(&mut self, half: f32) {
@@ -171,6 +191,11 @@ impl Grade {
     fn brighten(&mut self, k: f32) {
         self.tint.w = EXPOSURE * k;
     }
+
+    /// Sans assombrir les coins.
+    fn flat() -> Self {
+        Self { lens: Vec4::ZERO, ..default() }
+    }
 }
 
 impl Default for Grade {
@@ -192,6 +217,8 @@ pub struct Paints {
     pub ground: Handle<Paint>,
     pub grass: Handle<Paint>,
     pub water: Handle<Paint>,
+    /// Celle des choses, sans vent ni nuages ni brouillard, où que l'on soit : pour les photos.
+    still: Handle<Paint>,
 }
 
 impl Paints {
@@ -214,12 +241,13 @@ impl Paints {
 fn mix(mut commands: Commands, sky: Res<Sky>, mut images: ResMut<Assets<Image>>, mut paints: ResMut<Assets<Paint>>) {
     let (noise, cobble) = (images.add(textures::noise()), images.add(textures::cobble()));
     let (blank, bare) = (images.add(textures::chart(&[[0.0; 4]], 1)), images.add(textures::unveiled()));
-    let mut make = |kind| {
+    let mut make = |sky, kind| {
         let (shape, ways) = (blank.clone(), blank.clone());
-        paints.add(Paint { sky: *sky, noise: noise.clone(), shape, ways, cobble: cobble.clone(), trail: bare.clone(), kind })
+        paints.add(Paint { sky, noise: noise.clone(), shape, ways, cobble: cobble.clone(), trail: bare.clone(), kind })
     };
-    let (thing, ground) = (make(Kind::Thing), make(Kind::Ground));
-    commands.insert_resource(Paints { thing, ground, grass: make(Kind::Grass), water: make(Kind::Water) });
+    let still = make(sky.still(), Kind::Thing);
+    let [thing, ground, grass, water] = [Kind::Thing, Kind::Ground, Kind::Grass, Kind::Water].map(|kind| make(*sky, kind));
+    commands.insert_resource(Paints { thing, ground, grass, water, still });
 }
 
 fn spread(sky: Res<Sky>, paints: Res<Paints>, mut all: ResMut<Assets<Paint>>) {
@@ -251,7 +279,7 @@ impl Plugin for LookPlugin {
             .init_resource::<library::Library>()
             .init_resource::<veil::Veil>()
             .add_systems(PreStartup, mix)
-            .add_plugins(detail::DetailPlugin)
+            .add_plugins((detail::DetailPlugin, studio::StudioPlugin))
             .add_systems(Update, (grass::grow, veil::lift))
             .add_systems(PostUpdate, spread);
     }

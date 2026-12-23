@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use sim::grid::HEX;
 use sim::{Building, Event, Make, Target};
 
-use crate::eye::{Eye, Posed};
+use crate::eye::{Eye, Lens, Posed};
 use crate::game::{Isle, Play, Session};
 use crate::hand::{Hand, Mode, Picked, facing};
 use crate::land::Flame;
@@ -22,7 +22,7 @@ use crate::units::spot;
 /// Au-delà, les bâtiments sont dessinés plus simplement.
 const DETAIL: f32 = 30.0;
 /// Le foyer brûle à cet endroit de son modèle, en tuiles. Voir `HEARTH_FIRE` dans `tools/models/buildings.ts`.
-const FIRE: Vec3 = Vec3::new(0.43, 0.04, 0.37);
+pub const FIRE: Vec3 = Vec3::new(0.43, 0.04, 0.37);
 /// Combien de temps restent des ruines.
 const RUIN: f32 = 24.0;
 const WHITE: u32 = 0xff_ffff;
@@ -58,6 +58,11 @@ fn name(make: Make) -> &'static str {
     }
 }
 
+/// Le modèle d'un bâtiment fini.
+pub fn shape(make: Make, form: u32) -> String {
+    format!("make:{}{form}", name(make))
+}
+
 /// Un village n'a pas deux huttes pareilles côte à côte.
 fn form(make: Make, id: u32) -> u32 {
     if make == Make::Hut { id % 3 } else { 0 }
@@ -66,7 +71,7 @@ fn form(make: Make, id: u32) -> u32 {
 fn model(b: &Building) -> String {
     let part = b.built as f32 / b.whole() as f32;
     match part {
-        p if p >= 1.0 => format!("make:{}{}", name(b.make), form(b.make, b.id)),
+        p if p >= 1.0 => shape(b.make, form(b.make, b.id)),
         p if p >= 0.4 => format!("site:{}1", name(b.make)),
         _ => format!("site:{}0", name(b.make)),
     }
@@ -292,7 +297,7 @@ fn mark(
     settings: Res<Settings>,
     picked: Res<Picked>,
     mut marks: ResMut<Marks>,
-    camera: Query<&Transform, With<Camera3d>>,
+    camera: Query<&Transform, With<Lens>>,
 ) {
     let (Some(play), Some(relief), Ok(camera)) = (&session.play, &isle.relief, camera.single()) else { return };
     let world = &play.world;
@@ -366,7 +371,7 @@ fn haunt(
         }
     }
     if !there {
-        let shape = library.mesh(&format!("make:{}0", name(ghost.make)), &mut meshes);
+        let shape = library.mesh(&shape(ghost.make, 0), &mut meshes);
         let look = piece(&paints, shape, TEAMS[usize::from(play.me)], WHITE);
         commands.spawn((Preview(ghost.make), look, at, NotShadowCaster));
     }

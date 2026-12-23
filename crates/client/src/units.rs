@@ -6,7 +6,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::prelude::*;
 use sim::{Event, Good, Kind, Make, Target, Task, Unit};
 
-use crate::eye::{Eye, Posed};
+use crate::eye::{Eye, Lens, Posed};
 use crate::folk::{Gear, LOOKS, SKINS, WALK, WORK, person};
 use crate::game::{Isle, Play, Session};
 use crate::hand::{Hand, Picked};
@@ -112,8 +112,8 @@ fn show(
     (isle, eye, settings): (Res<Isle>, Res<Eye>, Res<Settings>),
     (picked, paints, library): (Res<Picked>, Res<Paints>, Res<Library>),
     (mut casts, mut meshes, mut marks): (ResMut<Casts>, ResMut<Assets<Mesh>>, ResMut<Marks>),
-    mut bodies: Query<(Entity, &mut Body, &mut Mesh3d, &mut Transform), Without<Camera3d>>,
-    camera: Query<&Transform, With<Camera3d>>,
+    mut bodies: Query<(Entity, &mut Body, &mut Mesh3d, &mut Transform), Without<Lens>>,
+    camera: Query<&Transform, With<Lens>>,
 ) {
     let (Some(play), Some(relief), Ok(camera)) = (&session.play, &isle.relief, camera.single()) else {
         for (e, ..) in &bodies {

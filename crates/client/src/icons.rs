@@ -26,22 +26,13 @@ pub enum Icon {
     Plus,
     Eon,
     Spear,
-    Basket,
     Food,
     Wood,
     Rock,
     Ore,
     Tools,
     Metal,
-    Home,
     Hearth,
-    Store,
-    Field,
-    Workshop,
-    Smelter,
-    Camp,
-    Barracks,
-    Tower,
     Sword,
     Shield,
     Patrol,
@@ -53,7 +44,6 @@ pub enum Icon {
     Grow,
     Shrink,
     Bell,
-    Bow,
     Gear,
     Screen,
     Speaker,
@@ -62,7 +52,7 @@ pub enum Icon {
     Undo,
 }
 
-const EVERY: [Icon; 52] = [
+const EVERY: [Icon; 42] = [
     Icon::User,
     Icon::Users,
     Icon::Power,
@@ -81,22 +71,13 @@ const EVERY: [Icon; 52] = [
     Icon::Plus,
     Icon::Eon,
     Icon::Spear,
-    Icon::Basket,
     Icon::Food,
     Icon::Wood,
     Icon::Rock,
     Icon::Ore,
     Icon::Tools,
     Icon::Metal,
-    Icon::Home,
     Icon::Hearth,
-    Icon::Store,
-    Icon::Field,
-    Icon::Workshop,
-    Icon::Smelter,
-    Icon::Camp,
-    Icon::Barracks,
-    Icon::Tower,
     Icon::Sword,
     Icon::Shield,
     Icon::Patrol,
@@ -108,7 +89,6 @@ const EVERY: [Icon; 52] = [
     Icon::Grow,
     Icon::Shrink,
     Icon::Bell,
-    Icon::Bow,
     Icon::Gear,
     Icon::Screen,
     Icon::Speaker,
@@ -183,9 +163,6 @@ fn lines(icon: Icon) -> Vec<Line> {
             .chain([arc(12.0, 12.0, 4.6, 0.0, 1.0)])
             .collect(),
         Icon::Spear => vec![line(&[(4.0, 20.0), (15.0, 9.0)]), line(&[(13.0, 7.0), (20.5, 3.5), (17.0, 11.0), (13.0, 7.0)])],
-        Icon::Basket => {
-            vec![line(&[(4.0, 11.0), (20.0, 11.0), (17.5, 20.0), (6.5, 20.0), (4.0, 11.0)]), arc(12.0, 11.0, 6.5, -0.25, 0.25)]
-        }
         Icon::Food => vec![
             line(&[(12.0, 21.0), (12.0, 6.0)]),
             arc(12.0, 5.0, 2.2, 0.0, 1.0),
@@ -221,64 +198,10 @@ fn lines(icon: Icon) -> Vec<Line> {
             line(&[(13.0, 19.0), (15.0, 13.5), (19.0, 13.5), (21.0, 19.0), (13.0, 19.0)]),
             line(&[(7.5, 11.0), (9.5, 5.5), (15.0, 5.5), (17.0, 11.0), (7.5, 11.0)]),
         ],
-        Icon::Home => vec![
-            line(&[(3.0, 12.5), (12.0, 4.0), (21.0, 12.5)]),
-            line(&[(5.5, 10.5), (5.5, 20.0), (18.5, 20.0), (18.5, 10.5)]),
-            line(&[(10.0, 20.0), (10.0, 14.5), (14.0, 14.5), (14.0, 20.0)]),
-        ],
         Icon::Hearth => vec![
             line(&[(4.0, 20.0), (20.0, 16.5)]),
             line(&[(4.0, 16.5), (20.0, 20.0)]),
             line(&[(12.0, 15.0), (8.5, 12.0), (9.5, 7.5), (12.0, 3.0), (13.0, 7.0), (15.5, 9.5), (15.0, 13.0), (12.0, 15.0)]),
-        ],
-        Icon::Store => vec![
-            line(&[(3.0, 9.0), (12.0, 4.0), (21.0, 9.0)]),
-            line(&[(4.5, 9.0), (4.5, 20.0), (19.5, 20.0), (19.5, 9.0)]),
-            frame(7.5, 14.0, 4.5, 6.0),
-            frame(12.0, 14.0, 4.5, 6.0),
-        ],
-        Icon::Field => (0..4)
-            .map(|k| 5.0 + k as f32 * 4.7)
-            .flat_map(|x| [line(&[(x, 20.0), (x, 9.0)]), line(&[(x - 1.8, 9.0), (x, 11.5), (x + 1.8, 9.0)])])
-            .collect(),
-        Icon::Workshop => vec![
-            line(&[(3.0, 15.0), (21.0, 15.0)]),
-            line(&[(5.5, 15.0), (5.5, 20.5)]),
-            line(&[(18.5, 15.0), (18.5, 20.5)]),
-            line(&[(9.0, 12.0), (15.0, 5.5)]),
-            line(&[(12.6, 3.6), (17.2, 7.8)]),
-        ],
-        Icon::Smelter => vec![
-            line(&[(5.0, 20.5), (7.5, 8.0), (16.5, 8.0), (19.0, 20.5), (5.0, 20.5)]),
-            arc(12.0, 20.5, 3.6, -0.25, 0.25),
-            line(&[(10.0, 5.5), (11.0, 3.5)]),
-            line(&[(14.0, 5.5), (15.0, 2.5)]),
-        ],
-        Icon::Camp => vec![
-            line(&[(3.0, 20.0), (12.0, 5.0), (21.0, 20.0), (3.0, 20.0)]),
-            line(&[(12.0, 11.0), (8.5, 20.0)]),
-            line(&[(12.0, 11.0), (15.5, 20.0)]),
-            line(&[(10.6, 2.8), (12.0, 5.0), (13.4, 2.8)]),
-        ],
-        Icon::Barracks => vec![
-            frame(3.5, 10.5, 17.0, 10.0),
-            line(&[(3.5, 10.5), (3.5, 6.5), (7.0, 6.5), (7.0, 10.5)]),
-            line(&[(17.0, 10.5), (17.0, 6.5), (20.5, 6.5), (20.5, 10.5)]),
-            line(&[(9.5, 20.5), (9.5, 15.5), (14.5, 15.5), (14.5, 20.5)]),
-        ],
-        Icon::Tower => vec![
-            line(&[(8.0, 21.0), (9.0, 9.0), (15.0, 9.0), (16.0, 21.0)]),
-            line(&[
-                (6.5, 9.0),
-                (6.5, 4.0),
-                (9.5, 4.0),
-                (9.5, 6.0),
-                (14.5, 6.0),
-                (14.5, 4.0),
-                (17.5, 4.0),
-                (17.5, 9.0),
-                (6.5, 9.0),
-            ]),
         ],
         Icon::Sword => vec![
             line(&[(8.5, 15.5), (18.0, 6.0), (20.0, 4.0), (18.0, 3.8), (7.0, 14.0), (8.5, 15.5)]),
@@ -347,7 +270,6 @@ fn lines(icon: Icon) -> Vec<Line> {
             ]),
             arc(12.0, 18.5, 2.2, 0.25, 0.75),
         ],
-        Icon::Bow => vec![arc(6.0, 12.0, 9.5, 0.02, 0.48), line(&[(7.0, 2.6), (7.0, 21.4)]), line(&[(3.0, 12.0), (20.5, 12.0)])],
         Icon::Gear => {
             let tooth = |k: usize| {
                 let at = |turn: f32, r: f32| {

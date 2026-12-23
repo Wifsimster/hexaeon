@@ -11,7 +11,7 @@ use sim::works::QUEUE_MAX;
 use sim::{Building, Command, Good, Kind, Make, No, Rally, Target, Task, Unit, Walk, World as Sim};
 
 use crate::about;
-use crate::eye::{Eye, Posed};
+use crate::eye::{Eye, Lens, Posed};
 use crate::game::{Isle, Play, Session};
 use crate::herald::Herald;
 use crate::hud::Paused;
@@ -303,7 +303,7 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
 struct View<'w, 's> {
     isle: Res<'w, Isle>,
     window: Query<'w, 's, (Entity, &'static Window), With<PrimaryWindow>>,
-    camera: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera3d>>,
+    camera: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<Lens>>,
 }
 
 impl View<'_, '_> {

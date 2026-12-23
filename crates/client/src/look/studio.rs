@@ -1,0 +1,289 @@
+//! Le studio : une photo de chaque bâtiment et de chaque métier, prise sur les vrais modèles, pour les boutons.
+//!
+//! Dans un coin que l'œil du jeu ne voit pas, les modèles attendent en rang devant un fond vide. On les prend dans les
+//! couleurs de chaque joueur, puis le studio ferme : ensuite, ce ne sont plus que des images.
+
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{Hdr, RenderTarget, ScalingMode};
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
+use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder};
+use bevy::mesh::MeshTag;
+use bevy::prelude::*;
+use bevy::render::gpu_readback::{Readback, ReadbackComplete};
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
+use sim::{Kind, Make};
+
+use super::library::{Library, Model, SIZE, tag};
+use super::{Grade, Paints, sunlight, textures};
+use crate::folk::{Gear, SKINS, person};
+use crate::hand::Face;
+use crate::palette::TEAMS;
+use crate::town;
+
+/// Le côté d'une photo, en points.
+const CELL: usize = 256;
+const ACROSS: usize = 4;
+const FACES: usize = Make::ALL.len() + Kind::ALL.len();
+const DOWN: usize = FACES.div_ceil(ACROSS);
+/// Une pellicule : tout le monde, dans les couleurs d'un joueur.
+const FILM: (usize, usize) = (ACROSS * CELL, DOWN * CELL);
+/// La photo est encore nette jusqu'à seize fois plus petite.
+const LEVELS: u32 = 5;
+
+const LAYER: usize = 1;
+/// La place de chacun dans la scène, et la part qu'il en remplit.
+const ROOM: f32 = 3.0;
+const FILL: f32 = 0.95;
+/// L'appareil regarde un peu de haut, et chacun lui montre deux côtés.
+const PITCH: f32 = 0.5;
+const TURN: f32 = 0.62;
+const AWAY: f32 = 40.0;
+/// Sous l'île : en altitude, les toits se couvrent de neige.
+const PLACE: Vec3 = Vec3::new(0.0, -100.0, 0.0);
+/// Ce que l'on garde du sol sous un bâtiment, en tuiles. Le reste de ses fondations est fait pour les pentes.
+const SOIL: f32 = 0.07;
+/// Chacun est plus près de l'appareil que celui qui lui ferait de l'ombre.
+const STEP: f32 = 2.2;
+
+/// Secondes où tout le monde est là, avant d'y croire : les ombres arrivent parfois après les formes.
+const STEADY: f32 = 0.5;
+/// Images d'un joueur au suivant, le temps que ses couleurs fassent l'aller et retour jusqu'à la carte graphique.
+const NEXT: u32 = 8;
+
+#[derive(Resource)]
+pub struct Studio {
+    /// Les pellicules de tous les joueurs, l'une sous l'autre.
+    sheet: Handle<Image>,
+    dyes: Option<[u32; 4]>,
+    taken: Vec<u8>,
+    /// Depuis combien de temps, et d'images, la pose est bonne.
+    steady: f32,
+    count: u32,
+}
+
+impl FromWorld for Studio {
+    fn from_world(world: &mut World) -> Self {
+        let sheet = world.resource_mut::<Assets<Image>>().add(Image::transparent());
+        Self { sheet, dyes: None, taken: Vec::new(), steady: 0.0, count: 0 }
+    }
+}
+
+/// Dans l'ordre des photos.
+fn faces() -> impl Iterator<Item = Face> {
+    Make::ALL.map(Face::House).into_iter().chain(Kind::ALL.map(Face::Folk))
+}
+
+fn rank(face: Face) -> usize {
+    match face {
+        Face::House(make) => make as usize,
+        Face::Folk(kind) => Make::ALL.len() + kind as usize,
+    }
+}
+
+impl Studio {
+    /// Sa photo dans les couleurs de ce joueur. `light` : 1 pour la montrer telle quelle.
+    pub fn photo(&self, face: Face, team: usize, size: f32, light: f32) -> impl Bundle + use<> {
+        let k = rank(face);
+        let at = vec2((k % ACROSS) as f32, (team * DOWN + k / ACROSS) as f32) * CELL as f32;
+        let rect = Some(Rect::from_corners(at, at + CELL as f32));
+        let color = Color::srgb(light, light, light);
+        (
+            ImageNode { image: self.sheet.clone(), rect, color, ..default() },
+            Node { width: px(size), height: px(size), flex_shrink: 0.0, ..default() },
+            Pickable::IGNORE,
+        )
+    }
+}
+
+/// Tout ce que contient le studio, et parmi cela ceux qui posent, avec leur peau.
+#[derive(Component)]
+struct Prop;
+#[derive(Component)]
+struct Sitter(u32);
+
+/// Qui pose, et à quelle taille.
+fn dressed(library: &Library, face: Face) -> (Model, f32) {
+    match face {
+        Face::Folk(kind) => (person(library, kind, 0, 0, false, Gear::Usual), 1.0),
+        Face::House(make) => {
+            let mut model = library.model(&town::shape(make, 0)).clone();
+            model.trim(-SOIL);
+            if make == Make::Hearth {
+                model.add(library.model("flame"), Transform::from_translation(town::FIRE).with_scale(Vec3::splat(0.8)), None);
+            }
+            (model, SIZE)
+        }
+    }
+}
+
+/// Ouvre le studio au démarrage, et quand les joueurs changent de couleurs.
+fn open(
+    mut commands: Commands,
+    mut studio: ResMut<Studio>,
+    (library, paints): (Res<Library>, Res<Paints>),
+    (mut meshes, mut images): (ResMut<Assets<Mesh>>, ResMut<Assets<Image>>),
+    old: Query<Entity, With<Prop>>,
+) {
+    let dyes = [0, 1, 2, 3].map(|k| TEAMS[k]);
+    if studio.dyes == Some(dyes) {
+        return;
+    }
+    (studio.dyes, studio.steady, studio.count) = (Some(dyes), 0.0, 0);
+    studio.taken.clear();
+    old.iter().for_each(|e| commands.entity(e).despawn());
+
+    let layer = RenderLayers::layer(LAYER);
+    let way = vec3(0.0, PITCH.sin(), PITCH.cos());
+    let eye = Transform::from_translation(PLACE + way * AWAY).looking_at(PLACE, Vec3::Y);
+    let (right, up) = (*eye.right(), *eye.up());
+    for (k, face) in faces().enumerate() {
+        let (model, size) = dressed(&library, face);
+        let turn = Quat::from_rotation_y(TURN);
+        // Ce qu'il occupe vu d'ici, pour qu'il remplisse sa case sans en sortir.
+        let seen = model.points().map(|p| turn * p * size).map(|p| vec2(p.dot(right), p.dot(up)));
+        let (low, high) = seen.fold((Vec2::MAX, Vec2::MIN), |(low, high), p| (low.min(p), high.max(p)));
+        let scale = ROOM * FILL / (high - low).max_element();
+        let (i, j) = ((k % ACROSS) as f32, (k / ACROSS) as f32);
+        let spot = vec2(i + 0.5 - ACROSS as f32 / 2.0, DOWN as f32 / 2.0 - j - 0.5) * ROOM - (low + high) / 2.0 * scale;
+        let at = PLACE + right * spot.x + up * spot.y + way * (i + j) * STEP;
+        let skin = SKINS[k % SKINS.len()];
+        commands.spawn((
+            Prop,
+            Sitter(skin),
+            (Mesh3d(meshes.add(model.mesh())), MeshMaterial3d(paints.still.clone()), tag(dyes[0], skin)),
+            Transform::from_translation(at).with_rotation(turn).with_scale(Vec3::splat(size * scale)),
+            layer.clone(),
+        ));
+    }
+
+    let shadows = CascadeShadowConfigBuilder {
+        num_cascades: 1,
+        minimum_distance: AWAY - STEP * (ACROSS + DOWN) as f32 - ROOM,
+        maximum_distance: AWAY + ROOM,
+        ..default()
+    };
+    commands.spawn((Prop, sunlight(), CascadeShadowConfig::from(shadows), layer.clone()));
+
+    let mut film = Image::new_target_texture(FILM.0 as u32, FILM.1 as u32, TextureFormat::Rgba8UnormSrgb, None);
+    film.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    let film = images.add(film);
+    let (width, height) = (ACROSS as f32 * ROOM, DOWN as f32 * ROOM);
+    commands.spawn((
+        Prop,
+        Camera3d::default(),
+        Camera { order: -1, clear_color: ClearColorConfig::Custom(Color::NONE), ..default() },
+        RenderTarget::Image(film.clone().into()),
+        Projection::Orthographic(OrthographicProjection {
+            scaling_mode: ScalingMode::Fixed { width, height },
+            far: AWAY * 2.0,
+            ..OrthographicProjection::default_3d()
+        }),
+        (Hdr, Msaa::Sample4, Tonemapping::None, DebandDither::Disabled, Grade::flat()),
+        eye,
+        layer,
+    ));
+    commands.spawn((Prop, Readback::texture(film))).observe(develop);
+}
+
+/// Tout le monde est-il sur la photo ? Les modèles arrivent quand la carte graphique est prête.
+fn whole(film: &[u8]) -> bool {
+    let shown = |k: usize| {
+        let (x, y) = (k % ACROSS * CELL, k / ACROSS * CELL);
+        (0..CELL).step_by(4).any(|j| (0..CELL).step_by(4).any(|i| film[((y + j) * FILM.0 + x + i) * 4 + 3] == 255))
+    };
+    film.len() == FILM.0 * FILM.1 * 4 && (0..FACES).all(shown)
+}
+
+fn develop(
+    film: On<ReadbackComplete>,
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    mut studio: ResMut<Studio>,
+    mut images: ResMut<Assets<Image>>,
+    mut sitters: Query<(&mut MeshTag, &Sitter)>,
+    props: Query<Entity, With<Prop>>,
+) {
+    let Some(dyes) = studio.dyes.filter(|_| props.contains(film.entity)) else { return };
+    if !whole(&film.data) {
+        (studio.steady, studio.count) = (0.0, 0);
+        return;
+    }
+    studio.steady += time.delta_secs();
+    studio.count += 1;
+    if studio.steady < STEADY || studio.count < NEXT {
+        return;
+    }
+    studio.count = 0;
+    studio.taken.extend_from_slice(&film.data);
+    let next = studio.taken.len() / film.data.len();
+    if let Some(dye) = dyes.get(next) {
+        sitters.iter_mut().for_each(|(mut t, sitter)| *t = tag(*dye, sitter.0));
+        return;
+    }
+    let sheet = printed(std::mem::take(&mut studio.taken));
+    images.insert(studio.sheet.id(), sheet).ok();
+    props.iter().for_each(|e| commands.entity(e).despawn());
+}
+
+/// Moitié plus petite. Le vide autour n'assombrit pas les bords.
+fn halved(from: &[u8], wide: usize) -> Vec<u8> {
+    let (w, h) = (wide / 2, from.len() / wide / 8);
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| {
+                let at = ((y * 2 + j) * wide + x * 2 + i) * 4;
+                [0, 1, 2, 3].map(|c| u32::from(from[at + c]))
+            });
+            let full: u32 = four.iter().map(|p| p[3]).sum();
+            let mix = |c: usize| (four.iter().map(|p| p[c] * p[3]).sum::<u32>() / full.max(1)) as u8;
+            out.extend([mix(0), mix(1), mix(2), (full / 4) as u8]);
+        }
+    }
+    out
+}
+
+/// La planche, avec ses réductions pour rester propre dans un petit bouton.
+fn printed(whole: Vec<u8>) -> Image {
+    let size = Extent3d { width: FILM.0 as u32, height: (whole.len() / FILM.0 / 4) as u32, depth_or_array_layers: 1 };
+    let mut image = Image::new_uninit(size, TextureDimension::D2, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+    let (mut all, mut last) = (whole.clone(), whole);
+    for level in 0..LEVELS as usize - 1 {
+        last = halved(&last, FILM.0 >> level);
+        all.extend_from_slice(&last);
+    }
+    image.texture_descriptor.mip_level_count = LEVELS;
+    image.data = Some(all);
+    image.sampler = textures::sampler(false);
+    image
+}
+
+pub struct StudioPlugin;
+
+impl Plugin for StudioPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Studio>().add_systems(Update, open);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everyone_has_their_own_photo() {
+        assert!(faces().enumerate().all(|(k, face)| rank(face) == k));
+        assert_eq!(faces().count(), FACES);
+    }
+
+    #[test]
+    fn a_smaller_photo_keeps_its_colours() {
+        // Deux points orange, deux points vides : à moitié transparent, et toujours orange.
+        let four = [[200, 100, 0, 255], [0; 4], [200, 100, 0, 255], [0; 4]].concat();
+        assert_eq!(halved(&four, 2), [200, 100, 0, 127]);
+        let sheet = printed(vec![255; FILM.0 * FILM.1 * 4 * TEAMS.len()]);
+        let points: usize = (0..LEVELS).map(|l| (FILM.0 >> l) * ((FILM.1 * TEAMS.len()) >> l)).sum();
+        assert_eq!(sheet.data.map(|d| d.len()), Some(points * 4));
+    }
+}
