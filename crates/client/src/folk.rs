@@ -12,7 +12,6 @@ use crate::look::library::{Library, Model};
 /// frappe (le coup porte à la pose `1 + WALK + 5`), on revient.
 pub const WALK: usize = 12;
 pub const WORK: usize = 8;
-pub const POSES: usize = 1 + WALK + WORK;
 /// Combien d'allures différentes par métier.
 pub const LOOKS: usize = 4;
 
@@ -104,7 +103,6 @@ const CAST: [[Someone; LOOKS]; 3] = [
             back: "bow",
             wide: 0.92,
             tall: 0.97,
-            ..HUNTER
         },
     ],
     [
@@ -542,7 +540,8 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
     put("head", head, None);
     put(if light { "dots" } else { "eyes" }, head, None);
     put("mouth:smile", head, None);
-    who.face.iter().for_each(|name| put(name, head, None));
+    // De loin, des cils ne se voient pas.
+    who.face.iter().filter(|name| !light || **name != "lashes").for_each(|name| put(name, head, None));
     who.hair.iter().for_each(|name| put(name, head, Some(who.hue)));
 
     let (right, left) = (right.transform_point(HAND), left.transform_point(HAND));
@@ -607,6 +606,7 @@ mod tests {
         let loads = [Good::Food, Good::Wood, Good::Stone, Good::Ore, Good::Tools, Good::Metal].map(Gear::Load);
         let all = [Gear::Usual, Gear::Axe, Gear::Pick, Gear::Hoe, Gear::Hammer].into_iter().chain(loads);
         for (gear, kind, look) in all.flat_map(|g| Kind::ALL.into_iter().flat_map(move |k| (0..LOOKS).map(move |l| (g, k, l)))) {
+            // Au repos, rien ne manque : ni l'arme lancée, ni ce qu'on porte.
             for (light, most) in [(false, 9000), (true, 2500)] {
                 let count = weigh(person(&library, kind, look, 0, light, gear));
                 assert!(count <= most, "{kind:?} {look} {gear:?} : {count} triangles");

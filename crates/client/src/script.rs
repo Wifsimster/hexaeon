@@ -7,12 +7,14 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use bevy::diagnostic::DiagnosticsStore;
 use bevy::input::ButtonState;
 use bevy::input::InputSystems;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy::input::touch::TouchPhase;
 use bevy::prelude::*;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::render_resource::PipelineCache;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use bevy::render::{Render, RenderApp, RenderSystems};
@@ -149,7 +151,7 @@ fn watch(cache: Res<PipelineCache>, lit: Res<Lit>) {
 impl Plugin for ScriptPlugin {
     fn build(&self, app: &mut App) {
         let lit = Lit::default();
-        app.insert_resource(lit.clone());
+        app.insert_resource(lit.clone()).add_plugins(RenderDiagnosticsPlugin);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(lit).add_systems(Render, watch.in_set(RenderSystems::Cleanup));
         }
@@ -182,7 +184,7 @@ fn play(
     ),
     (mut typed, mut pointer, mut wheel): (MessageWriter<KeyboardInput>, MessageWriter<WindowEvent>, MessageWriter<MouseWheel>),
     mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
-    (lit, mut isle, mut session): (Res<Lit>, ResMut<Isle>, ResMut<Session>),
+    (lit, costs, mut isle, mut session): (Res<Lit>, Res<DiagnosticsStore>, ResMut<Isle>, ResMut<Session>),
     camera: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     photos: Query<(), With<Screenshot>>,
     mut exit: MessageWriter<AppExit>,
@@ -326,7 +328,9 @@ fn play(
             true
         }
         Step::Wheel(y) => {
-            wheel.write(MouseWheel { unit: MouseScrollUnit::Line, x: 0.0, y, window: screen, phase: TouchPhase::Moved });
+            let turn = MouseWheel { unit: MouseScrollUnit::Line, x: 0.0, y, window: screen, phase: TouchPhase::Moved };
+            wheel.write(turn);
+            pointer.write(WindowEvent::MouseWheel(turn));
             true
         }
         Step::Photo(name) => {
@@ -352,6 +356,11 @@ fn play(
                     1.0 / mean,
                     1.0 / all[all.len() * 99 / 100]
                 );
+                // Ce que coûte chaque passe, en millisecondes.
+                let costs = costs.iter().filter_map(|d| Some((d.path().as_str(), d.average().filter(|ms| *ms > 0.05)?)));
+                let mut costs: Vec<_> = costs.filter(|(path, _)| path.contains("elapsed")).collect();
+                costs.sort_by(|a, b| b.1.total_cmp(&a.1));
+                costs.iter().take(24).for_each(|(path, ms)| info!("  {ms:.2} {path}"));
             }
             over
         }

@@ -18,7 +18,7 @@ use crate::relief::place;
 use crate::settings::{Bars, Settings};
 
 /// Au-delà, les gens sont dessinés plus simplement.
-const DETAIL: f32 = 17.0;
+pub const DETAIL: f32 = 17.0;
 /// Un geste de travail, en secondes.
 const STROKE: f32 = 0.85;
 

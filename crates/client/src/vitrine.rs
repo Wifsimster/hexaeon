@@ -16,9 +16,7 @@ use crate::look::library::{Library, Model, SIZE, piece};
 use crate::palette::TEAMS;
 use crate::relief::place;
 use crate::settings::option;
-
-/// Au-delà, le jeu dessine les gens plus simplement (voir `units.rs`) : la vitrine aussi.
-const DETAIL: f32 = 17.0;
+use crate::units::DETAIL;
 
 #[derive(Resource)]
 pub struct Vitrine(pub String);

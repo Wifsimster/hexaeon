@@ -91,11 +91,12 @@ const belt = (b: Builder, y: number, r: number, color = LEATHER, high = 0.034): 
 };
 /** Une sangle en travers de la poitrine et du dos, de l'épaule droite à la hanche gauche. */
 const strap = (b: Builder, r: number, color = LEATHER, side = 1): void => {
-  const n = far() ? 7 : 12;
+  const n = far() ? 8 : 14;
+  if (far()) r += 0.008;
   const path = Array.from({ length: n + 1 }, (_, k): Vec3 => {
     const a = (k / n) * Math.PI * 2;
-    const x = Math.sin(a) * r * 0.97;
-    return [x, 0.115 - side * x * 0.85, Math.cos(a) * r * (0.93 - 0.32 * Math.max(0, (-side * x) / r))];
+    const x = Math.sin(a) * r;
+    return [x, 0.115 - side * x * 0.85, Math.cos(a) * r * (1 - 0.22 * Math.max(0, (-side * x) / r))];
   });
   b.use(color, STILL).tube(path, 0.0125, 5);
 };
@@ -123,7 +124,7 @@ const satchel = (): MeshData => {
   tunic(b, [[0.168, -0.085], [0.122, 0.065], [0.124, 0.14], [0.112, 0.2], [0.07, 0.245]]);
   belt(b, 0.05, 0.127, CORD, 0.018);
   b.use(CORD, STILL).tube([[0.03, 0.055, 0.13], [0.036, 0.0, 0.147], [0.03, -0.035, 0.155]], [0.008, 0.007, 0.011], 5);
-  strap(b, 0.135, '#7a4d2f', -1);
+  strap(b, 0.137, '#7a4d2f', -1);
   b.move(-0.158, 0.005, 0.035, () => b.turn(-1.2, () => {
     b.use('#b07b48', STILL).box(0.12, 0.1, 0.058, { bevel: 0.02, middle: true });
     b.use('#8a5a36', STILL).move(0, 0.022, 0.012, () => b.box(0.126, 0.062, 0.05, { bevel: 0.016, middle: true }));
@@ -141,7 +142,7 @@ const hunter = (v: number): MeshData => {
   belt(b, 0.045, 0.118, DARK, 0.03);
   b.use(LEATHER, STILL).move(0.1, 0.035, 0.075, () => b.turn(0.95, () => b.box(0.06, 0.065, 0.036, { bevel: 0.012, middle: true })));
   b.use(BONE, STILL).move(-0.075, 0.02, 0.105, () => b.roll(0.25, () => blade(b, [[-0.085, 0, 0], [-0.03, 0.013, 0.007], [0.035, 0.012, 0.009]])));
-  strap(b, 0.127);
+  strap(b, 0.13);
   pelt(b, 15, 0.135, 0.15, 0.075, furs);
   b.use('#ffffff', TEAM).lathe([[0.152, 0.105], [0.17, 0.112], [0.16, 0.16], [0.122, 0.215], [0.06, 0.25]], 15);
   return b.build(0.35);
@@ -152,18 +153,20 @@ const warrior = (v: number): MeshData => {
   b.size(1.1, 1, 0.98, () => {
     tunic(b, [[0.182, -0.07], [0.142, 0.045], [0.15, 0.13], [0.142, 0.195], [0.08, 0.245]]);
     // Les lanières laissent voir la tunique entre elles.
-    round(9, (a) => b.turn(a, () => b.move(0, 0.045, 0.142, () => b.pitch(-0.32, () => {
-      if (far()) return void b.use(LEATHER, STILL).face([[-0.027, -0.09, 0.02], [0.027, -0.09, 0.02], [0.027, 0.0, 0.014], [-0.027, 0.0, 0.014]]);
-      b.use(LEATHER, STILL).move(0, -0.045, 0.012, () => b.pitch(Math.PI / 2, () => b.slab([[-0.023, 0.05], [-0.023, -0.04], [0, -0.055], [0.023, -0.04], [0.023, 0.05]].map(([x, z]) => [x, -z] as const).reverse(), 0.012)));
+    round(9, (a) => b.turn(a, () => b.move(0, 0.045, 0.146, () => b.pitch(-0.335, () => {
+      b.use(LEATHER, STILL);
+      if (far()) b.face([[-0.028, -0.095, 0.012], [0.028, -0.095, 0.012], [0.028, 0, 0.012], [-0.028, 0, 0.012]]);
+      else b.move(0, 0, 0.007, () => b.slab([[-0.027, 0.005], [-0.027, -0.075], [0, -0.095], [0.027, -0.075], [0.027, 0.005]], 0.012));
     }))));
     belt(b, 0.03, 0.15, DARK, 0.044);
-    b.use(SHINE, STILL).move(0, 0.053, 0.152, () => b.pitch(Math.PI / 2, () => b.lathe(far() ? [[0.034, 0.006], [0, 0.012]] : [[0.034, -0.004], [0.03, 0.008], [0.012, 0.014], [0, 0.014]], 10)));
-    strap(b, 0.153, LEATHER, 1);
-    if (v) strap(b, 0.155, LEATHER, -1);
-    b.use(BRONZE, STILL).move(0, 0.138, 0.146, () => b.pitch(Math.PI / 2 - 0.1, () => b.lathe(far() ? [[0.05, 0.006], [0, 0.018]] : [[0.05, -0.006], [0.047, 0.007], [0.034, 0.008], [0.028, 0.016], [0, 0.021]], 12)));
+    b.use(SHINE, STILL).move(0, 0.053, 0.152, () => b.box(0.066, 0.05, 0.02, { bevel: 0.008, middle: true }));
+    strap(b, 0.162, LEATHER, 1);
+    b.use(BRONZE, STILL).move(0, 0.138, 0.146, () => b.pitch(Math.PI / 2 - 0.1, () => b.lathe(far() ? [[0.052, 0.008], [0, 0.014]] : [[0.054, -0.01], [0.053, 0.008], [0.044, 0.01], [0.04, 0.005], [0.018, 0.006], [0.014, 0.014], [0, 0.015]], 12)));
   });
-  pelt(b, 15, 0.2, 0.118, 0.085, v ? ['#8d8f98', '#a9abb3', '#72747e'] : ['#7b5638', '#93694a', '#5f412a']);
-  pelt(b, 9, 0.236, 0.085, 0.07, v ? ['#a9abb3', '#c0c2c9'] : ['#93694a', '#a97c59']);
+  const furs = v ? ['#8d8f98', '#a9abb3', '#72747e'] : ['#7b5638', '#93694a', '#5f412a'];
+  b.use(furs[0], { vary: 0.04, snow: 0.2 }).lathe([[0.158, 0.178], [0.162, 0.198], [0.128, 0.238], [0.08, 0.252]], 13);
+  pelt(b, 13, 0.196, 0.158, 0.08, furs);
+  pelt(b, 9, 0.24, 0.12, 0.075, furs);
   for (const s of [-1, 1]) {
     b.move(s * 0.165, 0.196, 0, () => b.roll(-s * 0.55, () => {
       b.use('#ffffff', TEAM).lathe(far() ? [[0.074, -0.025], [0.058, 0.026], [0, 0.05]] : [[0.072, -0.03], [0.074, -0.02], [0.062, 0.022], [0.034, 0.044], [0, 0.05]], 11);
@@ -198,7 +201,8 @@ const cape = (): MeshData => {
 const arm = (metal: boolean) => (): MeshData => {
   const b = new Builder(813);
   b.use('#ffffff', TEAM).tube([[0, 0.012, 0], [0.008, -0.05, 0], [0.01, -0.076, 0.002]], [0.045, 0.047, 0.052], 9);
-  b.move(0, 0.012, 0, () => b.ball(0.045));
+  // Sous l'épaulière, l'arrondi de l'épaule ne se voit pas.
+  if (!metal) b.move(0, 0.012, 0, () => b.ball(0.045));
   b.use('#ffffff', SKIN).tube([[0.01, -0.07, 0.002], [0.012, -0.145, 0.008]], [0.039, 0.036], 9);
   if (metal) {
     b.use(BRONZE, STILL).tube([[0.012, -0.098, 0.004], [0.012, -0.146, 0.008]], [0.047, 0.042], 9);
@@ -295,7 +299,10 @@ const sun = (): MeshData => {
     if (far()) b.use(STRAW, { vary: 0.02 }).lathe([[0.2, -0.01], [0.292, -0.03], [0.292, -0.012], [0.2, 0.004]], 18);
     else [0.2, 0.231, 0.262].forEach((r, k) => b.use(k % 2 ? '#e7c679' : STRAW, { vary: 0.02 }).lathe([[r, -0.01 - k * 0.006], [r + 0.034, -0.017 - k * 0.006], [r + 0.034, -0.005 - k * 0.006], [r + 0.017, 0.008 - k * 0.006], [r, 0.001 - k * 0.006]], 18));
     b.use('#ffffff', TEAM).move(0, -0.034, 0, () => b.lathe([[0.284, 0.004], [0.312, 0], [0.32, 0.013], [0.308, 0.026], [0.284, 0.022]], 20));
-    b.use(STRAW, { vary: 0.02 }).lathe([[0.222, 0.03], [0.214, 0.09], [0.172, 0.138], [0.1, 0.16], [0, 0.166]], 18);
+    const crown: Ring = [[0.226, 0.03], [0.216, 0.092], [0.182, 0.132], [0.128, 0.157], [0.064, 0.168], [0, 0.17]];
+    if (far()) b.use(STRAW, { vary: 0.02 }).lathe(crown.filter((_, k) => k !== 1 && k !== 4), 18);
+    // Chaque tour de tresse déborde un peu sur le suivant.
+    else for (let k = 1; k < crown.length; k++) b.use(k % 2 ? STRAW : '#e7c679', { vary: 0.02 }).lathe([crown[k - 1], crown[k], [crown[k][0] * 0.96, crown[k][1] - 0.006]], 18);
     b.use('#ffffff', TEAM).lathe([[0.222, 0], [0.235, 0.004], [0.23, 0.062], [0.215, 0.066]], 18);
     for (const s of [-1, 1]) b.blade([0.02 * s, 0.035, -0.232], [s * 0.35, -0.35, -1], 0.17, 0.075, [0, 1, -0.2], 0.95);
   }));
@@ -348,10 +355,12 @@ const hood = (kind: Beast) => (): MeshData => {
         b.use(kind === 'fox' ? '#3d2a22' : '#4c4d58', STILL).move(0, 0, 0.016, () => blade(b, [[0.01, 0.036, 0.018], [0.055, 0.036, 0.016], [0.122, 0, 0]]));
       })));
     }
-    // Une crête de poils du front à la nuque.
-    for (let k = 0; k < 8; k++) {
-      const a = 1.05 + k * 0.27;
-      b.use(fur[k % 2], { vary: 0.06, snow: 0.2 }).blade([0, 0.21 + Math.sin(a) * 0.262, -0.02 + Math.cos(a) * 0.262], [0, Math.sin(a) * 0.6 - Math.cos(a) * -0.2, Math.cos(a) * 0.6 - 0.8], 0.11, 0.1, [0, Math.sin(a), Math.cos(a)]);
+    // Une crinière du front à la nuque.
+    const back = (a: number, r: number): Vec3 => [0, 0.21 + Math.sin(a) * r * 1.02, -0.02 + Math.cos(a) * r * 0.97];
+    b.use(fur[0], { vary: 0.04, snow: 0.2 }).tube(Array.from({ length: 8 }, (_, k) => back(1.0 + k * 0.33, 0.268)), [0.012, 0.026, 0.034, 0.038, 0.038, 0.034, 0.026, 0.008], 5);
+    for (let k = 0; k < (far() ? 6 : 12); k++) {
+      const a = 1.05 + (k / (far() ? 5 : 11)) * 2.1;
+      b.use(fur[(k + 1) % 2], { vary: 0.06, snow: 0.2 }).blade([(k % 2 ? 1 : -1) * 0.012, ...back(a, 0.284).slice(1)] as unknown as Vec3, [(k % 2 ? 1 : -1) * 0.35, Math.sin(a) * 0.5 + Math.cos(a) * -0.2, Math.cos(a) * 0.5 - Math.sin(a) * 0.9], 0.1, 0.075, [0, Math.sin(a), Math.cos(a)]);
     }
   } else {
     b.use('#ffffff', TEAM).tube([[0, 0.36, -0.1], [0, 0.45, -0.21], [0, 0.47, -0.33], [0, 0.42, -0.42]], [0.15, 0.105, 0.055, 0.008], 10);
@@ -379,10 +388,10 @@ function crest(b: Builder, across: boolean): void {
 }
 const cheeks = (b: Builder, color: string): void => {
   for (const s of [-1, 1]) {
-    b.move(s * 0.231, 0.168, 0.035, () => b.turn(s * 0.32, () => {
-      b.use(color, STILL).box(0.026, 0.15, 0.105, { bevel: 0.011, middle: true, taperZ: 1.25 });
-      if (!far()) b.use(SHINE, STILL).move(s * 0.013, 0.045, 0.0, () => b.ball(0.009, 0.013, 0.013, { detail: 0 }));
-    }));
+    b.move(s * 0.217, 0.178, 0.05, () => b.turn(s * -0.3, () => b.roll(s * -0.3, () => {
+      b.use(color, STILL).box(0.022, 0.15, 0.1, { bevel: 0.009, middle: true, taperZ: 1.3 });
+      if (!far()) b.use(SHINE, STILL).move(s * 0.012, 0.045, 0.0, () => b.ball(0.009, 0.013, 0.013, { detail: 0 }));
+    })));
   }
 };
 const DOME: Ring = [[0.25, 0], [0.254, 0.02], [0.244, 0.075], [0.205, 0.14], [0.13, 0.186], [0.05, 0.203], [0, 0.205]];
@@ -397,11 +406,11 @@ const helm = (v: number): MeshData => {
     } else if (v === 1) {
       b.use('#9a6238', { vary: 0.02, snow: 0.2 }).lathe(DOME, 16);
       b.use(SHINE, STILL).lathe([[0.25, -0.012], [0.267, -0.006], [0.267, 0.026], [0.252, 0.032]], 16);
-      for (const turn of [0, Math.PI / 2]) b.turn(turn, () => b.use(BRONZE, STILL).tube(Array.from({ length: 9 }, (_, k): Vec3 => { const a = (k / 8) * Math.PI; return [0, Math.sin(a) * 0.208, Math.cos(a) * 0.25]; }), 0.017, 5));
+      for (const turn of [0, Math.PI / 2]) b.turn(turn, () => b.use(BRONZE, STILL).tube(Array.from({ length: 9 }, (_, k): Vec3 => { const a = 0.16 + (k / 8) * (Math.PI - 0.32); return [0, Math.sin(a) * 0.212 + 0.004, Math.cos(a) * 0.255]; }), 0.017, 5));
       b.use(BONE, STILL);
       if (!far()) round(9, (a) => b.move(Math.sin(a) * 0.262, 0.05, Math.cos(a) * 0.262, () => b.turn(a, () => b.pitch(Math.PI, () => b.lathe([[0.016, 0], [0, 0.045]], 5)))), -1.9, 1.9);
       for (const [roll, tall] of [[-0.95, 0.9], [-0.5, 1.1], [0, 1.22], [0.5, 1.1], [0.95, 0.9]]) {
-        b.move(roll * -0.04, 0.12, -0.19, () => b.pitch(-0.42, () => b.roll(roll, () => b.size(tall, tall, tall, () => {
+        b.move(roll * -0.04, 0.15, -0.165, () => b.pitch(-0.16, () => b.roll(roll, () => b.size(tall, tall, tall, () => {
           b.use('#ffffff', TEAM);
           blade(b, [[0, 0.012, 0.01], [0.09, 0.045, 0.012], [0.19, 0.047, 0.01], [0.26, 0, 0]]);
           if (!far()) b.use(CREAM, STILL).tube([[0, -0.02, 0.004], [0, 0.17, 0.006]], [0.012, 0.004], 4);
@@ -507,7 +516,7 @@ const bow = (): MeshData => {
     const n = far() ? 6 : 10;
     const curve = Array.from({ length: n + 1 }, (_, k) => at(-1.25 + (k / n) * 2.5));
     b.use('#a8693a', STILL).tube(curve, curve.map((_, k) => 0.006 + Math.sin((k / n) * Math.PI) * 0.015), 6);
-    b.use(DARK, STILL).tube([at(-0.16), at(0), at(0.16)], 0.025, 6);
+    if (!far()) b.use(DARK, STILL).tube([at(-0.16), at(0), at(0.16)], 0.025, 6);
     b.use(CREAM, STILL).tube([curve[0], curve[n]], 0.0035, 3);
   });
   b.roll(0.62, () => {
