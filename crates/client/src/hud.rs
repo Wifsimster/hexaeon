@@ -666,8 +666,8 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                         let tone = look.choice(faces.len() > 1 && face == Some(*kind));
                         p.spawn((look.button(node, tone, Do::Keep(*kind)), Hint::new(text, T::KeepHint))).with_children(|p| {
                             p.spawn(look.icon(icon, 26.0, look.accent()));
-                            p.spawn(look.title(&n.to_string(), 24.0));
                             p.spawn(look.text(lang.get(text), 17.0, SOFT));
+                            p.spawn(look.title(&format!("×{n}"), 22.0));
                         });
                     }
                     return;
@@ -839,15 +839,12 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>) {
     let Canvas { commands, look, session, .. } = &mut canvas;
     let (Some(slots), Some(play)) = (slots, &session.play) else { return };
     let have = &play.world.stock[usize::from(play.me)];
-    // Trois colonnes, ou quatre quand il y a beaucoup de choix.
-    let columns = if slots.len() > 6 { 3 } else { slots.len().min(3) };
-    let width = columns as f32 * (KEY.x + 8.0) - 8.0 + 26.0;
     let node = Node {
+        display: Display::Grid,
+        grid_template_columns: RepeatedGridTrack::px(slots.len().min(3) as i32, KEY.x),
         padding: px(12).all(),
-        width: px(width),
         column_gap: px(8),
         row_gap: px(8),
-        flex_wrap: FlexWrap::Wrap,
         ..corner(false, false)
     };
     commands.spawn((Part(Zone::Card), Tray, look.panel(node))).with_children(|p| {

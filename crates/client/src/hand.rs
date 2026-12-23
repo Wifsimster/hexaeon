@@ -357,7 +357,7 @@ fn listen(
         return;
     }
     // Les lettres des listes passent avant les autres : elles n'y valent que là.
-    if picked.mode == Mode::Build {
+    if matches!(picked.mode, Mode::Build | Mode::Place(_)) && !keys.just(Action::Turn) {
         if let Some(make) = Make::BUILDABLE.into_iter().find(|m| keys.letter(about::make(*m).letter)) {
             asks.write(Ask(Do::Place(make)));
             return;

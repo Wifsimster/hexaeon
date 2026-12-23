@@ -39,12 +39,16 @@ const banner = (): MeshData => {
   return b.build(0.2);
 };
 
-/** Une flamme : le jeu la fait danser. */
+/** Une flamme : le jeu la fait danser. Claire au pied, rousse à la pointe. */
 const flame = (): MeshData => {
   const b = new Builder(1172);
-  b.use('#ff7a24', { glow: 2, snow: 0, vary: 0 }).lathe([[0, 0], [0.09, 0.05], [0.075, 0.14], [0.03, 0.27], [0, 0.34]], 9);
-  b.use('#ff9a34', { glow: 2, snow: 0, vary: 0 });
-  for (const [x, z, k] of [[0.07, 0.03, 0.6], [-0.06, 0.05, 0.5], [0.0, -0.07, 0.55]]) b.move(x, 0, z, () => b.lathe([[0, 0], [0.07 * k, 0.05 * k], [0.06 * k, 0.14 * k], [0, 0.36 * k]], 7));
+  const hues = ['#ffb21e', '#ff8a12', '#ff5a08'];
+  const tongue = (k: number, h: number) => {
+    const line: [number, number][] = [[0, 0], [0.1 * k, 0.05 * h], [0.08 * k, 0.14 * h], [0.035 * k, 0.26 * h], [0, 0.37 * h]];
+    hues.forEach((hue, i) => b.use(hue, { glow: 2, snow: 0, vary: 0.04 }).lathe(i === 0 ? line.slice(0, 3) : line.slice(i + 1, i + 3), 7));
+  };
+  tongue(1, 1);
+  for (const [x, z, k] of [[0.08, 0.03, 0.6], [-0.07, 0.05, 0.5], [0.0, -0.08, 0.55]]) b.move(x, 0, z, () => tongue(k, k * 1.1));
   return b.build(0);
 };
 

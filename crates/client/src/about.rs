@@ -32,7 +32,7 @@ pub fn make(make: Make) -> About {
         Make::Smelter => (Icon::Smelter, T::Smelter, T::SmelterHint, 'F'),
         Make::Camp => (Icon::Camp, T::Camp, T::CampHint, 'K'),
         Make::Barracks => (Icon::Barracks, T::Barracks, T::BarracksHint, 'B'),
-        Make::Tower => (Icon::Tower, T::Tower, T::TowerHint, 'T'),
+        Make::Tower => (Icon::Tower, T::Tower, T::TowerHint, 'G'),
     };
     About { icon, name, hint, letter }
 }

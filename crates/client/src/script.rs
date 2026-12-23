@@ -28,6 +28,8 @@ enum Step {
     Click(MouseButton, Vec2),
     /// Un clic sur l'île, à cette distance du foyer, en rayons d'hexagone.
     Ground(MouseButton, Vec2),
+    /// Pose le pointeur sur l'île, à cette distance du foyer.
+    Aim(Vec2),
     /// Lance une partie seul sur cette île, dès qu'elle est prête.
     Start(String),
     /// Joue d'un coup tant de secondes.
@@ -65,6 +67,9 @@ fn code(name: &str) -> Option<KeyCode> {
         "Retour" => Backspace,
         "Tab" => Tab,
         "Suppr" => Delete,
+        "F2" => F2,
+        "F3" => F3,
+        "F4" => F4,
         "F6" => F6,
         "F11" => F11,
         _ => return None,
@@ -81,6 +86,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "clique" => Step::Click(MouseButton::Left, place()?),
             "sol" => Step::Ground(MouseButton::Left, place()?),
             "soldroit" => Step::Ground(MouseButton::Right, place()?),
+            "vise" => Step::Aim(place()?),
             "partie" => Step::Start(rest.into()),
             "saute" => Step::Skip(rest.parse().ok()?),
             "clicdroit" => Step::Click(MouseButton::Right, place()?),
@@ -199,7 +205,7 @@ fn play(
     };
     let size = window.size();
     // Un clic sur l'île devient un clic à l'écran, là où cet endroit se voit.
-    if let Step::Ground(button, away) = step {
+    if let Step::Ground(_, away) | Step::Aim(away) = step {
         let seen = session.play.as_ref().zip(isle.relief.as_ref()).and_then(|(play, relief)| {
             let map = &play.world.map;
             let (x, z) = map.terrain.grid.center(map.starts[usize::from(play.me)]);
@@ -207,7 +213,8 @@ fn play(
             let (camera, from) = camera.single().ok()?;
             camera.world_to_viewport(from, vec3(at.x, relief.floor(at), at.y)).ok()
         });
-        step = Step::Click(button, seen.unwrap_or_default() / size * 100.0);
+        let at = seen.unwrap_or_default() / size * 100.0;
+        step = if let Step::Ground(button, _) = step { Step::Click(button, at) } else { Step::Aim(at) };
     }
     let mut go = |at: Vec2, window: &mut Window| {
         let position = at / 100.0 * size;
@@ -227,6 +234,10 @@ fn play(
     let over = match step {
         Step::Wait(s) => spent >= s,
         Step::Ground(..) => true,
+        Step::Aim(at) => {
+            go(at, &mut window);
+            spent > 0.2
+        }
         Step::Start(seed) => {
             if isle.wanted.seed != seed {
                 isle.wanted.seed = seed;
