@@ -12,7 +12,7 @@ use bevy::window::PrimaryWindow;
 use sim::{Command, Kind};
 
 use crate::eye::{Eye, Posed};
-use crate::folk::{LOOKS, POSES, SKINS, person};
+use crate::folk::{Gear, LOOKS, POSES, SKINS, WALK, person};
 use crate::game::{Isle, Play, Session};
 use crate::look::Paints;
 use crate::look::library::{Library, piece};
@@ -94,7 +94,7 @@ fn prepare(
     let mut bodies = HashMap::new();
     for kind in Kind::ALL {
         for (which, pose, light) in (0..LOOKS).flat_map(|l| (0..POSES).flat_map(move |p| [(l, p, false), (l, p, true)])) {
-            bodies.insert((kind, which, pose, light), meshes.add(person(&library, kind, which, pose, light).mesh()));
+            bodies.insert((kind, which, pose, light), meshes.add(person(&library, kind, which, pose, light, Gear::Usual).mesh()));
         }
     }
     // L'étalonnage de l'image assombrit un peu : ces marques doivent rester franches.
@@ -161,7 +161,7 @@ fn show(
             body.walked = 0.0;
         }
         // Une foulée complète tous les 0,75 rayon d'hexagone.
-        let pose = ((body.walked / 0.75).fract() * (POSES - 1) as f32) as usize % (POSES - 1) + 1;
+        let pose = ((body.walked / 0.75).fract() * WALK as f32) as usize % WALK + 1;
         let pose = if body.walked == 0.0 { 0 } else { pose };
         if (pose, light) != (body.pose, body.light) {
             (body.pose, body.light) = (pose, light);

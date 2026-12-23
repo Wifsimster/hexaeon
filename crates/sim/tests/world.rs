@@ -1,8 +1,8 @@
 use sim::math::Rng;
-use sim::{Command, GameMap, MapSize, Order, Setup, World};
+use sim::{Command, GameMap, MapSize, Order, Rules, Setup, World};
 
 fn setup() -> Setup {
-    Setup { seed: "BRAISE".into(), size: MapSize::Large, players: 4 }
+    Setup { seed: "BRAISE".into(), size: MapSize::Large, players: 4, rules: Rules::default() }
 }
 
 fn everyone(world: &World, player: u8) -> Vec<u32> {
@@ -69,7 +69,7 @@ fn a_group_crosses_the_island_and_stands_apart() {
     for (size, players) in [(MapSize::Small, 2), (MapSize::Medium, 3), (MapSize::Large, 4)] {
         for k in 0..25 {
             let seed = format!("MARCHE{k}");
-            let map = GameMap::generate(&Setup { seed: seed.clone(), size, players });
+            let map = GameMap::generate(&Setup { seed: seed.clone(), size, players, rules: Rules::default() });
             let mut world = World::on(map.into());
             let units = everyone(&world, 0);
             let (x, z) = world.map.terrain.grid.center(world.map.door(1).unwrap());

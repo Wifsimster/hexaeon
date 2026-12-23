@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use net::link::{Link, News};
 use net::{CHECK_EVERY, Entry, FromRelay, Refusal, Room, Ticket, ToRelay};
 use relay::Relay;
-use sim::{Command, MapSize, Order, Setup, TICKS_PER_TURN, World};
+use sim::{Command, MapSize, Order, Rules, Setup, TICKS_PER_TURN, World};
 use tokio::net::TcpListener;
 
 fn relay() -> String {
@@ -19,7 +19,7 @@ fn relay() -> String {
 }
 
 fn setup() -> Setup {
-    Setup { seed: "BRAISE".into(), size: MapSize::Small, players: 2 }
+    Setup { seed: "BRAISE".into(), size: MapSize::Small, players: 2, rules: Rules::default() }
 }
 
 /// Un joueur sans écran : il reçoit les tours et calcule sa partie comme le vrai jeu.

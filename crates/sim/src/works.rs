@@ -1,0 +1,232 @@
+//! Ce que l'on récolte, bâtit et recrute, avec ses prix. Rien que des chiffres : c'est ici que l'on équilibre le jeu.
+
+use serde::{Deserialize, Serialize};
+
+use crate::terrain::Deposit;
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+pub enum Good {
+    Food,
+    Wood,
+    Stone,
+    Ore,
+    Tools,
+    Metal,
+}
+
+pub const GOODS: usize = 6;
+pub type Stock = [i32; GOODS];
+
+impl Good {
+    pub const ALL: [Self; GOODS] = [Self::Food, Self::Wood, Self::Stone, Self::Ore, Self::Tools, Self::Metal];
+
+    /// Ce que donne ce gisement. Charbon, pétrole, uranium et cristaux attendent leur époque.
+    pub fn of(deposit: Deposit) -> Option<Self> {
+        match deposit {
+            Deposit::Berries => Some(Self::Food),
+            Deposit::Stone => Some(Self::Stone),
+            Deposit::Ore => Some(Self::Ore),
+            _ => None,
+        }
+    }
+}
+
+/// Ce que contient au départ une case de forêt, de baies, ou de roche.
+pub const WOOD_CELL: u16 = 120;
+pub const BERRY_CELL: u16 = 250;
+pub const ROCK_CELL: u16 = 500;
+/// Ce que porte une personne, et le temps d'en remplir ses bras.
+pub const LOAD: i32 = 10;
+pub const GATHER: u16 = 130;
+
+pub const START: Stock = [150, 200, 60, 0, 0, 0];
+/// Personne ne dépasse ce nombre d'habitants, quel que soit son logement.
+pub const POP_MAX: usize = 150;
+pub const QUEUE_MAX: usize = 5;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum Kind {
+    Settler,
+    Hunter,
+    Warrior,
+}
+
+pub struct Trade {
+    /// Le chemin parcouru en un pas de simulation.
+    pub speed: i32,
+    pub hp: i32,
+    pub damage: i32,
+    /// Retiré de chaque coup reçu.
+    pub armor: i32,
+    pub range: i32,
+    /// Entre deux coups.
+    pub rest: u16,
+    pub sight: i32,
+    pub cost: Stock,
+    pub time: u16,
+}
+
+impl Kind {
+    pub const ALL: [Self; 3] = [Self::Settler, Self::Hunter, Self::Warrior];
+
+    pub fn trade(self) -> &'static Trade {
+        match self {
+            Self::Settler => &Trade {
+                speed: 105,
+                hp: 40,
+                damage: 3,
+                armor: 0,
+                range: 350,
+                rest: 24,
+                sight: 0,
+                cost: [50, 0, 0, 0, 0, 0],
+                time: 220,
+            },
+            Self::Hunter => &Trade {
+                speed: 135,
+                hp: 55,
+                damage: 7,
+                armor: 0,
+                range: 4400,
+                rest: 32,
+                sight: 7600,
+                cost: [40, 30, 0, 0, 0, 0],
+                time: 280,
+            },
+            Self::Warrior => &Trade {
+                speed: 115,
+                hp: 130,
+                damage: 14,
+                armor: 3,
+                range: 380,
+                rest: 22,
+                sight: 7000,
+                cost: [50, 0, 0, 0, 10, 15],
+                time: 340,
+            },
+        }
+    }
+
+    pub fn soldier(self) -> bool {
+        self != Self::Settler
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum Make {
+    Hearth,
+    Hut,
+    Store,
+    Field,
+    Workshop,
+    Smelter,
+    Camp,
+    Barracks,
+    Tower,
+}
+
+/// Des matières deviennent autre chose, en tant de pas de simulation.
+pub struct Recipe {
+    pub takes: Stock,
+    pub gives: (Good, i32),
+    pub time: u16,
+}
+
+pub struct Plan {
+    /// Le disque qu'il occupe au sol.
+    pub radius: i32,
+    pub hp: i32,
+    /// Combien de pas de travail d'une personne.
+    pub work: u32,
+    pub cost: Stock,
+    /// Combien d'habitants il loge.
+    pub room: usize,
+    /// Combien de personnes y travaillent.
+    pub seats: usize,
+    pub recipe: Option<Recipe>,
+    pub trains: &'static [Kind],
+    /// Il faut d'abord en avoir un de cette sorte.
+    pub needs: Option<Make>,
+}
+
+const PLAIN: Plan =
+    Plan { radius: 950, hp: 400, work: 300, cost: [0; GOODS], room: 0, seats: 0, recipe: None, trains: &[], needs: None };
+
+impl Make {
+    pub const ALL: [Self; 9] = [
+        Self::Hearth,
+        Self::Hut,
+        Self::Store,
+        Self::Field,
+        Self::Workshop,
+        Self::Smelter,
+        Self::Camp,
+        Self::Barracks,
+        Self::Tower,
+    ];
+    /// Le foyer ne se bâtit pas : on naît avec, et on perd avec lui.
+    pub const BUILDABLE: [Self; 8] =
+        [Self::Hut, Self::Store, Self::Field, Self::Workshop, Self::Smelter, Self::Camp, Self::Barracks, Self::Tower];
+
+    pub fn plan(self) -> &'static Plan {
+        match self {
+            Self::Hearth => &Plan { radius: 1050, hp: 1600, work: 2000, room: 15, trains: &[Kind::Settler], ..PLAIN },
+            Self::Hut => &Plan { cost: [0, 50, 0, 0, 0, 0], room: 6, ..PLAIN },
+            Self::Store => &Plan { radius: 900, cost: [0, 60, 0, 0, 0, 0], ..PLAIN },
+            Self::Field => &Plan {
+                radius: 1150,
+                hp: 200,
+                work: 220,
+                cost: [0, 50, 0, 0, 0, 0],
+                seats: 3,
+                recipe: Some(Recipe { takes: [0; GOODS], gives: (Good::Food, LOAD), time: 190 }),
+                ..PLAIN
+            },
+            Self::Workshop => &Plan {
+                radius: 1050,
+                work: 450,
+                cost: [0, 80, 30, 0, 0, 0],
+                seats: 2,
+                recipe: Some(Recipe { takes: [0, 5, 5, 0, 0, 0], gives: (Good::Tools, 5), time: 150 }),
+                ..PLAIN
+            },
+            Self::Smelter => &Plan {
+                radius: 1000,
+                work: 550,
+                cost: [0, 60, 100, 0, 0, 0],
+                seats: 3,
+                recipe: Some(Recipe { takes: [0, 5, 0, 10, 0, 0], gives: (Good::Metal, 5), time: 170 }),
+                needs: Some(Self::Workshop),
+                ..PLAIN
+            },
+            Self::Camp => {
+                &Plan { radius: 1050, hp: 600, work: 450, cost: [0, 100, 0, 0, 0, 0], trains: &[Kind::Hunter], ..PLAIN }
+            }
+            Self::Barracks => &Plan {
+                radius: 1300,
+                hp: 900,
+                work: 650,
+                cost: [0, 120, 80, 0, 10, 0],
+                trains: &[Kind::Warrior],
+                needs: Some(Self::Smelter),
+                ..PLAIN
+            },
+            Self::Tower => &Plan { radius: 650, hp: 700, work: 500, cost: [0, 40, 100, 0, 0, 0], ..PLAIN },
+        }
+    }
+
+    /// On y dépose ce que l'on a récolté.
+    pub fn depot(self) -> bool {
+        matches!(self, Self::Hearth | Self::Store)
+    }
+
+    /// On ne le traverse pas ; un champ, si.
+    pub fn solid(self) -> bool {
+        self != Self::Field
+    }
+}
+
+/// Les traits de la tour de guet.
+pub const TOWER_DAMAGE: i32 = 9;
+pub const TOWER_RANGE: i32 = 6200;
+pub const TOWER_REST: u16 = 26;

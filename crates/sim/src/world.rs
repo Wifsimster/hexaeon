@@ -8,24 +8,7 @@ use crate::mapgen::{GameMap, Setup};
 use crate::math::{HASH, hash_int};
 use crate::terrain::{FAR, Water};
 use crate::trails::{FULL, Trails};
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum Kind {
-    Settler,
-    Hunter,
-}
-
-impl Kind {
-    pub const ALL: [Self; 2] = [Self::Settler, Self::Hunter];
-
-    /// Le chemin parcouru en un pas de simulation.
-    pub fn speed(self) -> i32 {
-        match self {
-            Self::Settler => 105,
-            Self::Hunter => 135,
-        }
-    }
-}
+use crate::works::Kind;
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -219,7 +202,7 @@ impl World {
         {
             self.flows.remove(&oldest);
         }
-        let flow = Arc::new(self.map.terrain.flow_to(cell));
+        let flow = Arc::new(self.map.terrain.flow_to(&[cell]));
         self.flows.insert(cell, (self.tick, flow.clone()));
         flow
     }
@@ -286,9 +269,9 @@ impl World {
                 goal.seen = Some(at);
             }
             let speed = match (t.water[at], t.forest[at]) {
-                (Water::Ford, _) => kind.speed() * 5 / 9,
-                (_, true) => kind.speed() * 5 / 8,
-                _ => kind.speed(),
+                (Water::Ford, _) => kind.trade().speed * 5 / 9,
+                (_, true) => kind.trade().speed * 5 / 8,
+                _ => kind.trade().speed,
             };
             // Sur un sentier bien tassé, on va un quart plus vite.
             let speed = speed + speed * self.trails.at(x, z) / (4 * i32::from(FULL));

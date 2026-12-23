@@ -98,6 +98,7 @@ texts! {
     Stellar: "Stellar Age", "Âge stellaire", "Era estelar";
     Settlers: "Settlers", "Colons", "Colonos";
     Hunters: "Hunters", "Chasseurs", "Cazadores";
+    Warriors: "Warriors", "Guerriers", "Guerreros";
     Nothing: "Drag to select units", "Glisse pour sélectionner des unités", "Arrastra para seleccionar unidades";
     Move: "Move", "Déplacer", "Mover";
     Stop: "Stop", "Arrêter", "Detener";

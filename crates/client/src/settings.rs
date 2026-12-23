@@ -14,6 +14,15 @@ pub const VERSION: &str = match option_env!("HEXAEON_VERSION") {
 };
 const RELAY: &str = "wss://hexaeon.battistella.ovh/ws";
 
+/// Quand montrer les barres de vie.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Bars {
+    Always,
+    #[default]
+    Hurt,
+    Picked,
+}
+
 #[derive(Resource, Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Settings {
@@ -24,11 +33,22 @@ pub struct Settings {
     pub fullscreen: bool,
     /// Un relais à soi. Vide : celui du jeu.
     pub relay: String,
+    /// La petite carte dans sa grande taille.
+    pub map_large: bool,
+    pub bars: Bars,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { lang: Lang::of_system(), name: String::new(), updates: true, fullscreen: false, relay: String::new() }
+        Self {
+            lang: Lang::of_system(),
+            name: String::new(),
+            updates: true,
+            fullscreen: false,
+            relay: String::new(),
+            map_large: false,
+            bars: Bars::default(),
+        }
     }
 }
 

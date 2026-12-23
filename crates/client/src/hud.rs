@@ -113,6 +113,7 @@ pub fn kind_look(kind: Kind) -> (Icon, T) {
     match kind {
         Kind::Settler => (Icon::Basket, T::Settlers),
         Kind::Hunter => (Icon::Spear, T::Hunters),
+        Kind::Warrior => (Icon::Spear, T::Warriors),
     }
 }
 

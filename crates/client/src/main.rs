@@ -5,10 +5,12 @@ mod folk;
 mod game;
 mod hud;
 mod icons;
+mod keys;
 mod land;
 mod look;
 mod menu;
 mod minimap;
+mod options;
 mod palette;
 mod relief;
 mod script;
@@ -17,6 +19,7 @@ mod text;
 mod theme;
 mod ui;
 mod units;
+mod vitrine;
 mod window;
 
 use bevy::prelude::*;
@@ -48,7 +51,12 @@ fn main() {
         hud::HudPlugin,
         minimap::MinimapPlugin,
         window::WindowPlugin,
+        keys::KeysPlugin,
+        options::OptionsPlugin,
     ));
+    if let Some(names) = settings::option("--vitrine") {
+        app.add_plugins(vitrine::Vitrine(names));
+    }
     let search = script.is_none() && app.world().resource::<settings::Settings>().updates;
     app.insert_resource(menu::Fresher(net::update::update(settings::VERSION, search)));
     if let Some(script) = script {

@@ -7,6 +7,7 @@ use bevy::mesh::{Indices, MeshTag, PrimitiveTopology};
 use bevy::prelude::*;
 
 use super::{Paint, Paints};
+use crate::settings::option;
 
 /// Une tuile de Petit Peuple, en rayons.
 pub const SIZE: f32 = 1.4;
@@ -93,7 +94,10 @@ pub struct Library {
 
 impl Library {
     fn read() -> HashMap<String, Model> {
-        let raw = miniz_oxide::inflate::decompress_to_vec_zlib(include_bytes!("../../models.bin")).expect("models.bin abîmé");
+        // `--modeles fichier` : pour voir des modèles que l'on dessine, sans recompiler le jeu.
+        let other = option("--modeles").map(|f| std::fs::read(&f).unwrap_or_else(|e| panic!("{f} : {e}")));
+        let packed = other.as_deref().unwrap_or(include_bytes!("../../models.bin"));
+        let raw = miniz_oxide::inflate::decompress_to_vec_zlib(packed).expect("models.bin abîmé");
         let mut r = Reader(&raw);
         let mut models = HashMap::new();
         while !r.0.is_empty() {
@@ -112,6 +116,10 @@ impl Library {
 
     pub fn model(&self, name: &str) -> &Model {
         self.models.get(name).unwrap_or_else(|| panic!("modèle inconnu : {name}"))
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.models.contains_key(name)
     }
 
     pub fn mesh(&mut self, name: &str, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {

@@ -39,7 +39,12 @@ pub struct Terrain {
     pub forest: Vec<bool>,
     pub deposit: Vec<Deposit>,
     pub blocked: Vec<bool>,
+    /// Les passages fermés par un bâtiment, un bit par côté. Six : on ne peut pas se tenir au milieu de la case.
+    pub walls: Vec<u8>,
 }
+
+/// Tous les côtés fermés.
+pub const SHUT: u8 = 0x3f;
 
 impl Terrain {
     pub fn walkable(&self, i: usize) -> bool {
@@ -54,6 +59,12 @@ impl Terrain {
         self.walkable(a) && self.walkable(b) && self.level[a].abs_diff(self.level[b]) <= 1
     }
 
+    /// Les voisines où un chemin peut mener : ni falaise, ni bâtiment en travers.
+    pub fn open(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
+        let sides = self.grid.sides(i).into_iter().enumerate();
+        sides.filter_map(move |(k, j)| j.filter(|&j| self.walls[i] >> k & 1 == 0 && self.linked(i, j)))
+    }
+
     fn cost(&self, from: usize, to: usize) -> i32 {
         let base = match (self.water[to], self.forest[to]) {
             (Water::Ford, _) => 18,
@@ -63,16 +74,15 @@ impl Terrain {
         base + if self.level[from] == self.level[to] { 0 } else { 4 }
     }
 
-    /// Ce qu'il en coûte d'aller de chaque case jusqu'à celle-ci. `FAR` : impossible.
-    pub fn flow_to(&self, target: usize) -> Vec<i32> {
+    /// Ce qu'il en coûte d'aller de chaque case jusqu'à la plus proche de celles-ci. `FAR` : impossible.
+    pub fn flow_to(&self, targets: &[usize]) -> Vec<i32> {
         let mut dist = vec![FAR; self.grid.len()];
-        if !self.walkable(target) {
-            return dist;
-        }
         let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); RING];
-        dist[target] = 0;
-        buckets[0].push(target);
-        let mut open = 1;
+        for &target in targets.iter().filter(|&&t| self.walkable(t)) {
+            dist[target] = 0;
+            buckets[0].push(target);
+        }
+        let mut open = buckets[0].len();
         let mut d = 0;
         while open > 0 {
             for i in std::mem::take(&mut buckets[d as usize % RING]) {
@@ -80,10 +90,7 @@ impl Terrain {
                 if dist[i] != d {
                     continue;
                 }
-                for j in self.grid.near(i) {
-                    if !self.linked(i, j) {
-                        continue;
-                    }
+                for j in self.open(i) {
                     let next = d + self.cost(j, i);
                     if next < dist[j] {
                         dist[j] = next;
@@ -102,15 +109,15 @@ impl Terrain {
         let mut label = vec![0; self.grid.len()];
         let mut id = 0;
         for s in 0..self.grid.len() {
-            if label[s] != 0 || !self.walkable(s) {
+            if label[s] != 0 || !self.walkable(s) || self.walls[s] == SHUT {
                 continue;
             }
             id += 1;
             label[s] = id;
             let mut stack = vec![s];
             while let Some(i) = stack.pop() {
-                for j in self.grid.near(i) {
-                    if label[j] == 0 && self.linked(i, j) {
+                for j in self.open(i) {
+                    if label[j] == 0 {
                         label[j] = id;
                         stack.push(j);
                     }

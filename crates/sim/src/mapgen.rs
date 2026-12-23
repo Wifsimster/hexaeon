@@ -39,11 +39,59 @@ impl MapSize {
     }
 }
 
+/// La force des adversaires que joue l'ordinateur.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Level {
+    Easy,
+    #[default]
+    Normal,
+    Hard,
+}
+
+impl Level {
+    pub const ALL: [Self; 3] = [Self::Easy, Self::Normal, Self::Hard];
+}
+
+/// Ce que chacun a en poche au départ.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Wealth {
+    Low,
+    #[default]
+    Normal,
+    High,
+}
+
+impl Wealth {
+    pub const ALL: [Self; 3] = [Self::Low, Self::Normal, Self::High];
+}
+
+/// Les règles choisies avant la partie. Elles ne changent pas l'île.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Rules {
+    pub level: Level,
+    pub wealth: Wealth,
+    /// Le plus d'habitants que chacun peut avoir.
+    pub pop: u8,
+    /// Récolte, chantiers et recrutement une fois et demie plus rapides.
+    pub fast: bool,
+}
+
+impl Rules {
+    pub const POPS: [u8; 3] = [50, 100, 150];
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self { level: Level::Normal, wealth: Wealth::Normal, pop: 150, fast: false }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Setup {
     pub seed: String,
     pub size: MapSize,
     pub players: u8,
+    pub rules: Rules,
 }
 
 impl Setup {
@@ -52,6 +100,12 @@ impl Setup {
             && self.seed.len() <= SEED_MAX
             && clean_seed(&self.seed) == self.seed
             && (2..=self.size.max_players()).contains(&self.players)
+            && Rules::POPS.contains(&self.rules.pop)
+    }
+
+    /// La même île, quelles que soient les règles.
+    pub fn same_island(&self, other: &Self) -> bool {
+        (&self.seed, self.size, self.players) == (&other.seed, other.size, other.players)
     }
 }
 
@@ -388,8 +442,9 @@ fn try_map(setup: &Setup, attempt: i32) -> Option<GameMap> {
     }
     let forest = draft.forests(seeds[2], &starts, &clearing, &mut rng)?;
     let Draft { grid, level, water, land } = draft;
-    let terrain = Terrain { grid, level, water, forest, deposit: vec![Deposit::None; n], blocked: vec![false; n] };
-    let fields: Vec<Vec<i32>> = starts.iter().map(|&s| terrain.flow_to(s)).collect();
+    let terrain =
+        Terrain { grid, level, water, forest, deposit: vec![Deposit::None; n], blocked: vec![false; n], walls: vec![0; n] };
+    let fields: Vec<Vec<i32>> = starts.iter().map(|&s| terrain.flow_to(&[s])).collect();
     let gap = pairs(starts.len()).map(|(a, b)| fields[a][starts[b]]).min().filter(|gap| *gap < FAR)?;
 
     let mut work = Prospector { terrain, land, fields, clearing, taken: vec![false; n], rng: &mut rng };
@@ -453,7 +508,7 @@ impl GameMap {
     pub fn balance(&self) -> Option<Balance> {
         let t = &self.terrain;
         let doors: Vec<usize> = (0..self.starts.len()).map(|p| self.door(p)).collect::<Option<_>>()?;
-        let fields: Vec<Vec<i32>> = doors.iter().map(|&d| t.flow_to(d)).collect();
+        let fields: Vec<Vec<i32>> = doors.iter().map(|&d| t.flow_to(&[d])).collect();
         if pairs(doors.len()).any(|(a, b)| fields[a][doors[b]] == FAR) {
             return None;
         }

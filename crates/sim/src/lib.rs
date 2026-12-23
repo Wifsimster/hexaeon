@@ -5,12 +5,14 @@ pub mod mapgen;
 pub mod math;
 pub mod terrain;
 pub mod trails;
+pub mod works;
 pub mod world;
 
 pub use grid::Grid;
-pub use mapgen::{GameMap, MapSize, Setup};
+pub use mapgen::{GameMap, Level, MapSize, Rules, Setup, Wealth};
 pub use trails::Trails;
-pub use world::{Command, Kind, Order, Unit, World};
+pub use works::{Good, Kind, Make};
+pub use world::{Command, Order, Unit, World};
 
 pub const TICK_MS: u64 = 50;
 pub const TICKS_PER_TURN: u32 = 2;

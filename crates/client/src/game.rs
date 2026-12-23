@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use net::link::{Link, News};
 use net::{CHECK_EVERY, Entry, FromRelay, Refusal, Room, Ticket, ToRelay};
 use sim::mapgen::seed_from;
-use sim::{Command, GameMap, MapSize, Order, Setup, TICK_MS, TICKS_PER_TURN, World};
+use sim::{Command, GameMap, MapSize, Order, Rules, Setup, TICK_MS, TICKS_PER_TURN, World};
 
 use crate::relief::Relief;
 use crate::settings::{Settings, VERSION};
@@ -27,7 +27,7 @@ pub struct Isle {
 
 impl Isle {
     pub fn ready(&self) -> Option<&Arc<GameMap>> {
-        self.map.as_ref().filter(|m| m.setup == self.wanted)
+        self.map.as_ref().filter(|m| m.setup.same_island(&self.wanted))
     }
 }
 
@@ -43,7 +43,7 @@ fn shape(mut isle: ResMut<Isle>) {
         isle.relief = Some(Arc::new(relief));
     }
     let wanted = isle.wanted.clone();
-    if isle.coming.is_none() && isle.map.as_ref().is_none_or(|m| m.setup != wanted) {
+    if isle.coming.is_none() && isle.map.as_ref().is_none_or(|m| !m.setup.same_island(&wanted)) {
         let (tell, map) = channel();
         let setup = wanted.clone();
         std::thread::spawn(move || {
@@ -334,7 +334,7 @@ pub struct GamePlugin;
 
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
-        let wanted = Setup { seed: new_seed(), size: MapSize::Medium, players: 2 };
+        let wanted = Setup { seed: new_seed(), size: MapSize::Medium, players: 2, rules: Rules::default() };
         app.insert_resource(Isle { wanted, map: None, relief: None, coming: None })
             .init_resource::<Session>()
             .add_systems(PreUpdate, (shape, run).chain());

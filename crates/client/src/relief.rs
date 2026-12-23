@@ -266,12 +266,12 @@ impl Relief {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sim::{MapSize, Setup};
+    use sim::{MapSize, Rules, Setup};
 
     #[test]
     fn nobody_ever_walks_on_water() {
         for size in [MapSize::Small, MapSize::Medium] {
-            let map = GameMap::generate(&Setup { size, seed: "HEXAEO".into(), players: 2 });
+            let map = GameMap::generate(&Setup { size, seed: "HEXAEO".into(), players: 2, rules: Rules::default() });
             let relief = Relief::new(&map);
             for i in 0..map.terrain.grid.len() {
                 let (x, z) = map.terrain.grid.center(i);
