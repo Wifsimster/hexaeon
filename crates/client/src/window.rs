@@ -115,6 +115,21 @@ fn pace(settings: Res<Settings>, mut next: Local<Option<Instant>>) {
     *next = Some(when + step);
 }
 
+/// Ce que l'on laisse à la carte graphique pour finir, quand on quitte.
+const LEAVE: Duration = Duration::from_secs(2);
+
+/// Quitter ne fait attendre personne. Avant de se fermer, le jeu laisse la carte finir les images déjà demandées : une
+/// machine lente y passerait des minutes, fenêtre figée. Passé ce délai, on part quand même.
+fn leave(mut quit: MessageReader<AppExit>) {
+    if let Some(exit) = quit.read().last() {
+        let code = if exit.is_success() { 0 } else { 1 };
+        std::thread::spawn(move || {
+            std::thread::sleep(LEAVE);
+            std::process::exit(code);
+        });
+    }
+}
+
 /// Les images par seconde, en haut de l'écran.
 #[derive(Component)]
 struct Counter;
@@ -179,6 +194,6 @@ impl Plugin for WindowPlugin {
         app.add_systems(RunFixedMainLoop, toggle.before(Guarded).run_if(not(waiting)))
             .add_systems(Startup, sign)
             .add_systems(Update, (fill, hold, count, badge))
-            .add_systems(Last, pace);
+            .add_systems(Last, (pace, leave));
     }
 }
