@@ -69,7 +69,7 @@ Mesuré sur cinq îles, ordinateur contre ordinateur, et en jouant le début.
 - [x] Adversaire : les assauts partent groupés et les renforts attendent le suivant. Avant : 137 soldats formés, 135 morts un par un. Il dépense ce qu'il a et bâtit un dépôt quand la forêt s'éloigne. Contre l'ancien, sur 24 parties, il en gagne 23 en facile et en normal, 18 en difficile.
 - [x] Reprendre une partie : seul, elle s'enregistre toutes les minutes et en partant ; « Continuer » à l'accueil la reprend avec sa caméra et ses groupes. F5, ou la pause, garde un moment à part. Une page les liste, pour reprendre ou supprimer. Une partie finie s'efface. Avant : fermer la fenêtre perdait tout.
 - [x] Premiers pas : douze étapes, du premier arbre au premier assaut, une à la fois. Un cercle et une flèche montrent où, un liseré quel bouton. Ce que l'on fait de soi-même se saute. Si la pierre ou le minerai est encore dans la brume, on envoie d'abord les chasseurs. À la première installation, la difficulté proposée est « Facile » : en normal, l'assaut arrivait à 5 min 30, à la huitième étape.
-- [ ] Bilan : ce qui s'est passé, pour chacun, quand la partie est finie.
+- [x] Bilan : quand la partie est finie, un tableau dit ce que chacun a récolté, formé, bâti et perdu, et une courbe montre habitants, soldats ou récoltes du début à la fin ; la souris y lit un instant. On le retrouve dans la pause. La simulation compte, donc une partie reprise n'oublie rien. Avant : « Victoire », et trois boutons.
 
 ## À décider en jouant
 

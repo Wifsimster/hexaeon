@@ -23,6 +23,7 @@ mod saves;
 mod script;
 mod settings;
 mod sound;
+mod tale;
 mod talk;
 mod text;
 mod theme;
@@ -66,6 +67,7 @@ fn main() {
             marks::MarksPlugin,
             hand::HandPlugin,
             guide::GuidePlugin,
+            tale::TalePlugin,
             town::TownPlugin,
             herald::HeraldPlugin,
             talk::TalkPlugin,

@@ -147,16 +147,22 @@ impl World {
             Target::Unit(id) => {
                 let Ok(k) = self.units.binary_search_by_key(&id, |u| u.id) else { return };
                 let u = &mut self.units[k];
+                let stood = u.hp > 0;
                 u.hp -= (damage - u.kind.trade().armor).max(1);
+                let gone = stood && u.hp <= 0;
                 // On rend les coups, sauf en chemin vers ailleurs.
                 let ready = matches!(u.task, Task::Idle | Task::March(_) | Task::Patrol(..));
                 if u.foe.is_none() && ready && u.kind.soldier() {
                     u.foe = Some(by);
                 }
+                self.note(owner, |tale| tale.lost += i32::from(gone));
             }
             Target::Building(id) => {
                 if let Some(b) = self.building_mut(id) {
+                    let stood = b.hp > 0 && b.done();
                     b.hp -= raze;
+                    let gone = stood && b.hp <= 0;
+                    self.note(owner, |tale| tale.ruined += i32::from(gone));
                 }
             }
             Target::Node(_) => {}

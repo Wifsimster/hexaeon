@@ -229,6 +229,14 @@ texts! {
     VictoryHint: "The island is yours.", "L'île est à toi.", "La isla es tuya.";
     Defeat: "Defeat", "Défaite", "Derrota";
     DefeatHint: "Your hearth has fallen.", "Ton foyer est tombé.", "Tu hogar ha caído.";
+    Tale: "Summary", "Bilan", "Resumen";
+    FellAt: "fell at {}", "tombé à {}", "cayó a los {}";
+    Gathered: "Gathered", "Récoltes", "Recolectado";
+    Settlers: "Settlers", "Colons", "Colonos";
+    Soldiers: "Soldiers", "Soldats", "Soldados";
+    Losses: "Losses", "Pertes", "Bajas";
+    Buildings: "Buildings", "Bâtiments", "Edificios";
+    Ruins: "Ruins", "Ruines", "Ruinas";
     Watch: "Keep watching", "Regarder la suite", "Seguir mirando";
     Again: "Play again", "Rejouer", "Jugar de nuevo";
     GiveUp: "Give up", "Abandonner", "Rendirse";

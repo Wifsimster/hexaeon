@@ -71,6 +71,11 @@ la suite n'efface pas.
 
 ![La liste des parties enregistrées](docs/parties.jpg)
 
+À la fin, le bilan raconte la partie : ce que chacun a récolté, formé, bâti et perdu, et comment son village a grandi
+ou fondu.
+
+![Le bilan d'une partie gagnée à trois : la courbe des habitants montre les deux villages qui tombent](docs/bilan.jpg)
+
 À plusieurs, on peut se parler au salon en attendant le
 départ ; un mot, ou un numéro…
 

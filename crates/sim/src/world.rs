@@ -8,6 +8,7 @@ use crate::land::{Land, No, Spot, UNIT_RADIUS};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
 use crate::sight::Sight;
+use crate::tale::Tale;
 use crate::trails::Trails;
 use crate::walk::{Goal, slots};
 use crate::works::{ENOUGH, ENOUGH_MAX, GOODS, Good, Kind, Make, POP_MAX, QUEUE_MAX, START, Stock};
@@ -273,6 +274,7 @@ pub struct World {
     /// Les joueurs que tient l'ordinateur. Ils jouent pareil partout.
     pub bots: Vec<Bot>,
     pub events: Vec<Event>,
+    pub tales: Vec<Tale>,
     pub rules: Rules,
     /// La vitesse du travail : deux d'ordinaire, trois en partie rapide.
     pub(crate) pace: u16,
@@ -316,6 +318,7 @@ impl World {
             out: vec![false; players],
             bots: Vec::new(),
             events: Vec::new(),
+            tales: vec![Tale::default(); players],
             rules,
             pace: if rules.fast { 3 } else { 2 },
             next_id: 0,
@@ -362,6 +365,7 @@ impl World {
         self.walk();
         self.spread_out();
         self.bury();
+        self.tell();
         self.trails.regrow(self.tick);
         self.tick += 1;
         self.watch();
@@ -522,7 +526,9 @@ impl World {
         let after = (b.built + pace).min(whole);
         b.hp += (standing(after) - standing(b.built)) as i32;
         b.built = after;
+        let owner = b.owner;
         if after == whole {
+            self.note(owner, |tale| tale.built += 1);
             self.events.push(Event::Built(id));
         }
     }
