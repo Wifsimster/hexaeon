@@ -61,6 +61,16 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] Réparer : un bouton avec son prix sur le bâtiment abîmé, trois colons y vont puis reprennent leur travail. R marche sans personne de choisi. Cela coûte la moitié du prix, coup de marteau par coup de marteau. L'ordinateur répare aussi.
 - [x] Les matières sont photographiées sur leurs vrais modèles : barre du haut, prix, recettes et charges.
 
+## Ce que montre une partie jouée d'un œil neuf : le plan
+
+Mesuré sur cinq îles, ordinateur contre ordinateur, et en jouant le début.
+
+- [x] Réserves : un atelier s'arrête quand la réserve est pleine (200, réglable sur sa carte), et repart seul. Avant : 2 120 outils et plus une pierre.
+- [x] Adversaire : les assauts partent groupés et les renforts attendent le suivant. Avant : 137 soldats formés, 135 morts un par un. Il dépense ce qu'il a et bâtit un dépôt quand la forêt s'éloigne. Contre l'ancien, sur 24 parties, il en gagne 23 en facile et en normal, 18 en difficile.
+- [ ] Reprendre une partie : elle s'enregistre toute seule ; « Continuer » à l'accueil.
+- [ ] Premiers pas : la première partie dit quoi faire, une chose à la fois, et se tait ensuite.
+- [ ] Bilan : ce qui s'est passé, pour chacun, quand la partie est finie.
+
 ## À décider en jouant
 
 - La chaîne du minerai à l'arme est-elle amusante ? À juger souris en main avant les 122 formes de l'étape 3.

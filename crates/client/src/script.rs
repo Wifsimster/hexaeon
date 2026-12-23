@@ -274,9 +274,9 @@ fn play(
             true
         }
         Step::Click(button, at) => {
-            // On se pose, on appuie un instant plus tard, on lâche. Jamais les deux dans la même image, même longue.
+            // On se pose, on appuie un instant plus tard, on lâche. Jamais deux gestes dans la même image, même longue.
             go(at, &mut window);
-            if spent >= if down { 0.24 } else { 0.12 } {
+            if begun && spent >= if down { 0.24 } else { 0.12 } {
                 press = Some(push(button, !down));
             }
             down && spent >= 0.24

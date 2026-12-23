@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
-use sim::works::Recipe;
+use sim::works::{ENOUGH_STEP, Recipe};
 use sim::{Building, Command, Good, Kind, Make, Stock, Target, Task, Unit, Walk};
 
 use crate::about::{self, Sign};
@@ -97,6 +97,8 @@ enum Live {
     Training,
     Load,
     Staff,
+    /// La réserve de ce que l'on fabrique ici, et là où l'on s'arrête.
+    Reserve(Good),
     Left,
     /// Ce que coûterait encore la remise à neuf des bâtiments choisis.
     Owed(Good),
@@ -329,6 +331,10 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
             let n = house.map_or(0, |b| world.staff(b.id));
             let text = lang.with(T::Workers, format!("{n}/{seats}"));
             (text, 0.0, Some(if n == 0 { WARN } else { INK }))
+        }
+        Live::Reserve(good) => {
+            let (me, g) = (usize::from(play.me), good as usize);
+            plain(format!("{} / {}", world.stock[me][g], world.enough[me][g]))
         }
         Live::Owed(good) => plain(owed(play, picked)[good as usize].to_string()),
         Live::Left => {
@@ -604,8 +610,26 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             p.spawn((Live::Staff, look.strong("", 16.0, INK)));
             recipe(p, (look, studio), r);
         });
+        let good = r.gives.0;
         if play.world.staff(b.id) == 0 {
             p.spawn(look.text(lang.get(T::NoWorkers), 15.0, WARN));
+        } else if play.world.full(play.me, good) {
+            p.spawn(look.text(lang.get(T::ReserveFull), 15.0, SOFT));
+        }
+        // Tout en bas : ce qui s'écrit ou s'efface au-dessus ne déplace pas ces boutons sous la souris.
+        if good.crafted() {
+            p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
+                p.spawn(look.text(lang.get(T::Reserve), 15.0, SOFT));
+                p.spawn(studio.good(good, 24.0));
+                p.spawn((Live::Reserve(good), look.strong("", 16.0, INK), Node { min_width: px(74), ..default() }));
+                for (sign, by) in [("−", -ENOUGH_STEP), ("+", ENOUGH_STEP)] {
+                    let node = Node { width: px(30), height: px(28), ..default() };
+                    let hint = Hint::new(T::Reserve, T::ReserveHint);
+                    p.spawn((look.button(node, look.quiet(), Do::Enough(good, by)), hint)).with_children(|p| {
+                        p.spawn(look.strong(sign, 18.0, INK));
+                    });
+                }
+            });
         }
     }
     if !plan.trains.is_empty() {
@@ -638,7 +662,8 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
         let about = match on {
             Some(Target::Building(id)) => {
                 let b = play.building(id)?;
-                format!("{}{:?}{}", b.done(), b.queue, world.staff(id) == 0)
+                let full = b.make.plan().recipe.as_ref().is_some_and(|r| world.full(play.me, r.gives.0));
+                format!("{}{:?}{}{full}", b.done(), b.queue, world.staff(id) == 0)
             }
             Some(Target::Unit(id)) => format!("{:?}", play.unit(id)?.carried().map(|c| c.0)),
             Some(Target::Node(cell)) => format!("{:?}", world.land.good(cell as usize)?),

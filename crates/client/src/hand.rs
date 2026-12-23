@@ -72,6 +72,8 @@ pub enum Do {
     Stop,
     Hold,
     Train(Kind),
+    /// Relever ou baisser la réserve à laquelle les ateliers s'arrêtent.
+    Enough(Good, i32),
     /// Annuler : le dernier que l'on forme, un chantier, ou le bâtiment lui-même.
     Cancel,
     Everyone,
@@ -495,6 +497,9 @@ fn obey(
                 // Avec Maj, toute la file d'un coup.
                 let left = if keys.shift() { QUEUE_MAX - school.queue.len() } else { 1 };
                 orders.extend((0..left).map(|_| Command::Train { building: school.id, kind }));
+            }
+            Do::Enough(good, by) => {
+                orders.push(Command::Enough { good, most: world.enough[usize::from(me)][good as usize] + by });
             }
             Do::Cancel => {
                 if picked.mode != Mode::None {

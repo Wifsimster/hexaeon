@@ -20,6 +20,11 @@ pub type Stock = [i32; GOODS];
 impl Good {
     pub const ALL: [Self; GOODS] = [Self::Food, Self::Wood, Self::Stone, Self::Ore, Self::Tools, Self::Metal];
 
+    /// Sort d'un atelier, et non du sol ou d'un champ.
+    pub fn crafted(self) -> bool {
+        matches!(self, Self::Tools | Self::Metal)
+    }
+
     /// Ce que donne ce gisement. Charbon, pétrole, uranium et cristaux attendent leur époque.
     pub fn of(deposit: Deposit) -> Option<Self> {
         match deposit {
@@ -38,6 +43,11 @@ pub const ROCK_CELL: u16 = 500;
 /// Ce que porte une personne, et le temps d'en remplir ses bras.
 pub const LOAD: i32 = 10;
 pub const GATHER: u16 = 130;
+
+/// Au-delà de cette réserve, un atelier attend au lieu de tout transformer. Chacun la règle, de tant en tant.
+pub const ENOUGH: i32 = 200;
+pub const ENOUGH_STEP: i32 = 50;
+pub const ENOUGH_MAX: i32 = 1000;
 
 pub const START: Stock = [150, 200, 60, 0, 0, 0];
 /// Personne ne dépasse ce nombre d'habitants, quel que soit son logement.

@@ -234,7 +234,7 @@ impl World {
                 Step::Lost => self.abandon(k),
                 Step::There => {
                     let owner = self.units[k].owner;
-                    if self.pay(owner, &recipe.takes) {
+                    if !self.full(owner, recipe.gives.0) && self.pay(owner, &recipe.takes) {
                         self.units[k].load = recipe.takes;
                     }
                 }

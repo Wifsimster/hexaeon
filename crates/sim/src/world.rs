@@ -10,7 +10,7 @@ use crate::math::{HASH, around, hash_int, length};
 use crate::sight::Sight;
 use crate::trails::Trails;
 use crate::walk::{Goal, slots};
-use crate::works::{GOODS, Good, Kind, Make, POP_MAX, QUEUE_MAX, START, Stock};
+use crate::works::{ENOUGH, ENOUGH_MAX, GOODS, Good, Kind, Make, POP_MAX, QUEUE_MAX, START, Stock};
 
 /// Ce que l'on désigne d'un clic.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -83,6 +83,11 @@ pub enum Command {
     Rally {
         buildings: Vec<u32>,
         to: Rally,
+    },
+    /// Jusqu'où remplir la réserve de ce que l'on fabrique.
+    Enough {
+        good: Good,
+        most: i32,
     },
     /// Abandonne un chantier, dont le prix est rendu, ou démolit un bâtiment.
     Raze {
@@ -260,6 +265,8 @@ pub struct World {
     pub buildings: Vec<Building>,
     pub arrows: Vec<Arrow>,
     pub stock: Vec<Stock>,
+    /// La réserve à partir de laquelle les ateliers de chacun s'arrêtent.
+    pub enough: Vec<Stock>,
     pub out: Vec<bool>,
     pub trails: Trails,
     pub(crate) sight: Sight,
@@ -294,6 +301,7 @@ impl World {
             buildings: Vec::new(),
             arrows: Vec::new(),
             stock: vec![stock; players],
+            enough: vec![Good::ALL.map(|g| if g.crafted() { ENOUGH } else { i32::MAX }); players],
             out: vec![false; players],
             bots: Vec::new(),
             events: Vec::new(),
@@ -380,7 +388,7 @@ impl World {
             add(&a.on.digits());
             add(&[a.damage, a.land as i32]);
         }
-        for s in &self.stock {
+        for s in self.stock.iter().chain(&self.enough) {
             add(s);
         }
         for pair in self.land.left.chunks(2) {
@@ -436,6 +444,11 @@ impl World {
 
     pub fn affords(&self, player: u8, cost: &Stock) -> bool {
         self.stock.get(player as usize).is_some_and(|s| s.iter().zip(cost).all(|(have, need)| have >= need))
+    }
+
+    /// La réserve est pleine : inutile d'en fabriquer davantage.
+    pub fn full(&self, player: u8, good: Good) -> bool {
+        self.stock[player as usize][good as usize] >= self.enough[player as usize][good as usize]
     }
 
     pub(crate) fn pay(&mut self, player: u8, cost: &Stock) -> bool {
@@ -612,6 +625,11 @@ impl World {
                     if let Some(b) = self.mine(p, *id).filter(|b| !b.make.plan().trains.is_empty()) {
                         b.rally = Some(*to);
                     }
+                }
+            }
+            Command::Enough { good, most } => {
+                if good.crafted() {
+                    self.enough[p as usize][*good as usize] = (*most).clamp(0, ENOUGH_MAX);
                 }
             }
             Command::Raze { building } => {
