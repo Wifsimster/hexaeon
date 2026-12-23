@@ -5,7 +5,7 @@ use sim::{Command, Fog, Kind, Make, MapSize, No, Order, Rules, Setup, Target, Ta
 
 fn world(fog: Fog) -> World {
     let rules = Rules { fog, ..Rules::default() };
-    let mut world = World::new(&Setup { seed: "BRUME".into(), size: MapSize::Small, players: 2, rules });
+    let mut world = World::new(&Setup { rules, ..Setup::new("BRUME", MapSize::Small, 2) });
     world.stock = vec![[5000; 6]; 2];
     world
 }

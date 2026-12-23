@@ -1,16 +1,16 @@
 //! Comment chaque chose se présente : son image, son nom, à quoi elle sert et la lettre qui l'appelle.
 
-use sim::{Good, Kind, Make, No};
+use sim::{Biome, Good, Kind, Make, No};
 
-use crate::hand::Face;
 use crate::icons::Icon;
+use crate::look::studio::Shot;
 use crate::text::{Lang, T};
 
 /// Ce qui la représente : sa photo si on la croise sur l'île, dans les couleurs d'un joueur s'il en a, un signe sinon.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sign {
     Icon(Icon),
-    Photo(Face, usize),
+    Photo(Shot, usize),
     Good(Good),
 }
 
@@ -27,13 +27,6 @@ pub struct About {
     pub letter: char,
 }
 
-pub fn face(face: Face) -> About {
-    match face {
-        Face::Folk(who) => kind(who),
-        Face::House(what) => make(what),
-    }
-}
-
 pub fn kind(kind: Kind) -> About {
     let (name, hint, letter) = match kind {
         Kind::Settler => (T::Settler, T::SettlerHint, 'V'),
@@ -43,19 +36,60 @@ pub fn kind(kind: Kind) -> About {
     About { name, hint, letter }
 }
 
-pub fn make(make: Make) -> About {
-    let (name, hint, letter) = match make {
-        Make::Hearth => (T::Hearth, T::HearthHint, ' '),
-        Make::Hut => (T::Hut, T::HutHint, 'H'),
-        Make::Store => (T::Store, T::StoreHint, 'D'),
-        Make::Field => (T::Field, T::FieldHint, 'C'),
-        Make::Workshop => (T::Workshop, T::WorkshopHint, 'O'),
-        Make::Smelter => (T::Smelter, T::SmelterHint, 'F'),
-        Make::Camp => (T::Camp, T::CampHint, 'K'),
-        Make::Barracks => (T::Barracks, T::BarracksHint, 'B'),
-        Make::Tower => (T::Tower, T::TowerHint, 'G'),
+/// La lettre d'un bâtiment est la même partout.
+pub fn letter(make: Make) -> char {
+    match make {
+        Make::Hearth => ' ',
+        Make::Hut => 'H',
+        Make::Store => 'D',
+        Make::Field => 'C',
+        Make::Workshop => 'O',
+        Make::Smelter => 'F',
+        Make::Camp => 'K',
+        Make::Barracks => 'B',
+        Make::Tower => 'G',
+    }
+}
+
+/// Le logement et de quoi manger changent de nom avec le terrain, tant ils changent d'allure. Les autres gardent le leur :
+/// on doit reconnaître une tour partout.
+pub fn make(make: Make, ground: Biome) -> About {
+    let (name, hint) = match make {
+        Make::Hearth => (T::Hearth, T::HearthHint),
+        Make::Hut => {
+            let names = [T::Hut, T::HutForest, T::HutMarsh, T::HutMountain, T::HutVolcano, T::HutCoast];
+            (names[ground as usize], T::HutHint)
+        }
+        Make::Store => (T::Store, T::StoreHint),
+        Make::Field => [
+            (T::Field, T::FieldHint),
+            (T::FieldForest, T::FieldForestHint),
+            (T::FieldMarsh, T::FieldMarshHint),
+            (T::FieldMountain, T::FieldMountainHint),
+            (T::FieldVolcano, T::FieldVolcanoHint),
+            (T::FieldCoast, T::FieldCoastHint),
+        ][ground as usize],
+        Make::Workshop if ground == Biome::Volcano => (T::Workshop, T::WorkshopVolcanoHint),
+        Make::Workshop => (T::Workshop, T::WorkshopHint),
+        Make::Smelter if ground == Biome::Volcano => (T::Smelter, T::SmelterVolcanoHint),
+        Make::Smelter => (T::Smelter, T::SmelterHint),
+        Make::Camp => (T::Camp, T::CampHint),
+        Make::Barracks => (T::Barracks, T::BarracksHint),
+        Make::Tower => (T::Tower, T::TowerHint),
     };
-    About { name, hint, letter }
+    About { name, hint, letter: letter(make) }
+}
+
+/// Un terrain, et ce qu'il change à la vie que l'on y mène.
+pub fn ground(ground: Biome) -> (T, T) {
+    match ground {
+        Biome::Meadow => (T::LandMeadow, T::LandMeadowHint),
+        Biome::Forest => (T::LandForest, T::LandForestHint),
+        Biome::Marsh => (T::LandMarsh, T::LandMarshHint),
+        Biome::Mountain => (T::LandMountain, T::LandMountainHint),
+        Biome::Volcano => (T::LandVolcano, T::LandVolcanoHint),
+        Biome::Coast => (T::LandCoast, T::LandCoastHint),
+    }
 }
 
 pub fn good(good: Good) -> T {
@@ -72,7 +106,7 @@ pub fn good(good: Good) -> T {
 /// Pourquoi on ne peut pas bâtir là.
 pub fn no(no: No, lang: Lang) -> String {
     let text = match no {
-        No::Needs(need) => return lang.with(T::NeedsFirst, lang.get(make(need).name).to_lowercase()),
+        No::Needs(need) => return lang.with(T::NeedsFirst, lang.get(make(need, Biome::Meadow).name).to_lowercase()),
         No::Poor => T::TooPoor,
         No::Water => T::OnWater,
         No::Rock => T::OnRock,

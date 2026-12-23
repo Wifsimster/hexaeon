@@ -33,6 +33,19 @@ const SIDES: [usize; 2] = [280, 470];
 /// La brume sur l'inconnu.
 const MIST: [f32; 3] = [126.0, 148.0, 166.0];
 
+/// Le sol de chaque région. Elles se distinguent aussi par leur clarté, pour qui confond les teintes.
+const MARSH: u32 = 0x66693b;
+const MIRE: u32 = 0x2b4a47;
+const ASH: u32 = 0x4b3f3e;
+const CLIFF: u32 = 0x2f282b;
+const HEATH: u32 = 0xb9b08f;
+const SUMMIT: u32 = 0xe4dfd6;
+const GLADE: u32 = 0x6d9a4a;
+const SHORE: u32 = 0xc6c98a;
+/// Un volcan : sa couronne, et le feu dedans.
+const CRATER: u32 = 0x1d1719;
+const LAVA: u32 = 0xff7a2a;
+
 /// Tout ce que porte la petite carte.
 #[derive(Component)]
 struct Board;
@@ -98,13 +111,28 @@ impl Sheet {
 /// La couleur du sol, d'après ce que l'on en voit vraiment.
 fn color(relief: &Relief, p: Vec2) -> u32 {
     let coast = relief.coast(p);
-    let [_, _, peak, ford] = relief.way(p);
+    let [shore, _, peak, ford] = relief.way(p);
+    let [marsh, ash, rock, wood] = relief.soil(p);
+    let trees = relief.wood(p) > 0.5;
     match () {
+        () if coast < 0.0 && marsh > 0.5 => MIRE,
         () if coast < -1.6 => WATER_DEEP,
         () if coast < 0.0 => WATER,
-        () if ford > 0.5 || peak > 0.5 => ROCK,
+        () if ash > 0.5 => {
+            if peak > 0.5 || trees {
+                CLIFF
+            } else {
+                ASH
+            }
+        }
+        () if peak > 0.5 => SUMMIT,
+        () if ford > 0.5 => ROCK,
         () if relief.sandy(p) > 0.5 => SAND,
-        () if relief.wood(p) > 0.5 => FOREST,
+        () if trees => FOREST,
+        () if marsh > 0.5 => MARSH,
+        () if rock > 0.5 => HEATH,
+        () if wood > 0.5 => GLADE,
+        () if shore > 0.5 => SHORE,
         () if relief.height(p) > 1.2 => HILL,
         () => GRASS,
     }
@@ -116,7 +144,7 @@ fn mark(deposit: Deposit) -> Option<u32> {
         Deposit::Berries => BERRY,
         Deposit::Stone => 0xd9d3c8,
         Deposit::Ore => ORE,
-        Deposit::Coal | Deposit::Oil => OIL,
+        Deposit::Coal | Deposit::Oil | Deposit::Peat => OIL,
         Deposit::Uranium => URANIUM,
         Deposit::Crystal => CRYSTAL,
     })
@@ -147,6 +175,14 @@ fn trace(sheet: &mut Sheet, map: &Arc<GameMap>, relief: &Relief, side: usize) {
             [r, g, b, (edge.clamp(0.0, 1.0) * 255.0) as u8]
         })
         .collect();
+    let mut base = std::mem::take(&mut sheet.base);
+    let k = (side as f32 / SIDES[0] as f32).sqrt();
+    for fire in &relief.fires {
+        let at = sheet.spot(fire.xz());
+        sheet.dab(&mut base, at, 5.2 * k, CRATER);
+        sheet.dab(&mut base, at, 2.9 * k, LAVA);
+    }
+    sheet.base = base;
     sheet.map = Some((map.clone(), side));
 }
 

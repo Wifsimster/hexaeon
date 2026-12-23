@@ -6,6 +6,7 @@ struct Out {
     @location(3) own: vec3<f32>,
     @location(4) sway_glow: vec2<f32>,
     @location(5) snow: f32,
+    @location(6) heat: f32,
 }
 
 @vertex
@@ -41,8 +42,16 @@ fn vertex(v: Vertex) -> Out {
     }
     out.col = vec4(lin(v.color.rgb) * lin(tint), v.color.a);
     out.sway_glow = v.uv;
-    // La neige ne tient qu'en altitude.
+    // La neige ne tient qu'en altitude, jamais sur un volcan.
     out.snow = v.uv_b.y * smoothstep(2.4, 3.0, m[3].y);
+    out.heat = 0.0;
+    if (m[3].y > 2.4) {
+        let ash = soil_at(m[3].xz).y;
+        out.snow *= 1.0 - min(ash, 1.0);
+        // Ce qui entoure la lave rougeoie du côté du feu.
+        let fire = m[3].xyz - P;
+        out.heat = clamp(ash - 1.0, 0.0, 1.0) * clamp(dot(out.nrm, normalize(fire)) + 0.1, 0.0, 1.0) * smoothstep(1.0, -0.3, (P.y - m[3].y) / size * 1.6);
+    }
     out.clip = position_world_to_clip(P);
     return out;
 }
@@ -62,6 +71,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         albedo = mix(albedo, vec3(0.88, 0.93, 1.0), smoothstep(0.28, 0.62, N.y + (n - 0.5) * 0.35) * in.snow);
     }
     var c = lit(albedo, N, in.pos, in.col.a, leaf, in.clip.xy);
+    c += vec3(1.5, 0.36, 0.05) * in.heat;
     let glow = i32(in.sway_glow.y * 3.0 + 0.5);
     if (glow == 1) {
         let V = normalize(view.world_position.xyz - in.pos);

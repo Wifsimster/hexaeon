@@ -10,7 +10,7 @@ Un jeu de stratégie en temps réel, seul ou de 2 à 4 joueurs. Windows, en fran
 
 ### [Télécharger pour Windows](https://github.com/Wifsimster/hexaeon/releases/latest/download/Hexaeon.msi)
 
-![Le début d'une partie](docs/jeu.jpg)
+![Un village de roseaux dans le marais, entre la mer et les saules](docs/jeu.jpg)
 
 </div>
 
@@ -25,6 +25,23 @@ Un jeu de stratégie en temps réel, seul ou de 2 à 4 joueurs. Windows, en fran
 | **On répare ce qui a souffert** | **On se rappelle ce que l'on a vu** |
 | ![Trois colons réparent une hutte](docs/reparer.jpg) | ![Un village ennemi, tel qu'on l'a quitté](docs/souvenir.jpg) |
 
+## Chaque terrain a ses bâtiments
+
+Une île se partage en régions, et chaque peuple naît dans la sienne. Tout bâtiment prend la forme, le prix et la recette du sol où on le
+pose : l'ébauche change sous la souris quand on passe d'un terrain à l'autre.
+
+| Prairie | Forêt | Marais |
+| :-: | :-: | :-: |
+| ![Un village de chaume dans la prairie](docs/prairie.jpg) | ![Un village de rondins et de mousse sous les sapins](docs/foret.jpg) | ![Un village de roseaux sur pilotis](docs/marais.jpg) |
+| des champs, de la place, peu de bois | des ruches, du bois partout, des clairières étroites | des nasses, de la tourbe à brûler, des pas lents |
+| **Montagne** | **Volcan** | **Côte** |
+| ![Un village de pierre et de lauzes](docs/montagne.jpg) | ![Un village de basalte au bord de la lave](docs/volcan.jpg) | ![Une pêcherie et des maisons de bois flotté](docs/cote.jpg) |
+| des chèvres, de la pierre et du minerai, peu de bois | des jardins de cendre, des forges chauffées par la terre | des pêcheries, ouvertes à tous |
+
+![L'ébauche d'une maison passe du volcan à la montagne, à la prairie, puis au rivage](docs/passage.webp)
+
+Pour une partie à armes égales, « Terrains de départ » donne le même à tout le monde.
+
 ## Installer
 
 Ouvrir `Hexaeon.msi` : pas de question, pas de mot de passe, le jeu se lance. Il n'est pas signé, et Windows peut demander
@@ -32,8 +49,8 @@ confirmation la première fois. Ensuite, il se met à jour tout seul.
 
 ## Jouer
 
-Les colons récoltent, bâtissent et travaillent. Les huttes logent de nouveaux habitants, les dépôts raccourcissent les trajets, les
-champs nourrissent tout le monde. La pierre et le bois font des outils à l'atelier ; le minerai devient du métal à la fonderie ; outils
+Les colons récoltent, bâtissent et travaillent. Les maisons logent de nouveaux habitants, les dépôts raccourcissent les trajets ; un
+champ, des ruches ou des nasses nourrissent tout le monde. La pierre et le bois font des outils à l'atelier ; le minerai devient du métal à la fonderie ; outils
 et métal arment les guerriers. Un atelier s'arrête quand la réserve est pleine ; sa fiche dit jusqu'où la remplir. On gagne quand
 il ne reste plus un foyer en face.
 

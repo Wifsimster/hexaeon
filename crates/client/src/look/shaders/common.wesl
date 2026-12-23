@@ -35,6 +35,7 @@ struct Sky {
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var ways_map: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var cobble_map: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var trail_map: texture_2d<f32>; // tassé, vu, connu, découvert d'avance
+@group(constants::MATERIAL_BIND_GROUP) @binding(8) var soil_map: texture_2d<f32>;  // marais, cendre, roche, sous-bois
 
 const TILE: f32 = 0.7142857;
 
@@ -127,6 +128,10 @@ fn hazed(lit: vec3<f32>, P: vec3<f32>) -> vec3<f32> {
     return clamp(mix(c, sky.haze.rgb, clamp(f, 0.0, 0.92)), vec3(0.0), vec3(40.0));
 }
 
+// La part de chaque région : marais, cendre (au-delà de 1, elle brûle), roche, sous-bois. Le reste est un pré.
+fn soil_at(p: vec2<f32>) -> vec4<f32> { return textureSampleLevel(soil_map, clamped, map_at(p), 0.0); }
+fn shore_at(p: vec2<f32>) -> f32 { return textureSampleLevel(ways_map, clamped, map_at(p), 0.0).r; }
+
 // La couleur d'un pré : de grands lavis, des taches, puis un grain fin.
 fn meadow(q: vec2<f32>) -> vec3<f32> {
     // Les bords des lavis se plient : on ne devine pas la trame du bruit.
@@ -139,3 +144,30 @@ fn meadow(q: vec2<f32>) -> vec3<f32> {
     return g * (0.9 + 0.2 * c);
 }
 
+// Les mêmes parts, à peindre l'une après l'autre : bord de mer, sous-bois, marais, roche, puis cendre. Ainsi, entre deux
+// régions, rien du pré ne transparaît.
+struct Lands { shore: f32, soil: vec4<f32> }
+fn lands(shore: f32, raw: vec4<f32>, fray: f32) -> Lands {
+    let w = min(raw, vec4(1.0));
+    // La frontière mordille de part et d'autre, sans rien ajouter ni retirer au total.
+    let bite = clamp(w + fray * vec4(1.0, -1.0, 0.4, -0.4) * 4.0 * w * (1.0 - w), vec4(0.0), vec4(1.0));
+    let whole = smoothstep(0.1, 0.9, clamp(w.x + w.y + w.z + w.w + shore + fray * 2.0 * shore * (1.0 - shore), 0.0, 1.0));
+    let k = whole / max(bite.x + bite.y + bite.z + bite.w + shore, 0.001);
+    let s = bite * k;
+    let a = s.y;
+    let z = s.z / max(1.0 - a, 0.001);
+    let x = s.x / max(1.0 - a - s.z, 0.001);
+    let u = s.w / max(1.0 - a - s.z - s.x, 0.001);
+    return Lands(clamp(shore * k / max(1.0 - a - s.z - s.x - s.w, 0.001), 0.0, 1.0), clamp(vec4(x, a, z, u), vec4(0.0), vec4(1.0)));
+}
+
+// Ce qui pousse dans chaque région, d'après la couleur du pré au même endroit.
+fn turf(q: vec2<f32>, soil: vec4<f32>, shore: f32) -> vec3<f32> {
+    let g = meadow(q);
+    let bright = dot(g, vec3(2.0, 2.2, 1.0));
+    var c = mix(g, vec3(0.27, 0.285, 0.135) * (0.72 + 0.6 * bright), shore);
+    c = mix(c, vec3(0.052, 0.098, 0.026) * (0.55 + bright), soil.w);
+    c = mix(c, vec3(0.062, 0.082, 0.028) * (0.4 + 1.3 * bright), soil.x);
+    c = mix(c, vec3(0.2, 0.185, 0.062) * (0.62 + 0.75 * bright), soil.z);
+    return mix(c, vec3(0.075, 0.066, 0.046), min(soil.y, 1.0));
+}

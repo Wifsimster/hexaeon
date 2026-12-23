@@ -8,7 +8,7 @@ const FIRST: i32 = 8;
 #[test]
 fn the_tale_matches_the_world() {
     let rules = Rules { fast: true, ..Rules::default() };
-    let mut world = World::new(&Setup { seed: "BRAISE".into(), size: MapSize::Small, players: 2, rules });
+    let mut world = World::new(&Setup { rules, ..Setup::new("BRAISE", MapSize::Small, 2) });
     world.bots = vec![Bot::new(0, Level::Hard), Bot::new(1, Level::Easy)];
     while world.winner().is_none() {
         world.step(&[]);
@@ -41,7 +41,7 @@ fn the_tale_matches_the_world() {
 
 #[test]
 fn a_save_without_a_tale_still_opens() {
-    let world = World::new(&Setup { seed: "BRAISE".into(), size: MapSize::Small, players: 2, rules: Rules::default() });
+    let world = World::new(&Setup::new("BRAISE", MapSize::Small, 2));
     let mut old = serde_json::to_value(world.save()).unwrap();
     old.as_object_mut().unwrap().remove("tales");
     let old: Save = serde_json::from_value(old).unwrap();

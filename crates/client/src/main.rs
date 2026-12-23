@@ -31,6 +31,7 @@ mod town;
 mod ui;
 mod units;
 mod vitrine;
+mod volcano;
 mod window;
 
 use bevy::prelude::*;

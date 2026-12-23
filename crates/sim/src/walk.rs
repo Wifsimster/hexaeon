@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
 use crate::math::{HASH, hash_int, length};
-use crate::terrain::{FAR, Water};
+use crate::terrain::{Biome, FAR, Water};
 use crate::trails::FULL;
 use crate::world::World;
 
@@ -112,10 +112,13 @@ impl World {
             let speed = match (t.water[at], t.forest[at]) {
                 (Water::Ford, _) => trade.speed * 5 / 9,
                 (_, true) => trade.speed * 5 / 8,
+                // La vase colle aux pieds.
+                _ if t.biome[at] == Biome::Marsh => trade.speed * 5 / 6,
                 _ => trade.speed,
             };
-            // Sur un sentier bien tassé, on va un quart plus vite.
-            let speed = speed + speed * self.trails.at(x, z) / (4 * i32::from(FULL));
+            // Sur un sentier bien tassé, on va un quart plus vite. Dans la vase il tient lieu de passerelle.
+            let ease = if t.water[at] == Water::Land && t.biome[at] == Biome::Marsh { 2 } else { 4 };
+            let speed = speed + speed * self.trails.at(x, z) / (ease * i32::from(FULL));
             let (dx, dz) = (goal.way.0 - x, goal.way.1 - z);
             let d = length(dx, dz);
             let next = if d <= speed {

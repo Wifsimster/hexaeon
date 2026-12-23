@@ -106,14 +106,19 @@ fn sow(relief: &Relief, c: IVec2, dense: f32, fade: f32) -> Option<Mesh> {
         if relief.coast(p) < 0.25 {
             continue;
         }
-        let ways = relief.way(p);
+        let [shore, worn, peak, ford] = relief.way(p);
+        let [marsh, ash, rock, wood] = relief.soil(p);
+        let clump = value(p * 0.9, 91);
         let mut thick = 1.0 - smooth(0.25, 0.5, relief.sandy(p));
-        thick *= 1.0 - smooth(0.12, 0.42, ways[0]);
-        thick *= 1.0 - smooth(0.25, 0.75, ways[1]);
-        thick *= 1.0 - smooth(0.2, 0.5, ways[2]);
-        thick *= 1.0 - smooth(0.2, 0.5, ways[3]);
+        // Des oyats, par touffes, jusque sur le sable sec ; rien où passe la mer.
+        thick = thick.max(shore * smooth(0.56, 0.72, clump) * smooth(0.7, 1.5, relief.coast(p)) * 0.8);
+        // Rien ne pousse sur la cendre. La montagne et le sous-bois laissent voir leur sol.
+        thick *= (1.0 - smooth(0.1, 0.6, ash)) * (1.0 - 0.5 * rock) * (1.0 - 0.45 * wood) * (1.0 - 0.25 * marsh);
+        thick *= 1.0 - smooth(0.25, 0.75, worn);
+        thick *= 1.0 - smooth(0.2, 0.5, peak);
+        thick *= 1.0 - smooth(0.2, 0.5, ford);
         thick *= smooth(0.72, 0.86, relief.normal(p).y);
-        thick *= 0.45 + 0.55 * smooth(0.25, 0.6, value(p * 0.9, 91));
+        thick *= 0.45 + 0.55 * smooth(0.25, 0.6, clump);
         if roll > thick {
             continue;
         }

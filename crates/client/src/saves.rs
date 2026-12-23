@@ -11,7 +11,8 @@ use bevy::prelude::*;
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use miniz_oxide::inflate::decompress_to_vec_zlib;
 use serde::{Deserialize, Serialize};
-use sim::{Save, Setup};
+use sim::mapgen::GENERATOR;
+use sim::{Biome, Save, Setup};
 
 use crate::eye::Eye;
 use crate::game::{Play, Session};
@@ -38,6 +39,12 @@ pub struct About {
     pub when: u64,
     /// Un moment que la personne a voulu garder.
     pub wished: bool,
+    /// Le terrain où l'on est né.
+    #[serde(default)]
+    pub home: Biome,
+    /// Ce qui a dessiné son île. D'une version à l'autre, elle n'est plus la même : on ne peut plus la reprendre.
+    #[serde(default)]
+    pub generator: u32,
     /// Le nom de son fichier.
     #[serde(skip)]
     pub file: String,
@@ -84,6 +91,12 @@ fn unroll(bytes: &[u8]) -> Option<(About, Vec<u8>)> {
     Some((serde_json::from_slice(&text).ok()?, rest))
 }
 
+impl About {
+    pub fn fits(&self) -> bool {
+        self.generator == GENERATOR
+    }
+}
+
 #[derive(Resource, Default)]
 pub struct Shelf {
     /// De la plus récente à la plus ancienne.
@@ -113,6 +126,11 @@ impl Shelf {
         if wished { format!("{}-{}", play.game, play.world.tick) } else { play.game.to_string() }
     }
 
+    /// Celle que l'on reprendrait depuis l'accueil, et son rang.
+    pub fn last(&self) -> Option<(usize, &About)> {
+        self.all.iter().enumerate().find(|(_, a)| a.fits())
+    }
+
     /// A-t-on déjà gardé ce moment ?
     pub fn holds(&self, play: &Play) -> bool {
         let name = Self::name(play, true);
@@ -133,7 +151,8 @@ impl Shelf {
         // Avec `--demo`, l'ordinateur jouait aussi pour la personne : c'est elle qui reprend.
         world.bots.retain(|b| b.player != play.me);
         let (setup, seconds, file) = (world.setup.clone(), play.seconds(), Self::name(play, wished));
-        let about = About { me: play.me, setup, seconds, when: now(), wished, file };
+        let (home, generator) = (play.home(), GENERATOR);
+        let about = About { me: play.me, setup, seconds, when: now(), wished, home, generator, file };
         let desk = Desk { groups: picked.groups.clone(), eye: Some((eye.to.x, eye.to.y, eye.to_far)) };
         self.all.retain(|a| a.file != about.file);
         self.all.insert(0, about.clone());
@@ -150,7 +169,7 @@ impl Shelf {
 
     pub fn open(&mut self, k: usize) -> Option<Kept> {
         self.settle();
-        let name = &self.all.get(k)?.file;
+        let name = &self.all.get(k).filter(|a| a.fits())?.file;
         let kept = file(name).and_then(|f| std::fs::read(f).ok()).and_then(|bytes| Kept::unpack(&bytes))?;
         Some(Kept { about: About { file: name.clone(), ..kept.about }, ..kept })
     }
@@ -218,12 +237,13 @@ mod tests {
 
     #[test]
     fn a_game_survives_the_file() {
-        let setup = Setup { seed: "BOUCLE".into(), size: sim::MapSize::Small, players: 2, rules: default() };
+        let setup = Setup::new("BOUCLE", sim::MapSize::Small, 2);
         let map = Arc::new(GameMap::generate(&setup));
         let mut play = Play::new(map.clone(), 0, false);
         play.skip(90.0);
         let desk = Desk { groups: std::array::from_fn(|g| (vec![g as u32], vec![])), eye: Some((3.0, -4.5, 21.0)) };
-        let about = About { me: 0, setup, seconds: 90, when: 1_766_500_000_000, wished: false, file: String::new() };
+        let (home, generator, file) = (play.home(), GENERATOR, String::new());
+        let about = About { me: 0, setup, seconds: 90, when: 1_766_500_000_000, wished: false, home, generator, file };
         let bytes = Kept { about: about.clone(), world: play.world.save(), desk }.pack().unwrap();
         assert_eq!(unroll(&bytes).unwrap().0, about);
         let kept = Kept::unpack(&bytes).unwrap();
@@ -236,12 +256,13 @@ mod tests {
 
     #[test]
     fn a_wished_moment_is_a_game_of_its_own() {
-        let setup = Setup { seed: "BOUCLE".into(), size: sim::MapSize::Small, players: 2, rules: default() };
+        let setup = Setup::new("BOUCLE", sim::MapSize::Small, 2);
         let map = Arc::new(GameMap::generate(&setup));
         let play = Play::new(map.clone(), 0, false);
         let again = |wished: bool| {
             let file = Shelf::name(&play, wished);
-            let about = About { me: 0, setup: setup.clone(), seconds: 0, when: 0, wished, file };
+            let (home, generator) = (play.home(), GENERATOR);
+            let about = About { me: 0, setup: setup.clone(), seconds: 0, when: 0, wished, home, generator, file };
             Play::resume(map.clone(), Kept { about, world: play.world.save(), desk: Desk::default() }).unwrap()
         };
         // Celle qui suivait son cours le reprend ; le moment gardé n'est jamais remplacé.

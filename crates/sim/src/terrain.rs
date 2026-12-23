@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use crate::grid::Grid;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,10 +20,37 @@ pub enum Deposit {
     Oil,
     Uranium,
     Crystal,
+    /// La tourbe : le bois du marais.
+    Peat,
 }
 
 impl Deposit {
-    pub const ALL: [Self; 7] = [Self::Berries, Self::Stone, Self::Ore, Self::Coal, Self::Oil, Self::Uranium, Self::Crystal];
+    pub const ALL: [Self; 8] =
+        [Self::Berries, Self::Stone, Self::Ore, Self::Coal, Self::Oil, Self::Uranium, Self::Crystal, Self::Peat];
+}
+
+/// Le terrain d'une case. Il change ce que l'on y trouve, et la façon dont on y bâtit : voir `docs/terrains.md`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default, Serialize, Deserialize)]
+pub enum Biome {
+    #[default]
+    Meadow,
+    Forest,
+    Marsh,
+    Mountain,
+    Volcano,
+    /// Le bord de mer, tout autour de l'île. On n'y naît pas.
+    Coast,
+}
+
+impl Biome {
+    pub const ALL: [Self; 6] = [Self::Meadow, Self::Forest, Self::Marsh, Self::Mountain, Self::Volcano, Self::Coast];
+    /// Ceux où l'on peut naître.
+    pub const INLAND: [Self; 5] = [Self::Meadow, Self::Forest, Self::Marsh, Self::Mountain, Self::Volcano];
+
+    /// On y bâtit surtout en pierre.
+    pub fn stony(self) -> bool {
+        matches!(self, Self::Mountain | Self::Volcano)
+    }
 }
 
 /// Le niveau d'un sommet : infranchissable. En dessous, 1 est la plage, 2 la plaine, 3 la colline.
@@ -38,6 +67,9 @@ pub struct Terrain {
     pub water: Vec<Water>,
     pub forest: Vec<bool>,
     pub deposit: Vec<Deposit>,
+    pub biome: Vec<Biome>,
+    /// Le milieu de chaque volcan.
+    pub craters: Vec<usize>,
     pub blocked: Vec<bool>,
     /// Les passages fermés par un bâtiment, un bit par côté. Six : on ne peut pas se tenir au milieu de la case.
     pub walls: Vec<u8>,
@@ -69,6 +101,7 @@ impl Terrain {
         let base = match (self.water[to], self.forest[to]) {
             (Water::Ford, _) => 18,
             (_, true) => 16,
+            _ if self.biome[to] == Biome::Marsh => 12,
             _ => 10,
         };
         base + if self.level[from] == self.level[to] { 0 } else { 4 }

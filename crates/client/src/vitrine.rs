@@ -96,11 +96,8 @@ fn show(
             for (k, name) in names.iter().enumerate() {
                 let (i, j) = ((k % across) as f32, (k / across) as f32);
                 let at = middle + (vec2(i, j) - vec2(across as f32 - 1.0, 0.0) / 2.0) * gap;
-                let (model, size) = if name.starts_with("person") {
-                    (someone(&library, name, light), 1.0)
-                } else {
-                    (library.model(name).clone(), SIZE)
-                };
+                let (model, size) =
+                    if name.starts_with("person") { (someone(&library, name, light), 1.0) } else { (library.copy(name), SIZE) };
                 let mesh = model.mesh();
                 info!("{name} : {} triangles", mesh.indices().map_or(0, |i| i.len() / 3));
                 let look = piece(&paints, meshes.add(mesh), team, SKINS[k % SKINS.len()]);

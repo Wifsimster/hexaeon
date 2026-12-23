@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::terrain::Deposit;
+use crate::terrain::{Biome, Deposit};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
 pub enum Good {
@@ -29,6 +29,7 @@ impl Good {
     pub fn of(deposit: Deposit) -> Option<Self> {
         match deposit {
             Deposit::Berries => Some(Self::Food),
+            Deposit::Peat => Some(Self::Wood),
             Deposit::Stone => Some(Self::Stone),
             Deposit::Ore => Some(Self::Ore),
             _ => None,
@@ -36,9 +37,10 @@ impl Good {
     }
 }
 
-/// Ce que contient au départ une case de forêt, de baies, ou de roche.
+/// Ce que contient au départ une case de forêt, de baies, de tourbe, ou de roche.
 pub const WOOD_CELL: u16 = 120;
 pub const BERRY_CELL: u16 = 250;
+pub const PEAT_CELL: u16 = 350;
 pub const ROCK_CELL: u16 = 500;
 /// Ce que porte une personne, et le temps d'en remplir ses bras.
 pub const LOAD: i32 = 10;
@@ -153,25 +155,88 @@ pub struct Recipe {
     pub time: u16,
 }
 
+/// Ce qu'est un bâtiment, où qu'il soit.
 pub struct Plan {
     /// Le disque qu'il occupe au sol.
     pub radius: i32,
     pub hp: i32,
     /// Combien de pas de travail d'une personne.
     pub work: u32,
-    pub cost: Stock,
     /// Combien d'habitants il loge.
     pub room: usize,
-    /// Combien de personnes y travaillent.
-    pub seats: usize,
-    pub recipe: Option<Recipe>,
     pub trains: &'static [Kind],
     /// Il faut d'abord en avoir un de cette sorte.
     pub needs: Option<Make>,
 }
 
-const PLAIN: Plan =
-    Plan { radius: 950, hp: 400, work: 300, cost: [0; GOODS], room: 0, seats: 0, recipe: None, trains: &[], needs: None };
+const PLAIN: Plan = Plan { radius: 950, hp: 400, work: 300, room: 0, trains: &[], needs: None };
+
+/// Ce que le terrain où on le pose change à ce bâtiment.
+pub struct Form {
+    pub cost: Stock,
+    /// Combien de personnes y travaillent.
+    pub seats: usize,
+    pub recipe: Option<Recipe>,
+}
+
+/// Du bois et de la pierre, rien d'autre.
+const fn built(wood: i32, stone: i32) -> Form {
+    Form { cost: [0, wood, stone, 0, 0, 0], seats: 0, recipe: None }
+}
+
+const fn food(wood: i32, stone: i32, seats: usize, time: u16) -> Form {
+    Form { seats, recipe: Some(Recipe { takes: [0; GOODS], gives: (Good::Food, LOAD), time }), ..built(wood, stone) }
+}
+
+const fn tools(wood: i32, stone: i32, takes: (i32, i32), time: u16) -> Form {
+    let takes = [0, takes.0, takes.1, 0, 0, 0];
+    Form { seats: 2, recipe: Some(Recipe { takes, gives: (Good::Tools, 5), time }), ..built(wood, stone) }
+}
+
+const fn metal(wood: i32, stone: i32, fuel: i32, time: u16) -> Form {
+    let takes = [0, fuel, 0, 10, 0, 0];
+    Form { seats: 3, recipe: Some(Recipe { takes, gives: (Good::Metal, 5), time }), ..built(wood, stone) }
+}
+
+const fn walls(wood: i32, stone: i32) -> Form {
+    Form { cost: [0, wood, stone, 0, 10, 0], ..built(0, 0) }
+}
+
+/// Un bâtiment, vu des six terrains : prairie, forêt, marais, montagne, volcan, côte.
+type Forms = [Form; 6];
+
+static HEARTH: Forms = [built(0, 0), built(0, 0), built(0, 0), built(0, 0), built(0, 0), built(0, 0)];
+static HUT: Forms = [built(50, 0), built(40, 0), built(45, 0), built(15, 35), built(10, 50), built(45, 0)];
+static STORE: Forms = [built(60, 0), built(50, 0), built(55, 0), built(20, 45), built(10, 55), built(50, 0)];
+/// Au champ il faut plus de bras ; la pêche et les chèvres nourrissent autant avec moins de monde.
+static FIELD: Forms = [
+    food(50, 0, 3, 175),
+    food(35, 0, 3, 180),
+    food(45, 0, 2, 160),
+    food(20, 35, 2, 175),
+    food(10, 55, 3, 205),
+    food(45, 0, 2, 165),
+];
+static WORKSHOP: Forms = [
+    tools(80, 30, (5, 5), 150),
+    tools(95, 10, (7, 3), 150),
+    tools(80, 25, (5, 4), 160),
+    tools(30, 85, (3, 6), 150),
+    tools(10, 100, (0, 10), 150),
+    tools(70, 30, (5, 4), 160),
+];
+/// Au volcan, la terre chauffe le four.
+static SMELTER: Forms = [
+    metal(60, 100, 5, 170),
+    metal(80, 70, 4, 165),
+    metal(60, 80, 5, 175),
+    metal(30, 125, 3, 165),
+    metal(10, 140, 0, 215),
+    metal(60, 90, 5, 170),
+];
+static CAMP: Forms = [built(100, 0), built(85, 0), built(90, 0), built(50, 50), built(35, 65), built(85, 0)];
+static BARRACKS: Forms = [walls(120, 80), walls(160, 40), walls(130, 60), walls(50, 150), walls(30, 170), walls(120, 70)];
+static TOWER: Forms = [built(40, 100), built(90, 40), built(90, 45), built(15, 125), built(10, 130), built(70, 60)];
 
 impl Make {
     pub const ALL: [Self; 9] = [
@@ -192,55 +257,46 @@ impl Make {
     pub fn plan(self) -> &'static Plan {
         match self {
             Self::Hearth => &Plan { radius: 1050, hp: 1600, work: 2000, room: 15, trains: &[Kind::Settler], ..PLAIN },
-            Self::Hut => &Plan { cost: [0, 50, 0, 0, 0, 0], room: 6, ..PLAIN },
-            Self::Store => &Plan { radius: 900, cost: [0, 60, 0, 0, 0, 0], ..PLAIN },
-            Self::Field => &Plan {
-                radius: 1150,
-                hp: 200,
-                work: 220,
-                cost: [0, 50, 0, 0, 0, 0],
-                seats: 3,
-                recipe: Some(Recipe { takes: [0; GOODS], gives: (Good::Food, LOAD), time: 190 }),
-                ..PLAIN
-            },
-            Self::Workshop => &Plan {
-                radius: 1050,
-                work: 450,
-                cost: [0, 80, 30, 0, 0, 0],
-                seats: 2,
-                recipe: Some(Recipe { takes: [0, 5, 5, 0, 0, 0], gives: (Good::Tools, 5), time: 150 }),
-                ..PLAIN
-            },
-            Self::Smelter => &Plan {
-                radius: 1000,
-                work: 550,
-                cost: [0, 60, 100, 0, 0, 0],
-                seats: 3,
-                recipe: Some(Recipe { takes: [0, 5, 0, 10, 0, 0], gives: (Good::Metal, 5), time: 170 }),
-                needs: Some(Self::Workshop),
-                ..PLAIN
-            },
-            Self::Camp => {
-                &Plan { radius: 1050, hp: 600, work: 450, cost: [0, 100, 0, 0, 0, 0], trains: &[Kind::Hunter], ..PLAIN }
+            Self::Hut => &Plan { room: 6, ..PLAIN },
+            Self::Store => &Plan { radius: 900, ..PLAIN },
+            Self::Field => &Plan { radius: 1150, hp: 200, work: 220, ..PLAIN },
+            Self::Workshop => &Plan { radius: 1050, work: 450, ..PLAIN },
+            Self::Smelter => &Plan { radius: 1000, work: 550, needs: Some(Self::Workshop), ..PLAIN },
+            Self::Camp => &Plan { radius: 1050, hp: 600, work: 450, trains: &[Kind::Hunter], ..PLAIN },
+            Self::Barracks => {
+                &Plan { radius: 1300, hp: 900, work: 650, trains: &[Kind::Warrior], needs: Some(Self::Smelter), ..PLAIN }
             }
-            Self::Barracks => &Plan {
-                radius: 1300,
-                hp: 900,
-                work: 650,
-                cost: [0, 120, 80, 0, 10, 0],
-                trains: &[Kind::Warrior],
-                needs: Some(Self::Smelter),
-                ..PLAIN
-            },
-            Self::Tower => &Plan { radius: 650, hp: 700, work: 500, cost: [0, 40, 100, 0, 0, 0], ..PLAIN },
+            Self::Tower => &Plan { radius: 650, hp: 700, work: 500, ..PLAIN },
         }
     }
 
+    /// Le même bâtiment n'est pas fait pareil partout : son prix, ses places et sa recette dépendent du sol.
+    pub fn form(self, ground: Biome) -> &'static Form {
+        let forms = match self {
+            Self::Hearth => &HEARTH,
+            Self::Hut => &HUT,
+            Self::Store => &STORE,
+            Self::Field => &FIELD,
+            Self::Workshop => &WORKSHOP,
+            Self::Smelter => &SMELTER,
+            Self::Camp => &CAMP,
+            Self::Barracks => &BARRACKS,
+            Self::Tower => &TOWER,
+        };
+        &forms[ground as usize]
+    }
+
+    /// On y transforme ou l'on y récolte quelque chose.
+    pub fn works(self) -> bool {
+        self.form(Biome::Meadow).recipe.is_some()
+    }
+
     /// Le prix d'une remise à neuf complète : la moitié de celui du bâtiment.
-    pub fn mending(self) -> Stock {
+    pub fn mending(self, ground: Biome) -> Stock {
         match self {
+            Self::Hearth if ground.stony() => [0, 30, 90, 0, 0, 0],
             Self::Hearth => [0, 120, 0, 0, 0, 0],
-            _ => self.plan().cost.map(|n| n / 2),
+            _ => self.form(ground).cost.map(|n| n / 2),
         }
     }
 

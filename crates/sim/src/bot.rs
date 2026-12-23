@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::grid::{HEX, STEP_X};
 use crate::mapgen::Level;
 use crate::math::{HASH, around, hash_int, length};
+use crate::terrain::Biome;
 use crate::works::{GOODS, Good, Kind, Make, Stock};
 use crate::world::{Building, Command, Target, Task, Unit, Walk, World};
 
@@ -260,14 +261,17 @@ impl<'a> Turn<'a> {
             foes.map(|u| length(u.x - b.x, u.z - b.z)).all(|far| far > ALARM)
         };
         let worst = self.buildings.iter().filter(|b| b.hurt()).min_by_key(|b| (b.hp * 100 / b.make.plan().hp, b.id));
-        if let Some(b) = worst.filter(|b| !manned(b) && calm(b) && self.have(Good::Wood) > 20) {
+        let afford = |b: &Building| b.repairs(b.make.plan().hp).iter().zip(&self.stock).all(|(need, have)| need <= have);
+        if let Some(b) = worst.filter(|b| !manned(b) && calm(b) && afford(b)) {
             let units = self.hands(b.x, b.z, 2);
             self.orders.push(Command::Use { units, on: Target::Building(b.id), after: false });
         }
     }
 
     fn raise(&mut self, make: Make) {
-        if !self.spend(&make.plan().cost) {
+        // Le prix d'ici ; ailleurs, il change un peu.
+        let home = self.hearth.map_or(Biome::Meadow, |b| b.ground);
+        if !self.spend(&make.form(home).cost) {
             return;
         }
         if let Some((x, z, turn)) = self.place(make) {
@@ -356,17 +360,16 @@ impl<'a> Turn<'a> {
             hands[g] += 1;
         }
         // Les ateliers d'abord : sans outils ni métal, pas de guerriers.
-        let shops: Vec<&Building> =
-            self.buildings.iter().copied().filter(|b| b.done() && b.make.plan().recipe.is_some()).collect();
+        let shops: Vec<&Building> = self.buildings.iter().copied().filter(|b| b.done() && b.make.works()).collect();
         for shop in shops {
-            let Some(recipe) = &shop.make.plan().recipe else { continue };
+            let Some(recipe) = &shop.form().recipe else { continue };
             if self.w.full(self.me, recipe.gives.0) {
                 // La réserve est pleine : ses ouvriers ont mieux à faire.
                 let staff = self.settlers.iter().filter(|u| u.task == Task::Work(shop.id) && u.carried().is_none());
                 idle.extend(staff);
                 continue;
             }
-            let vacant = shop.make.plan().seats.saturating_sub(self.w.staff(shop.id));
+            let vacant = shop.form().seats.saturating_sub(self.w.staff(shop.id));
             let plenty = self.w.stock[self.me as usize][recipe.gives.0 as usize] > 150;
             if vacant == 0 || plenty {
                 continue;
@@ -382,7 +385,9 @@ impl<'a> Turn<'a> {
             }
         }
         let forge = self.count(Make::Workshop) > 0;
-        let shares: [i32; GOODS] = [38, 36, if forge { 13 } else { 9 }, if forge { 13 } else { 0 }, 0, 0];
+        // Là où l'on bâtit en pierre, elle prend la place du bois.
+        let (wood, stone) = if self.hearth.is_some_and(|b| b.ground.stony()) { (22, 25) } else { (36, 11) };
+        let shares: [i32; GOODS] = if forge { [38, wood, stone + 2, 13, 0, 0] } else { [38, wood, stone - 2, 0, 0, 0] };
         let stock = self.w.stock[self.me as usize];
         // Trop de l'un et plus rien de l'autre : quelqu'un change de métier.
         let used: Vec<usize> = (0..4).filter(|&g| shares[g] > 0).collect();
@@ -437,11 +442,11 @@ impl<'a> Turn<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mapgen::{MapSize, Rules, Setup};
+    use crate::mapgen::{MapSize, Setup};
 
     #[test]
     fn newcomers_wait_for_the_next_assault() {
-        let setup = Setup { seed: "RENFORT".into(), size: MapSize::Small, players: 2, rules: Rules::default() };
+        let setup = Setup::new("RENFORT", MapSize::Small, 2);
         let mut world = World::new(&setup);
         let home = world.buildings[0].clone();
         for _ in 0..12 {
