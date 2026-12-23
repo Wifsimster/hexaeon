@@ -555,9 +555,9 @@ mod tests {
 
     #[test]
     fn the_high_sea_covers_the_beaches_and_nothing_else() {
-        for seed in ["ILE2", "ILE11", "ILE14", "ILE30"] {
-            let map = GameMap::generate(&Setup::new(seed, MapSize::Small, 2));
-            assert_eq!(map.temper, Temper::Tides, "{seed}");
+        let maps = (0..60).map(|k| GameMap::generate(&Setup::new(format!("ILE{k}"), MapSize::Small, 2)));
+        for map in maps.filter(|map| map.temper == Temper::Tides) {
+            let seed = &map.setup.seed;
             let (relief, t) = (Relief::new(&map), &map.terrain);
             let mut worst = [0.0_f32, 9.0];
             for i in (0..t.grid.len()).filter(|&i| t.walkable(i)) {

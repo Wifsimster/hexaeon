@@ -6,7 +6,7 @@ use crate::temper::{Temper, strand};
 use crate::terrain::{Biome, Deposit, FAR, MOUNTAIN, Terrain, Water};
 
 /// À augmenter dès que la même graine donnerait une autre île.
-pub const GENERATOR: u32 = 2;
+pub const GENERATOR: u32 = 3;
 pub const SEED_MAX: usize = 16;
 pub const HOME_RADIUS: i32 = 3;
 const ATTEMPTS: i32 = 400;

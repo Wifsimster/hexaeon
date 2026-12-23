@@ -90,7 +90,8 @@ fn the_sea_carries_everyone_ashore() {
     let spots: Vec<usize> = low.iter().copied().filter(|&i| world.land.terrain.walkable(i)).collect();
     for (k, u) in world.units.iter_mut().enumerate() {
         let (x, z) = world.map.terrain.grid.center(spots[k * spots.len() / 16]);
-        (u.x, u.z) = (x, z);
+        // Tous du même peuple : seule la mer pourrait les blesser.
+        (u.x, u.z, u.owner) = (x, z, 0);
     }
     wait(&mut world, TIDE - FLOOD - SWELL);
     assert!(world.units.iter().all(|u| world.land.terrain.low[world.land.cell(u.x, u.z).unwrap()]), "personne n'a bougé");

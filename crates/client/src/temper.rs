@@ -703,7 +703,7 @@ impl Plugin for TemperPlugin {
 mod tests {
     use super::*;
     use crate::game::{Play, new_seed};
-    use sim::{MapSize, Rules, Setup};
+    use sim::{MapSize, Setup};
     use std::sync::Arc;
 
     #[test]
@@ -720,8 +720,9 @@ mod tests {
 
     #[test]
     fn the_sea_rises_before_it_covers_and_leaves_after() {
-        let setup = Setup { rules: Rules::default(), ..Setup::new("ILE2", MapSize::Small, 2) };
-        let mut play = Play::new(Arc::new(GameMap::generate(&setup)), 0, false);
+        let mut maps = (0..60).map(|k| GameMap::generate(&Setup::new(format!("ILE{k}"), MapSize::Small, 2)));
+        let map = maps.find(|map| map.temper == Temper::Tides).expect("une île à marées");
+        let mut play = Play::new(Arc::new(map), 0, false);
         play.world.bots.clear();
         let mut was = 0.0;
         for tick in 0..2 * TIDE {
