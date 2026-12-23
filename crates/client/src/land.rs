@@ -131,7 +131,7 @@ fn berries(library: &Library, variant: u32, full: bool) -> Model {
         let foot = at(a.sin() * 0.45, -0.03, a.cos() * 0.45, dice(s + 1) * TAU, SIZE * (0.95 + dice(s + 2) * 0.3));
         let color = BUSHES[(dice(s + 3) * 3.0) as usize];
         all.add(library.model(&format!("bush{}", k % 2)), foot, Some(color));
-        for j in (0..4).filter(|j| full || (j + k + variant) % 7 == 0) {
+        for j in (0..4).filter(|j| full || (j + k + variant).is_multiple_of(7)) {
             all.add(library.model(&format!("berries{j}")), foot, None);
         }
     }

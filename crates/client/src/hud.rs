@@ -919,14 +919,14 @@ fn news(mut canvas: Canvas, herald: Res<Herald>) {
         for Notice { icon, text, color, place, .. } in &herald.notices {
             let node =
                 Node { padding: UiRect::axes(px(14), px(8)), column_gap: px(10), align_items: AlignItems::Center, ..default() };
-            let mut line = |p: &mut ChildSpawnerCommands| {
+            let line = |p: &mut ChildSpawnerCommands| {
                 p.spawn(look.icon(*icon, 19.0, *color));
                 p.spawn(look.strong(text, 16.0, INK));
             };
             if let Some(place) = place {
-                p.spawn(look.button(node, look.quiet(), Act::Visit(*place))).with_children(&mut line);
+                p.spawn(look.button(node, look.quiet(), Act::Visit(*place))).with_children(line);
             } else {
-                p.spawn((look.theme().panel(node), Pickable::IGNORE)).with_children(&mut line);
+                p.spawn((look.theme().panel(node), Pickable::IGNORE)).with_children(line);
             }
         }
     });
