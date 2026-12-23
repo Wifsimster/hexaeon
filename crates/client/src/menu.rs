@@ -6,7 +6,7 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 use bevy::ui_widgets::Activate;
-use net::update::{Update as Fresh, Updates, browse, relaunch};
+use net::update::{Update as Fresh, Updates, browse, relaunch, update};
 use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
 use sim::{Level, MapSize, Rules, Setup, Wealth};
@@ -183,6 +183,16 @@ fn act(
             }
         }
         Act::Start => session.tell(ToRelay::Start),
+    }
+}
+
+/// Remises en route dans les réglages, les mises à jour se cherchent aussitôt, une fois par lancement.
+fn renew(settings: Res<Settings>, mut fresh: ResMut<Fresher>, mut sought: Local<Option<bool>>) {
+    let sought = sought.get_or_insert(settings.updates);
+    if settings.updates && !*sought {
+        *sought = true;
+        debug!("une mise à jour se cherche");
+        fresh.0 = update(VERSION, true);
     }
 }
 
@@ -630,7 +640,8 @@ fn draw(
     let night = |a: f32| rgb(NIGHT).with_alpha(a);
     let screen = Node {
         width: percent(100),
-        height: percent(100),
+        // Et non cent pour cent : une page trop haute agrandirait l'écran au lieu de défiler.
+        height: vh(100),
         padding: UiRect::axes(px(88), px(48)),
         justify_content: JustifyContent::SpaceBetween,
         ..column(22.0)
@@ -700,7 +711,7 @@ impl Plugin for MenuPlugin {
         app.init_resource::<Menu>().add_observer(act).add_observer(refresh).add_systems(
             Update,
             // Échap qui ferme les réglages ne doit pas aussi faire changer de page.
-            (typing.before(Listened), draw, hide).chain().before(Steered),
+            (typing.before(Listened), renew, draw, hide).chain().before(Steered),
         );
     }
 }

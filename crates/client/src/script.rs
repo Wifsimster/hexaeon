@@ -195,6 +195,7 @@ fn play(
         window.set_cursor_position(Some(position));
         pointer.write(WindowEvent::CursorMoved(CursorMoved { window: screen, position, delta: None }));
     };
+    let held = mouse.pressed(MouseButton::Left);
     let mut push = |button: MouseButton, down: bool| {
         if down {
             mouse.press(button);
@@ -224,10 +225,11 @@ fn play(
         Step::Drag(from, to) => {
             go(from.lerp(to, ((spent - 0.15) / 0.5).clamp(0.0, 1.0)), &mut window);
             if begun && spent > 0.1 && spent < 0.8 {
-                push(MouseButton::Left, true);
+                let down = push(MouseButton::Left, true);
+                press = (!held).then_some(down);
             }
             if spent >= 0.8 {
-                push(MouseButton::Left, false);
+                press = Some(push(MouseButton::Left, false));
             }
             spent >= 0.8
         }
@@ -275,7 +277,9 @@ fn play(
         }
         Step::Write(text) => {
             text.chars().for_each(|c| {
-                typed.write(letter(c, screen));
+                let key = letter(c, screen);
+                typed.write(key.clone());
+                typed.write(KeyboardInput { state: ButtonState::Released, ..key });
             });
             true
         }

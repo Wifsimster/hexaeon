@@ -141,7 +141,7 @@ texts! {
     Display: "Display", "Affichage", "Pantalla";
     Windowed: "Window", "Fenêtre", "Ventana";
     Borderless: "Borderless", "Sans bordure", "Sin bordes";
-    FullScreen: "Fullscreen", "Plein écran", "Completa";
+    FullScreen: "Fullscreen", "Plein écran", "Pantalla completa";
     Monitor: "Monitor", "Écran", "Monitor";
     Vsync: "Vertical sync", "Synchronisation verticale", "Sincronización vertical";
     VsyncHint: "Prevents torn images", "Évite les images coupées en deux", "Evita las imágenes cortadas";

@@ -40,6 +40,7 @@ fn fill(
     monitors: Query<(Entity, &Monitor)>,
     mut window: Query<&mut Window, With<PrimaryWindow>>,
     mut last: Local<Option<(Display, String, bool)>>,
+    mut size: Local<UVec2>,
 ) {
     // Les écrans arrivent un instant après la fenêtre.
     if monitors.is_empty() || !settings.is_changed() && last.is_some() {
@@ -58,8 +59,15 @@ fn fill(
         Display::Borderless => WindowMode::BorderlessFullscreen(at),
         Display::Full => WindowMode::Fullscreen(at, VideoModeSelection::Current),
     };
+    if was.as_ref().is_none_or(|w| w.0 == Display::Window) {
+        *size = window.resolution.physical_size();
+    }
     if window.mode != mode {
         window.mode = mode;
+        // Sans cela, la fenêtre garderait en revenant la taille de l'écran entier.
+        if mode == WindowMode::Windowed {
+            window.resolution.set_physical_resolution(size.x, size.y);
+        }
     }
     if settings.display == Display::Window && named.is_some() && was.as_ref().is_none_or(|w| w.1 != settings.monitor) {
         window.position = WindowPosition::Centered(at);
@@ -144,13 +152,13 @@ fn count(
     }
 }
 
-/// L'icône de la fenêtre et de la barre des tâches. Les fenêtres n'existent que sur le fil principal, d'où `NonSendMarker`.
-fn badge(window: Query<Entity, With<PrimaryWindow>>, mut done: Local<bool>, _: NonSendMarker) {
+/// L'icône de la fenêtre et de la barre des tâches, et si elle est vraiment devant : Bevy le croit d'office. Les fenêtres n'existent que sur le fil principal, d'où `NonSendMarker`.
+fn badge(mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>, mut done: Local<bool>, _: NonSendMarker) {
     const SIDE: u32 = 64;
-    let Ok(e) = window.single() else { return };
     if *done {
         return;
     }
+    let Ok((e, mut state)) = window.single_mut() else { return };
     let pixels = include_bytes!("../icon-64.rgba").to_vec();
     let Ok(icon) = Icon::from_rgba(pixels, SIDE, SIDE) else { return };
     WINIT_WINDOWS.with_borrow(|all| {
@@ -158,6 +166,7 @@ fn badge(window: Query<Entity, With<PrimaryWindow>>, mut done: Local<bool>, _: N
             #[cfg(windows)]
             winit::platform::windows::WindowExtWindows::set_taskbar_icon(&**window, Some(icon.clone()));
             window.set_window_icon(Some(icon));
+            state.focused = window.has_focus();
             *done = true;
         }
     });
