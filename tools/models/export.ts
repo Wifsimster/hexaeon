@@ -13,6 +13,7 @@ import { MODELS } from './lib/assets/index.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
 import { pack } from './pack.ts';
 import { RESOURCES } from './resources.ts';
+import { TRADE } from './trade.ts';
 import { WILDS } from './wilds.ts';
 
 /**
@@ -34,6 +35,7 @@ const all = Object.entries({
   ...FOLK,
   ...RESOURCES,
   ...BUILDINGS,
+  ...TRADE,
   ...WILDS,
   ...DWELLINGS,
   ...FOODS,
