@@ -45,9 +45,11 @@ pub enum Icon {
     Sliders,
     Undo,
     Save,
+    Check,
+    Close,
 }
 
-const EVERY: [Icon; 37] = [
+const EVERY: [Icon; 39] = [
     Icon::User,
     Icon::Users,
     Icon::Power,
@@ -85,6 +87,8 @@ const EVERY: [Icon; 37] = [
     Icon::Sliders,
     Icon::Undo,
     Icon::Save,
+    Icon::Check,
+    Icon::Close,
 ];
 const SIDE: usize = 96;
 const STROKE: f32 = 1.0;
@@ -257,6 +261,8 @@ fn lines(icon: Icon) -> Vec<Line> {
             .into_iter()
             .flat_map(|(y, x)| [line(&[(4.0, y), (x - 2.2, y)]), line(&[(x + 2.2, y), (20.0, y)]), arc(x, y, 2.2, 0.0, 1.0)])
             .collect(),
+        Icon::Check => vec![line(&[(4.5, 12.5), (10.0, 18.0), (19.5, 6.5)])],
+        Icon::Close => vec![line(&[(5.5, 5.5), (18.5, 18.5)]), line(&[(18.5, 5.5), (5.5, 18.5)])],
         Icon::Undo => vec![arc(12.5, 13.0, 7.0, -0.2, 0.55), line(&[(3.5, 7.0), (5.4, 11.4), (10.2, 10.4)])],
     }
 }

@@ -74,6 +74,15 @@ impl Marks {
         self.wanted.push((Shape::Arrow, ink, false, place.with_scale(Vec3::splat(size))));
     }
 
+    /// Une pointe en l'air, face à la caméra, qui montre ce qui est dessous.
+    pub fn pointer(&mut self, eye: &Transform, at: Vec3, size: f32, ink: Ink) {
+        let turn = eye.rotation * Quat::from_rotation_x(TAU / 4.0);
+        for (ink, size, near) in [(Ink::Night, size * 1.35, 0.0), (ink, size, 0.05)] {
+            let place = Transform::from_translation(at + eye.rotation * vec3(0.0, 0.0, near)).with_rotation(turn);
+            self.wanted.push((Shape::Arrow, ink, false, place.with_scale(Vec3::splat(size))));
+        }
+    }
+
     /// Un pointillé d'un point à un autre, au ras du sol.
     pub fn line(&mut self, relief: &Relief, from: Vec2, to: Vec2, ink: Ink) {
         let long = from.distance(to);

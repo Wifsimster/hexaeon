@@ -4,6 +4,7 @@ mod about;
 mod eye;
 mod folk;
 mod game;
+mod guide;
 mod hand;
 mod herald;
 mod hud;
@@ -64,6 +65,7 @@ fn main() {
             sound::SoundPlugin,
             marks::MarksPlugin,
             hand::HandPlugin,
+            guide::GuidePlugin,
             town::TownPlugin,
             herald::HeraldPlugin,
             talk::TalkPlugin,

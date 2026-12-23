@@ -123,7 +123,7 @@ fn restore(s: &mut Settings, tab: Tab) {
     match tab {
         Tab::Game => {
             (s.bars, s.map_large, s.safe_colors) = (usual.bars, usual.map_large, usual.safe_colors);
-            (s.updates, s.relay) = (usual.updates, usual.relay);
+            (s.guide, s.updates, s.relay) = (usual.guide, usual.updates, usual.relay);
         }
         Tab::Image => {
             (s.display, s.monitor, s.vsync, s.limit) = (usual.display, usual.monitor, usual.vsync, usual.limit);
@@ -406,6 +406,7 @@ impl Draw<'_> {
             self.choices(p, all.map(|l| (name(l), pick(move |s| s.speak(l)))));
         });
         self.line(p, T::Name, None, |p| self.field(p, Field::Name, &self.settings.name, self.t(T::DefaultName)));
+        self.line(p, T::FirstSteps, Some(T::FirstStepsHint), |p| self.switch(p, |s| &mut s.guide));
         self.line(p, T::Bars, None, |p| {
             let all = [(T::BarsHurt, Bars::Hurt), (T::BarsPicked, Bars::Picked), (T::Always, Bars::Always)];
             self.named(p, all.map(|(name, bars)| (name, pick(move |s| s.bars = bars))));

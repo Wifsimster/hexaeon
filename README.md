@@ -39,6 +39,11 @@ il ne reste plus un foyer en face.
 
 ![La fiche d'un atelier dont la réserve est pleine](docs/atelier.jpg)
 
+La première partie dit quoi faire, une chose à la fois, et montre où. Elle se tait quand on sait jouer, ou d'un clic sur la croix ; les
+réglages la font revenir.
+
+![Premiers pas : une flèche montre le foyer, où former un colon](docs/premiers-pas.jpg)
+
 | Pour | Faire |
 | --- | --- |
 | choisir | clic, glisser autour du groupe, double clic pour tous les mêmes, Maj pour ajouter |

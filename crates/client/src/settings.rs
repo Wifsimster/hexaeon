@@ -104,6 +104,8 @@ pub struct Settings {
     pub updates: bool,
     /// Un relais à soi. Vide : celui du jeu.
     pub relay: String,
+    /// Le jeu dit quoi faire, une chose à la fois. Il s'arrête de lui-même quand tout est fait.
+    pub guide: bool,
     /// La petite carte dans sa grande taille.
     pub map_large: bool,
     pub bars: Bars,
@@ -162,6 +164,7 @@ impl Default for Settings {
             name: String::new(),
             updates: true,
             relay: String::new(),
+            guide: true,
             map_large: false,
             bars: Bars::default(),
             safe_colors: false,
@@ -188,7 +191,8 @@ impl Default for Settings {
             scale: 100,
             size: MapSize::Medium,
             players: 2,
-            level: rules.level,
+            // On apprend en jouant la première.
+            level: Level::Easy,
             wealth: rules.wealth,
             fog: rules.fog,
             pop: rules.pop,
