@@ -49,6 +49,8 @@ et métal arment les guerriers. On gagne quand il ne reste plus un foyer en face
 Un bâtiment se pose aussi à flanc de colline : le sol s'aplanit dessous. À plusieurs, on peut se parler au salon en attendant le
 départ ; un mot, ou un numéro…
 
+![Le salon, en attendant le départ](docs/salon.jpg)
+
 Toutes les touches se changent dans les réglages. Chaque île a une **graine**, à copier pour la rejouer ou la partager, et trois tailles.
 
 ## Fabriquer
