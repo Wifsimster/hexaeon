@@ -296,6 +296,8 @@ fn printed(whole: Vec<u8>) -> Image {
         all.extend_from_slice(&last);
     }
     image.texture_descriptor.mip_level_count = LEVELS;
+    // Sans `COPY_DST` : Bevy réécrirait la planche sur place, et seulement en grand. Les réductions resteraient vides.
+    image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING;
     image.data = Some(all);
     image.sampler = textures::sampler(false);
     image
@@ -331,5 +333,6 @@ mod tests {
         let sheet = printed(vec![255; FILM.0 * FILM.1 * 4 * TEAMS.len()]);
         let points: usize = (0..LEVELS).map(|l| (FILM.0 >> l) * ((FILM.1 * TEAMS.len()) >> l)).sum();
         assert_eq!(sheet.data.map(|d| d.len()), Some(points * 4));
+        assert!(!sheet.texture_descriptor.usage.contains(TextureUsages::COPY_DST));
     }
 }
