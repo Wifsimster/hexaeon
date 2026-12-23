@@ -102,6 +102,11 @@ impl World {
         if self.explored(player, x, z) { self.land.fits(make, x, z) } else { Err(No::Unknown) }
     }
 
+    /// Un premier avis, bien plus vite rendu : on ne sait pas encore si cela fermerait un passage.
+    pub fn stands(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
+        if self.explored(player, x, z) { self.land.stands(make, x, z) } else { Err(No::Unknown) }
+    }
+
     /// La cible est sortie de notre vue : on va voir là où elle était.
     pub(crate) fn lose(&mut self, k: usize, (x, z): (i32, i32)) {
         let u = &self.units[k];

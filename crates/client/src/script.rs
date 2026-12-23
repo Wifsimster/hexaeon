@@ -57,6 +57,8 @@ enum Step {
     Options,
     /// Donne cette taille à la fenêtre.
     Resize(Vec2),
+    /// Laisse à mes bâtiments ce centième de leurs points.
+    Hurt(i32),
     /// Attend ce tour, puis note l'empreinte de la partie.
     Mark(u32),
 }
@@ -114,6 +116,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "reglages" => Step::Options,
             "fenetre" => Step::Resize(place()?),
             "joueurs" => Step::Seats(rest.parse().ok()?),
+            "abime" => Step::Hurt(rest.parse().ok()?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
             _ => return None,
         })
@@ -401,6 +404,13 @@ fn play(
             true
         }
         Step::Seats(n) => session.room.as_ref().is_some_and(|r| r.seats.len() >= n),
+        Step::Hurt(part) => {
+            if let Some(play) = session.play.as_mut() {
+                let mine = play.world.buildings.iter_mut().filter(|b| b.owner == play.me && b.done());
+                mine.for_each(|b| b.hp = b.make.plan().hp * part / 100);
+            }
+            true
+        }
         Step::Mark(tick) => {
             let world = session.play.as_ref().map(|p| &p.world);
             if let Some(world) = world.filter(|w| w.tick >= tick) {

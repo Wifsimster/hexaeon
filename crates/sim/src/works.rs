@@ -226,6 +226,14 @@ impl Make {
         }
     }
 
+    /// Le prix d'une remise à neuf complète : la moitié de celui du bâtiment.
+    pub fn mending(self) -> Stock {
+        match self {
+            Self::Hearth => [0, 120, 0, 0, 0, 0],
+            _ => self.plan().cost.map(|n| n / 2),
+        }
+    }
+
     /// On y dépose ce que l'on a récolté.
     pub fn depot(self) -> bool {
         matches!(self, Self::Hearth | Self::Store)

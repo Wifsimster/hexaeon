@@ -22,6 +22,7 @@ pub enum Action {
     Patrol,
     Build,
     Repair,
+    Rally,
     Cancel,
     // Choisir.
     Everyone,
@@ -56,7 +57,7 @@ pub enum Bind {
 }
 
 impl Action {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Attack,
         Self::Move,
         Self::Stop,
@@ -64,6 +65,7 @@ impl Action {
         Self::Patrol,
         Self::Build,
         Self::Repair,
+        Self::Rally,
         Self::Cancel,
         Self::Everyone,
         Self::Army,
@@ -96,6 +98,7 @@ impl Action {
             Self::Patrol => Letter('p'),
             Self::Build => Letter('b'),
             Self::Repair => Letter('r'),
+            Self::Rally => Letter('y'),
             Self::Cancel => Place(KeyCode::Delete),
             Self::Everyone => Place(KeyCode::F4),
             Self::Army => Place(KeyCode::F2),
@@ -129,6 +132,7 @@ impl Action {
             Self::Patrol => (T::KeysUnits, T::DoPatrol),
             Self::Build => (T::KeysUnits, T::DoBuild),
             Self::Repair => (T::KeysUnits, T::DoRepair),
+            Self::Rally => (T::KeysUnits, T::DoRally),
             Self::Cancel => (T::KeysUnits, T::DoCancel),
             Self::Turn => (T::KeysUnits, T::DoTurn),
             Self::Everyone => (T::KeysPick, T::DoEveryone),
@@ -371,7 +375,6 @@ impl Keys<'_> {
         self.places.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
     }
 
-    #[allow(dead_code)]
     pub fn ctrl(&self) -> bool {
         self.places.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
     }

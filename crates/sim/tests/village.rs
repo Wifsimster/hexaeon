@@ -208,6 +208,41 @@ fn builders_go_back_to_what_they_did() {
     assert!(crew.iter().all(|id| matches!(world.unit(*id).unwrap().task, Task::Gather(_, Good::Wood))));
 }
 
+/// Réparer coûte la moitié du prix, s'arrête quand on n'a plus de quoi, passe au voisin abîmé, puis rend chacun à son travail.
+#[test]
+fn a_damaged_building_is_mended_for_half_its_price() {
+    let mut world = world("REPARER");
+    rich(&mut world);
+    let crew = settlers(&world);
+    let huts = [0, 1].map(|_| {
+        let hut = build(&mut world, crew.clone(), Make::Hut);
+        finish(&mut world, hut);
+        hut
+    });
+    let on = Target::Node(node(&world, Good::Stone));
+    order(&mut world, Command::Use { units: crew.clone(), on, after: false });
+    wait(&mut world, 20);
+    let wound = |world: &mut World, id: u32, hp: i32| world.buildings.iter_mut().find(|b| b.id == id).unwrap().hp = hp;
+    let hp = |world: &World, id: u32| world.building(id).unwrap().hp;
+    let full = Make::Hut.plan().hp;
+    wound(&mut world, huts[0], 1);
+    assert_eq!(world.building(huts[0]).unwrap().repairs(full), Make::Hut.mending());
+    assert_eq!(Make::Hut.mending(), [0, 25, 0, 0, 0, 0]);
+    world.stock[0] = [0, 10, 0, 0, 0, 0];
+    order(&mut world, Command::Use { units: crew[..2].to_vec(), on: Target::Building(huts[0]), after: false });
+    wait(&mut world, 1500);
+    let stopped = hp(&world, huts[0]);
+    assert!((full / 3..full / 2).contains(&stopped), "{stopped}");
+    assert_eq!(world.stock[0][Good::Wood as usize], 0);
+    // Le bois arrive : on reprend tout seul. Personne n'a parlé de l'autre hutte.
+    wound(&mut world, huts[1], full - 40);
+    world.stock[0][Good::Wood as usize] = 100;
+    wait(&mut world, 1500);
+    assert_eq!(huts.map(|id| hp(&world, id)), [full, full - 40]);
+    assert!((80..90).contains(&world.stock[0][Good::Wood as usize]), "{:?}", world.stock[0]);
+    assert!(crew.iter().all(|id| matches!(world.unit(*id).unwrap().task, Task::Gather(_, Good::Stone))));
+}
+
 #[test]
 fn no_room_no_newcomer_and_the_rally_point_gives_work() {
     let mut world = world("FOYER");

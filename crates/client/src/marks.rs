@@ -29,6 +29,8 @@ enum Shape {
     Ring,
     Dash,
     Disc,
+    /// Une pointe, vers +z.
+    Arrow,
     /// Un rectangle debout, face à la caméra.
     Card,
 }
@@ -63,6 +65,13 @@ impl Marks {
         let place = Transform::from_xyz(at.x, relief.floor(at) + 0.09, at.y);
         let tilt = Quat::from_rotation_arc(Vec3::Y, relief.normal(at));
         self.wanted.push((Shape::Disc, ink, true, place.with_rotation(tilt).with_scale(Vec3::splat(radius))));
+    }
+
+    /// Une pointe posée au sol, tournée de cet angle.
+    pub fn arrow(&mut self, relief: &Relief, at: Vec2, angle: f32, size: f32, ink: Ink) {
+        let tilt = Quat::from_rotation_arc(Vec3::Y, relief.normal(at));
+        let place = Transform::from_xyz(at.x, relief.floor(at) + 0.1, at.y).with_rotation(tilt * Quat::from_rotation_y(angle));
+        self.wanted.push((Shape::Arrow, ink, false, place.with_scale(Vec3::splat(size))));
     }
 
     /// Un pointillé d'un point à un autre, au ras du sol.
@@ -128,10 +137,13 @@ fn round(inner: f32) -> Mesh {
 
 fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let square = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
+    // Un chevron : deux ailes, creusées à l'arrière.
+    let point = [(0.0, 0.6), (0.7, -0.4), (0.0, -0.1), (0.0, 0.6), (0.0, -0.1), (-0.7, -0.4)];
     let shapes = HashMap::from([
         (Shape::Ring, meshes.add(round(0.86))),
         (Shape::Disc, meshes.add(round(0.0))),
         (Shape::Dash, meshes.add(flat(square.map(|(x, y): (f32, f32)| [x, 0.0, -y]).to_vec(), Vec3::Y))),
+        (Shape::Arrow, meshes.add(flat(point.map(|(x, z): (f32, f32)| [x, 0.0, z]).to_vec(), Vec3::Y))),
         (Shape::Card, meshes.add(flat(square.map(|(x, y): (f32, f32)| [x, y, 0.0]).to_vec(), Vec3::Z))),
     ]);
     let teams = (0..TEAMS.len()).map(|k| (Ink::Team(k as u8), TEAMS[k]));

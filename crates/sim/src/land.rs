@@ -378,6 +378,12 @@ impl Land {
     /// Le terrain se prête-t-il à ce bâtiment, à cet endroit ? Rien n'impose d'alignement, et la pente n'empêche rien :
     /// on y taille un replat.
     pub fn fits(&self, make: Make, x: i32, z: i32) -> Result<(), No> {
+        self.stands(make, x, z)?;
+        if make.solid() { self.passable(Disc { id: u32::MAX, x, z, r: make.plan().radius }) } else { Ok(()) }
+    }
+
+    /// Comme `fits`, sans vérifier que l'on passe encore partout : c'est cela seul qui prend du temps.
+    pub fn stands(&self, make: Make, x: i32, z: i32) -> Result<(), No> {
         let t = &self.terrain;
         let r = make.plan().radius;
         let check = |px: i32, pz: i32, under: bool| {
@@ -402,7 +408,7 @@ impl Land {
                 return Err(No::Crowded);
             }
         }
-        if make.solid() { self.passable(Disc { id: u32::MAX, x, z, r }) } else { Ok(()) }
+        Ok(())
     }
 
     /// Peut-on encore aller partout une fois ce bâtiment posé ?

@@ -84,7 +84,7 @@ fn doing(play: &Play, u: &Unit) -> (Gear, Option<Vec2>) {
         Task::Gather(cell, Good::Wood) => (Gear::Axe, Some(Target::Node(cell))),
         Task::Gather(cell, Good::Food) => (Gear::Usual, Some(Target::Node(cell))),
         Task::Gather(cell, _) => (Gear::Pick, Some(Target::Node(cell))),
-        Task::Build(site) => (Gear::Hammer, Some(Target::Building(site))),
+        Task::Build(site) | Task::Mend(site) => (Gear::Hammer, Some(Target::Building(site))),
         Task::Work(shop) => {
             let field = play.world.building(shop).is_some_and(|b| b.make == Make::Field);
             (if field { Gear::Hoe } else { Gear::Hammer }, Some(Target::Building(shop)))

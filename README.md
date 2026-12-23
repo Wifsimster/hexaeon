@@ -19,9 +19,11 @@ Un jeu de stratégie en temps réel, seul ou de 2 à 4 joueurs. Windows, en fran
 
 | On pose les bâtiments où l'on veut, dans le sens que l'on veut | Les chemins naissent sous les pas |
 | :-: | :-: |
-| ![Un champ que l'on place dans le village, et la photo de chaque bâtiment dans le menu](docs/pose.jpg) | ![Des sentiers entre les huttes](docs/sentier.jpg) |
+| ![Un atelier que l'on promène dans le village : il se glisse entre les huttes, puis tourne avec la molette](docs/pose.webp) | ![Des sentiers entre les huttes](docs/sentier.jpg) |
 | **On se bat pour son foyer** | **L'île se découvre à pied** |
 | ![Une attaque sur un village](docs/combat.jpg) | ![Un village au milieu de la brume](docs/brume.jpg) |
+| **On répare ce qui a souffert** | **On se rappelle ce que l'on a vu** |
+| ![Trois colons réparent une hutte](docs/reparer.jpg) | ![Un village ennemi, tel qu'on l'a quitté](docs/souvenir.jpg) |
 
 ## Installer
 
@@ -38,8 +40,9 @@ et métal arment les guerriers. On gagne quand il ne reste plus un foyer en face
 | --- | --- |
 | choisir | clic, glisser autour du groupe, double clic pour tous les mêmes, Maj pour ajouter |
 | donner un ordre | clic droit : aller, récolter, bâtir, réparer ou attaquer selon ce que l'on vise ; Maj pour enchaîner |
-| bâtir | B, puis la lettre du bâtiment ; clic pour poser, glisser ou T pour tourner, Maj pour en poser plusieurs |
-| commander | A attaquer, M déplacer, P patrouiller, H tenir, S arrêter, R réparer |
+| bâtir | B, puis la lettre du bâtiment ; molette ou T pour tourner, clic pour poser, Maj pour en poser plusieurs |
+| réparer | choisir le bâtiment abîmé, puis R ; ou R d'abord, puis le bâtiment |
+| commander | A attaquer, M déplacer, P patrouiller, H tenir, S arrêter, Y point de ralliement |
 | retrouver ses gens | F1 un colon sans travail, F3 tous, F2 l'armée, F4 tout le monde |
 | former un groupe | Ctrl + chiffre, puis le chiffre ; deux fois pour y aller |
 | se déplacer sur l'île | flèches, bords de l'écran, clic molette, molette pour le zoom, Espace pour la dernière alerte |
@@ -50,7 +53,11 @@ L'île est couverte de brume, et chacun n'en voit que ce qui entoure les siens :
 loin encore. Là où l'on est passé, on se rappelle le terrain et les bâtiments, mais plus ce qui s'y passe. Avant la partie, on peut
 choisir une île connue d'avance, ou pas de brouillard du tout.
 
-Un bâtiment se pose aussi à flanc de colline : le sol s'aplanit dessous. À plusieurs, on peut se parler au salon en attendant le
+Un bâtiment trouve tout seul la place libre la plus proche de la souris, et tourne sa façade vers le chemin. On peut aussi garder le
+clic enfoncé et tirer pour choisir où elle regarde. À flanc de colline, le sol s'aplanit dessous. S'il ne peut pas aller là, il
+rougit et dit pourquoi. Réparer coûte la moitié du prix.
+
+À plusieurs, on peut se parler au salon en attendant le
 départ ; un mot, ou un numéro…
 
 ![Le salon, en attendant le départ](docs/salon.jpg)

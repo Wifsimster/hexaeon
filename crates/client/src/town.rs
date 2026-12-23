@@ -11,10 +11,11 @@ use crate::eye::{Eye, Lens, Posed};
 use crate::game::{Isle, Play, Session};
 use crate::hand::{Hand, Mode, Picked, facing};
 use crate::land::Flame;
-use crate::look::Paints;
-use crate::look::library::{Library, SIZE, piece};
+use crate::look::library::{Library, SIZE, piece, tag};
+use crate::look::{Paint, Paints};
 use crate::marks::{Ink, Marks, health};
 use crate::palette::TEAMS;
+use crate::pose;
 use crate::relief::{Relief, dice, place, unplace};
 use crate::settings::{Bars, Settings};
 use crate::units::spot;
@@ -159,9 +160,12 @@ fn drift(mut commands: Commands, time: Res<Time<Real>>, mut all: Query<(Entity, 
 }
 
 fn stand(relief: &Relief, play: &Play, (x, z): (i32, i32), turn: u8) -> Transform {
-    let p = place(&play.world.map, x, z);
+    upright(relief, place(&play.world.map, x, z), facing(turn))
+}
+
+fn upright(relief: &Relief, p: Vec2, angle: f32) -> Transform {
     Transform::from_xyz(p.x, relief.floor(p) - 0.02, p.y)
-        .with_rotation(Quat::from_rotation_y(facing(turn)))
+        .with_rotation(Quat::from_rotation_y(angle))
         .with_scale(Vec3::splat(SIZE))
 }
 
@@ -326,19 +330,33 @@ fn mark(
         }
     }
     let Some(ghost) = picked.ghost else { return };
-    let at = place(&world.map, ghost.x, ghost.z);
+    let at = ghost.at;
     let (r, ink) = (radius(ghost.make), if ghost.no.is_some() { Ink::Bad } else { Ink::Good });
     marks.disc(relief, at, r, ink);
     marks.circle(relief, at, r, ink);
-    let front = Quat::from_rotation_y(facing(ghost.turn)) * Vec3::Z;
-    marks.line(relief, at + front.xz() * r, at + front.xz() * (r + 0.9), ink);
+    let front = vec2(ghost.angle.sin(), ghost.angle.cos());
+    marks.arrow(relief, at + front * (r + 0.42), ghost.angle, 0.42, if ghost.no.is_some() { ink } else { Ink::White });
+    if ghost.held {
+        marks.line(relief, at + front * (r + 0.7), at + front * (r + 0.7).max(ghost.aim.distance(at)), Ink::White);
+    } else if ghost.aim.distance(at) > r {
+        // L'aimant l'a emmené plus loin : un fil le relie à la souris.
+        marks.ring(relief, ghost.aim, 0.16, Ink::White);
+        marks.line(relief, ghost.aim, at + (ghost.aim - at).normalize_or_zero() * r, Ink::White);
+    }
+    if let Some((depot, far)) = pose::haul(play, ghost.make, (ghost.x, ghost.z)).filter(|_| ghost.no.is_none()) {
+        let to = place(&world.map, depot.x, depot.z);
+        let way = (to - at).normalize_or_zero();
+        let ink = if far { Ink::Warn } else { Ink::Good };
+        marks.line(relief, at + way * r, to - way * radius(depot.make), ink);
+        marks.circle(relief, to, radius(depot.make) + 0.12, ink);
+    }
     if let Some(guard) = ghost.make.guard() {
         marks.circle(relief, at, guard.range as f32 / HEX as f32, ink);
     }
     // Les voisins : on voit d'où vient la gêne.
     for b in play.buildings() {
         let p = place(&world.map, b.x, b.z);
-        if p.distance(at) < r + radius(b.make) + 2.2 {
+        if p.distance(at) < r + radius(b.make) + 1.4 {
             marks.circle(relief, p, radius(b.make), Ink::White);
         }
     }
@@ -352,28 +370,32 @@ fn haunt(
     (isle, picked, paints): (Res<Isle>, Res<Picked>, Res<Paints>),
     mut library: ResMut<Library>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut shown: Query<(Entity, &Preview, &mut Transform)>,
+    mut shown: Query<(Entity, &Preview, &mut Transform, &mut MeshMaterial3d<Paint>)>,
 ) {
     let ghost = picked.ghost.filter(|_| matches!(picked.mode, Mode::Place(_)));
     let (Some(play), Some(relief), Some(ghost)) = (&session.play, &isle.relief, ghost) else {
         shown.iter().for_each(|(e, ..)| commands.entity(e).despawn());
         return;
     };
-    let at = stand(relief, play, (ghost.x, ghost.z), ghost.turn);
-    let at = at.with_translation(at.translation + Vec3::Y * 0.06);
+    let mut at = upright(relief, ghost.at, ghost.angle);
+    at.translation.y += 0.06;
+    let paint = &paints.ghost[usize::from(ghost.no.is_some())];
     let mut there = false;
-    for (e, preview, mut old) in &mut shown {
+    for (e, preview, mut old, mut worn) in &mut shown {
         if preview.0 == ghost.make {
             there = true;
             old.set_if_neq(at);
+            if worn.0 != *paint {
+                worn.0 = paint.clone();
+            }
         } else {
             commands.entity(e).despawn();
         }
     }
     if !there {
         let shape = library.mesh(&shape(ghost.make, 0), &mut meshes);
-        let look = piece(&paints, shape, TEAMS[usize::from(play.me)], WHITE);
-        commands.spawn((Preview(ghost.make), look, at, NotShadowCaster));
+        let tint = tag(TEAMS[usize::from(play.me)], WHITE);
+        commands.spawn((Preview(ghost.make), Mesh3d(shape), MeshMaterial3d(paint.clone()), tint, at, NotShadowCaster));
     }
 }
 

@@ -9,6 +9,7 @@ use bevy::window::PrimaryWindow;
 use sim::GameMap;
 
 use crate::game::{Isle, Session};
+use crate::hand::{Mode, Picked};
 use crate::keys::{Action, Keys};
 use crate::look::{self, Grade, Sky};
 use crate::options::Options;
@@ -77,6 +78,11 @@ fn open(mut commands: Commands) {
     commands.spawn((Sun, look::sunlight(), CascadeShadowConfig::default()));
 }
 
+/// De combien de crans la molette a tourné. Un pavé tactile en donne des fractions.
+pub fn notches(wheel: &AccumulatedMouseScroll) -> f32 {
+    if wheel.unit == MouseScrollUnit::Line { wheel.delta.y } else { wheel.delta.y / 60.0 }
+}
+
 /// Les gestes de la caméra en jeu.
 #[allow(clippy::too_many_arguments)]
 fn drive(
@@ -87,7 +93,7 @@ fn drive(
     window: Query<&Window, With<PrimaryWindow>>,
     (settings, options, keys): (Res<Settings>, Res<Options>, Keys),
     buttons: Res<ButtonInput<MouseButton>>,
-    (motion, wheel): (Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>),
+    (motion, wheel, picked): (Res<AccumulatedMouseMotion>, Res<AccumulatedMouseScroll>, Res<Picked>),
     mut eye: ResMut<Eye>,
 ) {
     let (Some(play), Some(map), Ok(window)) = (&session.play, &isle.map, window.single()) else {
@@ -122,9 +128,10 @@ fn drive(
         eye.to -= vec2(by.x, by.y * 1.25);
         eye.at = eye.to;
     }
-    if !over.0 && wheel.delta.y != 0.0 {
-        let notch = if wheel.unit == MouseScrollUnit::Line { wheel.delta.y } else { wheel.delta.y / 60.0 };
-        let notch = notch * f32::from(settings.wheel) / 100.0 * if settings.flip_zoom { -1.0 } else { 1.0 };
+    // La molette tourne le bâtiment que l'on pose ; avec Ctrl, elle rapproche et éloigne comme d'habitude.
+    let turning = matches!(picked.mode, Mode::Place(_)) && !keys.ctrl();
+    if !over.0 && !turning && wheel.delta.y != 0.0 {
+        let notch = notches(&wheel) * f32::from(settings.wheel) / 100.0 * if settings.flip_zoom { -1.0 } else { 1.0 };
         eye.to_far = (eye.to_far * (-0.14 * notch).exp()).clamp(NEAR, FAR);
     }
     let bound = half(map);

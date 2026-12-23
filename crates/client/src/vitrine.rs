@@ -3,10 +3,12 @@
 //! `hexaeon --vitrine "hut0 forge person:warrior:1:14:axe" [--loin 9] [--tourne 40] [--ecart 2.6] [--teinte 0] [--photo nom]`
 //! enregistre `captures/nom.png` puis se ferme. `person:métier:allure:pose:outil` assemble quelqu'un.
 
+use std::sync::Arc;
+
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use sim::terrain::{Deposit, Water};
-use sim::{GameMap, Good, Kind};
+use sim::{Fog, GameMap, Good, Kind};
 
 use crate::eye::Eye;
 use crate::folk::{Gear, SKINS, person};
@@ -80,7 +82,11 @@ fn show(
     let middle = *middle.get_or_insert_with(|| clearing(map));
     let light = number("--loin", 9.0) > DETAIL;
     match *frames {
-        1 => session.solo(map.clone()),
+        1 => {
+            let mut map = GameMap::clone(map);
+            map.setup.rules.fog = Fog::Clear;
+            session.solo(Arc::new(map));
+        }
         3 => {
             let names: Vec<&str> = names.0.split_whitespace().collect();
             let gap = number("--ecart", 2.6);

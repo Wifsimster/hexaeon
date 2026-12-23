@@ -73,5 +73,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         let V = normalize(view.world_position.xyz - in.pos);
         c += in.col.rgb * (0.4 + 0.9 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0));
     }
+    if (sky.wash.a > 0.0) {
+        // Une ébauche : le voile est plus dense sur les bords.
+        let V = normalize(view.world_position.xyz - in.pos);
+        let rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0);
+        c = mix(c, sky.wash.rgb * (0.35 + dot(c, vec3(0.4))), sky.wash.a * mix(0.55, 1.0, rim)) + sky.wash.rgb * rim * 0.25;
+    }
     return vec4(hazed(c, in.pos), 1.0);
 }

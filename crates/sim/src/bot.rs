@@ -80,6 +80,7 @@ impl Bot {
         }
         turn.grow(&skill);
         turn.build(&skill);
+        turn.mend();
         turn.employ();
         turn.arm(&skill);
         let mut orders = turn.orders;
@@ -230,6 +231,20 @@ impl<'a> Turn<'a> {
         }
     }
 
+    /// Les murs abîmés, une fois l'ennemi reparti.
+    fn mend(&mut self) {
+        let manned = |b: &Building| self.settlers.iter().any(|u| u.task == Task::Mend(b.id));
+        let calm = |b: &Building| {
+            let foes = self.w.units.iter().filter(|u| u.owner != self.me);
+            foes.map(|u| length(u.x - b.x, u.z - b.z)).all(|far| far > ALARM)
+        };
+        let worst = self.buildings.iter().filter(|b| b.hurt()).min_by_key(|b| (b.hp * 100 / b.make.plan().hp, b.id));
+        if let Some(b) = worst.filter(|b| !manned(b) && calm(b) && self.have(Good::Wood) > 20) {
+            let units = self.hands(b.x, b.z, 2);
+            self.orders.push(Command::Use { units, on: Target::Building(b.id), after: false });
+        }
+    }
+
     fn raise(&mut self, make: Make) {
         if !self.spend(&make.plan().cost) {
             return;
@@ -242,7 +257,7 @@ impl<'a> Turn<'a> {
 
     /// Les plus proches d'un chantier, en laissant les ateliers tourner.
     fn hands(&self, x: i32, z: i32, n: usize) -> Vec<u32> {
-        let busy = |u: &Unit| matches!(u.task, Task::Work(_) | Task::Build(_));
+        let busy = |u: &Unit| matches!(u.task, Task::Work(_) | Task::Build(_) | Task::Mend(_));
         let mut near: Vec<_> = self.settlers.iter().map(|u| (busy(u), length(u.x - x, u.z - z), u.id)).collect();
         near.sort_unstable();
         near.into_iter().take(n).map(|(.., id)| id).collect()

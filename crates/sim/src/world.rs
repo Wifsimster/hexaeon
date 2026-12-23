@@ -116,6 +116,8 @@ pub enum Task {
     /// Le second endroit est celui d'où l'on vient.
     Patrol(Place, Place),
     Build(u32),
+    /// Réparer ce bâtiment.
+    Mend(u32),
     Gather(u32, Good),
     Work(u32),
     /// Porter au dépôt ce que l'on a dans les bras.
@@ -186,6 +188,17 @@ impl Building {
 
     pub fn done(&self) -> bool {
         self.built >= self.whole()
+    }
+
+    /// Fini, mais abîmé.
+    pub fn hurt(&self) -> bool {
+        self.done() && self.hp < self.make.plan().hp
+    }
+
+    /// Ce que coûte de le réparer d'ici à ce qu'il ait tant de points. Par petits bouts ou d'un coup, le total est le même.
+    pub fn repairs(&self, to: i32) -> Stock {
+        let full = self.make.plan().hp;
+        self.make.mending().map(|n| n * to / full - n * self.hp / full)
     }
 
     /// Jusqu'où l'on voit d'ici. Un chantier n'a pas encore d'étage.
@@ -632,8 +645,8 @@ impl World {
         u.next.clear();
         u.habit = match (task, u.task) {
             // On quitte sa récolte pour un chantier ou le dépôt : on y reviendra.
-            (Task::Build(_) | Task::Haul, was @ (Task::Gather(..) | Task::Work(_))) => Some(was),
-            (Task::Build(_) | Task::Haul, _) => u.habit,
+            (Task::Build(_) | Task::Mend(_) | Task::Haul, was @ (Task::Gather(..) | Task::Work(_))) => Some(was),
+            (Task::Build(_) | Task::Mend(_) | Task::Haul, _) => u.habit,
             _ => None,
         };
         self.begin(k, task);
@@ -742,6 +755,7 @@ impl Task {
             Self::Work(shop) => [7, shop as i32, 0, 0],
             Self::Haul => [8, 0, 0, 0],
             Self::Attack(on) => [9, on.digits()[0], on.digits()[1], 0],
+            Self::Mend(id) => [10, id as i32, 0, 0],
         }
     }
 }
