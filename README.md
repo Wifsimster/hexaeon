@@ -14,8 +14,7 @@ Un jeu de stratégie en temps réel, seul ou de 2 à 4 joueurs. Windows, en fran
 
 </div>
 
-> Les six époques se jouent, seul contre l'ordinateur ou à plusieurs. La suite, dont les bâtiments de chaque terrain pour les
-> époques 2 à 6, est dans [le plan](tasks/todo.md).
+> Les six époques se jouent, seul contre l'ordinateur ou à plusieurs. La suite est dans [le plan](tasks/todo.md).
 
 | On pose les bâtiments où l'on veut, dans le sens que l'on veut | Les chemins naissent sous les pas |
 | :-: | :-: |
@@ -52,6 +51,13 @@ pose : l'ébauche change sous la souris quand on passe d'un terrain à l'autre.
 | des chèvres, de la pierre et du minerai, peu de bois | des jardins de cendre, des forges chauffées par la terre | des pêcheries, ouvertes à tous |
 
 ![L'ébauche d'une maison passe du volcan à la montagne, à la prairie, puis au rivage](docs/passage.webp)
+
+### Et il les garde d'âge en âge
+
+![Cinq villages : le volcan à l'âge du bronze, la forêt au Moyen Âge, le marais industriel, le rivage de l'atome, la montagne des étoiles](docs/terrains-ages.webp)
+
+Le marais flotte toujours, le volcan se chauffe toujours à la terre. À l'âge des étoiles, la forêt fait pousser ses maisons et la
+montagne les ancre dans le cristal.
 
 Pour une partie à armes égales, « Terrains de départ » donne le même à tout le monde.
 

@@ -293,7 +293,10 @@ fn play(
             }
             let map = isle.chosen().filter(|_| isle.relief.is_some());
             let ready = map.is_some();
-            map.into_iter().for_each(|map| session.solo(map));
+            map.into_iter().for_each(|map| {
+                info!("partie : {:?}, départ en {:?}", map.setup, map.home(0));
+                session.solo(map);
+            });
             ready
         }
         Step::Skip(seconds) => {

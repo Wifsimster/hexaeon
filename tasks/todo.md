@@ -150,7 +150,12 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - Personne ne reste bloqué faute de gisements : tous les comptoirs vendent de la pierre dès qu'un joueur est au Moyen Âge, du métal dès l'âge industriel. Sans consigne, une caravane met de côté la moitié de son gain jusqu'à pouvoir payer le passage suivant. Avant : 7 villages sur 10 s'arrêtaient à l'industrie ou à l'atome, minerai épuisé et des milliers de pièces inutiles.
   - L'ordinateur, laissé tranquille sur dix îles : bronze vers 9 minutes, Moyen Âge vers 13, industrie vers 17, atome vers 23, étoiles vers 32.
   - En chemin : un colon de l'ordinateur recevait deux ordres contraires au même instant, et les champs restaient vides toute la partie en facile et en normal.
-- [ ] Les formes de chaque terrain aux époques 2 à 6. Pour l'instant, celle de la prairie sert partout.
+- [x] **Les formes de chaque terrain aux époques 2 à 6** (`feat/terrains-epoques`) : 270 modèles, cinq terrains. Un test refuse qu'il en manque un.
+  - Tout bâtiment des époques est en cinq pièces (`Craft`, `ages/plans.ts`) : un terrain change ce qui porte, ce qui couvre et la silhouette, et garde le reste.
+  - L'idée de chaque époque sur chaque terrain est dans [docs/terrains.md](../docs/terrains.md), « D'âge en âge ».
+  - Un fichier par terrain : `ages/forest.ts`, `marsh.ts`, `mountain.ts`, `volcano.ts`, `coast.ts`.
+  - Vus en jeu sur chaque terrain, à chaque époque : pas de voisins qui se touchent, et les caravanes s'arrêtent au bord des marchés.
+  - `models.bin` passe de 25 à 49 Mo. Un modèle ne se déplie que si l'on s'en sert : seul le téléchargement s'alourdit.
 - [ ] Les découvertes, et les traditions : le peuple se souvient de sa façon de jouer.
 - [ ] De nouvelles matières et recettes, et des soldats qui changent d'allure avec l'époque.
 - [ ] Le terrain dompté ou abîmé, les bons voisinages, la Merveille.

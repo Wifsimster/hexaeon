@@ -265,7 +265,7 @@ fn dressed(library: &Library, shot: Shot, age: usize) -> (Model, f32, f32) {
             (library.copy(name), SIZE, TURN)
         }
         Shot::House(make, ground, age) => {
-            let mut model = library.copy(&town::shape(library, make, ground, age, 0));
+            let mut model = library.copy(&town::shape(make, ground, age, 0));
             model.trim(-SOIL);
             if make == Make::Hearth {
                 model.add(library.model("flame"), Transform::from_translation(town::FIRE).with_scale(Vec3::splat(0.8)), None);

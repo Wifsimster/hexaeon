@@ -4,7 +4,7 @@ import { Builder, mix, type MeshData } from '../lib/engine/mesh.ts';
 import { along, basket, CLAY, cloth, cover, CREAM, cream, ground, heap, jar, over, pan, pennon, pole, ROPE, rock, sheaf, TAU, team, tuft, wattle, WHITE, type Plan, type Spot } from '../buildings.ts';
 import {
   agave, AMBER, AQUA, arch, ASHLAR, awning, bar, blocks, blooms, box, BRICK, bricks, BRONZE, bronzeShield, ceramic, CERAMIC, CHROME, CLAYTILE, coping, COPPER, DARK, disc, DRESSED, framed, frieze, gaslight, GLASS, glazed, GOLD,
-  halo, honey, HONEY, IRON, KILN, LAMP, LIME, loft, MINT, MUSTARD, OAK, oblong, painted, PATINA, PLASTER, plate, plaza, prow, quoins, ringed, sash, SEA, sheer, SHELLAC, shell, shrub, SLATE, slopes, starburst, TEAK, TERRAZZO, TILE, tiles, timber, walls, type Flat,
+  halo, honey, HONEY, IRON, KILN, LAMP, LIME, loft, MINT, MUSTARD, OAK, oblong, painted, PATINA, PLASTER, plate, plaza, prow, quoins, ringed, sash, SEA, sheer, SHELLAC, shell, shrub, SLATE, slopes, starburst, TEAK, TERRAZZO, TILE, tiles, timber, walls, raise, type Craft, type Flat,
 } from '../epochs.ts';
 
 /**
@@ -15,15 +15,6 @@ import {
  */
 
 // ------------------------------------------------------------- charpente
-
-export type Part = (b: Builder) => void;
-/** Un bâtiment en morceaux, posés dans cet ordre. Une version de terrain en remplace un ou deux, et garde les autres. */
-export interface Parts { seed: number; ao?: number; base: Part; walls: Part; roof: Part; craft: Part; decor: Part }
-export const raise = (p: Parts) => (): MeshData => {
-  const b = new Builder(p.seed);
-  for (const part of [p.base, p.walls, p.roof, p.craft, p.decor]) part(b);
-  return b.build(p.ao);
-};
 
 // ---------------------------------------------------------------- réserves
 
@@ -123,7 +114,7 @@ const ingot = (b: Builder, x: number, y: number, z: number, yaw: number): void =
   void b.use('#b8622c', { vary: 0.07, snow: 0.3 }).move(x, y, z, () => b.turn(yaw, () => b.pitch(Math.PI / 2, () => b.slab([[-0.1, -0.07], [-0.045, -0.045], [0.045, -0.045], [0.1, -0.07], [0.085, 0], [0.1, 0.07], [0.045, 0.045], [-0.045, 0.045], [-0.1, 0.07], [-0.085, 0]], 0.028))));
 
 /** Le grenier aux grandes jarres : trois murs chaulés, des colonnes peintes, un fronton de bronze. */
-const granary: Parts = (() => {
+const granary: Craft = (() => {
   const [w, d, z0, floor, eave, peak] = [0.83, 0.3, -0.19, 0.06, 0.52, 0.86];
   const front = z0 + d / 2;
   const roof = slopes(0.92, 0.47, eave - 0.03, peak, 0.02, 0.035);
@@ -190,7 +181,7 @@ const granary: Parts = (() => {
         b.use(BRONZE, { glow: 1, vary: 0, snow: 0.2 }).move(x, 0.45, z, () => b.ball(0.024, 0.024, 0.024, { detail: 0 }));
       });
     },
-    craft: (b) => {
+    trade: (b) => {
       for (const [x, s, c, lid] of [[-0.26, 1.04, '#c8703f', 0], [-0.01, 1.1, '#b5602f', 1], [0.22, 1.0, '#d08a52', 0]] as const) pithos(b, x, floor, z0 + 0.04, s, c, !!lid);
       pithos(b, -0.055, floor, 0.13, 1.16, '#cf7a45', true);
       trunks(b, -0.42, floor - 0.02, 0.05, { n: 4, rows: 3, r: 0.036, len: 0.28 });
@@ -212,7 +203,7 @@ const granary: Parts = (() => {
 // ------------------------------------------------------- dépôt, médiéval (3)
 
 /** La grange : le rez-de-chaussée ouvert entre ses poteaux, le foin sous les tuiles, et le palan qui hisse les tonneaux. */
-const barn: Parts = (() => {
+const barn: Craft = (() => {
   const [w, d, z0, floor, eave, peak] = [0.82, 0.34, -0.165, 0.055, 0.5, 1.06];
   const front = z0 + d / 2;
   const hoist = -0.14;
@@ -272,7 +263,7 @@ const barn: Parts = (() => {
       }));
       porch(b, 0.285, 0.44, [0.5, 0.0], [0.385, 0.35], 7, (x, z) => pole(b, [x, -0.2, z + 0.01], [x, 0.395, z], 0.014, OAK, { around: 5 }));
     },
-    craft: (b) => {
+    trade: (b) => {
       // Le palan : la poutre, la poulie, un tonneau à mi-course.
       b.move(hoist, eave, 0.03, () => {
         b.use(OAK, { vary: 0.07, snow: 0.2 });
@@ -318,7 +309,7 @@ const barn: Parts = (() => {
 // ----------------------------------------------------- dépôt, industriel (4)
 
 /** L'entrepôt : le collier est devenu un toit en dents de scie, au bord d'un quai, d'une voie et d'une grue. */
-const warehouse: Parts = (() => {
+const warehouse: Craft = (() => {
   const [w, d, z0, dock, eave, tooth] = [0.84, 0.32, -0.185, 0.1, 0.54, 0.21];
   const front = z0 + d / 2;
   const bay = w / 3;
@@ -381,7 +372,7 @@ const warehouse: Parts = (() => {
       }
       porch(b, 0.255, 0.46, [0.44, front + 0.01], [0.375, 0.215], 7, (x, z) => { b.use(IRON, { vary: 0.02, snow: 0.3 }).move(x, dock, z - 0.045, () => b.lathe([[0.02, 0], [0.018, 0.03], [0.009, 0.045], [0.009, 0.25], [0.018, 0.265]], 6)); });
     },
-    craft: (b) => {
+    trade: (b) => {
       // Le bois sur le quai, à gauche ; les caisses et les tonneaux au fond et sous l'auvent.
       trunks(b, -0.375, dock, -0.21, { n: 3, rows: 3, r: 0.036, len: 0.32 });
       b.move(-0.03, dock, z0 - 0.02, () => { crate(b, 0.15, 0.13, 0.14); b.move(0.005, 0.134, 0, () => b.turn(0.2, () => crate(b, 0.12, 0.1, 0.12, '#d8ae78'))); });
@@ -442,7 +433,7 @@ function forklift(b: Builder): void {
 }
 
 /** Le hangar en voûte : une coque mince rayée, un auvent plié en accordéon, une flèche qui dit « ici ». */
-const hangar: Parts = (() => {
+const hangar: Craft = (() => {
   const [half, high, z0, z1, floor] = [0.38, 0.66, -0.37, -0.01, 0.06];
   // L'arc : raide au pied, rond au faîte.
   const bow = (u: number): Flat => { const a = (1 - u) * Math.PI; return [-0.045 + Math.cos(a) * half * (1 + 0.04 * Math.sin(a)), 0.03 + Math.sin(a) ** 0.82 * high]; };
@@ -484,7 +475,7 @@ const hangar: Parts = (() => {
       b.use(SHELLAC, { vary: 0, snow: 0.2 });
       for (const x of [0.13, 0.49]) for (const s of [-1, 1]) b.tube([[x, 0.02, 0.27], [x + s * 0.045, 0.488, 0.27]], [0.007, 0.011], 5);
     },
-    craft: (b) => {
+    trade: (b) => {
       const goods = [MUSTARD, CORAL, MINT, SHELLAC];
       for (const [row, y] of [[0, 0.214], [1, 0.374], [2, floor]]) for (let k = 0; k < 5; k++) if ((row !== 1 || (k > 0 && k < 4)) && (k * 2 + row) % 5 !== 4) b.move(-0.285 + k * 0.12 + (b.random() - 0.5) * 0.02, y, z0 + 0.12, () => crate(b, 0.09, 0.075 + b.random() * 0.035, 0.09, goods[(k + row * 2) % 4], (k + row) % 2 ? TEAK : SHELLAC));
       b.move(-0.03, 0.034, 0.2, () => b.turn(-2.5, () => b.size(1.12, 1.12, 1.12, () => forklift(b))));
@@ -581,7 +572,7 @@ function drone(b: Builder, s = 1): void {
 }
 
 /** Les coques : trois coquilles de céramique posées l'une sur l'autre, pleines de caisses rondes, un nid de drones au sommet. */
-const pods: Parts = (() => {
+const pods: Craft = (() => {
   const lobes: ReadonlyArray<readonly [number, number, number, number, number]> = [[-0.235, 0.275, -0.14, 0.225, -0.18], [0.215, 0.275, -0.15, 0.225, 0.2], [-0.02, 0.655, -0.17, 0.215, 0]];
   const skin = (r: number): Spot => (u, v) => { const f = lerp(1.0, Math.PI, clamp(v, 0, 1)); const q = r * Math.sin(f) * (1 + 0.06 * Math.cos(u * TAU)); return [Math.sin(u * TAU) * q, Math.cos(u * TAU) * q, r * 1.12 * Math.cos(f)]; };
   const inPod = (b: Builder, k: number, draw: (r: number) => void): void => { const [x, y, z, r, yaw] = lobes[k]; b.move(x, y, z, () => b.turn(yaw, () => b.pitch(-0.24, () => draw(r)))); };
@@ -622,7 +613,7 @@ const pods: Parts = (() => {
       });
       porch(b, 0.3, 0.45, [0.47, -0.02], [0.37, 0.345], 7, (x, z) => { honey(b); b.tube([[x, 0.0, z - 0.04], [x, 0.22, z - 0.01], [x, 0.385, z + 0.02]], [0.015, 0.012, 0.009], 6); });
     },
-    craft: (b) => {
+    trade: (b) => {
       for (const [k, x, z, s, own] of [[0, -0.075, 0.03, 0.95, 0], [0, 0.055, 0.05, 1.05, 1], [0, 0.0, -0.08, 1.1, 0], [1, -0.06, 0.05, 1.05, 0], [1, 0.07, 0.03, 0.95, 1], [1, 0.01, -0.08, 1.1, 0], [2, -0.05, 0.04, 1, 1], [2, 0.065, 0.04, 0.95, 0], [2, 0.0, -0.07, 1.05, 0]] as const) {
         const [px, py, pz, r, yaw] = lobes[k];
         b.move(px, py - r * 0.42 + 0.003, pz, () => b.turn(yaw, () => b.move(x, 0, z, () => drumlet(b, s, !!own))));
@@ -768,7 +759,7 @@ function scarecrow(b: Builder, o: Costume): void {
 const WATER = ['#58b9cf', '#6cc7d6'] as const;
 
 /** Le jardin irrigué : le balancier puise au bassin, l'eau court entre les planches. */
-const irrigated: Parts = (() => {
+const irrigated: Craft = (() => {
   const bow = (x0: number, t: number): Flat => [x0 + 0.055 * Math.sin(t * 2.6 + 0.6) + t * 0.05, t];
   const bed = (x0: number, from = -0.4): Flat[] => Array.from({ length: 15 }, (_, k): Flat => bow(x0, lerp(from, 0.72, k / 14)));
   const ditch = (b: Builder, line: readonly Flat[]): void => ribbon(b, line, [[-0.047, 0.03], [-0.036, 0.066], [-0.027, 0.051], [0.027, 0.051], [0.036, 0.066], [0.047, 0.03]], (j) => (j === 2 ? b.use(WATER[0], { glow: 1, vary: 0.03, snow: 0 }) : b.use(j % 2 ? '#b98a5c' : '#c99c6a', { vary: 0.05, snow: 0.6 })), 0.9);
@@ -781,7 +772,7 @@ const irrigated: Parts = (() => {
       for (const [k, u0, u1] of [[7, 0.6, 0.84], [6, 0.15, 0.35]]) wattle(b, verge(0.97), u0, u1, 0.13, k, 3);
     },
     roof: () => {},
-    craft: (b) => {
+    trade: (b) => {
       const flax: Sow = (p, k) => {
         rosette(b, p, 3, 0.11, 0.022, 2.4, ['#7ba86a', '#93bb7c'], 0, 0.05);
         for (let q = 0; q < 2; q++) { const a = k * 1.7 + q * 2.8; b.use(q ? '#6f8fe6' : '#8aa6f2', { sway: 0.05, vary: 0.05, snow: 0.5 }); bead(b, p[0] + Math.sin(a) * 0.03, p[1] + 0.1 + q * 0.012, p[2] + Math.cos(a) * 0.03, 0.02, 0.012); }
@@ -891,7 +882,7 @@ function rails(b: Builder, u0: number, u1: number, n: number): void {
 }
 
 /** Les trois soles : le blé, les choux, la jachère en fleur, sous les ailes du moulin. */
-const strips: Parts = (() => {
+const strips: Craft = (() => {
   const bow = (x0: number, t: number): Flat => [x0 + 0.05 * Math.sin(t * 2.4 + 0.4), t];
   const line = (x0: number, from = -0.62): Flat[] => Array.from({ length: 16 }, (_, k): Flat => bow(x0, lerp(from, 0.72, k / 15)));
   return {
@@ -905,7 +896,7 @@ const strips: Parts = (() => {
     },
     walls: (b) => { rails(b, 0.63, 0.86, 6); rails(b, 0.13, 0.32, 5); },
     roof: () => {},
-    craft: (b) => {
+    trade: (b) => {
       const off = ([x, z]: Flat): boolean => Math.hypot(x - 0.02, z + 0.05) > 0.085 && Math.hypot((x - 0.14) / 1.5, (z + 0.57) / 0.8) > 0.21 && Math.hypot(x + 0.47, z + 0.42) > 0.15;
       for (const x0 of [-0.625, -0.53, -0.435, -0.34]) for (const run of clip(line(x0), 0.08, off)) furrow(b, run, 0.062, wheat(b, 0.14), 0.045);
       for (const [k, x0] of [-0.1, 0.02, 0.14].entries()) for (const run of clip(line(x0), 0.08, off)) furrow(b, run, 0.102, k === 1 ? cabbage(b, 1.05, ['#7a5590', '#6a8a5c', '#8e66a2'], '#b07fc0') : cabbage(b, 1.05));
@@ -1051,7 +1042,7 @@ function tray(b: Builder, x: number, z: number, yaw: number, fill: string): void
 }
 
 /** Le potager de la grande serre : un croissant de fer et de verre, des rangs en amphithéâtre, un tracteur à vapeur. */
-const glasshouse: Parts = (() => {
+const glasshouse: Craft = (() => {
   const arc = (r: number): Flat[] => Array.from({ length: 34 }, (_, k): Flat => { const a = lerp(-1.65, 1.65, k / 33); return [Math.sin(a) * r, Math.cos(a) * r - 0.62]; });
   const bed = 0.13;
   return {
@@ -1070,7 +1061,7 @@ const glasshouse: Parts = (() => {
     },
     walls: (b) => conservatory(b, 1.12, 16, (a) => Math.abs(a) > 0.19),
     roof: (b) => void b.move(0, 0, -0.592, () => rotunda(b, 0.122)),
-    craft: (b) => {
+    trade: (b) => {
       const salad = greens(b, ['#8fc255', '#b2d977'], 5, 0.07, 0.055, 0.8);
       const purple = cabbage(b, 0.9, ['#7a5590', '#6a8a5c', '#8e66a2'], '#b07fc0');
       const straw = berries(b, ['#5f9a4a', '#77b058'], ['#e8433a'], 2, 0.019);
@@ -1142,7 +1133,7 @@ const giants = {
 };
 
 /** Le champ rond : l'épouvantail est devenu le pivot, et ses bras arrosent en tournant. */
-const pivot: Parts = (() => {
+const pivot: Craft = (() => {
   const lift = 0.265;
   const y = lift + 0.41 * 0.9;
   const spin = 0.42;
@@ -1164,7 +1155,7 @@ const pivot: Parts = (() => {
       b.move(-0.22, 0.65, -0.61, () => starburst(b, 0.075, 10));
     },
     roof: () => {},
-    craft: (b) => {
+    trade: (b) => {
       // Les cultures en parts de tarte, comme vues d'avion.
       const plots: ReadonlyArray<readonly [number, Sow]> = [
         [0.108, cabbage(b, 0.95)], [0.075, wheat(b, 0.1)], [0.098, greens(b, ['#a8d468', '#c8e88c'], 5, 0.075, 0.055, 0.9)],
@@ -1238,7 +1229,7 @@ function planter(b: Builder, r: number, n: number, plants: number, sow: Sow): vo
 }
 
 /** Le jardin en spirale : la terre s'enroule autour du gardien, deux anneaux plantés flottent derrière, dans une brume tiède. */
-const spiral: Parts = (() => {
+const spiral: Craft = (() => {
   const turns = 2.62;
   const [r0, step] = [0.175, 0.172];
   const line = (from: number, to: number, off = 0): Flat[] => { const n = Math.max(3, Math.round((to - from) * 21)); return Array.from({ length: n + 1 }, (_, k): Flat => { const t = lerp(from, to, k / n); const r = r0 + t * step + off; return [Math.sin(t * TAU + 0.5) * r, Math.cos(t * TAU + 0.5) * r]; }); };
@@ -1277,7 +1268,7 @@ const spiral: Parts = (() => {
         b.move(...up, () => b.ball(0.018, 0.018, 0.018, { detail: 0 }));
       }));
     },
-    craft: (b) => {
+    trade: (b) => {
       // Les cultures changent de couleur en suivant la spirale.
       const kinds: ReadonlyArray<readonly [number, Sow]> = [
         [0.08, greens(b, ['#e8f0a0', '#c8e07a'], 5, 0.065, 0.045, 1)], [0.1, berries(b, ['#8fc86a', '#b2dc84'], ['#ffd27a'], 2, 0.019, 0.035, 2)], [0.098, cabbage(b, 0.9, ['#6fbf9a', '#93d8b4'], '#d6f4dc')], [0.08, greens(b, ['#58b0a8', '#7fcfc2'], 5, 0.1, 0.028, 2)],
@@ -1315,7 +1306,7 @@ const spiral: Parts = (() => {
 // ------------------------------------------------------------- export
 
 /** Les morceaux de chaque bâtiment, pour les versions de terrain à venir. */
-export const PARTS: Record<string, Parts> = {
+export const STOCKED: Record<string, Craft> = {
   'make:field@2': irrigated,
   'make:field@3': strips,
   'make:field@4': glasshouse,
@@ -1328,4 +1319,4 @@ export const PARTS: Record<string, Parts> = {
   'make:store@6': pods,
 };
 
-export const STORES: Record<string, () => MeshData> = Object.fromEntries(Object.entries(PARTS).map(([name, parts]) => [name, raise(parts)]));
+export const STORES: Record<string, () => MeshData> = Object.fromEntries(Object.entries(STOCKED).map(([name, parts]) => [name, raise(parts)]));
