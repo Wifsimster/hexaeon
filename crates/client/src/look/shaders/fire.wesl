@@ -60,10 +60,11 @@ fn vertex(v: Lick) -> Out {
         let up = 0.6 + 5.4 * (1.0 - exp(-life * 1.3));
         let side = spin.yx * vec2(sin(life * 7.0 + s * 40.0), cos(life * 6.0 + s * 31.0)) * (0.08 + 0.3 * life);
         let away = sky.wind.xy * 2.6 * pow(life, 1.6) + side;
-        let wide = mix(0.13, 0.62, pow(life, 0.9)) * (0.7 + 0.6 * s) * smoothstep(0.0, 0.12, life);
-        out.pos = root + (vec3(away.x, up, away.y) + v.position * wide) * size * step(0.02, smoke);
+        let wide = mix(0.15, 0.95, pow(life, 0.85)) * (0.75 + 0.5 * s) * smoothstep(0.0, 0.12, life);
+        // Étirée en hauteur, chaque bouffée se fond dans la suivante.
+        out.pos = root + (vec3(away.x, up, away.y) + v.position * vec3(wide, wide * 1.45, wide)) * size * step(0.02, smoke);
         out.high = life;
-        out.thick = 0.9 * smoke * smoothstep(0.0, 0.12, life) * pow(1.0 - life, 1.3);
+        out.thick = 0.85 * smoke * smoothstep(0.0, 0.12, life) * pow(1.0 - life, 1.25);
     } else if (kind == TONGUE) {
         let y = v.color.x;
         let gust = noise0(vec2(t * 0.23 + s * 5.0, s * 3.7)).r;
@@ -107,9 +108,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     if (in.kind == SMOKE) {
         // Noire à la sortie, et rougie par-dessous tant que le feu est près.
         let sun = clamp(dot(N, sky.sun.xyz) * 0.6 + 0.4, 0.0, 1.0);
-        var c = mix(vec3(0.028, 0.024, 0.024), vec3(0.22, 0.21, 0.21), in.high) * (sky.sun_col.rgb * 0.5 * sun + sky.top.rgb);
+        var c = mix(vec3(0.028, 0.024, 0.024), vec3(0.3, 0.29, 0.29), in.high) * (sky.sun_col.rgb * 0.5 * sun + sky.top.rgb);
         c += vec3(1.7, 0.45, 0.06) * pow(1.0 - in.high, 6.0) * clamp(0.55 - 0.6 * N.y, 0.0, 1.0);
-        return vec4(hazed(c, in.pos), in.thick * pow(face, 1.2));
+        // Des volutes, plutôt que des boules.
+        let curl = noise(vec2(in.pos.x + in.pos.z, in.pos.y - globals.time * 0.5) * 0.3 + in.grain).r;
+        return vec4(hazed(c, in.pos), clamp(in.thick * pow(face, 1.7) * (0.25 + 1.6 * curl), 0.0, 1.0));
     }
     if (in.kind > SPIT) {
         return vec4(hazed(mix(vec3(3.4, 1.5, 0.12), vec3(2.0, 0.2, 0.01), in.high), in.pos), 1.0 - in.high * in.high);

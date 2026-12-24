@@ -125,8 +125,8 @@ fn pyre() -> Mesh {
     let around =
         |k: u32, n: u32, far: f32| Vec2::from_angle((k as f32 + dice(k * 5 + 2) * 0.6) / n as f32 * std::f32::consts::TAU) * far;
     all.ball(0, (0.0, 0.0), vec3(0.36, 0.09, 0.36), 2, Vec2::ZERO);
-    for k in 0..11 {
-        all.ball(1, ((k as f32 + dice(k * 3) * 0.6) / 11.0, dice(k * 7 + 1)), Vec3::ONE, 2, Vec2::ZERO);
+    for k in 0..15 {
+        all.ball(1, ((k as f32 + dice(k * 3) * 0.6) / 15.0, dice(k * 7 + 1)), Vec3::ONE, 2, Vec2::ZERO);
     }
     all.ball(2, (0.0, 0.3), vec3(1.0, 0.85, 1.0), 2, Vec2::ZERO);
     for k in 0..8 {

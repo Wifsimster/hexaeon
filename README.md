@@ -21,6 +21,8 @@ Un jeu de stratégie en temps réel, seul ou de 2 à 4 joueurs. Windows, en fran
 | ![Un atelier que l'on promène dans le village : il se glisse entre les huttes, puis tourne avec la molette](docs/pose.webp) | ![Des sentiers entre les huttes](docs/sentier.jpg) |
 | **On se bat pour son foyer** | **L'île se découvre à pied** |
 | ![Une attaque sur un village](docs/combat.jpg) | ![Un village au milieu de la brume](docs/brume.jpg) |
+| **Ce qui va mal brûle, de plus en plus** | **Le feu du foyer ne s'éteint jamais** |
+| ![Un village en flammes : le feu prend sur les toits, la fumée se couche dans le vent](docs/incendie.webp) | ![Le feu qui brûle devant le foyer, avec ses braises](docs/foyer.webp) |
 | **On répare ce qui a souffert** | **On se rappelle ce que l'on a vu** |
 | ![Trois colons réparent une hutte](docs/reparer.jpg) | ![Un village ennemi, tel qu'on l'a quitté](docs/souvenir.jpg) |
 
