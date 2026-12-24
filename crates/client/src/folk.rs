@@ -5,7 +5,7 @@
 //! bronze, ce sont `garb:warrior0@2`, `hat:warrior0@2`, `blade0@2`… : voir `tools/models/folk/`.
 
 use std::borrow::Cow;
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::prelude::*;
 use sim::{Good, Kind};
@@ -16,6 +16,14 @@ use crate::look::library::{Library, Model};
 /// frappe (le coup porte à la pose `1 + WALK + 5`), on revient.
 pub const WALK: usize = 12;
 pub const WORK: usize = 8;
+/// Après la marche et le travail, ce que l'on fait quand on n'a rien à faire, chaque geste en autant d'images : appeler,
+/// parler, écouter, rester assis ; puis l'instant où l'on s'assied.
+pub const LEISURE: usize = 8;
+pub const WAVE: usize = 1 + WALK + WORK;
+pub const TALK: usize = WAVE + LEISURE;
+pub const HEED: usize = TALK + LEISURE;
+pub const SIT: usize = HEED + LEISURE;
+pub const SQUAT: usize = SIT + LEISURE;
 /// Combien d'allures différentes par métier.
 pub const LOOKS: usize = 4;
 
@@ -199,6 +207,50 @@ fn gesture([ready, armed, struck]: [Stance; 3], f: f32) -> Stance {
         f if f < 0.7 => armed.to(struck, 1.05),
         f if f < 0.8 => armed.to(struck, 0.95),
         f => struck.to(ready, ease((f - 0.8) / 0.2)),
+    }
+}
+
+/// Les gestes de qui n'a rien à faire, à cet instant de leur boucle. `hold` : comment il se tient d'ordinaire.
+fn idling(pose: usize, hold: Stance) -> Stance {
+    let a = ((pose - WAVE) % LEISURE) as f32 / LEISURE as f32 * TAU;
+    let (s, c) = a.sin_cos();
+    match pose {
+        SQUAT => Stance {
+            trunk: vec3(0.0, 0.42, 0.0),
+            head: vec3(0.0, -0.3, 0.0),
+            legs: vec2(1.05, 0.95),
+            right: vec3(-0.2, 0.0, 0.1),
+            ..hold
+        },
+        // Le bras en l'air, à côté de la tête pour qu'on le voie, et un petit saut à chaque balancement.
+        p if p < TALK => Stance {
+            trunk: vec3(0.05 * s, -0.05, -0.09 * s),
+            head: vec3(0.0, -0.12, -0.12 + 0.09 * s),
+            right: vec3(-0.31 + 0.07 * s, 0.355 + 0.055 * s, 0.05),
+            lift: Vec2::splat(-0.05 * c.max(0.0)),
+            ..hold
+        },
+        p if p < HEED => Stance {
+            trunk: vec3(0.09 * s, 0.05, 0.0),
+            head: vec3(0.08 * s, 0.05 * (2.0 * a).sin(), 0.06 * c),
+            right: vec3(-0.15 + 0.06 * s, 0.13 + 0.06 * (2.0 * a).cos(), 0.17),
+            ..hold
+        },
+        // Il hoche la tête, deux fois, puis attend.
+        p if p < SIT => {
+            let nod = if a < PI { (2.0 * a).sin().abs() } else { 0.0 };
+            Stance { trunk: vec3(-0.04, 0.03, 0.0), head: vec3(0.04 * s, 0.14 * nod - 0.02, 0.08), ..hold }
+        }
+        // Les jambes devant, appuyé sur une main, à regarder autour de soi.
+        _ => Stance {
+            trunk: vec3(0.06 * s, -0.2 + 0.015 * c, 0.05),
+            head: vec3(0.45 * s, 0.14, 0.04),
+            legs: vec2(1.42, 1.5 - 0.05 * c),
+            lift: Vec2::ZERO,
+            right: vec3(-0.22, -0.02, -0.1),
+            left: vec3(0.1, 0.03, 0.18),
+            ..hold
+        },
     }
 }
 
@@ -674,6 +726,7 @@ pub fn person(library: &Library, role: Role, pose: usize, light: bool) -> Model 
             let busy = [!gathers && !bends, fights || gathers || bends || aims || load.is_some_and(hugged)];
             stride((p - 1) as f32 / WALK as f32 * TAU, hold, busy, load.is_some())
         }
+        p if p >= WAVE => idling(p, hold),
         p => {
             let f = ((p - 1 - WALK) as f32 / WORK as f32).min(1.0);
             // La lance est partie avec le coup ; on en reprend une dans son dos.
@@ -755,7 +808,10 @@ pub fn person(library: &Library, role: Role, pose: usize, light: bool) -> Model 
         // Le panier pend droit, même quand on se penche.
         let level = Quat::from_rotation_x(-stance.trunk.y);
         let basket = if age == 0 { "tool:basket".into() } else { role.piece("basket") };
-        put(&basket, trunk * at(left).with_rotation(level).with_scale(Vec3::splat(1.15)), None);
+        let (big, low) = (Vec3::splat(1.15), library.model(&basket).low());
+        // Assis, on le pose à côté de soi.
+        let set = Transform::from_xyz(0.3, -low * big.y, 0.1).with_scale(big);
+        put(&basket, if pose >= SIT { set } else { trunk * at(left).with_rotation(level).with_scale(big) }, None);
     }
     match load {
         Some(good) => {
@@ -805,6 +861,13 @@ mod tests {
             for (light, most) in [(false, 9000), (true, 2600)] {
                 let count = weigh(person(&library, role, 0, light));
                 assert!(count <= most, "{role:?} : {count} triangles");
+            }
+        }
+        // Personne ne s'enfonce dans le sol, ni ne flotte.
+        for pose in WAVE..=SQUAT {
+            for age in 0..AGES as u8 {
+                let low = person(&library, Role::new(Kind::Settler, age, 0), pose, false).low();
+                assert!((-0.06..0.07).contains(&low), "geste {pose}, époque {age} : {low}");
             }
         }
         assert!((0..AGES as u8).all(|age| library.has(&dart(age))));

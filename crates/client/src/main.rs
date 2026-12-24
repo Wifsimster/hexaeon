@@ -19,6 +19,7 @@ mod icons;
 mod keys;
 mod lack;
 mod land;
+mod leisure;
 mod look;
 mod marks;
 mod menu;
@@ -71,7 +72,7 @@ fn main() {
         land::LandPlugin,
         (earth::EarthPlugin, fire::FirePlugin),
         eye::EyePlugin,
-        (units::UnitsPlugin, wild::WildPlugin, critters::CrittersPlugin),
+        (units::UnitsPlugin, leisure::LeisurePlugin, wild::WildPlugin, critters::CrittersPlugin),
         ui::UiPlugin,
         (menu::MenuPlugin, news::NewsPlugin),
         hud::HudPlugin,

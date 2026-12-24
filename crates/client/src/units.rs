@@ -10,6 +10,7 @@ use crate::eye::{Eye, Lens, Posed};
 use crate::folk::{Gear, LOOKS, Role, SKINS, WALK, WORK, person};
 use crate::game::{Isle, Play, Session};
 use crate::hand::{Hand, Picked};
+use crate::leisure::Leisure;
 use crate::look::Paints;
 use crate::look::library::{Library, piece};
 use crate::marks::{Ink, Marks, health};
@@ -70,7 +71,7 @@ pub fn health_bar(marks: &mut Marks, (camera, settings, play): (&Transform, &Set
 
 /// Là où une unité est vue, entre deux pas de simulation.
 pub fn seen(play: &Play, u: &Unit) -> Vec2 {
-    between(play, u.id, (u.x, u.z))
+    between(play, u.id, (u.x, u.z)) + play.astray.get(&u.id).copied().unwrap_or_default()
 }
 
 pub fn between(play: &Play, id: u32, (x, z): (i32, i32)) -> Vec2 {
@@ -143,7 +144,7 @@ fn show(
     time: Res<Time>,
     session: Res<Session>,
     (isle, eye, settings): (Res<Isle>, Res<Eye>, Res<Settings>),
-    (picked, paints, library): (Res<Picked>, Res<Paints>, Res<Library>),
+    (picked, leisure, paints, library): (Res<Picked>, Res<Leisure>, Res<Paints>, Res<Library>),
     (mut casts, mut meshes, mut marks): (ResMut<Casts>, ResMut<Assets<Mesh>>, ResMut<Marks>),
     mut bodies: Query<(Entity, &mut Body, &mut Mesh3d, &mut Transform), Without<Lens>>,
     camera: Query<&Transform, With<Lens>>,
@@ -168,7 +169,11 @@ fn show(
         let step = to - at.translation.xz();
         let gone = step.length();
         let (gear, toward) = doing(play, u);
-        let moving = u.goal.is_some() && gone > 0.0005 && gone < 2.0;
+        let strays = play.astray.contains_key(&u.id);
+        let moving = (u.goal.is_some() || strays) && gone > 0.0005 && gone < 2.0;
+        // Sans travail, il fait autre chose.
+        let ease = leisure.of(u.id).filter(|_| !moving).map(|e| e.pose(play, (u.id, to), (now, camera.translation.xz())));
+        let toward = toward.or(ease.and_then(|e| e.1));
         let want = match toward {
             Some(p) if p.distance_squared(to) > 1e-4 => Some((p.x - to.x).atan2(p.y - to.y)),
             _ if moving => Some(step.x.atan2(step.y)),
@@ -188,7 +193,7 @@ fn show(
             // Une foulée complète tous les 0,75 rayon d'hexagone.
             1 + ((body.walked / 0.75).fract() * WALK as f32) as usize % WALK
         } else {
-            0
+            ease.map_or(0, |e| e.0)
         };
         let cast = (Role { gear, ..role(u) }, pose, light);
         if cast != body.cast {

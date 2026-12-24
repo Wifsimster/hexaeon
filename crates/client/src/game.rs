@@ -1,6 +1,6 @@
 //! La partie en cours : qui joue, et comment les pas de simulation suivent l'horloge, seul ou à plusieurs.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -84,6 +84,8 @@ pub struct Play {
     pub events: Vec<Event>,
     /// La part du pas en cours déjà écoulée, de 0 à 1.
     pub part: f32,
+    /// De combien s'écartent, à l'écran seulement, ceux qui n'ont rien à faire : voir `leisure`.
+    pub astray: BTreeMap<u32, Vec2>,
     pub speed: u8,
     pub paused: bool,
     pending: Vec<Order>,
@@ -128,6 +130,7 @@ impl Play {
             world,
             me,
             before: Vec::new(),
+            astray: BTreeMap::new(),
             events: Vec::new(),
             part: 0.0,
             speed: 1,
