@@ -217,6 +217,15 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - Six Merveilles, une par terrain, avec deux étapes de chantier et un cœur qui tourne de plus en plus vite.
   - Les parties durent plus longtemps : champs et fours sont réglés de nouveau. En difficile (200 parties par paire), prairie 46 %, forêt 41, marais 57, montagne 47, volcan 57 ; en normale (60 par paire), 45, 60, 50, 52 et 41. La forêt aime les longues parties, le volcan les courtes.
 
+## 3 bis. Ce que les joueurs en disent
+
+- [x] **Changer d'époque sans tant de clics** (`feat/passage`). « Tout transformer » : les bâtiments suivent le foyer d'eux-mêmes, deux à la fois, les plus utiles d'abord, dès que l'on peut payer. L'ordre tient d'une époque à l'autre et se retrouve dans la partie enregistrée. On n'annonce que la fin.
+- [x] **« Camp des chars : forme des chasseurs »** : ceux qui se battent changent de nom à chaque époque (archer, arbalétrier, tirailleur, éclaireur, guetteur ; hoplite, chevalier, cuirassier, sapeur, gardien), et leur camp porte le leur.
+- [ ] **Le journal des nouveautés** : une fenêtre après chaque mise à jour, avec modèles animés, captures et petits films.
+- [ ] **Le feu** (`feat/feu`) : flammes, fumée, braises et suie, sur le foyer comme sur ce qui brûle.
+- [ ] **Les bâtiments inoccupés** : dire ce qui manque au-dessus de l'atelier où personne ne travaille, et y envoyer quelqu'un d'un clic.
+- [ ] **De vrais objets à la place des logos** : caractère de l'île, saisons, niveaux, annonces, menus.
+
 ## À décider en jouant
 
 - La chaîne du minerai à l'arme est-elle amusante ? À juger souris en main avant les 122 formes de l'étape 3.

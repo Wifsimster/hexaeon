@@ -71,6 +71,8 @@ fn toll(to: u8) -> Stock {
 
 /// Le temps que prend la transformation d'un autre bâtiment.
 const RENEWAL: u16 = 300;
+/// Combien se transforment à la fois quand on a tout demandé.
+pub const AT_ONCE: usize = 2;
 /// Ce que gagne une récolte posée dans un dépôt, en centièmes, par époque.
 const SORTED: i32 = 10;
 
@@ -295,6 +297,26 @@ impl World {
             b.rise = Some(Rise { to, left: b.works(to) });
         }
         self.events.push(Event::Rising(id));
+    }
+
+    /// Il a demandé que tout suive son foyer.
+    pub fn renews(&self, player: u8) -> bool {
+        self.renews[usize::from(player)]
+    }
+
+    /// Chez qui l'a demandé, les bâtiments suivent le foyer, les plus utiles d'abord, dès que l'on peut payer. Ils s'arrêtent
+    /// pendant leurs travaux : le reste du village continue.
+    pub(crate) fn follow_up(&mut self) {
+        if !self.tick.is_multiple_of(10) {
+            return;
+        }
+        for player in (0..self.renews.len() as u8).filter(|p| self.renews(*p) && !self.out[usize::from(*p)]).collect::<Vec<_>>() {
+            let busy = self.buildings.iter().filter(|b| b.owner == player && b.make != Make::Hearth && b.rise.is_some());
+            let next = self.stale(player).into_iter().find(|b| self.may_rise(b).is_ok()).map(|b| b.id);
+            if let Some(id) = next.filter(|_| busy.count() < AT_ONCE) {
+                self.ascend(player, id);
+            }
+        }
     }
 
     /// On y renonce, et l'on est remboursé.

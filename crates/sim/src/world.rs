@@ -92,6 +92,10 @@ pub enum Command {
     Rise {
         building: u32,
     },
+    /// Que ses bâtiments suivent son foyer d'eux-mêmes, ou plus.
+    Renew {
+        on: bool,
+    },
     /// Retire le dernier de la file, et rend ce que cela coûtait.
     Untrain {
         building: u32,
@@ -409,6 +413,8 @@ pub struct World {
     pub stock: Vec<Stock>,
     /// La réserve à partir de laquelle les ateliers de chacun s'arrêtent.
     pub enough: Vec<Stock>,
+    /// Qui a demandé de tout transformer : voir `ages`.
+    pub(crate) renews: Vec<bool>,
     /// Ce que chacun mange et brûle, et ce qui lui en manque.
     pub(crate) homes: Vec<Home>,
     /// Ce que chacun sait, et ce que cela lui donne : le second se déduit du premier.
@@ -477,6 +483,7 @@ impl World {
             arrows: Vec::new(),
             stock: vec![stock; players],
             enough: vec![Good::ALL.map(|g| if g.crafted() { ENOUGH } else { i32::MAX }); players],
+            renews: vec![false; players],
             homes: vec![Home::default(); players],
             minds: vec![Mind::default(); players],
             gifts: vec![[0; GIFTS]; players],
@@ -529,6 +536,7 @@ impl World {
         self.live();
         self.toil();
         self.produce();
+        self.follow_up();
         self.refit();
         self.kindle();
         self.ponder();
@@ -550,6 +558,7 @@ impl World {
     pub fn hash(&self) -> u32 {
         let mut h = hash_int(hash_int(HASH, self.tick as i32), self.next_id as i32);
         h = hash_int(h, self.crowned.map_or(-1, i32::from));
+        h = hash_int(h, self.renews.iter().fold(0, |all, on| all << 1 | i32::from(*on)));
         let mut add = |values: &[i32]| h = values.iter().fold(h, |h, v| hash_int(h, *v));
         for u in &self.units {
             add(&[u.id as i32, i32::from(u.owner), u.kind as i32, u.x, u.z, u.hp, i32::from(u.wait), i32::from(u.cool)]);
@@ -859,6 +868,7 @@ impl World {
                 }
             }
             Command::Rise { building } => self.ascend(p, *building),
+            Command::Renew { on } => self.renews[p as usize] = *on,
             Command::Renounce { building } => self.renounce(p, *building),
             Command::Study { building, lesson } => self.study(p, *building, *lesson),
             Command::Shelve { building } => self.shelve(p, *building),

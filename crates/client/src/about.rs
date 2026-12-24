@@ -29,11 +29,15 @@ pub struct About {
     pub letter: char,
 }
 
-pub fn kind(kind: Kind) -> About {
+/// Ceux qui se battent changent de nom avec leur tenue, comme le bâtiment qui les forme.
+pub fn kind(kind: Kind, age: u8) -> About {
+    let now = usize::from(age).min(5);
     let (name, hint, letter) = match kind {
         Kind::Settler => (T::Settler, T::SettlerHint, 'V'),
-        Kind::Hunter => (T::Hunter, T::HunterHint, 'H'),
-        Kind::Warrior => (T::Warrior, T::WarriorHint, 'G'),
+        Kind::Hunter => ([T::Hunter, T::Hunter2, T::Hunter3, T::Hunter4, T::Hunter5, T::Hunter6][now], T::HunterHint, 'H'),
+        Kind::Warrior => {
+            ([T::Warrior, T::Warrior2, T::Warrior3, T::Warrior4, T::Warrior5, T::Warrior6][now], T::WarriorHint, 'G')
+        }
         Kind::Caravan => (T::Caravan, T::CaravanHint, 'C'),
     };
     About { name, hint, letter }

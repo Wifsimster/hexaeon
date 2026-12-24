@@ -171,6 +171,13 @@ impl Herald {
                     });
                     if let Some(count) = dressed {
                         text = format!("{text} · {}", lang.with(T::Outfitted, count));
+                    } else if world.renews(me) {
+                        // Tout suit de soi-même : on ne dit que la fin.
+                        let left = |b: &Building| b.owner == me && (b.rise.is_some() || world.next_age(b).is_some());
+                        if world.buildings.iter().any(|b| b.make != Make::Hearth && left(b)) {
+                            return;
+                        }
+                        text = lang.get(T::AllRenewed).into();
                     }
                     self.say(photo(b), text, GOOD, Some(at(b.x, b.z)));
                 }
@@ -185,6 +192,10 @@ impl Herald {
                     let text = lang.with(T::NewStaple, lang.get(about::good(good)).to_lowercase());
                     let sign = Sign::Photo(Shot::House(Make::Factory, play.home(), age), usize::from(me));
                     self.say(sign, format!("{text} · {name}"), GOOD, plant.map(|b| at(b.x, b.z)));
+                }
+                if let Some(b) = world.stale(me).first().filter(|_| !world.renews(me)) {
+                    let sign = Sign::Photo(Shot::House(b.make, b.ground, age), usize::from(me));
+                    self.say(sign, lang.with(T::RenewLeft, lang.get(T::RenewAll)), INK, None);
                 }
                 if age == Make::Wonder.since() {
                     let name = lang.get(about::make(Make::Wonder, play.home(), age).name);

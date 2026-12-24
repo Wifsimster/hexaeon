@@ -83,6 +83,35 @@ fn the_hearth_leads_and_the_village_follows() {
 }
 
 #[test]
+fn everything_follows_when_asked() {
+    let (mut world, houses) = village();
+    let id = hearth(&world).id;
+    world.step(&order(Command::Renew { on: true }));
+    run(&mut world, 100);
+    assert!(houses.iter().all(|h| world.building(*h).unwrap().rise.is_none()), "rien ne passe avant le foyer");
+    world.buildings.iter_mut().find(|b| b.id == id).unwrap().age = 1;
+    // Sans de quoi payer, on attend ; ensuite, jamais plus de deux à la fois.
+    world.stock[0] = [0; GOODS];
+    run(&mut world, 40);
+    let rising = |world: &World| houses.iter().filter(|h| world.building(**h).unwrap().rise.is_some()).count();
+    assert_eq!(rising(&world), 0);
+    world.stock[0] = [5000; GOODS];
+    let mut most = 0;
+    for _ in 0..3000 {
+        world.step(&[]);
+        most = most.max(rising(&world));
+    }
+    assert_eq!(most, sim::ages::AT_ONCE);
+    assert!(houses.iter().all(|h| world.building(*h).unwrap().age == 1));
+    assert_eq!(hearth(&world).age, 1, "le foyer, lui, attend qu'on le lui dise");
+    // Cela vaut encore une fois la partie reprise, et cesse quand on le dit.
+    let kept = World::resume(world.map.clone(), world.save()).unwrap();
+    assert!(kept.renews(0) && !kept.renews(1));
+    world.step(&order(Command::Renew { on: false }));
+    assert!(!world.renews(0));
+}
+
+#[test]
 fn a_lone_hearth_waits() {
     let mut world = world();
     world.stock[0] = [5000; GOODS];
