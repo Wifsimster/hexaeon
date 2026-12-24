@@ -173,7 +173,7 @@ fn murmur(play: &Play, b: &Building) -> Option<Craft> {
 }
 
 fn bustle(
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     (session, eye): (Res<Session>, Res<Eye>),
     mut hum: ResMut<Hum>,
     mut ear: Local<Ear>,

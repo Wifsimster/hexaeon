@@ -140,7 +140,7 @@ pub fn beat(u: &Unit, now: f32) -> f32 {
 #[allow(clippy::too_many_arguments)]
 fn show(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     session: Res<Session>,
     (isle, eye, settings): (Res<Isle>, Res<Eye>, Res<Settings>),
     (picked, paints, library): (Res<Picked>, Res<Paints>, Res<Library>),
@@ -233,12 +233,7 @@ fn show(
 }
 
 /// On tombe à la renverse, puis la terre reprend tout.
-fn fall(
-    mut commands: Commands,
-    time: Res<Time<Real>>,
-    session: Res<Session>,
-    mut all: Query<(Entity, &mut Fallen, &mut Transform)>,
-) {
+fn fall(mut commands: Commands, time: Res<Time>, session: Res<Session>, mut all: Query<(Entity, &mut Fallen, &mut Transform)>) {
     for (e, mut fallen, mut at) in &mut all {
         let was = fallen.0;
         fallen.0 += time.delta_secs();

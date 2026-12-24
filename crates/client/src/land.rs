@@ -799,7 +799,7 @@ const SHOOT: (f32, f32) = (0.16, 0.6);
 #[allow(clippy::too_many_arguments)]
 fn sprout(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     (session, isle): (Res<Session>, Res<Isle>),
     (props, paints): (Res<Props>, Res<Paints>),
     mut crops: ResMut<Crops>,
@@ -877,7 +877,7 @@ fn sprout(
 }
 
 /// L'arbre bascule de plus en plus vite, puis on l'emporte.
-fn topple(mut commands: Commands, time: Res<Time<Real>>, mut all: Query<(Entity, &mut Felled, &mut Transform)>) {
+fn topple(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Felled, &mut Transform)>) {
     for (e, mut felled, mut at) in &mut all {
         felled.2 += time.delta_secs() / 0.9;
         let t = felled.2;

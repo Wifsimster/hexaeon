@@ -197,7 +197,7 @@ fn upright(relief: &Relief, p: Vec2, angle: f32) -> Transform {
 #[allow(clippy::too_many_arguments)]
 fn raise(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     session: Res<Session>,
     (isle, eye, stuff, paints): (Res<Isle>, Res<Eye>, Res<Puffs>, Res<Paints>),
     mut library: ResMut<Library>,
@@ -317,7 +317,7 @@ fn raise(
 #[allow(clippy::too_many_arguments)]
 fn prop(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     session: Res<Session>,
     (isle, paints, stuff): (Res<Isle>, Res<Paints>, Res<Puffs>),
     mut library: ResMut<Library>,
@@ -369,7 +369,7 @@ fn raised(b: &Building, age: u8) -> Vec3 {
 }
 
 /// La terre reprend les ruines.
-fn crumble(mut commands: Commands, time: Res<Time<Real>>, mut all: Query<(Entity, &mut Ruin, &mut Transform)>) {
+fn crumble(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Ruin, &mut Transform)>) {
     for (e, mut ruin, mut at) in &mut all {
         ruin.0 += time.delta_secs();
         if ruin.0 > RUIN - 4.0 {

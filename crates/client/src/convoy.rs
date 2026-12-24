@@ -528,7 +528,7 @@ fn rest(rig: &Rig, joint: &Joint) -> Transform {
 #[allow(clippy::too_many_arguments)]
 fn follow(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     session: Res<Session>,
     (isle, eye, settings): (Res<Isle>, Res<Eye>, Res<Settings>),
     (picked, paints, library, puffs): (Res<Picked>, Res<Paints>, Res<Library>, Res<Puffs>),
@@ -542,8 +542,7 @@ fn follow(
         }
         return;
     };
-    // En pause, tout se fige au milieu du geste.
-    let dt = if play.paused && !play.online() { 0.0 } else { time.delta_secs().min(0.1) };
+    let dt = time.delta_secs().min(0.1);
     let light = eye.far > DETAIL;
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
     let mut known = Vec::new();
@@ -605,7 +604,7 @@ fn follow(
 /// Ce qui est tombé se couche sur le flanc, rebondit, puis la terre le reprend.
 fn topple(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     session: Res<Session>,
     puffs: Res<Puffs>,
     mut all: Query<(Entity, &mut Convoy, &mut Transform), Without<Caravan>>,

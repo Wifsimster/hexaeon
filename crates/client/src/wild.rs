@@ -95,7 +95,7 @@ fn toward(play: &Play, b: &sim::Beast) -> Option<Vec2> {
 #[allow(clippy::too_many_arguments)]
 fn show(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     session: Res<Session>,
     (isle, eye, settings): (Res<Isle>, Res<Eye>, Res<Settings>),
     (picked, paints, library): (Res<Picked>, Res<Paints>, Res<Library>),

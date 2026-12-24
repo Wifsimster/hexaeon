@@ -265,8 +265,13 @@ impl Play {
         }
     }
 
+    /// Le temps de l'île est arrêté. La pause ne se règle que seul.
+    pub fn still(&self) -> bool {
+        self.paused && !self.online()
+    }
+
     fn advance(&mut self, dt: f32, link: Option<&Link>) {
-        if self.paused && !self.online() {
+        if self.still() {
             return;
         }
         let behind = self.behind();
@@ -485,7 +490,13 @@ impl Session {
     }
 }
 
-fn run(time: Res<Time<Real>>, mut session: ResMut<Session>, mut isle: ResMut<Isle>, settings: Res<Settings>) {
+fn run(
+    time: Res<Time<Real>>,
+    mut clock: ResMut<Time<Virtual>>,
+    mut session: ResMut<Session>,
+    mut isle: ResMut<Isle>,
+    settings: Res<Settings>,
+) {
     // L'île doit être prête avant les tours : tant qu'elle se dessine, les messages attendent dans le lien.
     if session.starting
         && let Some(map) = isle.chosen()
@@ -522,6 +533,13 @@ fn run(time: Res<Time<Real>>, mut session: ResMut<Session>, mut isle: ResMut<Isl
         play.events.clear();
         let link = link.as_mut().and_then(|l| l.get_mut().ok());
         play.advance(time.delta_secs(), link.as_deref());
+    }
+    // Tout ce qui bouge sur l'île suit `Time`, y compris l'herbe, l'eau et la fumée des shaders : en pause, rien ne bouge.
+    // L'écran et la caméra suivent `Time<Real>`.
+    if play.as_ref().is_some_and(Play::still) {
+        clock.pause();
+    } else {
+        clock.unpause();
     }
 }
 
