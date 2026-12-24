@@ -1,5 +1,5 @@
-//! Le studio : une photo de chaque bâtiment, de chaque métier, de chaque matière, de chaque ordre et de chaque découverte,
-//! prise sur les vrais modèles.
+//! Le studio : une photo de chaque bâtiment, de chaque métier, de chaque matière, de chaque ordre, de chaque découverte et de
+//! chaque signe, prise sur les vrais modèles.
 //!
 //! Dans un coin que l'œil du jeu ne voit pas, les modèles attendent en rang devant un fond vide. On les prend dans les
 //! couleurs de chaque joueur, puis le studio ferme : ensuite, ce ne sont plus que des images. Ce qui n'est à personne
@@ -41,7 +41,8 @@ const GOODS: usize = COMMON + Good::ALL.len();
 const BEASTS: usize = GOODS + Species::ALL.len();
 const POSTS: usize = BEASTS + STALLS;
 const FINDS: usize = POSTS + LESSONS;
-const FACES: usize = FINDS + CREEDS;
+const RITES: usize = FINDS + CREEDS;
+const FACES: usize = RITES + Token::ALL.len();
 const DOWN: usize = FACES.div_ceil(ACROSS);
 /// Une pellicule : tout le monde, dans les couleurs d'un joueur. On ne garde en entier que la première.
 const FILM: (usize, usize) = (ACROSS * CELL, DOWN * CELL);
@@ -114,6 +115,7 @@ pub enum Shot {
     /// Une découverte, telle qu'on la fait chez soi.
     Lesson(Lesson),
     Creed(Creed),
+    Token(Token),
 }
 
 /// Un ordre, par ce que l'on prend en main pour le donner.
@@ -175,6 +177,84 @@ impl Order {
     }
 }
 
+/// Un signe : le caractère de l'île, le temps qu'il fait, une nouvelle, un choix du menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Token {
+    Calm,
+    Tides,
+    Wild,
+    Mist,
+    Fire,
+    Long,
+    Spring,
+    Bell,
+    Fallen,
+    Banner,
+    Save,
+    Clock,
+    Blade,
+    Shield,
+    Crown,
+    Cold,
+    Solo,
+    Multi,
+    Gear,
+    Door,
+    Eon,
+}
+
+impl Token {
+    const ALL: [Self; 21] = [
+        Self::Calm,
+        Self::Tides,
+        Self::Wild,
+        Self::Mist,
+        Self::Fire,
+        Self::Long,
+        Self::Spring,
+        Self::Bell,
+        Self::Fallen,
+        Self::Banner,
+        Self::Save,
+        Self::Clock,
+        Self::Blade,
+        Self::Shield,
+        Self::Crown,
+        Self::Cold,
+        Self::Solo,
+        Self::Multi,
+        Self::Gear,
+        Self::Door,
+        Self::Eon,
+    ];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Calm => "token:calm",
+            Self::Tides => "token:tides",
+            Self::Wild => "token:wild",
+            Self::Mist => "token:mist",
+            Self::Fire => "token:fire",
+            Self::Long => "token:long",
+            Self::Spring => "token:spring",
+            Self::Bell => "token:bell",
+            Self::Fallen => "token:fallen",
+            Self::Banner => "token:banner",
+            Self::Save => "token:save",
+            Self::Clock => "token:clock",
+            Self::Blade => "token:blade",
+            Self::Shield => "token:shield",
+            Self::Crown => "token:crown",
+            Self::Cold => "token:cold",
+            Self::Solo => "token:solo",
+            Self::Multi => "token:multi",
+            Self::Gear => "token:gear",
+            Self::Door => "token:door",
+            Self::Eon => "token:eon",
+        }
+    }
+}
+
 /// Dans l'ordre des photos.
 fn shots(now: Scene) -> impl Iterator<Item = Shot> {
     let houses = Make::ALL.into_iter().flat_map(move |make| {
@@ -189,6 +269,7 @@ fn shots(now: Scene) -> impl Iterator<Item = Shot> {
         .chain((0..STALLS).map(Shot::Stall))
         .chain(Lesson::all().map(Shot::Lesson))
         .chain(Creed::ALL.map(Shot::Creed))
+        .chain(Token::ALL.map(Shot::Token))
 }
 
 /// La case du énième. Entre ceux d'un joueur et les autres, une rangée peut rester inachevée.
@@ -209,6 +290,7 @@ fn rank(shot: Shot, now: Scene) -> usize {
         Shot::Stall(k) => BEASTS + k,
         Shot::Lesson(lesson) => POSTS + lesson.index(),
         Shot::Creed(creed) => FINDS + creed as usize,
+        Shot::Token(token) => RITES + token as usize,
     }
 }
 
@@ -232,6 +314,11 @@ impl Studio {
         self.photo(Shot::Good(good), 0, size, 1.0)
     }
 
+    /// Celle d'un signe.
+    pub fn token(&self, token: Token, size: f32) -> impl Bundle + use<> {
+        self.photo(Shot::Token(token), 0, size, 1.0)
+    }
+
     /// Celle d'un comptoir, selon sa forme.
     pub fn stall(&self, k: usize, size: f32) -> impl Bundle + use<> {
         self.photo(Shot::Stall(k), 0, size, 1.0)
@@ -249,6 +336,7 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
     match shot {
         Shot::Lesson(lesson) => (library.copy(&format!("find:{}", lesson.find(home).key)), SIZE, TURN),
         Shot::Creed(creed) => (library.copy(&format!("creed:{}", creed.key())), SIZE, TURN),
+        Shot::Token(token) => (library.copy(token.key()), SIZE, TURN),
         Shot::Folk(Kind::Caravan) => (convoy::whole(library, age), SIZE, TURN),
         Shot::Good(Good::Coin) => (library.copy(&trade::coin(age)), SIZE, TURN),
         Shot::Stall(k) => {

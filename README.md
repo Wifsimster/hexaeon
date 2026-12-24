@@ -187,6 +187,10 @@ chaque événement s'annonce avant d'arriver.
 
 Et sur toutes les îles, la forêt repousse là où on la laisse tranquille.
 
+Rien ne s'annonce par un logo : la marée, l'éruption, le printemps, l'alarme ou la victoire ont chacun leur petit modèle.
+
+![La carte de l'île, la marée qui monte, les annonces et la victoire, chacune avec son objet](docs/objets.jpg)
+
 ## À chacun son adversaire
 
 ![La page d'une partie seul : trois adversaires, chacun à son niveau](docs/adversaires.jpg)

@@ -6,8 +6,7 @@ use sim::{Building, Event, Good, Kind, Make, Target};
 use crate::about::{self, Sign};
 use crate::game::{Play, Session};
 use crate::hud::WARN;
-use crate::icons::Icon;
-use crate::look::studio::{Order, Shot};
+use crate::look::studio::{Order, Shot, Token};
 use crate::mind;
 use crate::relief::place;
 use crate::settings::Settings;
@@ -74,7 +73,7 @@ impl Herald {
 
     pub fn refuse(&mut self, text: String) {
         self.refused = true;
-        self.say(Icon::Stop, text, BAD, None);
+        self.say(Sign::Photo(Shot::Order(Order::Stop), 0), text, BAD, None);
     }
 
     fn alarm(&mut self, at: Vec2, text: &str, sound: &mut Sound) {
@@ -86,7 +85,7 @@ impl Herald {
         self.alarms.push((at, 0.0));
         self.pulses.push((at, 0.0));
         sound.play(Noise::Alert);
-        self.say(Icon::Bell, text.into(), BAD, Some(at));
+        self.say(Token::Bell, text.into(), BAD, Some(at));
     }
 
     fn hear(&mut self, (session, play): (&Session, &Play), event: &Event, lang: Lang, sound: &mut Sound) {
@@ -239,11 +238,11 @@ impl Herald {
             // Celui que l'on démolit soi-même n'est pas une nouvelle.
             Event::Fell(b) if b.owner == me && b.done() && self.near_fight(at(b.x, b.z)) => {
                 let text = lang.with(T::Lost, lang.get(about::make(b.make, b.ground, b.age).name));
-                self.say(photo(b), text, BAD, Some(at(b.x, b.z)));
+                self.say(Token::Fallen, text, BAD, Some(at(b.x, b.z)));
             }
             Event::Out(who) if *who != me => {
                 let name = session.name(*who, lang);
-                self.say(Icon::Flag, lang.with(T::Defeated, name), INK, None);
+                self.say(Token::Banner, lang.with(T::Defeated, name), INK, None);
             }
             Event::Charted(who) if *who == me => {
                 let sign = Sign::Photo(Shot::Order(Order::Explore), usize::from(me));

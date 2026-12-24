@@ -224,7 +224,7 @@ fn bubble(commands: &mut Commands, (look, studio): (&Look, &Studio), b: &Buildin
         let makes = matches!(lack, Lack::Goods(_)).then(|| b.recipe()).flatten();
         let hint = Hint { makes, ..Hint::new(title, text) };
         p.spawn((look.button(Node::default(), tone, lack.remedy(b.id)), hint)).insert(round).with_children(|p| {
-            draw(p, look, studio, lack.sign(usize::from(b.owner)), PHOTO, INK);
+            draw(p, studio, lack.sign(usize::from(b.owner)), PHOTO);
         });
     });
 }

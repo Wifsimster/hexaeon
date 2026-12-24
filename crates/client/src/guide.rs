@@ -18,7 +18,7 @@ use crate::hand::{Do, Face, Hand, Mode, Picked};
 use crate::hud::{UNDER, draw};
 use crate::icons::Icon;
 use crate::keys::{Action, Keymap};
-use crate::look::studio::{Order, Shot, Studio};
+use crate::look::studio::{Order, Shot, Studio, Token};
 use crate::marks::{Ink, Marks};
 use crate::mind;
 use crate::relief::place;
@@ -193,8 +193,8 @@ impl Step {
             Self::Study => photo(Shot::Lesson(Lesson::new(0, 0))),
             Self::Rise => photo(Shot::House(Make::Hearth, play.home(), 1)),
             Self::Attack => photo(Shot::Order(Order::Attack)),
-            Self::Winter => Icon::Snow.into(),
-            Self::Free => Icon::Eon.into(),
+            Self::Winter => Token::Long.into(),
+            Self::Free => Token::Eon.into(),
         }
     }
 
@@ -457,10 +457,7 @@ fn card(
             _ if won => {
                 p.spawn(look.icon(Icon::Check, 40.0, GOOD));
             }
-            Sign::Icon(icon) => {
-                p.spawn(look.icon(icon, 36.0, look.accent()));
-            }
-            sign => draw(p, &look, &studio, sign, 58.0, INK),
+            sign => draw(p, &studio, sign, 58.0),
         });
         let body = Node { flex_grow: 1.0, flex_basis: px(0), ..column(5.0) };
         p.spawn((body, Pickable::IGNORE)).with_children(|p| {

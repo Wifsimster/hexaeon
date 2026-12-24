@@ -23,7 +23,7 @@ use crate::herald::{Herald, Notice};
 use crate::icons::Icon;
 use crate::keys::{Action, Keymap, Keys};
 use crate::lack;
-use crate::look::studio::{Order, Shot, Studio};
+use crate::look::studio::{Order, Shot, Studio, Token};
 use crate::menu::{Fresher, update_chip};
 use crate::mind;
 use crate::options::{Listened, Options};
@@ -277,7 +277,7 @@ fn keys(
     }
     if keys.just(Action::Save) && !play.over() {
         shelf.put(play, &eye, &picked, true);
-        herald.say(Icon::Save, settings.lang.get(T::Saved).into(), GOOD, None);
+        herald.say(Token::Save, settings.lang.get(T::Saved).into(), GOOD, None);
     }
     if keys.just(Action::Pause) {
         play.paused = !play.paused;
@@ -525,9 +525,8 @@ fn square(p: &mut ChildSpawnerCommands, look: &Look, icon: Icon, on: bool, act: 
     });
 }
 
-pub fn draw(p: &mut ChildSpawnerCommands, look: &Look, studio: &Studio, sign: Sign, size: f32, color: u32) {
+pub fn draw(p: &mut ChildSpawnerCommands, studio: &Studio, sign: Sign, size: f32) {
     match sign {
-        Sign::Icon(icon) => p.spawn(look.icon(icon, size, color)),
         Sign::Photo(shot, team) => p.spawn(studio.photo(shot, team, size, 1.0)),
         Sign::Good(good) => p.spawn(studio.good(good, size)),
         Sign::Stall(k) => p.spawn(studio.stall(k, size)),
@@ -557,7 +556,7 @@ fn age(mut canvas: Canvas, isle: Res<Isle>) {
             p.spawn((column(0.0), Pickable::IGNORE)).with_children(|p| {
                 p.spawn(look.title(lang.get(T::AGES[look.age]), 24.0));
                 p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
-                    p.spawn(look.icon(Icon::Clock, 15.0, SOFT));
+                    p.spawn(studio.token(Token::Clock, 22.0));
                     p.spawn((Live::Clock, look.strong("0:00", 16.0, SOFT)));
                     p.spawn(look.text(&isle.wanted.seed, 16.0, SOFT));
                 });
@@ -717,9 +716,9 @@ fn recipe(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), recipe
     });
 }
 
-fn stat(p: &mut ChildSpawnerCommands, look: &Look, icon: Icon, n: i32) {
-    p.spawn((row(5.0), Pickable::IGNORE)).with_children(|p| {
-        p.spawn(look.icon(icon, 17.0, SOFT));
+fn stat(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), token: Token, n: i32) {
+    p.spawn((row(3.0), Pickable::IGNORE)).with_children(|p| {
+        p.spawn(studio.token(token, 27.0));
         p.spawn(look.strong(&n.to_string(), 16.0, INK));
     });
 }
@@ -977,7 +976,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 };
                 let (face, edge) = (BackgroundColor(rgb(color).with_alpha(0.22)), BorderColor::all(rgb(color)));
                 p.spawn((disc, face, edge, Pickable::IGNORE)).with_children(|p| {
-                    draw(p, look, studio, sign, 76.0, INK);
+                    draw(p, studio, sign, 76.0);
                 });
                 p.spawn((Node { min_width: px(230), ..column(5.0) }, Pickable::IGNORE)).with_children(|p| {
                     p.spawn((row(12.0), Pickable::IGNORE)).with_children(|p| {
@@ -988,8 +987,8 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                         if let Target::Unit(id) = on
                             && let Some(u) = play.unit(id)
                         {
-                            stat(p, look, Icon::Sword, play.world.might(u));
-                            stat(p, look, Icon::Shield, play.world.armor(u));
+                            stat(p, (look, studio), Token::Blade, play.world.might(u));
+                            stat(p, (look, studio), Token::Shield, play.world.armor(u));
                         }
                         // De quelle époque il est : ce que l'on a gardé d'avant se reconnaît.
                         let age = match on {
@@ -1007,7 +1006,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                                 gauge(p, px(110), 10.0, GOOD, Live::Hp);
                                 p.spawn((Live::Hp, look.strong("", 15.0, INK)));
                                 if b.species.fierce() {
-                                    stat(p, look, Icon::Sword, b.species.nature().damage);
+                                    stat(p, (look, studio), Token::Blade, b.species.nature().damage);
                                 }
                             }
                             p.spawn(look.text(lang.get(T::Meat), 16.0, SOFT));
@@ -1351,7 +1350,7 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Gu
                     let node = Node { padding: UiRect::axes(px(8), px(2)), column_gap: px(6), ..default() };
                     let hint = Hint { key: s.key.clone(), ..Hint::new(s.name, s.hint) };
                     p.spawn((look.button(node, look.quiet(), s.what), hint)).with_children(|p| {
-                        draw(p, look, studio, s.sign, 30.0, INK);
+                        draw(p, studio, s.sign, 30.0);
                         cap(p, look, &s.key, 11.0, (INK, rgb(NIGHT).with_alpha(0.7)));
                     });
                 }
@@ -1376,7 +1375,7 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Gu
                     Sign::Stall(k) => {
                         p.spawn((studio.stall(k, photo), look.halo()));
                     }
-                    sign => draw(p, look, studio, sign, photo * 0.7, ink),
+                    sign => draw(p, studio, sign, photo * 0.7),
                 }
                 p.spawn(look.strong(lang.get(s.name), 12.0, ink))
                     .insert(TextLayout::new(Justify::Center, LineBreak::WordBoundary));
@@ -1450,7 +1449,7 @@ fn advice(mut canvas: Canvas, picked: Res<Picked>) {
         let node = Node { padding: UiRect::new(px(10), px(18), px(4), px(4)), ..row(9.0) };
         // Un simple bandeau : on doit pouvoir viser à travers.
         p.spawn((look.theme().panel(node), Pickable::IGNORE)).with_children(|p| {
-            draw(p, look, studio, sign, 36.0, INK);
+            draw(p, studio, sign, 36.0);
             p.spawn(look.strong(text, 17.0, INK));
             if !matches!(picked.mode, Mode::Place(_)) {
                 return;
@@ -1552,8 +1551,10 @@ fn news(mut canvas: Canvas, herald: Res<Herald>, guide: Res<Guide>) {
             let node =
                 Node { padding: UiRect::axes(px(14), px(8)), column_gap: px(10), align_items: AlignItems::Center, ..default() };
             let line = |p: &mut ChildSpawnerCommands| {
-                let size = if matches!(sign, Sign::Photo(..)) { 40.0 } else { 19.0 };
-                draw(p, look, studio, *sign, size, *color);
+                // Bonne ou mauvaise, une nouvelle se reconnaît à son liseré.
+                let edge = Node { width: px(4), align_self: AlignSelf::Stretch, border_radius: BorderRadius::MAX, ..default() };
+                p.spawn((edge, BackgroundColor(rgb(*color)), Pickable::IGNORE));
+                draw(p, studio, *sign, 40.0);
                 p.spawn(look.strong(text, 16.0, INK));
             };
             if let Some(place) = place {
@@ -1713,7 +1714,7 @@ fn tip(
 /// Ce qui prend tout l'écran.
 fn overlay(
     mut canvas: Canvas,
-    paused: Res<Paused>,
+    (paused, options): (Res<Paused>, Res<Options>),
     watching: Res<Watching>,
     (fresh, shelf, map): (Res<Fresher>, Res<Shelf>, Res<Keymap>),
     (mut curve, mut images): (ResMut<Curve>, ResMut<Assets<Image>>),
@@ -1730,7 +1731,8 @@ fn overlay(
         *told = canvas.session.games;
         sound.play(if won { Noise::Victory } else { Noise::Defeat });
     }
-    let shown = canvas.session.play.is_some() && (paused.0 || end.is_some());
+    // Les réglages s'ouvrent par-dessus : la carte de pause se verrait au travers.
+    let shown = canvas.session.play.is_some() && !options.0 && (paused.0 || end.is_some());
     let kept = canvas.session.play.as_ref().is_some_and(|play| shelf.holds(play));
     let state = shown.then(|| {
         let more = if paused.0 { format!("{update:?}{kept}{map:?}") } else { format!("{:?}", curve.tab) };
@@ -1768,8 +1770,8 @@ fn overlay(
         // Changer de courbe refait le panneau : il ne remonte pas pour autant.
         p.spawn((look.panel(node), Rise::from(0.0, if first { 26.0 } else { 0.0 }))).with_children(|p| {
             if let Some(won) = end {
-                let (title, hint, icon) =
-                    if won { (T::Victory, T::VictoryHint, Icon::Eon) } else { (T::Defeat, T::DefeatHint, Icon::Hearth) };
+                let (title, hint, sign) =
+                    if won { (T::Victory, T::VictoryHint, Token::Crown) } else { (T::Defeat, T::DefeatHint, Token::Cold) };
                 // Une Merveille s'est éveillée : c'est elle que l'on montre.
                 let crown = play.world.crowned().filter(|_| !play.world.out[usize::from(play.me)]);
                 let hint = match crown {
@@ -1784,7 +1786,7 @@ fn overlay(
                         let shot = Shot::House(Make::Wonder, ground, Make::Wonder.since());
                         p.spawn(studio.photo(shot, usize::from(who), 120.0, 1.0));
                     } else {
-                        p.spawn(look.icon(icon, 66.0, if won { look.accent() } else { SOFT }));
+                        p.spawn(studio.token(sign, 120.0));
                     }
                     p.spawn((column(0.0), Pickable::IGNORE)).with_children(|p| {
                         p.spawn(look.title(lang.get(title), 40.0));

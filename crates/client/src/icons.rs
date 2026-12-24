@@ -8,99 +8,51 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Icon {
-    User,
-    Users,
-    Power,
     Back,
     Next,
     Dice,
     Copy,
-    Move,
-    Stop,
     All,
     Pause,
     Play,
-    Clock,
     Download,
     Menu,
     Plus,
     Eon,
-    Spear,
-    Hearth,
-    Sword,
-    Shield,
-    Patrol,
-    Hammer,
-    Wrench,
-    Flag,
     Trash,
-    Sleep,
     Grow,
     Shrink,
-    Bell,
-    Gear,
     Screen,
     Speaker,
     Keyboard,
     Sliders,
     Undo,
-    Save,
     Check,
     Close,
-    Calm,
-    Wave,
-    Tree,
-    Cloud,
-    Volcano,
-    Snow,
 }
 
-const EVERY: [Icon; 45] = [
-    Icon::User,
-    Icon::Users,
-    Icon::Power,
+const EVERY: [Icon; 21] = [
     Icon::Back,
     Icon::Next,
     Icon::Dice,
     Icon::Copy,
-    Icon::Move,
-    Icon::Stop,
     Icon::All,
     Icon::Pause,
     Icon::Play,
-    Icon::Clock,
     Icon::Download,
     Icon::Menu,
     Icon::Plus,
     Icon::Eon,
-    Icon::Spear,
-    Icon::Hearth,
-    Icon::Sword,
-    Icon::Shield,
-    Icon::Patrol,
-    Icon::Hammer,
-    Icon::Wrench,
-    Icon::Flag,
     Icon::Trash,
-    Icon::Sleep,
     Icon::Grow,
     Icon::Shrink,
-    Icon::Bell,
-    Icon::Gear,
     Icon::Screen,
     Icon::Speaker,
     Icon::Keyboard,
     Icon::Sliders,
     Icon::Undo,
-    Icon::Save,
     Icon::Check,
     Icon::Close,
-    Icon::Calm,
-    Icon::Wave,
-    Icon::Tree,
-    Icon::Cloud,
-    Icon::Volcano,
-    Icon::Snow,
 ];
 const SIDE: usize = 96;
 const STROKE: f32 = 1.0;
@@ -127,22 +79,13 @@ fn frame(x: f32, y: f32, w: f32, h: f32) -> Line {
 
 fn lines(icon: Icon) -> Vec<Line> {
     match icon {
-        Icon::User => vec![arc(12.0, 8.0, 4.0, 0.0, 1.0), arc(12.0, 21.0, 7.5, -0.25, 0.25)],
-        Icon::Power => vec![arc(12.0, 13.0, 8.0, 0.1, 0.9), line(&[(12.0, 3.0), (12.0, 12.0)])],
         Icon::Back => vec![line(&[(15.0, 5.0), (8.0, 12.0), (15.0, 19.0)])],
         Icon::Next => vec![line(&[(9.0, 5.0), (16.0, 12.0), (9.0, 19.0)])],
         Icon::Dice => {
             let pip = |x, y| arc(x, y, 0.5, 0.0, 1.0);
             vec![frame(4.0, 4.0, 16.0, 16.0), pip(8.5, 8.5), pip(15.5, 8.5), pip(12.0, 12.0), pip(8.5, 15.5), pip(15.5, 15.5)]
         }
-        Icon::Save => vec![
-            frame(4.0, 4.0, 16.0, 16.0),
-            frame(8.0, 13.0, 8.0, 7.0),
-            line(&[(8.5, 4.0), (8.5, 8.5), (15.5, 8.5), (15.5, 4.0)]),
-        ],
         Icon::Copy => vec![frame(8.0, 8.0, 12.0, 12.0), line(&[(16.0, 4.0), (4.0, 4.0), (4.0, 16.0)])],
-        Icon::Move => vec![line(&[(4.0, 20.0), (19.0, 5.0)]), line(&[(10.0, 5.0), (19.0, 5.0), (19.0, 14.0)])],
-        Icon::Stop => vec![arc(12.0, 12.0, 9.0, 0.0, 1.0), line(&[(9.0, 9.0), (15.0, 15.0)]), line(&[(15.0, 9.0), (9.0, 15.0)])],
         Icon::All => vec![
             line(&[(4.0, 8.0), (4.0, 4.0), (8.0, 4.0)]),
             line(&[(16.0, 4.0), (20.0, 4.0), (20.0, 8.0)]),
@@ -150,15 +93,8 @@ fn lines(icon: Icon) -> Vec<Line> {
             line(&[(8.0, 20.0), (4.0, 20.0), (4.0, 16.0)]),
             arc(12.0, 12.0, 3.0, 0.0, 1.0),
         ],
-        Icon::Users => vec![
-            arc(9.0, 8.5, 3.5, 0.0, 1.0),
-            arc(9.0, 20.5, 6.5, -0.25, 0.25),
-            arc(16.0, 8.5, 3.5, 0.0, 0.45),
-            arc(15.5, 20.5, 6.5, 0.02, 0.25),
-        ],
         Icon::Pause => vec![line(&[(8.0, 5.0), (8.0, 19.0)]), line(&[(16.0, 5.0), (16.0, 19.0)])],
         Icon::Play => vec![line(&[(7.0, 4.5), (19.0, 12.0), (7.0, 19.5), (7.0, 4.5)])],
-        Icon::Clock => vec![arc(12.0, 12.0, 8.5, 0.0, 1.0), line(&[(12.0, 7.0), (12.0, 12.0), (15.5, 14.0)])],
         Icon::Download => vec![
             line(&[(12.0, 3.0), (12.0, 15.0)]),
             line(&[(7.0, 10.0), (12.0, 15.0), (17.0, 10.0)]),
@@ -173,51 +109,10 @@ fn lines(icon: Icon) -> Vec<Line> {
             .map(|d| vec![vec2(12.0, 12.0) + d * 7.8, vec2(12.0, 12.0) + d * 10.6])
             .chain([arc(12.0, 12.0, 4.6, 0.0, 1.0)])
             .collect(),
-        Icon::Spear => vec![line(&[(4.0, 20.0), (15.0, 9.0)]), line(&[(13.0, 7.0), (20.5, 3.5), (17.0, 11.0), (13.0, 7.0)])],
-        Icon::Hearth => vec![
-            line(&[(4.0, 20.0), (20.0, 16.5)]),
-            line(&[(4.0, 16.5), (20.0, 20.0)]),
-            line(&[(12.0, 15.0), (8.5, 12.0), (9.5, 7.5), (12.0, 3.0), (13.0, 7.0), (15.5, 9.5), (15.0, 13.0), (12.0, 15.0)]),
-        ],
-        Icon::Sword => vec![
-            line(&[(8.5, 15.5), (18.0, 6.0), (20.0, 4.0), (18.0, 3.8), (7.0, 14.0), (8.5, 15.5)]),
-            line(&[(5.0, 12.5), (10.5, 18.0)]),
-            line(&[(7.5, 15.5), (4.0, 20.0)]),
-        ],
-        Icon::Shield => vec![line(&[
-            (12.0, 3.0),
-            (19.5, 6.0),
-            (19.0, 13.0),
-            (16.0, 17.5),
-            (12.0, 21.0),
-            (8.0, 17.5),
-            (5.0, 13.0),
-            (4.5, 6.0),
-            (12.0, 3.0),
-        ])],
-        Icon::Patrol => vec![
-            line(&[(4.0, 8.5), (19.0, 8.5)]),
-            line(&[(15.0, 4.5), (19.0, 8.5), (15.0, 12.0)]),
-            line(&[(20.0, 16.0), (5.0, 16.0)]),
-            line(&[(9.0, 12.5), (5.0, 16.0), (9.0, 20.0)]),
-        ],
-        Icon::Hammer => {
-            vec![line(&[(4.5, 20.0), (13.5, 10.0)]), line(&[(9.5, 6.5), (13.0, 3.5), (20.5, 11.0), (17.0, 14.0), (9.5, 6.5)])]
-        }
-        Icon::Wrench => vec![
-            arc(16.0, 8.0, 5.0, 0.2, 1.05),
-            line(&[(12.0, 11.0), (4.5, 18.5), (5.5, 19.5), (13.0, 12.0)]),
-            line(&[(20.7, 6.4), (17.0, 8.4), (15.6, 7.0), (17.6, 3.3)]),
-        ],
-        Icon::Flag => vec![line(&[(6.0, 21.0), (6.0, 3.0)]), line(&[(6.0, 4.0), (19.0, 7.5), (6.0, 12.5)])],
         Icon::Trash => vec![
             line(&[(4.0, 7.0), (20.0, 7.0)]),
             line(&[(6.0, 7.0), (7.0, 20.5), (17.0, 20.5), (18.0, 7.0)]),
             line(&[(9.0, 7.0), (9.0, 4.0), (15.0, 4.0), (15.0, 7.0)]),
-        ],
-        Icon::Sleep => vec![
-            line(&[(4.0, 11.0), (12.0, 11.0), (4.0, 20.0), (12.0, 20.0)]),
-            line(&[(14.0, 4.0), (20.0, 4.0), (14.0, 10.5), (20.0, 10.5)]),
         ],
         Icon::Grow => vec![
             line(&[(13.5, 4.0), (20.0, 4.0), (20.0, 10.5)]),
@@ -231,31 +126,6 @@ fn lines(icon: Icon) -> Vec<Line> {
             line(&[(4.0, 14.0), (10.0, 14.0), (10.0, 20.0)]),
             line(&[(10.0, 14.0), (3.5, 20.5)]),
         ],
-        Icon::Bell => vec![
-            line(&[
-                (5.0, 17.5),
-                (7.0, 15.0),
-                (7.0, 10.0),
-                (9.0, 6.0),
-                (12.0, 5.0),
-                (15.0, 6.0),
-                (17.0, 10.0),
-                (17.0, 15.0),
-                (19.0, 17.5),
-                (5.0, 17.5),
-            ]),
-            arc(12.0, 18.5, 2.2, 0.25, 0.75),
-        ],
-        Icon::Gear => {
-            let tooth = |k: usize| {
-                let at = |turn: f32, r: f32| {
-                    let a = (k as f32 + turn) / 8.0 * TAU;
-                    vec2(12.0 + a.sin() * r, 12.0 - a.cos() * r)
-                };
-                [at(-0.27, 7.0), at(-0.18, 9.8), at(0.18, 9.8), at(0.27, 7.0)]
-            };
-            vec![(0..=8).flat_map(tooth).take(33).collect(), arc(12.0, 12.0, 3.0, 0.0, 1.0)]
-        }
         Icon::Screen => {
             vec![frame(3.0, 4.5, 18.0, 11.5), line(&[(12.0, 16.0), (12.0, 20.0)]), line(&[(8.0, 20.0), (16.0, 20.0)])]
         }
@@ -275,47 +145,7 @@ fn lines(icon: Icon) -> Vec<Line> {
             .collect(),
         Icon::Check => vec![line(&[(4.5, 12.5), (10.0, 18.0), (19.5, 6.5)])],
         Icon::Close => vec![line(&[(5.5, 5.5), (18.5, 18.5)]), line(&[(18.5, 5.5), (5.5, 18.5)])],
-        // Un flocon : trois branches, et leurs barbes.
-        Icon::Snow => (0..6)
-            .flat_map(|k| {
-                let at = |far: f32, turn: f32| {
-                    let a = (k as f32 / 6.0 + turn) * TAU;
-                    (12.0 + a.sin() * far, 12.0 - a.cos() * far)
-                };
-                [line(&[(12.0, 12.0), at(9.5, 0.0)]), line(&[at(8.6, -0.055), at(5.8, 0.0), at(8.6, 0.055)])]
-            })
-            .collect(),
         Icon::Undo => vec![arc(12.5, 13.0, 7.0, -0.2, 0.55), line(&[(3.5, 7.0), (5.4, 11.4), (10.2, 10.4)])],
-        // Le soleil se lève sur une mer plate.
-        Icon::Calm => vec![
-            arc(12.0, 16.0, 5.0, -0.25, 0.25),
-            line(&[(3.0, 16.0), (21.0, 16.0)]),
-            line(&[(7.0, 20.0), (17.0, 20.0)]),
-            line(&[(12.0, 4.5), (12.0, 7.5)]),
-            line(&[(4.8, 8.8), (6.8, 10.8)]),
-            line(&[(19.2, 8.8), (17.2, 10.8)]),
-        ],
-        Icon::Wave => [7.0, 12.5, 18.0]
-            .map(|y| (0..=32).map(|k| k as f32 / 32.0).map(|t| vec2(3.0 + t * 18.0, y - (t * TAU * 2.0).sin() * 1.9)).collect())
-            .into(),
-        Icon::Tree => vec![
-            line(&[(12.0, 2.5), (7.5, 9.0), (10.0, 9.0), (5.0, 16.5), (19.0, 16.5), (14.0, 9.0), (16.5, 9.0), (12.0, 2.5)]),
-            line(&[(12.0, 16.5), (12.0, 21.5)]),
-        ],
-        Icon::Cloud => vec![
-            arc(8.0, 11.5, 4.0, -0.42, 0.06),
-            arc(13.5, 9.5, 5.0, -0.17, 0.27),
-            arc(18.0, 13.0, 2.8, 0.0, 0.5),
-            line(&[(6.0, 15.8), (18.0, 15.8)]),
-            line(&[(4.0, 19.8), (15.0, 19.8)]),
-        ],
-        Icon::Volcano => vec![
-            line(&[(2.5, 21.0), (8.5, 11.0), (15.5, 11.0), (21.5, 21.0), (2.5, 21.0)]),
-            line(&[(9.8, 11.0), (11.0, 14.5), (12.6, 12.6), (14.0, 15.5), (15.0, 11.0)]),
-            line(&[(12.0, 7.5), (12.0, 3.0)]),
-            line(&[(8.6, 7.6), (6.2, 4.6)]),
-            line(&[(15.4, 7.6), (17.8, 4.6)]),
-        ],
     }
 }
 

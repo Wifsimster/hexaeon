@@ -10,8 +10,7 @@ use crate::about::Sign;
 use crate::game::{Play, Session};
 use crate::herald::Herald;
 use crate::hud::WARN;
-use crate::icons::Icon;
-use crate::look::studio::Studio;
+use crate::look::studio::{Studio, Token};
 use crate::palette::rgb;
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
@@ -172,11 +171,11 @@ fn announce(session: Res<Session>, settings: Res<Settings>, mut herald: ResMut<H
     if now.near && !was.near {
         let (text, color) =
             if play.home().warm() && world.deep() == 0 { (T::WinterNearWarm, INK) } else { (T::WinterNear, WARN) };
-        herald.say(Icon::Snow, lang.with(text, seconds(year.left)), color, None);
+        herald.say(Token::Long, lang.with(text, seconds(year.left)), color, None);
         sound.play(Noise::Season);
     }
     if was.winter && !now.winter {
-        herald.say(Icon::Snow, lang.get(T::SpringHere).into(), GOOD, None);
+        herald.say(Token::Spring, lang.get(T::SpringHere).into(), GOOD, None);
         sound.play(Noise::Season);
     }
     for (k, good) in NEEDS.into_iter().enumerate().filter(|(k, _)| now.lacks[*k] != was.lacks[*k]) {

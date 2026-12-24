@@ -11,8 +11,7 @@ use sim::{Mark, TICK_MS, Tale};
 
 use crate::game::{Play, Session};
 use crate::hud::Hint;
-use crate::icons::Icon;
-use crate::look::studio::{Shot, Studio};
+use crate::look::studio::{Shot, Studio, Token};
 use crate::mind;
 use crate::palette::{TEAMS, rgb};
 use crate::text::{Lang, T, clock};
@@ -193,7 +192,7 @@ impl Show<'_> {
                             p.spawn(dot(TEAMS[k], 14.0));
                             p.spawn(look.strong(&self.name(k), 18.0, INK));
                             if world.winner() == Some(k as u8) {
-                                p.spawn(look.icon(Icon::Eon, 20.0, look.accent()));
+                                p.spawn(self.studio.token(Token::Crown, 34.0));
                             } else if let Some(fell) = tale.fell {
                                 p.spawn(look.text(&lang.with(T::FellAt, clock(seconds(fell) as u32)), 14.0, SOFT));
                             }

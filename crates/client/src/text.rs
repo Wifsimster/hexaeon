@@ -514,6 +514,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteThings: "Real objects everywhere", "De vrais objets partout", "Objetos de verdad por todas partes";
+    NoteThingsText: "The island's character, the tides, the volcano, the seasons, the alarms and the menus had plain icons. They are now small models from the game.", "Le caractère de l'île, les marées, le volcan, les saisons, les alertes et les menus n'avaient que des logos. Ce sont maintenant de petits modèles du jeu.", "El carácter de la isla, las mareas, el volcán, las estaciones, las alertas y los menús solo tenían iconos. Ahora son pequeños modelos del juego.";
     NoteLack: "Idle buildings speak up", "Un bâtiment inoccupé le dit", "Un edificio parado avisa";
     NoteLackText: "A bubble above the roof shows what is missing: a settler, ore, a caravan… One click on it sends the nearest free settler to work.", "Une bulle au-dessus du toit montre ce qui manque : un colon, du minerai, une caravane… Un clic dessus y envoie travailler le colon libre le plus proche.", "Una burbuja sobre el tejado muestra lo que falta: un colono, mineral, una caravana… Un clic envía a trabajar al colono libre más cercano.";
     NoteFire: "Real fires", "Du vrai feu", "Fuego de verdad";
@@ -528,8 +530,6 @@ texts! {
     NoteBeastsText: "In winter, only their shadows were left. They are back, and so are the birds and the crabs.", "L'hiver, il n'en restait que l'ombre. Les revoilà, avec les oiseaux et les crabes.", "En invierno solo quedaba su sombra. Ya están de vuelta, con los pájaros y los cangrejos.";
     NoteSoil: "The land remembers you", "La terre garde ta trace", "La tierra te recuerda";
     NoteSoilText: "Homes and fields tend the ground, the workshops of industry blacken it, and the buildings of the stars heal it. Fields give more on tended land, and a third less on spoiled land.", "Maisons et champs soignent le sol, les ateliers de l'industrie le noircissent, et les bâtiments des étoiles le réparent. Les champs donnent plus sur une terre soignée, un tiers de moins sur une terre salie.", "Casas y campos cuidan el suelo, los talleres de la industria lo ennegrecen y los edificios de las estrellas lo curan. Los campos dan más en tierra cuidada y un tercio menos en tierra sucia.";
-    NoteTies: "Good neighbours", "Les bons voisinages", "Buenos vecinos";
-    NoteTiesText: "Some buildings help each other when they stand side by side: a workshop next to a store, a hut next to a field. While you place one, a green ring shows where.", "Certains bâtiments s'entraident quand ils sont côte à côte : un atelier et un dépôt, une hutte et un champ. Quand tu en poses un, un cercle vert te montre où.", "Algunos edificios se ayudan cuando están juntos: un taller y un almacén, una choza y un campo. Al colocar uno, un círculo verde te muestra dónde.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";

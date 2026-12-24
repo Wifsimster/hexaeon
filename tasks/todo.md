@@ -224,7 +224,7 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
 - [x] **Le journal des nouveautés** (`feat/nouveautes`) : après une mise à jour, le jeu s'ouvre sur ce qui a changé, nouveautés et corrections, chacune avec sa photo et un petit film ou une capture. On y revient par le bouton « Nouveautés » de l'accueil. Qui vient d'installer le jeu ne le voit pas.
 - [x] **Le feu** (`feat/feu`) : langues de flamme, flammèches, braises, lueur, suie et fumée qui se couche dans le vent, devant le foyer à toutes les époques et sur les toits de ce qui brûle. Il prend, s'étend et retombe, et on l'entend. Tout tient dans un maillage que le shader anime : un village entier en flammes passe de 340 à 284 images par seconde.
 - [x] **Les bâtiments inoccupés** (`feat/desoeuvres`) : une bulle au-dessus du toit montre ce qui manque (un colon, la matière attendue, une caravane, une route, un sujet d'étude). Un clic y envoie le colon libre le plus proche ; « Envoyer un colon » fait de même depuis le panneau. Rien pour celui qui se repose exprès : champ l'hiver, réserve pleine, métier passé. Qui répare un atelier désert y reste travailler.
-- [ ] **De vrais objets à la place des logos** : caractère de l'île, saisons, niveaux, annonces, menus.
+- [x] **De vrais objets à la place des logos** (`feat/objets`) : vingt et un petits modèles (`tokens.ts`) pour le caractère de l'île, les marées, le volcan, les saisons, les alertes, la fin de partie, l'attaque et l'armure, l'accueil et les réglages. Les seuls dessins plats qui restent sont des boutons de commande : flèche, corbeille, pause, onglets.
 
 ## À décider en jouant
 
