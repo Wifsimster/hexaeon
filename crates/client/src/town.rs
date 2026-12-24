@@ -7,6 +7,7 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use sim::grid::HEX;
 use sim::ties::{NEAR, beside};
+use sim::wonder::AWAKEN;
 use sim::{AGES, Biome, Building, Event, Make, Target};
 
 use crate::eye::{Eye, Lens, Posed};
@@ -31,6 +32,11 @@ const DETAIL: f32 = 30.0;
 pub const FIRE: Vec3 = Vec3::new(0.43, 0.04, 0.37);
 /// Ce qu'il faut à un échafaudage, dessiné pour un rayon d'une tuile, pour entourer un bâtiment et monter le long de ses murs.
 const SCAFFOLD: (f32, f32) = (0.72, 0.46);
+/// Ce qui est bâti d'une Merveille quand elle est sortie de terre, puis quand on en est à ses hauteurs.
+const FOUNDED: f32 = 0.12;
+const RAISED: f32 = 0.5;
+/// De combien se balance le cœur d'une Merveille, en tuiles : à plus, il toucherait ce qui l'entoure.
+const SWAY: f32 = 0.09;
 /// Combien de temps restent des ruines.
 const RUIN: f32 = 24.0;
 const WHITE: u32 = 0xff_ffff;
@@ -57,6 +63,7 @@ pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
         Make::Market => [1.5, 1.6, 1.5, 1.7, 1.5],
         Make::Lore => [1.6, 2.0, 2.0, 2.0, 1.8],
         Make::Factory => [1.9, 2.1, 1.7, 2.0, 1.8],
+        Make::Wonder => return [6.0, 6.0, 6.0, 6.0, 6.0, 6.3][ground as usize],
     };
     if age > 0 {
         return later[usize::from(age).min(later.len()) - 1];
@@ -73,7 +80,7 @@ pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
         Make::Tower => [3.1, 4.1, 3.5, 3.5, 3.3, 3.5],
         Make::Market => [1.6, 1.9, 1.5, 1.5, 1.5, 1.7],
         Make::Lore => [1.6, 2.0, 1.6, 1.3, 1.3, 1.6],
-        Make::Factory => return later[0],
+        Make::Factory | Make::Wonder => return later[0],
     };
     all[ground as usize]
 }
@@ -92,6 +99,7 @@ fn name(make: Make) -> &'static str {
         Make::Market => "market",
         Make::Lore => "lore",
         Make::Factory => "factory",
+        Make::Wonder => "wonder",
     }
 }
 
@@ -115,6 +123,11 @@ pub fn shape(make: Make, ground: Biome, age: u8, form: u32) -> String {
     if age == 0 { format!("make:{name}{land}{form}") } else { format!("make:{name}{land}@{}", age + 1) }
 }
 
+/// Le cœur d'une Merveille, au même endroit que dans son modèle. Il ne bat qu'une fois finie.
+pub fn heart(ground: Biome) -> String {
+    format!("heart:wonder{}@6", land(Make::Wonder, ground))
+}
+
 /// Un village n'a pas deux huttes pareilles côte à côte.
 fn form(make: Make, id: u32) -> u32 {
     if make == Make::Hut { id % 3 } else { 0 }
@@ -126,6 +139,9 @@ fn part(b: &Building) -> f32 {
 }
 
 fn model(b: &Building) -> String {
+    if b.make == Make::Wonder && part(b) < 1.0 {
+        return step(b.ground, if part(b) < RAISED { 1 } else { 2 });
+    }
     if part(b) >= 1.0 || b.age > 0 {
         return shape(b.make, b.ground, b.age, form(b.make, b.id));
     }
@@ -137,14 +153,26 @@ fn site(make: Make, ground: Biome, step: u32) -> String {
     format!("site:{}{}{step}", name(make), land(make, ground))
 }
 
-/// De combien il est encore sous terre : après l'âge de pierre, un chantier monte entre ses échafaudages.
+/// Une étape du chantier d'une Merveille.
+fn step(ground: Biome, step: u32) -> String {
+    format!("rise{step}:wonder{}@6", land(Make::Wonder, ground))
+}
+
+/// De combien il est encore sous terre : après l'âge de pierre, un chantier monte entre ses échafaudages. Une Merveille a
+/// les siens : elle sort de terre, puis grandit sur place.
 fn sunk(b: &Building) -> f32 {
-    if b.age == 0 { 0.0 } else { (1.0 - part(b)) * tall(b.make, b.ground, b.age) * 0.92 }
+    let high = tall(b.make, b.ground, b.age);
+    match b.make {
+        _ if b.age == 0 => 0.0,
+        Make::Wonder => (1.0 - part(b) / FOUNDED).max(0.0) * high * 0.6,
+        _ => (1.0 - part(b)) * high * 0.92,
+    }
 }
 
 /// L'époque de ses échafaudages, s'il en faut.
 fn scaffolding(b: &Building) -> Option<u8> {
-    b.rise.map(|r| r.to).or((!b.done()).then_some(b.age)).filter(|age| *age > 0)
+    let site = !b.done() && b.make != Make::Wonder;
+    b.rise.map(|r| r.to).or(site.then_some(b.age)).filter(|age| *age > 0)
 }
 
 #[derive(Component)]
@@ -167,6 +195,13 @@ struct Blaze;
 /// Les échafaudages d'un bâtiment en travaux, à cette époque.
 #[derive(Component)]
 struct Scaffold(u32, u8);
+
+/// Le cœur d'une Merveille finie, et de combien il a tourné.
+#[derive(Component)]
+struct Heart {
+    id: u32,
+    turn: f32,
+}
 
 #[derive(Component)]
 struct Ruin(f32);
@@ -361,6 +396,44 @@ fn prop(
     }
 }
 
+/// Le cœur des Merveilles tourne et se balance, de plus en plus vite à mesure qu'elles s'éveillent.
+fn beat(
+    mut commands: Commands,
+    time: Res<Time>,
+    session: Res<Session>,
+    (isle, paints): (Res<Isle>, Res<Paints>),
+    mut library: ResMut<Library>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut all: Query<(Entity, &mut Heart, &mut Transform, &mut MeshTag)>,
+) {
+    let (Some(play), Some(relief)) = (&session.play, &isle.relief) else {
+        all.iter().for_each(|(e, ..)| commands.entity(e).despawn());
+        return;
+    };
+    let mut there = Vec::new();
+    for (e, mut heart, mut at, mut dye) in &mut all {
+        let Some((b, left)) = play.building(heart.id).and_then(|b| Some((b, b.slumber()?))) else {
+            commands.entity(e).despawn();
+            continue;
+        };
+        there.push(b.id);
+        dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(&play.world, b)));
+        let awake = 1.0 - f32::from(left) / f32::from(AWAKEN);
+        heart.turn += time.delta_secs() * (0.35 + awake * awake * 3.0);
+        let stand = stand(relief, play, (b.x, b.z), b.turn);
+        let bob = (heart.turn * 2.4).sin() * SWAY;
+        at.translation = stand.translation + Vec3::Y * bob * SIZE;
+        at.rotation = stand.rotation * Quat::from_rotation_y(heart.turn);
+        // Il s'allume en un instant.
+        at.scale = Vec3::splat((at.scale.x + SIZE * time.delta_secs()).min(SIZE));
+    }
+    for b in play.buildings().filter(|b| b.slumber().is_some() && !there.contains(&b.id)) {
+        let look = piece(&paints, library.mesh(&heart(b.ground), &mut meshes), TEAMS[usize::from(b.owner)], coat(&play.world, b));
+        let at = stand(relief, play, (b.x, b.z), b.turn).with_scale(Vec3::splat(0.2));
+        commands.spawn((Heart { id: b.id, turn: 0.0 }, look, at));
+    }
+}
+
 /// La taille des échafaudages autour de ce bâtiment : ils entourent son pied, et lui arrivent aux trois quarts.
 fn raised(b: &Building, age: u8) -> Vec3 {
     let wide = SIZE * radius(b.make) * SCAFFOLD.0;
@@ -408,7 +481,7 @@ fn mark(
             Bars::Picked => false,
         };
         let over = vec3(at.x, relief.floor(at) + tall(b.make, b.ground, b.age) + 0.25, at.y);
-        let wide = radius(b.make) * 1.1;
+        let wide = (radius(b.make) * 1.1).min(1.4);
         if !b.done() && b.owner == play.me {
             marks.bar(camera, over, (wide, 0.1), self::part(b), Ink::White);
         } else if let Some(done) = b.renewed().filter(|_| b.owner == play.me && part >= 1.0) {
@@ -636,7 +709,7 @@ pub struct TownPlugin;
 
 impl Plugin for TownPlugin {
     fn build(&self, app: &mut App) {
-        let after = (raise, prop, crumble, mark, haunt, rally, fly).after(Hand).after(Posed);
+        let after = (raise, prop, beat, crumble, mark, haunt, rally, fly).after(Hand).after(Posed);
         app.add_systems(Update, after);
     }
 }
@@ -657,6 +730,9 @@ mod tests {
             for model in forms.chain(later).chain(sites) {
                 assert!(library.has(&model) && library.has(&format!("{model}~")), "{model}");
             }
+        }
+        for model in Biome::ALL.into_iter().flat_map(|g| [heart(g), step(g, 1), step(g, 2)]) {
+            assert!(library.has(&model), "{model}");
         }
     }
 }

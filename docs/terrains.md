@@ -52,6 +52,19 @@ Elle naît au bronze et change de métier à chaque époque : une époque, une m
 | Volcan | briques de cendre cuites sur une fissure, sans un bout de bois | laine de roche filée d'une coulée, fuseaux de basalte, étoffe gris argent aux fils orange | acier à la chaleur de la terre, vapeur et cuivre rouge, jamais de charbon | craquage à la vapeur, sphères de lave, tours pastel | prismes nés de la lave, coupole noire à joints d'or |
 | Rivage | sable et chaux de coquillages, four de galets, briques blanches | voilerie : toile à voile, filets, mâts pour la tendre | tôles pour les coques, grue, barge à charbon | petite plate-forme au-dessus de l'eau, torchère, bouées | verre de mer et nacre, prismes sous une coque d'oursin |
 
+### La Merveille
+
+Une seule par joueur, aux étoiles. Presque quatre fois plus haute que les maisons, on la reconnaît du bout de l'île, et son cœur flotte et tourne quand elle est finie.
+
+| Terrain | Merveille | Ce que c'est | Son cœur |
+| --- | --- | --- | --- |
+| Prairie | Héliante | un tournesol à la tige tressée, des feuilles pour terrasses | un petit soleil |
+| Forêt | Arbre-Monde | un arbre habité, où l'on monte de maison en maison | une étoile dans les branches |
+| Marais | Lotus céleste | une fleur géante posée sur l'eau, d'où tombe la rosée | une goutte |
+| Montagne | Pic de cristal | un sommet de cristaux ancré dans la roche | un cristal suspendu |
+| Volcan | Soleil captif | une forge de basalte et d'or bâtie sur la lave | un soleil en cage |
+| Rivage | Nautile | une coquille gréée comme un navire, entre des vagues de verre | une perle de lune |
+
 - **La couleur du joueur** reste sur les mêmes signes à chaque âge : le collier en dents de scie du toit, l'auvent rayé, les bannières.
 - **Le métier se lit d'abord**, à la même place que chez les autres : le feu de la fonderie, l'outil géant de l'atelier, la hauteur de la tour, l'enceinte de la caserne, la grande sphère de la maison du savoir.
 - **La nourriture n'est jamais un champ de blé** ailleurs que dans la prairie. La forêt garde ses ruches et ses champignons, le marais ses poissons, la montagne ses chèvres et ses terrasses, le volcan son jardin de cendre et d'eau chaude, le rivage sa pêcherie : chaque âge les fait grandir à sa façon.

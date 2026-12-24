@@ -76,6 +76,7 @@ pub fn letter(make: Make) -> char {
         Make::Market => 'M',
         Make::Lore => 'L',
         Make::Factory => 'I',
+        Make::Wonder => 'V',
     }
 }
 
@@ -94,6 +95,7 @@ fn later(make: Make) -> [T; 5] {
         Make::Market => [T::Market2, T::Market3, T::Market4, T::Market5, T::Market6],
         Make::Lore => [T::Lore2, T::Lore3, T::Lore4, T::Lore5, T::Lore6],
         Make::Factory => [T::Factory2, T::Factory3, T::Factory4, T::Factory5, T::Factory6],
+        Make::Wonder => [T::Wonder; 5],
     }
 }
 
@@ -129,18 +131,20 @@ pub fn make(make: Make, ground: Biome, age: u8) -> About {
             let hints = [T::FactoryHint2, T::FactoryHint3, T::FactoryHint4, T::FactoryHint5, T::FactoryHint6];
             (T::Factory2, hints[usize::from(age).clamp(1, 5) - 1])
         }
+        // Une par terrain : c'est son nom que l'on retient.
+        Make::Wonder => {
+            let names = [T::WonderMeadow, T::WonderForest, T::WonderMarsh, T::WonderMountain, T::WonderVolcano, T::WonderCoast];
+            (names[ground as usize], T::WonderHint)
+        }
     };
-    let name = if age == 0 { name } else { later(make)[usize::from(age).min(5) - 1] };
+    let name = if age == 0 || make == Make::Wonder { name } else { later(make)[usize::from(age).min(5) - 1] };
     About { name, hint, letter: letter(make) }
 }
 
 /// Le compagnon d'un bâtiment, en photo, et ce qu'il lui apporte. `None` tant qu'il n'existe pas à cette époque.
 pub fn tie(make: Make, ground: Biome, age: u8, lang: Lang) -> Option<(Shot, String)> {
-    let mate = make.mate();
-    if mate.since() > age {
-        return None;
-    }
-    let (text, n) = match make.boon(age) {
+    let mate = make.mate().filter(|mate| mate.since() <= age)?;
+    let (text, n) = match make.boon(age)? {
         Boon::Work(n) => (T::BoonWork, n),
         Boon::Drill(n) => (T::BoonDrill, n),
         Boon::Keep(n) => (T::BoonKeep, n),
@@ -182,6 +186,7 @@ pub fn good(good: Good) -> T {
         Good::Plastic => T::Plastic,
         Good::Crystal => T::Crystal,
         Good::Prism => T::Prisms,
+        Good::Uranium => T::Uranium,
     }
 }
 
@@ -194,11 +199,11 @@ pub fn wait(wait: Wait, lang: Lang) -> String {
     }
 }
 
-/// Pourquoi on ne peut pas bâtir là.
-pub fn no(no: No, lang: Lang) -> String {
+/// Pourquoi on ne peut pas bâtir là, à cette époque.
+pub fn no(no: No, lang: Lang, age: u8) -> String {
     let text = match no {
         No::Later(age) => return lang.with(T::AgeFirst, lang.get(T::AGES[usize::from(age)])),
-        No::Needs(need) => return lang.with(T::NeedsFirst, lang.get(make(need, Biome::Meadow, 0).name).to_lowercase()),
+        No::Needs(need) => return lang.with(T::NeedsFirst, lang.get(make(need, Biome::Meadow, age).name).to_lowercase()),
         No::Poor => T::TooPoor,
         No::Water => T::OnWater,
         No::Rock => T::OnRock,
@@ -208,6 +213,7 @@ pub fn no(no: No, lang: Lang) -> String {
         No::Path => T::BlocksPath,
         No::Tide => T::OnStrand,
         No::Unknown => T::NotSeenYet,
+        No::Single => T::OneWonder,
     };
     lang.get(text).into()
 }

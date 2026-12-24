@@ -177,6 +177,9 @@ fn card(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: La
             }
         });
         staple(p, (look, studio), lang, (play, b), age);
+        if age == Make::Wonder.since() {
+            wonder(p, (look, studio), lang, (play, b), light);
+        }
         finds(p, (look, studio), lang, play, age);
         // Ce qu'elle vaut, face à l'âge de pierre.
         let words = [T::Walls, T::Labor, T::Arms, T::Lodging];
@@ -216,6 +219,19 @@ fn staple(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: 
         p.spawn(look.icon(Icon::Next, 12.0, SOFT));
         p.spawn(studio.photo(Shot::Good(good), 0, 28.0, light));
         p.spawn(look.strong(lang.get(about::good(good)), 14.0, if light < 1.0 { SOFT } else { INK }));
+    });
+}
+
+/// La Merveille que l'on pourra bâtir, et ce qu'elle promet.
+fn wonder(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: Lang, (play, b): (&Play, &Building), light: f32) {
+    let about = about::make(Make::Wonder, b.ground, Make::Wonder.since());
+    let shot = Shot::House(Make::Wonder, b.ground, Make::Wonder.since());
+    p.spawn((row(7.0), Hovered::default(), Hint::new(about.name, about.hint))).with_children(|p| {
+        p.spawn(studio.photo(shot, usize::from(play.me), 60.0, light));
+        p.spawn((Node { align_items: AlignItems::FlexStart, ..column(0.0) }, Pickable::IGNORE)).with_children(|p| {
+            p.spawn(look.text(lang.get(T::Wonder), 13.0, SOFT));
+            p.spawn(look.strong(lang.get(about.name), 14.0, if light < 1.0 { SOFT } else { look.accent() }));
+        });
     });
 }
 

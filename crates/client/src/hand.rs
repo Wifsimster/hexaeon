@@ -548,7 +548,7 @@ fn obey(
             }
             Do::Build => picked.mode = toggle(Mode::Build),
             Do::Place(make) => match world.knows(me, make) {
-                Err(no) => herald.refuse(about::no(no, lang)),
+                Err(no) => herald.refuse(about::no(no, lang, world.age(me))),
                 // Ce qui est trop cher ici ne l'est peut-être pas un peu plus loin.
                 Ok(()) if !Biome::ALL.iter().any(|g| world.affords(me, &make.price(*g, world.age(me)))) => {
                     herald.refuse(lang.get(T::TooPoor).into());
@@ -851,11 +851,12 @@ fn touch(
                 picked.anchor = None;
                 let units = picked.crew(play, (x, z), 1);
                 match found {
-                    Err(no) => herald.refuse(about::no(no, settings.lang)),
+                    Err(no) => herald.refuse(about::no(no, settings.lang, world.age(me))),
                     Ok(()) if units.is_empty() => herald.refuse(settings.lang.get(T::NoHands).into()),
                     Ok(()) => {
                         orders.push(Command::Build { units, make, x, z, turn: picked.turn, after: shift });
-                        if !shift {
+                        // Une seule Merveille : il n'y en a pas d'autre à poser.
+                        if !shift || make == Make::Wonder {
                             (picked.mode, picked.ghost) = (Mode::None, None);
                         }
                     }
@@ -870,7 +871,7 @@ fn touch(
             }
             show(spot, picked.turn, no, false);
             match no.filter(|_| left) {
-                Some(no) => herald.refuse(about::no(no, settings.lang)),
+                Some(no) => herald.refuse(about::no(no, settings.lang, world.age(me))),
                 None if left => picked.anchor = Some(Anchor { spot, from: aim, pulled: false }),
                 None => {}
             }
@@ -930,7 +931,7 @@ fn touch(
         if matches!(picked.mode, Mode::Aim(_) | Mode::Repair | Mode::Rally | Mode::Route) {
             picked.mode = Mode::None;
         } else if let Some(good) = early(play, picked) {
-            herald.refuse(about::no(No::Later(good.age()), settings.lang));
+            herald.refuse(about::no(No::Later(good.age()), settings.lang, world.age(me)));
         } else if let Some(at) = ground
             && let Some((command, ink)) = order(play, picked, at, picked.over, shift)
         {

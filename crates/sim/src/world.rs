@@ -694,7 +694,7 @@ impl World {
         }
     }
 
-    /// A-t-il ce qu'il faut avoir bâti avant ?
+    /// A-t-il ce qu'il faut avoir bâti avant, et pas déjà sa Merveille ?
     pub fn knows(&self, player: u8, make: Make) -> Result<(), No> {
         if self.age(player) < make.since() {
             return Err(No::Later(make.since()));
@@ -702,6 +702,7 @@ impl World {
         let has = |need| self.buildings.iter().any(|b| b.owner == player && b.make == need && b.done());
         match make.plan().needs {
             Some(need) if !has(need) => Err(No::Needs(need)),
+            _ if make == Make::Wonder && self.wonder(player).is_some() => Err(No::Single),
             _ => Ok(()),
         }
     }

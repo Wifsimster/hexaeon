@@ -174,23 +174,12 @@ impl World {
 
     /// Le terrain s'y prête-t-il ? On ne bâtit pas sur ce que l'on n'a jamais vu.
     pub fn fits(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
-        self.vouch(player, make, x, z)?;
-        self.land.fits(make, x, z)
+        if self.explored(player, x, z) { self.land.fits(make, x, z) } else { Err(No::Unknown) }
     }
 
     /// Un premier avis, bien plus vite rendu : on ne sait pas encore si cela fermerait un passage.
     pub fn stands(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
-        self.vouch(player, make, x, z)?;
-        self.land.stands(make, x, z)
-    }
-
-    /// Ce qui ne tient pas au terrain : il faut y être allé, et ne pas avoir déjà sa Merveille.
-    fn vouch(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
-        match () {
-            () if make == Make::Wonder && self.wonder(player).is_some() => Err(No::Single),
-            () if !self.explored(player, x, z) => Err(No::Unknown),
-            () => Ok(()),
-        }
+        if self.explored(player, x, z) { self.land.stands(make, x, z) } else { Err(No::Unknown) }
     }
 
     /// La cible est sortie de notre vue : on va voir là où elle était.

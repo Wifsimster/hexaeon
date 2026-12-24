@@ -21,6 +21,8 @@ const MOST: usize = 5;
 /// Tant que l'on nous frappe au même endroit, on ne le redit pas avant ce délai.
 const AGAIN: f32 = 12.0;
 const SAME: f32 = 14.0;
+/// La dernière minute d'une Merveille, en pas de simulation.
+const SOON: u16 = 1200;
 /// Le temps que l'endroit clignote sur la petite carte.
 pub const PULSE: f32 = 4.0;
 
@@ -49,6 +51,8 @@ pub struct Herald {
     soot: Option<u32>,
     /// Les adversaires dont on a annoncé l'assaut en cours.
     marching: Vec<u8>,
+    /// Les Merveilles dont on a dit qu'elles s'ouvrent dans une minute.
+    soon: Vec<u32>,
 }
 
 impl Herald {
@@ -121,6 +125,20 @@ impl Herald {
                 }
             }
             Event::Trained(id) if world.unit(*id).is_some_and(|u| u.owner == me) => sound.play(Noise::Ready),
+            // Celle-là, tout le monde l'apprend.
+            Event::Built(id) if world.building(*id).is_some_and(|b| b.make == Make::Wonder) => {
+                let Some(b) = world.building(*id) else { return };
+                let ours = b.owner == me;
+                let (noise, color) = if ours { (Noise::Epoch, GOOD) } else { (Noise::Alert, BAD) };
+                let (text, then) = if ours {
+                    (lang.get(T::WonderMine).into(), T::WonderHold)
+                } else {
+                    (lang.with(T::WonderTheirs, session.name(b.owner, lang)), T::WonderRaze)
+                };
+                sound.play(noise);
+                self.pulses.push((at(b.x, b.z), 0.0));
+                self.say(photo(b), format!("{text}, {}", lang.get(then)), color, Some(at(b.x, b.z)));
+            }
             Event::Built(id) => {
                 if let Some(b) = world.building(*id).filter(|b| b.owner == me) {
                     let text = lang.with(T::Finished, lang.get(about::make(b.make, b.ground, b.age).name));
@@ -168,6 +186,11 @@ impl Herald {
                     let sign = Sign::Photo(Shot::House(Make::Factory, play.home(), age), usize::from(me));
                     self.say(sign, format!("{text} · {name}"), GOOD, plant.map(|b| at(b.x, b.z)));
                 }
+                if age == Make::Wonder.since() {
+                    let name = lang.get(about::make(Make::Wonder, play.home(), age).name);
+                    let sign = Sign::Photo(Shot::House(Make::Wonder, play.home(), age), usize::from(me));
+                    self.say(sign, lang.with(T::WonderCalls, name), GOOD, None);
+                }
             }
             // On ne le voit pas forcément, mais cela se sait.
             Event::Epoch(who) => {
@@ -197,6 +220,10 @@ impl Herald {
             Event::Wares(good) => {
                 let name = lang.get(about::good(*good)).to_lowercase();
                 self.say(Sign::Good(*good), lang.with(T::NewWares, name), GOOD, None);
+            }
+            Event::Fell(b) if b.owner != me && b.make == Make::Wonder && b.done() => {
+                sound.play(Noise::Ready);
+                self.say(photo(b), lang.with(T::WonderFell, session.name(b.owner, lang)), GOOD, Some(at(b.x, b.z)));
             }
             // Celui que l'on démolit soi-même n'est pas une nouvelle.
             Event::Fell(b) if b.owner == me && b.done() && self.near_fight(at(b.x, b.z)) => {
@@ -258,6 +285,26 @@ impl Herald {
         self.marching = now;
     }
 
+    /// La dernière minute d'une Merveille, dite une fois.
+    fn hasten(&mut self, play: &Play, lang: Lang, sound: &mut Sound) {
+        for b in play.world.wonders().filter(|b| b.slumber().is_some_and(|left| left > 0 && left <= SOON)) {
+            if self.soon.contains(&b.id) {
+                continue;
+            }
+            self.soon.push(b.id);
+            let (at, ours) = (place(&play.world.map, b.x, b.z), b.owner == play.me);
+            let text = lang.with(T::WonderSoon, lang.get(about::make(b.make, b.ground, b.age).name));
+            sound.play(if ours { Noise::Ready } else { Noise::Alert });
+            self.pulses.push((at, 0.0));
+            self.say(
+                Sign::Photo(Shot::House(b.make, b.ground, b.age), usize::from(b.owner)),
+                text,
+                if ours { GOOD } else { BAD },
+                Some(at),
+            );
+        }
+    }
+
     fn near_fight(&self, at: Vec2) -> bool {
         self.alarms.iter().any(|(p, _)| p.distance(at) < SAME)
     }
@@ -283,6 +330,9 @@ fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>,
         herald.hear((&session, play), event, settings.lang, &mut sound);
     }
     herald.warn((&session, play), settings.lang, &mut sound);
+    if !play.over() {
+        herald.hasten(play, settings.lang, &mut sound);
+    }
 }
 
 pub struct HeraldPlugin;

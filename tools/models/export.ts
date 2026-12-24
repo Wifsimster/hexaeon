@@ -10,6 +10,9 @@ import { MARSH_AGES } from './ages/marsh.ts';
 import { MOUNTAIN_AGES } from './ages/mountain.ts';
 import { STORES } from './ages/stores.ts';
 import { VOLCANO_AGES } from './ages/volcano.ts';
+import { GREEN_WONDERS } from './ages/wonders-green.ts';
+import { SHORE_WONDERS } from './ages/wonders-shore.ts';
+import { STONE_WONDERS } from './ages/wonders-stone.ts';
 import { BUILDINGS } from './buildings.ts';
 import { CREEDS } from './creeds.ts';
 import { DWELLINGS } from './dwellings.ts';
@@ -88,6 +91,9 @@ const all = Object.entries({
   ...STORES,
   ...MARKETS,
   ...LORE,
+  ...GREEN_WONDERS,
+  ...STONE_WONDERS,
+  ...SHORE_WONDERS,
   ...FOREST_AGES,
   ...MARSH_AGES,
   ...MOUNTAIN_AGES,

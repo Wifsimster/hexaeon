@@ -210,7 +210,11 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - Un village qui ne forme pas un soldat (`duels -- tenir 60 Easy`) tenait encore à 20 minutes 45 fois sur 100 face à un adversaire, 61 face à trois ; maintenant, 98 fois sur 100 au moins à 40 minutes. En duel, la normale bat la facile 59 fois sur 60, et la difficile la normale 60 sur 60.
   - Les parties d'ordinateur en normale durent maintenant deux fois plus longtemps, et l'équilibre s'y voit autrement : prairie 45 %, forêt 62, marais 56, montagne 49, volcan 36. À reprendre avec la Merveille, qui allonge aussi les parties.
 - [x] **Les bêtes ont disparu l'hiver** : il n'en restait que l'ombre et la barre de vie. Corrigé, oiseaux et crabes compris.
-- [ ] **La Merveille** (`feat/merveille`). Aux étoiles, un bâtiment par joueur, différent sur chaque terrain, qui demande de l'uranium. Une fois bâtie, elle s'éveille en quelques minutes, au vu de tous ; si elle tient jusqu'au bout, la partie est gagnée. L'ordinateur la bâtit, et attaque celle des autres.
+- [x] **La Merveille** (`feat/merveille`). Aux étoiles, un bâtiment par joueur, différent sur chaque terrain, qui demande de l'uranium. Une fois bâtie, elle s'éveille en cinq minutes, au vu de tous ; si elle tient jusqu'au bout, la partie est gagnée. Tout est dans `wonder.rs`.
+  - Il faut une manufacture, 200 d'uranium (gisements ou comptoirs) et un millier de bois et de pierre, selon le terrain. Six bâtisseurs y passent deux minutes et demie.
+  - Tout le monde voit autour d'elle, sa place sur la petite carte et le temps qu'il reste. On est prévenu quand elle est finie, puis à une minute de la fin.
+  - L'ordinateur économise pour elle, y envoie ses bâtisseurs, et attaque celle des autres avant tout le reste. En facile, il n'en bâtit pas, et n'envoie pas toute son armée sur la nôtre.
+  - Six Merveilles, une par terrain, avec deux étapes de chantier et un cœur qui tourne de plus en plus vite.
 
 ## À décider en jouant
 

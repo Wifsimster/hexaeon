@@ -46,6 +46,8 @@ const SHORE: u32 = 0xc6c98a;
 /// Un volcan : sa couronne, et le feu dedans.
 const CRATER: u32 = 0x1d1719;
 const LAVA: u32 = 0xff7a2a;
+/// L'anneau autour d'une Merveille qui s'éveille.
+const WONDER: u32 = 0xfff0a8;
 
 /// Tout ce que porte la petite carte.
 #[derive(Component)]
@@ -307,6 +309,14 @@ fn draw(
         let r = (2.0 + b.make.plan().radius as f32 / 800.0) * k * if b.make == Make::Hearth { 1.35 } else { 1.0 };
         sheet.dab(data, spot(b.x, b.z), r + 1.0, 0x1b2531);
         sheet.dab(data, spot(b.x, b.z), r, TEAMS[usize::from(b.owner)]);
+    }
+    // Personne n'ignore une Merveille qui s'éveille : un anneau respire autour d'elle.
+    for b in world.wonders() {
+        let r = (9.0 + 1.6 * (time.elapsed_secs() * 3.0).sin()) * k;
+        for turn in 0..90 {
+            let a = turn as f32 / 90.0 * TAU;
+            sheet.dab(data, spot(b.x, b.z) + vec2(a.sin(), a.cos()) * r, 1.3, WONDER);
+        }
     }
     for u in play.units() {
         sheet.dab(data, spot(u.x, u.z), 1.5 * k, TEAMS[usize::from(u.owner)]);

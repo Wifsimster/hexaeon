@@ -62,8 +62,11 @@ fn only_the_last_age_builds_one_and_only_one() {
     }
     grow(&mut early, 4);
     assert_eq!(site(&mut early, Make::Wonder), None, "pas avant les étoiles");
-    let (world, _) = crowned();
-    assert_eq!(spot(&world, Make::Wonder), Err(No::Single));
+    let (mut world, _) = crowned();
+    assert_eq!(world.knows(0, Make::Wonder), Err(No::Single));
+    let before = world.buildings.len();
+    site(&mut world, Make::Wonder);
+    assert_eq!(world.buildings.len(), before, "une seule par joueur");
 }
 
 #[test]

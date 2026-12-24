@@ -29,7 +29,7 @@ use crate::{convoy, town, wild};
 
 /// Le côté d'une photo, en points.
 const CELL: usize = 192;
-const ACROSS: usize = 18;
+const ACROSS: usize = 22;
 /// Un bâtiment a une photo par terrain à l'époque du moment, puis une par époque sur le terrain de chez soi.
 const EACH: usize = Biome::ALL.len() + AGES;
 const HOUSES: usize = Make::ALL.len() * EACH;
@@ -58,7 +58,7 @@ const FILL: f32 = 0.95;
 /// L'appareil regarde un peu de haut, et chacun lui montre deux côtés.
 const PITCH: f32 = 0.5;
 const TURN: f32 = 0.62;
-const AWAY: f32 = 76.0;
+const AWAY: f32 = 84.0;
 /// Sous l'île : en altitude, les toits se couvrent de neige.
 const PLACE: Vec3 = Vec3::new(0.0, -100.0, 0.0);
 /// Ce que l'on garde du sol sous un bâtiment, en tuiles. Le reste de ses fondations est fait pour les pentes.
@@ -198,6 +198,8 @@ fn slot(k: usize) -> usize {
 
 fn rank(shot: Shot, now: Scene) -> usize {
     match shot {
+        // Une Merveille est toujours de la dernière époque : il suffit de son terrain.
+        Shot::House(make @ Make::Wonder, ground, _) => make as usize * EACH + ground as usize,
         Shot::House(make, ground, age) if usize::from(age) == now.age => make as usize * EACH + ground as usize,
         Shot::House(make, _, age) => make as usize * EACH + Biome::ALL.len() + usize::from(age),
         Shot::Folk(kind) => HOUSES + kind as usize,
@@ -294,6 +296,7 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
                 Good::Plastic => "pile:plastic",
                 Good::Crystal => "pile:crystal",
                 Good::Prism => "pile:prism",
+                Good::Uranium => "pile:uranium",
             };
             (library.copy(name), SIZE, TURN)
         }
@@ -302,6 +305,9 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
             model.trim(-SOIL);
             if make == Make::Hearth {
                 model.add(library.model("flame"), Transform::from_translation(town::FIRE).with_scale(Vec3::splat(0.8)), None);
+            }
+            if make == Make::Wonder {
+                model.add(library.model(&town::heart(ground)), Transform::IDENTITY, None);
             }
             (model, SIZE, TURN)
         }
@@ -482,7 +488,8 @@ mod tests {
     fn everyone_has_their_own_photo() {
         let now = Scene { age: 2, home: Biome::Forest };
         // Chez soi à l'époque du moment, le même bâtiment est photographié deux fois : on montre la première.
-        let twice = |shot: Shot| matches!(shot, Shot::House(_, Biome::Forest, 2));
+        // Les Merveilles, elles, ne changent pas d'une époque à l'autre.
+        let twice = |shot: Shot| matches!(shot, Shot::House(_, Biome::Forest, 2) | Shot::House(Make::Wonder, Biome::Forest, _));
         assert!(shots(now).enumerate().all(|(k, shot)| rank(shot, now) == slot(k) || twice(shot)));
         assert_eq!(slot(shots(now).count()), FACES);
         // Aucune carte graphique n'accepte à coup sûr une image plus haute.

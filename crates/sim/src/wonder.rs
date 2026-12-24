@@ -30,6 +30,11 @@ impl World {
         self.buildings.iter().find(|b| b.owner == player && b.make == Make::Wonder && b.hp > 0)
     }
 
+    /// Celui dont la Merveille s'est éveillée. La partie est à lui.
+    pub fn crowned(&self) -> Option<u8> {
+        self.crowned
+    }
+
     /// Parmi celles des autres, celle qui presse le plus.
     pub(crate) fn omen(&self, player: u8) -> Option<&Building> {
         self.wonders().filter(|b| b.owner != player).min_by_key(|b| (b.slumber(), b.id))
