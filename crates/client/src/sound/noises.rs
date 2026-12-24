@@ -42,10 +42,19 @@ pub enum Noise {
     Epoch,
     /// On vient de comprendre quelque chose.
     Idea,
+    /// Une corde qui claque, un carreau, un coup de fusil, une carabine, un rayon.
+    Arrow,
+    Bolt,
+    Shot,
+    Rifle,
+    Beam,
+    /// Le fer sur le fer, puis une lame de lumière.
+    Clash,
+    Zap,
 }
 
 impl Noise {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 26] = [
         Self::Click,
         Self::Tick,
         Self::Refused,
@@ -65,7 +74,24 @@ impl Noise {
         Self::Surf,
         Self::Epoch,
         Self::Idea,
+        Self::Arrow,
+        Self::Bolt,
+        Self::Shot,
+        Self::Rifle,
+        Self::Beam,
+        Self::Clash,
+        Self::Zap,
     ];
+
+    /// Ce que fait une arme de cette époque quand on tire.
+    pub fn shot(age: u8) -> Self {
+        [Self::Arrow, Self::Arrow, Self::Bolt, Self::Shot, Self::Rifle, Self::Beam][usize::from(age)]
+    }
+
+    /// Ce que fait le coup d'un guerrier de cette époque.
+    pub fn blow(age: u8) -> Self {
+        [Self::Hit, Self::Clash, Self::Clash, Self::Clash, Self::Hit, Self::Zap][usize::from(age)]
+    }
 
     pub fn bus(self) -> Bus {
         if matches!(self, Self::Click | Self::Tick | Self::Refused) { Bus::Clicks } else { Bus::Effects }
@@ -75,7 +101,8 @@ impl Noise {
     pub fn takes(self) -> Vec<Vec<u8>> {
         let count = match self {
             Self::Click | Self::Order | Self::Placed | Self::Coin | Self::Blast => 3,
-            Self::Hit | Self::Fall => 4,
+            Self::Hit | Self::Fall | Self::Arrow | Self::Bolt | Self::Shot | Self::Rifle | Self::Beam => 4,
+            Self::Clash | Self::Zap => 4,
             _ => 1,
         };
         (0..count).map(|take| wav(&self.make(take).data, 1)).collect()
@@ -155,6 +182,78 @@ impl Noise {
                     .tone((0.0, 0.15), 0.7, Sine, slide(165.0, 62.0), ping)
                     .grains((0.01, 0.07), 0.4, 6, 0.014, (900.0, 2600.0)),
                 0.42,
+            ),
+            // La corde fouette, et le trait siffle en s'en allant.
+            Self::Arrow => (
+                c(0.34)
+                    .tone((0.0, 0.09), 0.8, Tri, slide(190.0, 120.0), ping)
+                    .hiss((0.0, 0.012), 0.7, |_| (1500.0, 1.0), ping)
+                    .hiss((0.02, 0.26), 0.8, move |u| (1900.0 * k * (1.0 - 0.5 * u), 1.4), |u| swell(u.sqrt()) * (1.0 - u))
+                    .dark(4200.0),
+                0.26,
+            ),
+            // La noix se libère d'un coup sec, l'arc d'acier vibre.
+            Self::Bolt => (
+                c(0.36)
+                    .tone((0.0, 0.06), 1.0, Tri, slide(430.0, 240.0), ping)
+                    .tone((0.0, 0.14), 0.18, Sine, flat(1720.0), ping)
+                    .hiss((0.0, 0.014), 1.0, |_| (1900.0, 0.9), ping)
+                    .hiss((0.02, 0.18), 0.6, move |u| (2300.0 * k * (1.0 - 0.5 * u), 1.4), |u| swell(u.sqrt()) * (1.0 - u))
+                    .dark(4600.0),
+                0.3,
+            ),
+            // La poudre : un claquement large, un coup dans la poitrine, et la plaine qui répond.
+            Self::Shot => (
+                c(1.0)
+                    .hiss((0.0, 0.05), 1.7, move |u| (1500.0 * k * (1.0 - 0.5 * u), 0.6), ping)
+                    .tone((0.0, 0.2), 1.1, Sine, slide(170.0, 48.0), ping)
+                    .hiss((0.03, 0.4), 0.4, |u| (560.0 - 300.0 * u, 0.7), ping)
+                    .dark(3600.0)
+                    .room(0.25, 0.9),
+                0.4,
+            ),
+            // Plus sec, plus court : la culasse claque juste après.
+            Self::Rifle => (
+                c(0.6)
+                    .hiss((0.0, 0.03), 1.7, move |u| (2300.0 * k * (1.0 - 0.4 * u), 0.7), ping)
+                    .tone((0.0, 0.09), 1.0, Sine, slide(230.0, 70.0), ping)
+                    .hiss((0.02, 0.16), 0.35, |u| (900.0 - 400.0 * u, 0.8), ping)
+                    .tone((0.1, 0.04), 0.16, Tri, flat(1350.0), ping)
+                    .dark(4400.0)
+                    .room(0.16, 0.5),
+                0.36,
+            ),
+            // Une note qui tombe, ronde : de la lumière, pas de la poudre.
+            Self::Beam => (
+                c(0.5)
+                    .tone((0.0, 0.2), 0.8, Tri, slide(1450.0, 330.0), ping)
+                    .tone((0.0, 0.14), 0.4, Sine, slide(2300.0, 700.0), ping)
+                    .tone((0.0, 0.22), 0.5, Sine, slide(210.0, 90.0), ping)
+                    .hiss((0.0, 0.06), 0.25, |_| (3000.0, 1.2), ping)
+                    .dark(4200.0)
+                    .room(0.2, 0.5),
+                0.28,
+            ),
+            Self::Clash => (
+                c(0.55)
+                    .hiss((0.0, 0.012), 1.1, |_| (2600.0, 0.8), ping)
+                    .tone((0.0, 0.42), 0.4, Sine, flat(1240.0), ping)
+                    .tone((0.0, 0.3), 0.34, Sine, flat(2085.0), ping)
+                    .tone((0.0, 0.2), 0.24, Sine, flat(3370.0), ping)
+                    .tone((0.03, 0.2), 0.2, Sine, flat(1590.0), ping)
+                    .tone((0.0, 0.08), 0.8, Tri, slide(300.0, 150.0), ping)
+                    .dark(5000.0),
+                0.3,
+            ),
+            // Un grésillement qui mord, puis se tait.
+            Self::Zap => (
+                c(0.4)
+                    .tone((0.0, 0.2), 0.6, Reed, move |u| k * (150.0 + 40.0 * (u * 41.0).sin()), ping)
+                    .tone((0.0, 0.16), 0.5, Tri, slide(900.0, 260.0), ping)
+                    .grains((0.0, 0.22), 0.7, 26, 0.007, (1600.0, 4200.0))
+                    .tone((0.0, 0.12), 0.6, Sine, slide(180.0, 70.0), ping)
+                    .dark(4600.0),
+                0.3,
             ),
             // Un corps qui touche l'herbe, sans cri.
             Self::Fall => (

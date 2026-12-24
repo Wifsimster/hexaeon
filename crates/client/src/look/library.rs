@@ -185,6 +185,7 @@ impl Library {
         self.models.keys().map(String::as_str)
     }
 
+    #[cfg(test)]
     pub fn has(&self, name: &str) -> bool {
         self.models.contains_key(name)
     }

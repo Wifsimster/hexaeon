@@ -87,7 +87,9 @@ impl Herald {
         match event {
             Event::Hurt { owner, x, z, by, .. } => {
                 if *owner == me || play.sees(*x, *z) {
-                    sound.play_at(Noise::Hit, at(*x, *z));
+                    let by = by.and_then(|by| if let Target::Unit(id) = by { world.unit(id) } else { None });
+                    let noise = by.filter(|u| u.kind == Kind::Warrior).map_or(Noise::Hit, |u| Noise::blow(u.age));
+                    sound.play_at(noise, at(*x, *z));
                 }
                 if *owner == me {
                     // Le feu du volcan n'est la faute de personne.
@@ -100,6 +102,7 @@ impl Herald {
                     self.alarm(at(*x, *z), lang.get(text), sound);
                 }
             }
+            Event::Loosed { age, x, z } if play.sees(*x, *z) => sound.play_at(Noise::shot(*age), at(*x, *z)),
             Event::Died(u) if u.owner == me || play.sees(u.x, u.z) => sound.play_at(Noise::Fall, at(u.x, u.z)),
             Event::Struck(id) | Event::Downed(id) => {
                 if let Some(b) = play.beast(*id) {
@@ -128,8 +131,16 @@ impl Herald {
             // Le foyer a sa propre annonce.
             Event::Risen(id) => {
                 if let Some(b) = world.building(*id).filter(|b| b.owner == me && b.make != Make::Hearth) {
-                    let text = lang.with(T::Renewed, lang.get(about::make(b.make, b.ground, b.age).name));
+                    let mut text = lang.with(T::Renewed, lang.get(about::make(b.make, b.ground, b.age).name));
                     sound.play_at(Noise::Built, at(b.x, b.z));
+                    // Et ceux que l'on y forme ont pris la tenue de l'époque.
+                    let dressed = play.events.iter().find_map(|e| match e {
+                        Event::Outfitted { house, count, .. } if house == id => Some(count),
+                        _ => None,
+                    });
+                    if let Some(count) = dressed {
+                        text = format!("{text} · {}", lang.with(T::Outfitted, count));
+                    }
                     self.say(photo(b), text, GOOD, Some(at(b.x, b.z)));
                 }
             }

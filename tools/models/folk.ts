@@ -8,40 +8,40 @@ import { STRAW, WOOD, WOOD_PALE } from './lib/assets/homes.ts';
  * Teinte 1 : la couleur du joueur (ou celle des cheveux) ; teinte 2 : la peau.
  */
 
-const TEAM = { tint: 1, vary: 0, snow: 0.1 } as const;
-const SKIN = { tint: 2, vary: 0, snow: 0 } as const;
+export const TEAM = { tint: 1, vary: 0, snow: 0.1 } as const;
+export const SKIN = { tint: 2, vary: 0, snow: 0 } as const;
 const HAIR = { tint: 1, vary: 0.03, snow: 0 } as const;
-const STILL = { vary: 0.03, snow: 0 } as const;
-const BRONZE = '#d08a3a';
-const SHINE = '#f3c26a';
-const LEATHER = '#8f5d38';
-const DARK = '#5d3c27';
-const CREAM = '#fff0d2';
-const CORD = '#ead6a6';
+export const STILL = { vary: 0.03, snow: 0 } as const;
+export const BRONZE = '#d08a3a';
+export const SHINE = '#f3c26a';
+export const LEATHER = '#8f5d38';
+export const DARK = '#5d3c27';
+export const CREAM = '#fff0d2';
+export const CORD = '#ead6a6';
 const FLINT = '#7f8c98';
 const ROCK = '#a4acb0';
-const BONE = '#f3e6c6';
+export const BONE = '#f3e6c6';
 
 /** Le milieu du crâne au-dessus du cou, et ses demi-tailles, comme dans Petit Peuple. */
 const SKULL: Vec3 = [0, 0.205, 0.004];
 const HEAD: Vec3 = [0.225, 0.208, 0.21];
 /** Un point de la figure, un rien devant la peau. */
-const onFace = (x: number, y: number, lift = 0.004): Vec3 => {
+export const onFace = (x: number, y: number, lift = 0.004): Vec3 => {
   const u = x / HEAD[0];
   const v = (y - SKULL[1]) / HEAD[1];
   return [x, y, SKULL[2] + Math.sqrt(Math.max(0, 1 - u * u - v * v)) * HEAD[2] + lift];
 };
-const round = (n: number, draw: (a: number, k: number) => void, from = 0, to = Math.PI * 2): void => {
+export const round = (n: number, draw: (a: number, k: number) => void, from = 0, to = Math.PI * 2): void => {
   for (let k = 0; k < n; k++) draw(from + (k / n) * (to - from), k);
 };
 
 /** Vrai pendant que l'on fabrique la version vue de loin, qui se passe des clous et des liens. */
-const far = (): boolean => new Builder().box(1, 1, 1).build(0).idx.length === 36;
+export const far = (): boolean => new Builder().box(1, 1, 1).build(0).idx.length === 36;
 
 // ------------------------------------------------------- les façons
 
 /** Une lame taillée le long de y : à chaque hauteur sa demi-largeur et sa demi-épaisseur, le fil sur les bords. */
-function blade(b: Builder, rows: ReadonlyArray<readonly [number, number, number]>, faces: readonly number[] = [-1, 1]): void {
+export function blade(b: Builder, rows: ReadonlyArray<readonly [number, number, number]>, faces: readonly number[] = [-1, 1]): void {
   for (let k = 1; k < rows.length; k++) {
     const [y0, w0, t0] = rows[k - 1];
     const [y1, w1, t1] = rows[k];
@@ -55,18 +55,18 @@ function blade(b: Builder, rows: ReadonlyArray<readonly [number, number, number]
   }
 }
 /** Ce que `draw` dresse le long de y part vers l'avant, le fil en haut et en bas : un fer de hache. */
-const ahead = (b: Builder, draw: () => void): Builder => b.within([0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0], draw);
+export const ahead = (b: Builder, draw: () => void): Builder => b.within([0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0], draw);
 /** Quelques tours de lien. */
-function lash(b: Builder, y: number, r: number, turns = 3, color = CORD): void {
+export function lash(b: Builder, y: number, r: number, turns = 3, color = CORD): void {
   b.use(color, STILL);
   if (far()) return void b.move(0, y, 0, () => b.lathe([[r, 0], [r, turns * 0.013]], 6));
   for (let k = 0; k < turns; k++) b.move(0, y + k * 0.013, 0, () => b.lathe([[r - 0.004, 0], [r + 0.003, 0.0065], [r - 0.004, 0.013]], 7));
 }
 /** Un manche à peine tordu, comme une branche écorcée. */
-const handle = (b: Builder, low: number, high: number, r = 0.0155): Builder =>
+export const handle = (b: Builder, low: number, high: number, r = 0.0155): Builder =>
   b.use(WOOD_PALE, STILL).tube([[0, low, 0.004], [0, low + (high - low) * 0.45, -0.005], [0, high, 0]], [r * 1.12, r * 0.92, r * 1.1], 7);
 /** Une rangée de mèches de fourrure, pendues en rond. */
-function pelt(b: Builder, n: number, y: number, r: number, long: number, colors: readonly string[]): void {
+export function pelt(b: Builder, n: number, y: number, r: number, long: number, colors: readonly string[]): void {
   const count = far() ? Math.ceil(n * 0.55) : n;
   round(count, (a, k) => {
     b.use(colors[k % colors.length], { vary: 0.08, snow: 0.2 });
@@ -76,21 +76,21 @@ function pelt(b: Builder, n: number, y: number, r: number, long: number, colors:
 
 // ------------------------------------------------------- les tenues
 
-type Ring = ReadonlyArray<readonly [number, number]>;
+export type Ring = ReadonlyArray<readonly [number, number]>;
 /** Une tunique teinte, son liseré clair au bas, et le cou. */
-function tunic(b: Builder, profile: Ring, hem = CREAM): void {
+export function tunic(b: Builder, profile: Ring, hem = CREAM): void {
   b.use('#ffffff', TEAM).lathe([[0, profile[0][1] + 0.025], ...profile, [0, 0.255]], 16);
   const [r, y] = profile[0];
   if (far()) return void b.use(hem, STILL).move(0, y - 0.002, 0, () => b.lathe([[r + 0.007, 0], [r + 0.003, 0.02]], 16));
   b.use(hem, STILL).move(0, y - 0.002, 0, () => b.lathe([[r - 0.004, 0], [r + 0.007, 0.003], [r + 0.004, 0.018], [r - 0.006, 0.021]], 16));
   b.use('#ffffff', SKIN).move(0, 0.225, 0, () => b.lathe([[0.055, 0], [0.05, 0.06], [0, 0.065]], 9));
 }
-const belt = (b: Builder, y: number, r: number, color = LEATHER, high = 0.034): void => {
+export const belt = (b: Builder, y: number, r: number, color = LEATHER, high = 0.034): void => {
   const ring: Ring = far() ? [[r + 0.006, 0], [r + 0.004, high]] : [[r - 0.004, 0], [r + 0.004, 0.004], [r + 0.002, high], [r - 0.006, high + 0.002]];
   b.use(color, STILL).move(0, y, 0, () => b.lathe(ring, 14));
 };
 /** Une sangle en travers de la poitrine et du dos, de l'épaule droite à la hanche gauche. */
-const strap = (b: Builder, r: number, color = LEATHER, side = 1): void => {
+export const strap = (b: Builder, r: number, color = LEATHER, side = 1): void => {
   const n = far() ? 8 : 14;
   if (far()) r += 0.008;
   const path = Array.from({ length: n + 1 }, (_, k): Vec3 => {
@@ -386,7 +386,7 @@ function crest(b: Builder, across: boolean): void {
     }), 0.021, 5);
   });
 }
-const cheeks = (b: Builder, color: string): void => {
+export const cheeks = (b: Builder, color: string): void => {
   for (const s of [-1, 1]) {
     b.move(s * 0.217, 0.178, 0.05, () => b.turn(s * -0.3, () => b.roll(s * -0.3, () => {
       b.use(color, STILL).box(0.022, 0.15, 0.1, { bevel: 0.009, middle: true, taperZ: 1.3 });
@@ -394,7 +394,7 @@ const cheeks = (b: Builder, color: string): void => {
     })));
   }
 };
-const DOME: Ring = [[0.25, 0], [0.254, 0.02], [0.244, 0.075], [0.205, 0.14], [0.13, 0.186], [0.05, 0.203], [0, 0.205]];
+export const DOME: Ring = [[0.25, 0], [0.254, 0.02], [0.244, 0.075], [0.205, 0.14], [0.13, 0.186], [0.05, 0.203], [0, 0.205]];
 /** Le casque : bronze à brosse, cuir à plumes, défenses de sanglier, bronze à brosse en travers. */
 const helm = (v: number): MeshData => {
   const b = new Builder(841 + v);
@@ -566,7 +566,7 @@ const broadaxe = (): MeshData => {
 };
 
 /** Hauteur du bouclier bombé, à une distance du milieu. */
-const bulge = (r: number): number => 0.058 * (1 - (r / 0.212) ** 2);
+export const bulge = (r: number): number => 0.058 * (1 - (r / 0.212) ** 2);
 /** Un bouclier rond, tenu à l'origine et tourné vers +z : teint, peint de clair, cerclé de bronze. */
 const shield = (v: number): MeshData => {
   const b = new Builder(871 + v);

@@ -1,7 +1,7 @@
 //! La vitrine : des modèles posés sur l'île, sous la vraie lumière, et une photo. Pour qui dessine les modèles.
 //!
 //! `hexaeon --vitrine "hut0 forge person:warrior:1:14:axe" [--loin 9] [--tourne 40] [--ecart 2.6] [--teinte 0] [--photo nom]`
-//! enregistre `captures/nom.png` puis se ferme. `person:métier:allure:pose:outil` assemble quelqu'un, et
+//! enregistre `captures/nom.png` puis se ferme. `person:métier:allure:pose:outil@époque` assemble quelqu'un, et
 //! `beast:deer:0:walk:3` une bête : l'animal, l'allure, le mouvement, l'image.
 //!
 //! `--ile BRAISE` choisit l'île, `--saute 330` avance de tant de secondes : l'hiver commence à la trois centième.
@@ -20,7 +20,7 @@ use sim::{Biome, Fog, GameMap, Good, Kind};
 use crate::beasts::{self, Beast, beast};
 use crate::convoy::{self, Convoy, Gait, Rigs};
 use crate::eye::Eye;
-use crate::folk::{Gear, SKINS, carried, person};
+use crate::folk::{Gear, Role, SKINS, carried, person};
 use crate::game::{Isle, Session};
 use crate::look::Paints;
 use crate::look::library::{Library, Model, SIZE, piece};
@@ -51,6 +51,7 @@ fn clearing(map: &GameMap) -> Vec2 {
 }
 
 fn someone(library: &Library, what: &str, light: bool) -> Model {
+    let (what, age) = what.split_once('@').map_or((what, 0), |(what, n)| (what, n.parse::<u8>().unwrap_or(1).max(1) - 1));
     let mut parts = what.split(':').skip(1);
     let kind = match parts.next() {
         Some("hunter") => Kind::Hunter,
@@ -68,7 +69,7 @@ fn someone(library: &Library, what: &str, light: bool) -> Model {
         Some(name) => Good::ALL.into_iter().find(|g| carried(*g).ends_with(name)).map_or(Gear::Usual, Gear::Load),
         None => Gear::Usual,
     };
-    person(library, kind, look, pose, light, gear)
+    person(library, Role { kind, age, look, gear }, pose, light)
 }
 
 /// `None` si ce n'est pas une bête entière : ses pièces se montrent aussi, sous leur propre nom.

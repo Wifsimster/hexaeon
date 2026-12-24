@@ -299,6 +299,9 @@ pub struct Arrow {
     pub raze: i32,
     pub start: u32,
     pub land: u32,
+    /// L'époque de l'arme : un javelot, une flèche, une balle, un rayon.
+    #[serde(default)]
+    pub age: u8,
 }
 
 /// Ce qui vient de se passer, pour les images et les sons. Ne compte pas dans l'empreinte.
@@ -325,6 +328,18 @@ pub enum Event {
     /// Tous les comptoirs vendent désormais cette matière.
     Wares(Good),
     Trained(u32),
+    /// Les travaux de ce bâtiment sont finis, et tant de gens y ont pris la tenue de l'époque.
+    Outfitted {
+        house: u32,
+        kind: Kind,
+        count: u32,
+    },
+    /// Quelqu'un tire, d'ici, avec une arme de cette époque.
+    Loosed {
+        age: u8,
+        x: i32,
+        z: i32,
+    },
     /// Il ne reste rien dans cette case.
     Spent(u32),
     /// Un coup porté, et à qui.

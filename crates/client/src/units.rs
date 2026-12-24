@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use sim::{Event, Good, Kind, Make, Target, Task, Unit};
 
 use crate::eye::{Eye, Lens, Posed};
-use crate::folk::{Gear, LOOKS, SKINS, WALK, WORK, person};
+use crate::folk::{Gear, LOOKS, Role, SKINS, WALK, WORK, person};
 use crate::game::{Isle, Play, Session};
 use crate::hand::{Hand, Picked};
 use crate::look::Paints;
@@ -22,8 +22,8 @@ pub const DETAIL: f32 = 17.0;
 /// Un geste de travail, en secondes.
 const STROKE: f32 = 0.85;
 
-/// De quoi reconnaître un assemblage : métier, allure, pose, version légère, outil.
-type Cast = (Kind, usize, usize, bool, Gear);
+/// De quoi reconnaître un assemblage : qui, dans quelle pose, et si c'est la version légère.
+type Cast = (Role, usize, bool);
 
 #[derive(Component)]
 struct Body {
@@ -44,8 +44,8 @@ struct Casts(HashMap<Cast, Handle<Mesh>>);
 
 impl Casts {
     fn get(&mut self, cast: Cast, library: &Library, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
-        let (kind, look, pose, light, gear) = cast;
-        self.0.entry(cast).or_insert_with(|| meshes.add(person(library, kind, look, pose, light, gear).mesh())).clone()
+        let (role, pose, light) = cast;
+        self.0.entry(cast).or_insert_with(|| meshes.add(person(library, role, pose, light).mesh())).clone()
     }
 }
 
@@ -122,6 +122,11 @@ fn doing(play: &Play, u: &Unit) -> (Gear, Option<Vec2>) {
     (gear, on.and_then(|on| spot(play, on)))
 }
 
+/// Son métier, l'époque de son équipement et son allure, sans rien de particulier en main.
+fn role(u: &Unit) -> Role {
+    Role::new(u.kind, u.age, u.id as usize % LOOKS)
+}
+
 /// Où en est le geste, de 0 à 1.
 pub fn beat(u: &Unit, now: f32) -> f32 {
     if u.foe.is_some() {
@@ -154,7 +159,7 @@ fn show(
     let mut known = Vec::with_capacity(play.world.units.len());
     for (e, mut body, mut mesh, mut at) in &mut bodies {
         // Une autre partie a pu commencer avec les mêmes numéros.
-        let Some(u) = play.unit(body.id).filter(|u| (u.owner, u.kind) == (body.owner, body.cast.0)) else {
+        let Some(u) = play.unit(body.id).filter(|u| (u.owner, u.kind) == (body.owner, body.cast.0.kind)) else {
             commands.entity(e).despawn();
             continue;
         };
@@ -185,7 +190,7 @@ fn show(
         } else {
             0
         };
-        let cast = (u.kind, body.cast.1, pose, light, gear);
+        let cast = (Role { gear, ..role(u) }, pose, light);
         if cast != body.cast {
             body.cast = cast;
             mesh.0 = casts.get(cast, &library, &mut meshes);
@@ -202,7 +207,7 @@ fn show(
     }
     for u in play.units().filter(|u| u.kind != Kind::Caravan && !known.contains(&u.id)) {
         let to = seen(play, u);
-        let cast = (u.kind, u.id as usize % LOOKS, 0, light, Gear::Usual);
+        let cast = (role(u), 0, light);
         let skin = SKINS[(u.id as usize * 7 + 1) % SKINS.len()];
         let turn = u.id as f32 * 2.4;
         commands.spawn((
@@ -217,7 +222,7 @@ fn show(
             continue;
         }
         let to = place(&play.world.map, u.x, u.z);
-        let cast = (u.kind, u.id as usize % LOOKS, 0, light, Gear::Usual);
+        let cast = (role(u), 0, light);
         let skin = SKINS[(u.id as usize * 7 + 1) % SKINS.len()];
         commands.spawn((
             Fallen(0.0),

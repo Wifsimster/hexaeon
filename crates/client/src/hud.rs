@@ -1154,9 +1154,13 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                 return vec![halt];
             }
             let halt = same().any(|b| b.rise.is_some()).then_some(halt);
-            let old: Vec<&Building> = same().filter(|b| b.make != Make::Hearth && world.next_age(b).is_some()).collect();
-            let rise = if make == Make::Hearth { same().next().and_then(ascend) } else { renew(&old, T::RenewHint) };
             let trains = make.plan().trains;
+            let old: Vec<&Building> = same().filter(|b| b.make != Make::Hearth && world.next_age(b).is_some()).collect();
+            let rise = if make == Make::Hearth {
+                same().next().and_then(ascend)
+            } else {
+                renew(&old, if trains.is_empty() { T::RenewHint } else { T::OutfitHint })
+            };
             // Un bâtiment abîmé le dit d'abord.
             let cost = owed(play, picked);
             let short = Good::ALL.into_iter().any(|g| cost[g as usize] > 0 && world.stock[usize::from(me)][g as usize] == 0);
