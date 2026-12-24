@@ -27,6 +27,7 @@ use sim::{Kind, Mood, Task};
 
 use crate::eye::{Eye, Lens, Posed};
 use crate::game::{Isle, Play, Session};
+use crate::lack;
 use crate::marks::{self, Marks};
 use crate::options::Options;
 use crate::relief::{place, smooth};
@@ -257,7 +258,7 @@ impl Plugin for ScriptPlugin {
             .init_resource::<Shot>()
             .add_systems(PreUpdate, play.after(InputSystems))
             .add_systems(Update, dolly.after(Posed))
-            .add_systems(PostUpdate, bare.before(marks::stamp));
+            .add_systems(PostUpdate, bare.after(lack::float).before(marks::stamp));
     }
 }
 

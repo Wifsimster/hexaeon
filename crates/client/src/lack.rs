@@ -4,11 +4,12 @@
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
+use bevy::ui::UiSystems;
 use sim::works::Recipe;
 use sim::{Building, Good, Kind, Lesson, Make, Task};
 
 use crate::about::Sign;
-use crate::eye::{Eye, Lens, Posed};
+use crate::eye::{Eye, Lens};
 use crate::game::{Isle, Play, Session};
 use crate::guide::Guide;
 use crate::hand::{Ask, Do, Hand, Mode, Picked};
@@ -26,9 +27,9 @@ const ROUND: u32 = 10;
 /// Ce qui manque moins longtemps que cela, en pas, ne se dit pas : on va chercher de quoi, on revient.
 const PATIENCE: u32 = 80;
 /// La bulle, sa photo, et sa taille vue de loin.
-const SIZE: f32 = 50.0;
-const PHOTO: f32 = 40.0;
-const SMALL: f32 = 0.66;
+const SIZE: f32 = 64.0;
+const PHOTO: f32 = 60.0;
+const SMALL: f32 = 0.6;
 /// De combien elle flotte au-dessus du toit ; plus haut quand les premiers pas y montrent déjà quelque chose.
 const LIFT: f32 = 0.45;
 const ABOVE: f32 = 1.15;
@@ -111,11 +112,11 @@ pub fn lack(play: &Play, b: &Building) -> Option<Lack> {
 
 /// Ce qui manque à chacun, et depuis quel pas.
 #[derive(Resource, Default)]
-struct Lacks(BTreeMap<u32, (Lack, u32)>);
+pub struct Lacks(BTreeMap<u32, (Lack, u32)>);
 
 /// La bulle de ce bâtiment.
 #[derive(Component)]
-struct Bubble(u32, Lack);
+pub struct Bubble(u32, Lack);
 
 fn notice(session: Res<Session>, mut asks: MessageReader<Ask>, mut lacks: ResMut<Lacks>, mut last: Local<(u32, u32)>) {
     // On vient d'y envoyer quelqu'un : la bulle n'attend pas qu'il arrive pour s'en aller.
@@ -143,7 +144,7 @@ fn notice(session: Res<Session>, mut asks: MessageReader<Ask>, mut lacks: ResMut
 
 /// Les bulles suivent leur toit. Elles s'effacent quand on vise ou que l'on pose : rien ne doit gêner la souris.
 #[allow(clippy::too_many_arguments)]
-fn float(
+pub fn float(
     mut commands: Commands,
     (session, isle, lacks, picked, guide): (Res<Session>, Res<Isle>, Res<Lacks>, Res<Picked>, Res<Guide>),
     (look, studio, ui, eye): (Res<Look>, Res<Studio>, Res<UiScale>, Res<Eye>),
@@ -200,20 +201,20 @@ fn bubble(commands: &mut Commands, (look, studio): (&Look, &Studio), b: &Buildin
         let tone = look.calling(WARN);
         let tip = Node {
             position_type: PositionType::Absolute,
-            left: px(-8),
+            left: px(-9),
             bottom: px(4),
-            width: px(16),
-            height: px(16),
+            width: px(18),
+            height: px(18),
             ..default()
         };
         p.spawn((tip, BackgroundColor(crate::palette::rgb(WARN)), UiTransform::from_rotation(Rot2::FRAC_PI_4), Pickable::IGNORE));
         let round = Node {
             position_type: PositionType::Absolute,
             left: px(-SIZE / 2.0),
-            bottom: px(9),
+            bottom: px(10),
             width: px(SIZE),
             height: px(SIZE),
-            border: px(2).all(),
+            border: px(3).all(),
             border_radius: BorderRadius::MAX,
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
@@ -232,6 +233,68 @@ pub struct LackPlugin;
 
 impl Plugin for LackPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Lacks>().add_systems(Update, (notice.after(Hand), float.after(notice).after(Posed)));
+        app.init_resource::<Lacks>()
+            .add_systems(Update, notice.after(Hand))
+            // La caméra ne bougera plus d'ici l'image.
+            .add_systems(PostUpdate, float.before(UiSystems::Prepare));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim::works::GOODS;
+    use sim::{GameMap, MapSize, Setup};
+
+    fn play() -> Play {
+        Play::new(GameMap::generate(&Setup::new("PRAIRIE", MapSize::Small, 2)).into(), 0, false)
+    }
+
+    /// Un bâtiment fini de cette sorte, posé là sans rien demander.
+    fn put(play: &mut Play, make: Make) -> u32 {
+        let hearth = play.world.buildings.iter().find(|b| b.owner == play.me).unwrap().clone();
+        let id = 9000 + play.world.buildings.len() as u32;
+        play.world.buildings.push(Building { id, make, built: u32::MAX / 2, hp: 100, ..hearth });
+        id
+    }
+
+    fn told(play: &Play, id: u32) -> Option<Lack> {
+        lack(play, play.world.building(id).unwrap())
+    }
+
+    #[test]
+    fn a_workshop_asks_for_hands_then_for_goods() {
+        let mut play = play();
+        let shop = put(&mut play, Make::Workshop);
+        play.world.stock[0] = [500; GOODS];
+        play.world.stock[0][Good::Tools as usize] = 0;
+        assert_eq!(told(&play, shop), Some(Lack::Hands));
+        let settler = play.world.units.iter_mut().find(|u| u.owner == 0 && u.kind == Kind::Settler).unwrap();
+        settler.task = Task::Work(shop);
+        assert_eq!(told(&play, shop), None);
+        let recipe = play.world.building(shop).unwrap().recipe().unwrap();
+        let need = Good::ALL.into_iter().find(|g| recipe.takes[*g as usize] > 0).unwrap();
+        play.world.stock[0][need as usize] = 0;
+        assert_eq!(told(&play, shop), Some(Lack::Goods(need)));
+        // Celui qui a déjà de quoi en main travaille.
+        play.world.units.iter_mut().find(|u| u.task == Task::Work(shop)).unwrap().load = recipe.takes;
+        assert_eq!(told(&play, shop), None);
+        // Et l'on ne réclame rien quand la réserve est pleine.
+        play.world.units.iter_mut().for_each(|u| u.task = Task::Idle);
+        play.world.stock[0][Good::Tools as usize] = play.world.enough[0][Good::Tools as usize];
+        assert_eq!(told(&play, shop), None);
+    }
+
+    #[test]
+    fn a_market_asks_for_a_caravan_and_a_lore_house_for_a_subject() {
+        let mut play = play();
+        let (market, lore, hut) = (put(&mut play, Make::Market), put(&mut play, Make::Lore), put(&mut play, Make::Hut));
+        assert_eq!((told(&play, market), told(&play, lore)), (Some(Lack::Caravan), Some(Lack::Hands)));
+        assert_eq!(told(&play, hut), None);
+        play.world.units.iter_mut().find(|u| u.owner == 0 && u.kind == Kind::Settler).unwrap().task = Task::Work(lore);
+        play.world.stock[0] = play.world.building(lore).unwrap().recipe().unwrap().takes;
+        assert_eq!(told(&play, lore), None, "rien à dire à qui n'a pas de quoi");
+        play.world.stock[0] = [500; GOODS];
+        assert!(matches!(told(&play, lore), Some(Lack::Study(_))));
     }
 }

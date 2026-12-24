@@ -223,7 +223,7 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
 - [x] **« Camp des chars : forme des chasseurs »** : ceux qui se battent changent de nom à chaque époque (archer, arbalétrier, tirailleur, éclaireur, guetteur ; hoplite, chevalier, cuirassier, sapeur, gardien), et leur camp porte le leur.
 - [x] **Le journal des nouveautés** (`feat/nouveautes`) : après une mise à jour, le jeu s'ouvre sur ce qui a changé, nouveautés et corrections, chacune avec sa photo et un petit film ou une capture. On y revient par le bouton « Nouveautés » de l'accueil. Qui vient d'installer le jeu ne le voit pas.
 - [x] **Le feu** (`feat/feu`) : langues de flamme, flammèches, braises, lueur, suie et fumée qui se couche dans le vent, devant le foyer à toutes les époques et sur les toits de ce qui brûle. Il prend, s'étend et retombe, et on l'entend. Tout tient dans un maillage que le shader anime : un village entier en flammes passe de 340 à 284 images par seconde.
-- [ ] **Les bâtiments inoccupés** : dire ce qui manque au-dessus de l'atelier où personne ne travaille, et y envoyer quelqu'un d'un clic.
+- [x] **Les bâtiments inoccupés** (`feat/desoeuvres`) : une bulle au-dessus du toit montre ce qui manque (un colon, la matière attendue, une caravane, une route, un sujet d'étude). Un clic y envoie le colon libre le plus proche ; « Envoyer un colon » fait de même depuis le panneau. Rien pour celui qui se repose exprès : champ l'hiver, réserve pleine, métier passé. Qui répare un atelier désert y reste travailler.
 - [ ] **De vrais objets à la place des logos** : caractère de l'île, saisons, niveaux, annonces, menus.
 
 ## À décider en jouant

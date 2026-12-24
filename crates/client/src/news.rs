@@ -37,6 +37,7 @@ macro_rules! film {
 
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
+    Note { id: 9, fix: false, title: T::NoteLack, text: T::NoteLackText, shot: Shot::Folk(Kind::Settler), film: film!("bulles") },
     Note {
         id: 8,
         fix: false,
@@ -86,7 +87,6 @@ pub static NOTES: [Note; 8] = [
         shot: Shot::House(Make::Hut, Biome::Meadow, 0),
         film: film!("voisins"),
     },
-    Note { id: 1, fix: false, title: T::NoteFolk, text: T::NoteFolkText, shot: Shot::Folk(Kind::Settler), film: film!("gens") },
 ];
 
 /// Retient que tout est vu, et rend la dernière note que l'on connaissait s'il y a du neuf à montrer. Qui vient d'installer le
