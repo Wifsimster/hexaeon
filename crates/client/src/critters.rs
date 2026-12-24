@@ -211,7 +211,7 @@ fn live(
     mut commands: Commands,
     mut clock: Local<f32>,
     mut game: Local<u32>,
-    (time, session, isle, eye, settings): (Res<Time<Real>>, Res<Session>, Res<Isle>, Res<Eye>, Res<Settings>),
+    (time, session, isle, eye, settings): (Res<Time>, Res<Session>, Res<Isle>, Res<Eye>, Res<Settings>),
     (paints, library): (Res<Paints>, Res<Library>),
     (mut casts, mut meshes): (ResMut<Casts>, ResMut<Assets<Mesh>>),
     mut all: Query<(Entity, &mut Critter, &mut Mesh3d, &mut Transform, &mut Visibility), Without<Lens>>,
@@ -235,9 +235,7 @@ fn live(
         }
         return;
     }
-    if !play.paused {
-        *clock += time.delta_secs();
-    }
+    *clock += time.delta_secs();
     let dt = time.delta_secs().min(0.1);
     let (light, winter) = (eye.far > DETAIL, play.world.winter());
     let stand = |p: Vec2| {

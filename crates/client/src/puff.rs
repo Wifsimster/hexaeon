@@ -91,7 +91,7 @@ type Floating<'a> = (Entity, &'a mut Puff, &'a mut Transform, &'a mut MeshMateri
 
 fn drift(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     puffs: Res<Puffs>,
     camera: Query<&Transform, With<Lens>>,
     mut all: Query<Floating, Without<Lens>>,

@@ -297,7 +297,7 @@ struct Won(f32, Vec3);
 #[allow(clippy::too_many_arguments)]
 fn cheer(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     session: Res<Session>,
     (isle, look, paints): (Res<Isle>, Res<Look>, Res<Paints>),
     mut library: ResMut<Library>,

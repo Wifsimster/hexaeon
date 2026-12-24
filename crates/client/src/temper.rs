@@ -282,7 +282,7 @@ struct Told {
 
 /// Le bruit de chaque événement, et ce que l'on apprend quand il finit.
 fn tell(
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     (session, settings, veil): (Res<Session>, Res<Settings>, Res<Veil>),
     mut herald: ResMut<Herald>,
     mut sound: Sound,
@@ -294,7 +294,7 @@ fn tell(
     if told.game != session.games {
         *told = Told { game: session.games, omen, ..default() };
     }
-    let dt = if play.paused { 0.0 } else { time.delta_secs() };
+    let dt = time.delta_secs();
     let grid = &world.map.terrain.grid;
     let spot = |cell: usize| {
         let (x, z) = grid.center(cell);
@@ -533,7 +533,7 @@ impl Forge {
 #[allow(clippy::too_many_arguments)]
 fn erupt(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     (session, isle, forge, paints): (Res<Session>, Res<Isle>, Res<Forge>, Res<Paints>),
     (mut marks, mut meshes): (ResMut<Marks>, ResMut<Assets<Mesh>>),
     mut sound: Sound,
@@ -553,7 +553,7 @@ fn erupt(
     if world.temper() != Temper::Fire {
         return;
     }
-    let dt = if play.paused { 0.0 } else { time.delta_secs().min(0.05) };
+    let dt = time.delta_secs().min(0.05);
     let spot = |x: i32, z: i32| {
         let p = place(&world.map, x, z);
         (p, vec3(p.x, relief.floor(p), p.y))
@@ -658,13 +658,11 @@ fn erupt(
 /// Bouffées et braises montent, retombent, puis se défont ; le sol noirci reprend ses couleurs.
 fn waft(
     mut commands: Commands,
-    time: Res<Time<Real>>,
-    session: Res<Session>,
+    time: Res<Time>,
     mut puffs: Query<(Entity, &mut Puff, &mut Transform), Without<Scorch>>,
     mut scorches: Query<(Entity, &mut Scorch, &mut Transform)>,
 ) {
-    let still = session.play.as_ref().is_none_or(|play| play.paused);
-    let dt = if still { 0.0 } else { time.delta_secs().min(0.05) };
+    let dt = time.delta_secs().min(0.05);
     for (e, mut puff, mut at) in &mut puffs {
         puff.age += dt / puff.life;
         let fall = puff.fall;
