@@ -203,6 +203,11 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - À l'écran : herbe tondue et fleurs, ou terre noire et neige grise, plus vingt objets posés çà et là. `models.bin` ne bouge presque pas.
   - Ordinateur contre ordinateur, 200 parties par paire, en normal : prairie 46 %, forêt 49, marais 52, montagne 51, volcan 50. Sans retoucher la vitesse des champs et des fonderies, la prairie tombait à 42 et le marais montait à 56 : l'une enfume plus que l'autre.
 
+- [x] **Des adversaires que l'on peut tenir** (`fix/ia-plus-douce`). « Même en facile, très dur » : dans une partie enregistrée, 11 soldats arrivaient à 8 min sur un village de 12 habitants et 2 chasseurs, puis 7 autres une minute et demie après.
+  - **Facile** : rien avant 15 minutes, puis un assaut toutes les cinq minutes en tout, chacun son tour ; de 2 à 6 soldats, jamais plus des trois quarts de la force d'en face. L'assaut s'annonce quand il part.
+  - **Normale** : premier assaut à 9 minutes au lieu de 5, avec 5 soldats au lieu de toute l'armée, puis 3 de plus à chaque fois, chacun son tour toutes les trois minutes. **Difficile** ne change pas.
+  - Avant même le premier assaut, ses chasseurs suivaient une bête jusque chez nous et s'y battaient, et un de nos colons près de son dépôt faisait venir toute son armée. Il ne chasse plus chez les autres, rentre s'il s'y perd, et ne craint que les soldats.
+  - Un village qui ne forme pas un soldat (`duels -- tenir 60 Easy`) tenait encore à 20 minutes 45 fois sur 100 face à un adversaire, 61 face à trois ; maintenant, 98 fois sur 100 au moins à 40 minutes. En duel, la normale bat la facile 59 fois sur 60, et la difficile la normale 60 sur 60.
 - [ ] **La Merveille** (`feat/merveille`). Aux étoiles, un bâtiment par joueur, différent sur chaque terrain, qui demande de l'uranium. Une fois bâtie, elle s'éveille en quelques minutes, au vu de tous ; si elle tient jusqu'au bout, la partie est gagnée. L'ordinateur la bâtit, et attaque celle des autres.
 
 ## À décider en jouant

@@ -416,6 +416,7 @@ texts! {
     FarDepot: "Far from any storehouse: long walks", "Loin de tout dépôt : longs trajets", "Lejos de todo almacén: trayectos largos";
     PickEnemy: "Click a place or an enemy", "Clique sur un endroit ou un ennemi", "Haz clic en un lugar o un enemigo";
     Mauled: "A wild beast is attacking!", "Une bête sauvage attaque !", "¡Ataca un animal salvaje!";
+    Marching: "{} is marching on your village", "{} marche sur ton village", "{} marcha sobre tu aldea";
     Attacked: "We are under attack!", "On nous attaque !", "¡Nos atacan!";
     Finished: "{}: finished", "{} : terminé", "{}: terminado";
     Lost: "{}: destroyed", "{} : détruit", "{}: destruido";
@@ -617,11 +618,11 @@ texts! {
     // La préparation d'une partie.
     Opponents: "Opponents", "Adversaires", "Adversarios";
     LevelEasy: "Easy", "Facile", "Fácil";
-    LevelEasyHint: "Takes its time, attacks late and rarely", "Prend son temps, attaque tard et rarement", "Se toma su tiempo, ataca tarde y poco";
+    LevelEasyHint: "15 minutes of peace, then never stronger than you", "15 minutes de paix, puis jamais plus fort que toi", "15 minutos de paz, y luego nunca más fuerte que tú";
     LevelNormal: "Normal", "Normale", "Normal";
-    LevelNormalHint: "Grows steadily, attacks in groups", "Grandit régulièrement, attaque en groupe", "Crece con regularidad, ataca en grupo";
+    LevelNormalHint: "Attacks after 9 minutes, in growing numbers", "Attaque à 9 minutes, chaque fois plus nombreux", "Ataca a los 9 minutos, cada vez con más gente";
     LevelHard: "Hard", "Difficile", "Difícil";
-    LevelHardHint: "Arms early, strikes as one, comes back stronger", "S'arme vite, frappe d'un bloc, revient plus fort", "Se arma pronto, golpea en bloque, vuelve más fuerte";
+    LevelHardHint: "Strikes as one after 5 minutes, comes back stronger", "Frappe d'un bloc dès 5 minutes, revient plus fort", "Golpea en bloque a los 5 minutos y vuelve más fuerte";
     Wealth: "Starting resources", "Ressources de départ", "Recursos iniciales";
     WealthLow: "Low", "Peu", "Pocos";
     WealthNormal: "Normal", "Normales", "Normales";

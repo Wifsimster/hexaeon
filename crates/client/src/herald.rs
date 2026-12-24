@@ -47,6 +47,8 @@ pub struct Herald {
     refused: bool,
     /// Quand on a dit pour la dernière fois que la fumée salissait un champ.
     soot: Option<u32>,
+    /// Les adversaires dont on a annoncé l'assaut en cours.
+    marching: Vec<u8>,
 }
 
 impl Herald {
@@ -236,6 +238,26 @@ impl Herald {
         }
     }
 
+    /// Un assaut qui se met en route contre nous, d'un adversaire qui prévient. L'endroit d'où il part clignote.
+    fn warn(&mut self, (session, play): (&Session, &Play), lang: Lang, sound: &mut Sound) {
+        let world = &play.world;
+        let us = |id: u32| world.building(id).is_some_and(|b| b.owner == play.me);
+        let coming = world.bots.iter().filter_map(|bot| Some((bot.player, bot.heralded().filter(|(id, _)| us(*id))?.1)));
+        let mut now = Vec::new();
+        for (player, squad) in coming {
+            now.push(player);
+            let Some(first) = squad.iter().find_map(|id| world.unit(*id)).filter(|_| !self.marching.contains(&player)) else {
+                continue;
+            };
+            let at = place(&world.map, first.x, first.z);
+            self.pulses.push((at, 0.0));
+            sound.play(Noise::Alert);
+            let sign = Sign::Photo(Shot::Folk(first.kind), usize::from(player));
+            self.say(sign, lang.with(T::Marching, session.name(player, lang)), BAD, None);
+        }
+        self.marching = now;
+    }
+
     fn near_fight(&self, at: Vec2) -> bool {
         self.alarms.iter().any(|(p, _)| p.distance(at) < SAME)
     }
@@ -260,6 +282,7 @@ fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>,
     for event in &play.events {
         herald.hear((&session, play), event, settings.lang, &mut sound);
     }
+    herald.warn((&session, play), settings.lang, &mut sound);
 }
 
 pub struct HeraldPlugin;

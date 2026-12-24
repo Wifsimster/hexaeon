@@ -9,6 +9,7 @@
 - **Ce qui existe dans le monde se montre par son vrai modèle**, jamais par un logo : bâtiments, gens et matières, grands et détaillés. Les ordres aussi : attaquer est une épée et une hache, pas un signe.
 - **Un panneau toujours affiché se fait petit.** Le sol est ce que l'on regarde : mesurer la part d'écran que prend chaque coin avant d'y ajouter un bouton.
 - **Une difficulté se prouve en duel.** « Difficile » ne battait « Normale » que 8 fois sur 20 : personne ne l'avait mesuré.
+- **Et elle se mesure contre quelqu'un qui débute.** « Facile » perdait tous ses duels, et pourtant 11 soldats tombaient d'un coup sur un village qui en avait 2. `duels -- tenir` joue ce village-là et dit combien de temps il tient. Les parties enregistrées disent où en est une vraie personne : les lire avant de régler.
 - **Une touche se choisit par sa place, pas par sa lettre.** W A S D n'a de sens que si le clavier est QWERTY ; l'aide montre les lettres que la personne a sous les doigts.
 - **Un réglage n'a qu'une place.** La langue est dans les réglages : la répéter à l'accueil encombre.
 - **Ce que personne ne trouve n'existe pas.** Réparer marchait depuis la 0.2, par un clic droit que rien n'annonçait. Chaque action a son bouton là où l'on en a besoin, avec sa touche et son prix.

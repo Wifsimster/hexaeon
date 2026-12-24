@@ -5,14 +5,17 @@
 //! `cargo run --release -p sim --example duels -- commerce [parties]` : avec des marchés contre sans marché.
 //! `cargo run --release -p sim --example duels -- savoir [parties] [niveau]` : qui étudie contre qui n'étudie pas.
 //! `cargo run --release -p sim --example duels -- traditions [parties]` : ce que l'on fait d'ordinaire entre deux époques.
+//! `cargo run --release -p sim --example duels -- tenir [parties] [niveau]` : ce que tient un village sans armée.
 //! `cargo run --release -p sim --example duels -- époques [parties] [niveau]` : quand on y entre, si personne n'attaque.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use sim::grid::HEX;
 use sim::lore::CREEDS;
-use sim::{AGES, Biome, Bot, Creed, Event, Good, Kind, Lesson, Level, MapSize, Setup, World};
+use sim::math::length;
+use sim::{AGES, Biome, Bot, Creed, Event, Good, Kind, Lesson, Level, MapSize, Setup, Unit, World};
 
 /// Au bout de quarante minutes, personne n'a gagné.
 const LONG: u32 = 48_000;
@@ -182,6 +185,71 @@ fn epochs(games: u32, level: Level) {
     }
 }
 
+/// Quelqu'un qui débute, avec ses deux premiers chasseurs et pas un de plus, face à un, deux ou trois adversaires :
+/// quand vient le premier assaut, combien ils sont, et combien de villages tiennent encore.
+fn hold(games: u32, level: Level) {
+    const MINUTES: [u32; 5] = [10, 15, 20, 30, 40];
+    for rivals in 1..=3u8 {
+        let next = AtomicU32::new(0);
+        let all = Mutex::new((Vec::<u32>::new(), Vec::<(u32, usize)>::new(), 0u32));
+        std::thread::scope(|s| {
+            for _ in 0..threads() {
+                s.spawn(|| {
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        if k >= games {
+                            return;
+                        }
+                        let size = MapSize::ALL[usize::from(rivals) - 1];
+                        let mut world = World::new(&Setup::new(format!("TENIR{k}"), size, rivals + 1));
+                        world.bots = (0..=rivals).map(|p| Bot::new(p, level)).collect();
+                        world.bots[0] = Bot::new(0, Level::Easy);
+                        world.bots[0].meek = true;
+                        let home = world.buildings.iter().find(|b| b.owner == 0).map(|b| (b.x, b.z)).unwrap();
+                        let (mut first, mut raids, mut last) = (None::<(u32, usize)>, 0, 0);
+                        while world.tick < LONG && !world.out[0] {
+                            world.step(&[]);
+                            if !world.tick.is_multiple_of(100) {
+                                continue;
+                            }
+                            let near =
+                                |u: &&Unit| u.owner != 0 && u.kind.soldier() && length(u.x - home.0, u.z - home.1) < 12 * HEX;
+                            let n = world.units.iter().filter(near).count();
+                            if n < 2 {
+                                continue;
+                            }
+                            raids += u32::from(last == 0 || world.tick - last > 1200);
+                            last = world.tick;
+                            let (since, most) = first.get_or_insert((world.tick, 0));
+                            if world.tick < *since + 600 {
+                                *most = n.max(*most);
+                            }
+                        }
+                        let mut all = all.lock().unwrap();
+                        all.0.push(if world.out[0] { world.tick / 1200 } else { u32::MAX });
+                        all.1.extend(first);
+                        all.2 += raids;
+                    }
+                });
+            }
+        });
+        let (fell, mut first, raids) = all.into_inner().unwrap();
+        first.sort_unstable();
+        let mut most: Vec<usize> = first.iter().map(|f| f.1).collect();
+        most.sort_unstable();
+        let half = first.get(first.len() / 2).map_or(0.0, |f| f.0 as f32 / 1200.0);
+        let least = first.first().map_or(0.0, |f| f.0 as f32 / 1200.0);
+        let held = MINUTES.map(|m| format!("{m} min {} %", fell.iter().filter(|f| **f >= m).count() * 100 / fell.len()));
+        println!(
+            "{level:?}, {rivals} en face : premier assaut à {half:.1} min (au plus tôt {least:.1}), {} soldats (au pire {}), {:.1} assauts par partie ; tiennent encore : {}",
+            most.get(most.len() / 2).unwrap_or(&0),
+            most.last().unwrap_or(&0),
+            raids as f32 / games as f32,
+            held.join(", ")
+        );
+    }
+}
+
 fn main() {
     let said = |k: usize| std::env::args().nth(k);
     let level = |k: usize| [Level::Easy, Level::Hard].into_iter().find(|l| said(k).is_some_and(|s| s == format!("{l:?}")));
@@ -190,6 +258,7 @@ fn main() {
         Some("commerce") => return versus(games, Level::Normal, |bot| bot.trades = false),
         Some("savoir") => return versus(games, level(3).unwrap_or(Level::Normal), |bot| bot.studies = false),
         Some("traditions") => return deeds(games),
+        Some("tenir") => return hold(games, level(3).unwrap_or(Level::Normal)),
         Some("époques") => return epochs(games, level(3).unwrap_or(Level::Normal)),
         _ => {}
     }

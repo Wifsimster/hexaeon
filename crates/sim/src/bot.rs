@@ -23,6 +23,9 @@ pub struct Bot {
     level: Level,
     /// Le nombre d'assauts déjà lancés : chacun est plus gros que le précédent.
     wave: usize,
+    /// Le tour où il a donné le dernier.
+    #[serde(default)]
+    spell: u32,
     /// Le foyer que l'on est en train d'attaquer.
     raid: Option<u32>,
     /// Ceux qui sont partis l'attaquer, et combien ils étaient. Les renforts attendent l'assaut suivant : un par un, ils
@@ -38,6 +41,10 @@ pub struct Bot {
     /// Il étudie, si son niveau le permet. Sans cela, on mesure ce que valent les découvertes.
     #[serde(default = "yes")]
     pub studies: bool,
+    /// Il n'attaque jamais, et ne forme pas un soldat de plus. C'est ce que fait quelqu'un qui débute, et cela mesure ce
+    /// que l'on tient face aux autres.
+    #[serde(default)]
+    pub meek: bool,
 }
 
 fn yes() -> bool {
@@ -54,6 +61,10 @@ struct Skill {
     wave: (usize, usize),
     /// Pas d'assaut avant ce pas de simulation.
     peace: u32,
+    /// Ce que dure un tour. Les adversaires attaquent chacun le leur : à trois, ils ne viennent pas trois fois plus.
+    rest: u32,
+    /// Il retient ses coups : jamais plus fort que ceux qu'il attaque.
+    gentle: bool,
     /// Combien de chantiers à la fois.
     sites: usize,
     /// Combien de découvertes il veut faire avant de quitter chaque époque.
@@ -155,6 +166,8 @@ const RENEWED: usize = 2;
 /// Un ennemi à cette distance d'un bâtiment fait sonner l'alarme.
 const ALARM: i32 = 9 * HEX;
 const REACH: i32 = 26 * HEX;
+/// Plus près que cela d'un bâtiment des autres, on ne chasse pas : on finirait par se battre.
+const THEIRS: i32 = 14 * HEX;
 /// On ne rejoint pas un compagnon plus loin que cela du foyer.
 const CLOSE: i32 = 12 * HEX;
 /// Une récolte à cette distance de tout dépôt en mérite un, tant que l'on n'en a pas déjà trop.
@@ -169,25 +182,67 @@ const LARDER: i32 = 500;
 /// Jusqu'où l'on va piller une caravane, combien y vont, et une minute sur combien.
 const AMBUSH: i32 = 24 * HEX;
 const GANG: (usize, usize) = (3, 5);
+/// Le plus petit assaut.
+const FEWEST: usize = 2;
 const MOOD: u32 = 3;
 
 impl Bot {
     pub fn new(player: u8, level: Level) -> Self {
         let chief = Chief::default();
-        Self { player, level, wave: 0, raid: None, squad: Vec::new(), strong: 0, chief, trades: true, studies: true }
+        Self {
+            player,
+            level,
+            wave: 0,
+            spell: 0,
+            raid: None,
+            squad: Vec::new(),
+            strong: 0,
+            chief,
+            trades: true,
+            studies: true,
+            meek: false,
+        }
     }
 
     fn skill(&self) -> Skill {
         match self.level {
-            Level::Easy => {
-                Skill { every: 60, settlers: 15, army: 10, wave: (5, 1), peace: 9600, sites: 1, lessons: 0, sharp: false }
-            }
-            Level::Normal => {
-                Skill { every: 30, settlers: 28, army: 30, wave: (8, 4), peace: 6000, sites: 1, lessons: 2, sharp: false }
-            }
-            Level::Hard => {
-                Skill { every: 14, settlers: 40, army: 70, wave: (10, 6), peace: 6600, sites: 2, lessons: 3, sharp: true }
-            }
+            Level::Easy => Skill {
+                every: 60,
+                settlers: 12,
+                army: 8,
+                wave: (2, 1),
+                peace: 15 * 1200,
+                rest: 5 * 1200,
+                gentle: true,
+                sites: 1,
+                lessons: 0,
+                sharp: false,
+            },
+            Level::Normal => Skill {
+                every: 30,
+                settlers: 28,
+                army: 26,
+                wave: (5, 3),
+                peace: 9 * 1200,
+                rest: 3 * 1200,
+                gentle: false,
+                sites: 1,
+                lessons: 2,
+                sharp: false,
+            },
+            // Le sien, c'est `tactics.rs` qui le mène.
+            Level::Hard => Skill {
+                every: 14,
+                settlers: 40,
+                army: 70,
+                wave: (10, 6),
+                peace: 6600,
+                rest: 1200,
+                gentle: false,
+                sites: 2,
+                lessons: 3,
+                sharp: true,
+            },
         }
     }
 
@@ -225,7 +280,7 @@ impl Bot {
         if self.raid.is_none() {
             turn.hunt();
         }
-        if !skill.sharp {
+        if !skill.sharp && !self.meek {
             turn.arm(&skill);
         }
         let mut orders = turn.orders;
@@ -237,7 +292,43 @@ impl Bot {
         orders
     }
 
-    /// Défendre d'abord ; sinon attaquer quand on est assez nombreux.
+    /// Le foyer qu'il attaque et ceux qui y vont, s'il faut en prévenir : seul celui qui retient ses coups s'annonce.
+    pub fn heralded(&self) -> Option<(u32, &[u32])> {
+        self.raid.filter(|_| self.skill().gentle).map(|id| (id, &self.squad[..]))
+    }
+
+    /// Le tour qui court, si c'est le sien et qu'il n'a pas encore attaqué.
+    fn due(&self, w: &World, skill: &Skill) -> Option<u32> {
+        let spell = w.tick.checked_sub(skill.peace)? / skill.rest + 1;
+        let rivals = (w.out.len() as u32 - 1).max(1);
+        let mine = (spell - 1) % rivals == (u32::from(self.player.max(1)) - 1) % rivals;
+        (mine && spell > self.spell).then_some(spell)
+    }
+
+    /// Ceux qui partent à l'assaut de ce village, les moins forts d'abord. Personne, s'ils ne sont pas assez.
+    fn muster<'a>(&self, w: &World, skill: &Skill, army: &[&'a Unit], target: &Building) -> Option<Vec<&'a Unit>> {
+        let wanted = (skill.wave.0 + skill.wave.1 * self.wave).min(skill.army * 4 / 5);
+        if self.meek || army.len() < wanted {
+            return None;
+        }
+        let might = |u: &Unit| i64::from(w.might(u)) * i64::from(u.hp);
+        let mut band = army.to_vec();
+        band.sort_by_key(|u| (might(u), u.id));
+        band.truncate(wanted);
+        if skill.gentle {
+            let theirs: i64 = w.units.iter().filter(|u| u.owner == target.owner && u.kind.soldier()).map(might).sum();
+            let mut ours = 0;
+            let few = band.iter().take_while(|u| {
+                ours += might(u);
+                ours * 4 <= theirs * 3
+            });
+            let few = few.count().max(FEWEST);
+            band.truncate(few);
+        }
+        Some(band)
+    }
+
+    /// Défendre d'abord ; sinon attaquer quand on est assez nombreux, et que son tour est venu.
     fn command_army(&mut self, w: &World, skill: &Skill) -> Option<Command> {
         let me = self.player;
         let army: Vec<&Unit> = w.units.iter().filter(|u| u.owner == me && u.kind.soldier()).collect();
@@ -246,7 +337,8 @@ impl Bot {
             (!units.is_empty()).then_some(Command::Move { units, x, z, how: Walk::March, after: false })
         };
         let mine: Vec<&Building> = w.buildings.iter().filter(|b| b.owner == me).collect();
-        let foes = w.units.iter().filter(|u| u.owner != me && !w.out[u.owner as usize]);
+        // Un colon qui coupe du bois à côté ne menace personne.
+        let foes = w.units.iter().filter(|u| u.owner != me && u.kind.soldier() && !w.out[u.owner as usize]);
         let threat = foes.filter_map(|u| {
             let near = mine.iter().map(|b| length(b.x - u.x, b.z - u.z)).min()?;
             (near < ALARM).then_some((near, u.id, u.x, u.z))
@@ -263,17 +355,18 @@ impl Bot {
         let hearth = self.raid.and_then(|id| w.building(id));
         let Some(hearth) = hearth else {
             self.raid = None;
-            let wanted = (skill.wave.0 + skill.wave.1 * self.wave).min(skill.army * 4 / 5);
-            if w.tick < skill.peace || army.len() < wanted {
-                return self.ambush(w, &army, home).or_else(|| stray(&army, &mine, home));
-            }
             let rivals = w.buildings.iter().filter(|b| b.owner != me && b.make == Make::Hearth);
             let target = rivals.min_by_key(|b| (length(b.x - home.x, b.z - home.z), b.id))?;
+            let ready = self.due(w, skill).and_then(|spell| Some((spell, self.muster(w, skill, &army, target)?)));
+            let Some((spell, band)) = ready else {
+                let gang = if skill.gentle { None } else { self.ambush(w, &army, home) };
+                return gang.or_else(|| stray(w, &army, &mine, home));
+            };
             self.raid = Some(target.id);
-            self.wave += 1;
-            self.squad = army.iter().map(|u| u.id).collect();
-            self.strong = army.len();
-            return march(army.iter().map(|u| u.id).collect(), target.x, target.z);
+            (self.spell, self.wave) = (spell, self.wave + 1);
+            self.squad = band.iter().map(|u| u.id).collect();
+            self.strong = band.len();
+            return march(self.squad.clone(), target.x, target.z);
         };
         // L'assaut a échoué : les survivants rentrent.
         let army: Vec<&Unit> = army.into_iter().filter(|u| self.squad.contains(&u.id)).collect();
@@ -312,11 +405,18 @@ impl Bot {
     }
 }
 
-/// Ceux qui se sont éloignés sans y avoir rien à faire rentrent.
-fn stray(army: &[&Unit], mine: &[&Building], home: &Building) -> Option<Command> {
-    let far = |u: &&&Unit| mine.iter().all(|b| length(b.x - u.x, b.z - u.z) > 2 * ALARM);
-    let units: Vec<u32> = army.iter().filter(|u| u.idle()).filter(far).map(|u| u.id).collect();
+/// Ceux qui se sont éloignés sans y avoir rien à faire rentrent. Et ceux qu'une bête a menés chez le voisin : tant que
+/// l'on ne l'attaque pas, on n'a rien à y faire.
+fn stray(w: &World, army: &[&Unit], mine: &[&Building], home: &Building) -> Option<Command> {
+    let far = |u: &Unit, away: i32| mine.iter().all(|b| length(b.x - u.x, b.z - u.z) > away);
+    let lost = |u: &Unit| !matches!(u.task, Task::Go(_) | Task::Attack(_)) && far(u, ALARM) && abroad(w, home.owner, (u.x, u.z));
+    let units: Vec<u32> = army.iter().filter(|u| u.idle() && far(u, 2 * ALARM) || lost(u)).map(|u| u.id).collect();
     (!units.is_empty()).then_some(Command::Move { units, x: home.x, z: home.z, how: Walk::Go, after: false })
+}
+
+/// Là, on est chez quelqu'un d'autre.
+fn abroad(w: &World, me: u8, (x, z): (i32, i32)) -> bool {
+    w.buildings.iter().any(|b| b.owner != me && length(b.x - x, b.z - z) < THEIRS)
 }
 
 /// Un coup d'œil sur la partie, et les ordres qui en sortent.
@@ -778,7 +878,7 @@ impl<'a> Turn<'a> {
         let hunters = self.w.units.iter().enumerate().filter(|(_, u)| free(u));
         let prey = hunters.filter_map(|(k, u)| {
             let id = self.w.next_prey(k, false)?;
-            let close = self.w.beast(id).is_some_and(|b| near(b.x, b.z));
+            let close = self.w.beast(id).is_some_and(|b| near(b.x, b.z) && !abroad(self.w, self.me, (b.x, b.z)));
             close.then(|| Command::Use { units: vec![u.id], on: Target::Beast(id), after: false })
         });
         self.orders.extend(prey.collect::<Vec<_>>());
@@ -930,6 +1030,11 @@ mod tests {
     use super::*;
     use crate::mapgen::{MapSize, Setup};
 
+    fn hearth(world: &World, player: u8) -> (i32, i32) {
+        let home = world.buildings.iter().find(|b| b.owner == player && b.make == Make::Hearth).unwrap();
+        (home.x, home.z)
+    }
+
     #[test]
     fn newcomers_wait_for_the_next_assault() {
         let setup = Setup::new("RENFORT", MapSize::Small, 2);
@@ -938,13 +1043,14 @@ mod tests {
         for _ in 0..12 {
             world.born(0, Kind::Hunter, home.x, home.z);
         }
-        world.tick = 6000;
+        world.tick = 9 * 1200;
         let mut bot = Bot::new(0, Level::Normal);
         let skill = bot.skill();
         let Some(Command::Move { units, how: Walk::March, .. }) = bot.command_army(&world, &skill) else {
-            panic!("assez nombreux, ils partent")
+            panic!("assez nombreux, cinq partent")
         };
-        assert_eq!(units.len(), 14);
+        // Les autres gardent le village.
+        assert_eq!(units.len(), 5);
         let late = world.born(0, Kind::Hunter, home.x, home.z);
         let late = world.units[late].id;
         match bot.command_army(&world, &skill) {
@@ -952,8 +1058,57 @@ mod tests {
             other => panic!("{other:?}"),
         }
         // Presque tous sont tombés : ceux qui restent rentrent, et l'on repart plus nombreux.
-        world.units.retain(|u| !units[..12].contains(&u.id));
+        world.units.retain(|u| !units[1..].contains(&u.id));
         assert!(matches!(bot.command_army(&world, &skill), Some(Command::Move { how: Walk::Go, .. })));
+        assert!(bot.command_army(&world, &skill).is_none());
+    }
+
+    #[test]
+    fn the_gentle_one_waits_its_turn_and_holds_back() {
+        let mut world = World::new(&Setup::new("DOUCEUR", MapSize::Large, 4));
+        let homes: Vec<(i32, i32)> = (0..4).map(|p| hearth(&world, p)).collect();
+        for p in 1..4 {
+            (0..8).for_each(|_| _ = world.born(p, Kind::Hunter, homes[usize::from(p)].0, homes[usize::from(p)].1));
+        }
+        let mut bots: Vec<Bot> = (1..4).map(|p| Bot::new(p, Level::Easy)).collect();
+        let (skill, mut sent) = (bots[0].skill(), Vec::new());
+        for minute in 0..30 {
+            world.tick = minute * 1200;
+            for bot in &mut bots {
+                bot.raid = None;
+                bot.command_army(&world, &skill);
+                sent.extend(bot.heralded().map(|(_, squad)| (minute, bot.player, squad.len())));
+            }
+        }
+        // Rien avant un quart d'heure, puis un seul à la fois. Deux chasseurs en face : deux au plus.
+        assert_eq!(sent, [(15, 1, 2), (20, 2, 2), (25, 3, 2)]);
+        // Mieux défendu, on en voit venir davantage, mais jamais plus fort que soi.
+        for p in 0..4 {
+            (0..6).for_each(|_| _ = world.born(p, Kind::Hunter, homes[usize::from(p)].0, homes[usize::from(p)].1));
+        }
+        world.tick = 30 * 1200;
+        (bots[0].raid, bots[0].wave) = (None, 9);
+        bots[0].command_army(&world, &skill);
+        assert_eq!(bots[0].squad.len(), 6);
+    }
+
+    #[test]
+    fn hunters_come_back_from_next_door() {
+        let mut world = World::new(&Setup::new("VOISIN", MapSize::Small, 2));
+        let (home, next) = (hearth(&world, 1), hearth(&world, 0));
+        let lost = world.born(1, Kind::Hunter, next.0, next.1);
+        world.units[lost].task = Task::Hunt(1);
+        let id = world.units[lost].id;
+        let mut bot = Bot::new(1, Level::Easy);
+        let skill = bot.skill();
+        match bot.command_army(&world, &skill) {
+            Some(Command::Move { units, x, z, how: Walk::Go, .. }) => assert_eq!((units, x, z), (vec![id], home.0, home.1)),
+            other => panic!("{other:?}"),
+        }
+        // Un colon d'en face qui travaille à notre porte ne fait venir personne.
+        world.units.retain(|u| u.id != id);
+        let near = world.units.iter().position(|u| u.owner == 0 && u.kind == Kind::Settler).unwrap();
+        (world.units[near].x, world.units[near].z) = (home.0 + 5 * HEX, home.1);
         assert!(bot.command_army(&world, &skill).is_none());
     }
 

@@ -169,7 +169,8 @@ Et sur toutes les îles, la forêt repousse là où on la laisse tranquille.
 
 ![La page d'une partie seul : trois adversaires, chacun à son niveau](docs/adversaires.jpg)
 
-Jusqu'à trois adversaires, et trois niveaux : on choisit celui de chacun.
+Jusqu'à trois adversaires, et trois niveaux : on choisit celui de chacun. En facile, ils nous laissent un quart d'heure,
+préviennent, viennent chacun leur tour, et jamais plus forts que nous.
 
 ## Installer
 
