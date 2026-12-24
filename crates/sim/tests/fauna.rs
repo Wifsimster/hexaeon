@@ -49,7 +49,9 @@ fn every_island_is_alive() {
         for (size, players) in [(MapSize::Small, 2), (MapSize::Large, 4)] {
             let world = on(&format!("BETES{k}"), size, players, Fog::Clear);
             let beasts = &world.fauna.beasts;
-            assert!((20..=190).contains(&beasts.len()), "BETES{k} : {} bêtes", beasts.len());
+            // Ni désert, ni ménagerie : à 44 bêtes sur une petite île, on ne voyait plus qu'elles.
+            let most = if size == MapSize::Small { 32 } else { 85 };
+            assert!((8..=most).contains(&beasts.len()), "BETES{k} : {} bêtes", beasts.len());
             for b in beasts {
                 *kinds.entry(format!("{:?}", b.species)).or_insert(0) += 1;
                 assert!(world.land.cell(b.x, b.z).is_some_and(|c| world.land.terrain.walkable(c)), "{b:?}");

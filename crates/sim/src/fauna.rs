@@ -41,7 +41,7 @@ pub struct Nature {
     herd: usize,
 }
 
-const CALM: Nature = Nature { hp: 30, meat: 76, walk: 34, run: 140, shy: 3000, damage: 0, radius: 260, herd: 4 };
+const CALM: Nature = Nature { hp: 30, meat: 125, walk: 34, run: 140, shy: 3000, damage: 0, radius: 260, herd: 3 };
 
 /// Là où les champs nourrissent bien, le gibier abonde aussi : ailleurs, la viande vaut déjà plus cher. Mesuré avec
 /// l'exemple `duels`.
@@ -51,14 +51,14 @@ impl Species {
 
     pub fn nature(self) -> &'static Nature {
         match self {
-            Self::Hare => &Nature { hp: 10, meat: 52, walk: 40, run: 145, shy: 2400, radius: 140, herd: 8, ..CALM },
-            Self::Aurochs => &Nature { hp: 95, meat: 110, walk: 26, run: 128, shy: 0, damage: 10, radius: 420, herd: 3 },
+            Self::Hare => &Nature { hp: 10, meat: 100, walk: 40, run: 145, shy: 2400, radius: 140, herd: 4, ..CALM },
+            Self::Aurochs => &Nature { hp: 95, meat: 160, walk: 26, run: 128, shy: 0, damage: 10, radius: 420, herd: 2 },
             Self::Deer => &CALM,
-            Self::Boar => &Nature { hp: 45, meat: 60, walk: 32, run: 138, shy: 0, damage: 7, radius: 280, herd: 3 },
-            Self::Moose => &Nature { hp: 100, meat: 44, walk: 28, run: 140, shy: 2300, radius: 380, herd: 1, ..CALM },
-            Self::Ibex => &Nature { hp: 26, meat: 26, run: 165, shy: 3800, radius: 240, herd: 2, ..CALM },
-            Self::Lizard => &Nature { hp: 22, meat: 22, walk: 30, run: 128, shy: 1900, radius: 240, herd: 5, ..CALM },
-            Self::Seal => &Nature { hp: 40, meat: 60, walk: 18, run: 60, shy: 2000, radius: 300, herd: 3, ..CALM },
+            Self::Boar => &Nature { hp: 45, meat: 90, walk: 32, run: 138, shy: 0, damage: 7, radius: 280, herd: 2 },
+            Self::Moose => &Nature { hp: 100, meat: 70, walk: 28, run: 140, shy: 2300, radius: 380, herd: 1, ..CALM },
+            Self::Ibex => &Nature { hp: 26, meat: 40, run: 165, shy: 3800, radius: 240, herd: 2, ..CALM },
+            Self::Lizard => &Nature { hp: 22, meat: 36, walk: 30, run: 128, shy: 1900, radius: 240, herd: 3, ..CALM },
+            Self::Seal => &Nature { hp: 40, meat: 90, walk: 18, run: 60, shy: 2000, radius: 300, herd: 2, ..CALM },
         }
     }
 
@@ -142,7 +142,7 @@ pub struct Herd {
     species: Species,
     x: i32,
     z: i32,
-    /// Depuis combien de minutes il n'en reste plus une seule.
+    /// Depuis combien de naissances manquées il n'en reste plus une seule.
     gone: u8,
 }
 
@@ -153,8 +153,9 @@ pub struct Fauna {
     herds: Vec<Herd>,
 }
 
-/// Une harde pour tant de cases de terre, à tant de cases l'une de l'autre et des foyers.
-const ROOM: usize = 120;
+/// Une harde pour tant de cases de terre, à tant de cases l'une de l'autre et des foyers. Peu de bêtes, et chacune nourrit
+/// bien : à une pour deux habitants, l'île en grouillait.
+const ROOM: usize = 170;
 const APART: i32 = 10;
 const HOME: i32 = 9;
 /// Celle que chacun trouve près de chez soi en arrivant.
@@ -172,8 +173,8 @@ const BLOW: u16 = 30;
 /// L'alarme court d'une bête à l'autre jusque-là.
 const HERD: i32 = 9 * HEX;
 /// Une naissance par harde au plus, tous les tant de pas. Une harde détruite met des minutes à revenir.
-const BIRTH: u32 = 1200;
-const RETURN: u8 = 6;
+const BIRTH: u32 = 1900;
+const RETURN: u8 = 4;
 /// Ce qu'il reste d'une bête disparaît au bout de tant de pas.
 const ROT: u32 = 2400;
 /// Ce que l'on porte de viande, et jusqu'où l'on cherche la suite.

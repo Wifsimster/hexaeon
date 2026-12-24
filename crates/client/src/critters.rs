@@ -46,15 +46,15 @@ const LOW: f32 = 0.2;
 /// La mer porte un dauphin à cette distance du bord.
 const DEEP: f32 = -3.2;
 
-/// Combien de cases de terre pour une seule, et qui vit là.
+/// Combien de cases de terre pour une seule, et qui vit là. On en croise une ou deux à la fois, pas une nuée.
 fn dwellers(ground: Biome) -> &'static [(Beast, u32)] {
     match ground {
-        Biome::Meadow => &[(Beast::Butterfly, 11), (Beast::Songbird, 26), (Beast::Crow, 130)],
-        Biome::Forest => &[(Beast::Songbird, 16), (Beast::Butterfly, 44), (Beast::Crow, 90)],
-        Biome::Marsh => &[(Beast::Dragonfly, 11), (Beast::Frog, 13), (Beast::Heron, 38)],
-        Biome::Mountain => &[(Beast::Eagle, 85), (Beast::Crow, 55)],
-        Biome::Volcano => &[(Beast::Crow, 60), (Beast::Butterfly, 70)],
-        Biome::Coast => &[(Beast::Crab, 9), (Beast::Gull, 26)],
+        Biome::Meadow => &[(Beast::Butterfly, 38), (Beast::Songbird, 80), (Beast::Crow, 300)],
+        Biome::Forest => &[(Beast::Songbird, 55), (Beast::Butterfly, 130), (Beast::Crow, 260)],
+        Biome::Marsh => &[(Beast::Dragonfly, 36), (Beast::Frog, 48), (Beast::Heron, 110)],
+        Biome::Mountain => &[(Beast::Eagle, 240), (Beast::Crow, 180)],
+        Biome::Volcano => &[(Beast::Crow, 190), (Beast::Butterfly, 220)],
+        Biome::Coast => &[(Beast::Crab, 34), (Beast::Gull, 80)],
     }
 }
 
@@ -188,7 +188,7 @@ fn settle(play: &Play, relief: &Relief) -> Vec<Critter> {
         if terrain.water[cell] == Water::Ocean {
             // Tout son bond doit tenir dans l'eau profonde.
             let open = |a: u32| relief.coast(home + Vec2::from_angle(a as f32 / 8.0 * TAU) * 4.0) < DEEP;
-            if dice(seed) * 26.0 < 1.0 && (0..8).all(open) {
+            if dice(seed) * 90.0 < 1.0 && (0..8).all(open) {
                 add(Beast::Dolphin, home, seed);
             }
             continue;
@@ -294,7 +294,7 @@ mod tests {
             let relief = Relief::new(&map);
             let play = Play::new(map, 0, false);
             let all = settle(&play, &relief);
-            assert!((40..900).contains(&all.len()), "{}", all.len());
+            assert!((15..100).contains(&all.len()), "{}", all.len());
             for c in &all {
                 if !kinds.insert(c.who) {
                     continue;
