@@ -406,6 +406,13 @@ texts! {
     PlaceTurn: "Turn", "Tourner", "Girar";
     PlaceMore: "Several", "Plusieurs", "Varios";
     PlaceStop: "Cancel", "Annuler", "Cancelar";
+    NextTo: "{} next door: ", "{} à côté : ", "{} al lado: ";
+    BoonWork: "work goes {}% faster", "on y travaille {} % plus vite", "se trabaja un {} % más rápido";
+    BoonDrill: "training goes {}% faster", "on y forme {} % plus vite", "se forma un {} % más rápido";
+    BoonKeep: "each load counts for {}% more", "chaque charge compte {} % de plus", "cada carga cuenta un {} % más";
+    BoonCargo: "caravans carry {}% more", "les caravanes emportent {} % de plus", "las caravanas llevan un {} % más";
+    BoonReach: "shoots {}% further", "on y tire {} % plus loin", "dispara un {} % más lejos";
+    BoonRoom: "houses {} more", "loge {} de plus", "aloja a {} más";
     FarDepot: "Far from any storehouse: long walks", "Loin de tout dépôt : longs trajets", "Lejos de todo almacén: trayectos largos";
     PickEnemy: "Click a place or an enemy", "Clique sur un endroit ou un ennemi", "Haz clic en un lugar o un enemigo";
     Mauled: "A wild beast is attacking!", "Une bête sauvage attaque !", "¡Ataca un animal salvaje!";

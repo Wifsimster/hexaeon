@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use crate::ages::sorted;
 use crate::fauna::Beast;
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
@@ -132,7 +131,7 @@ impl World {
             let u = &mut self.units[k];
             let (owner, task, load) = (u.owner, u.task, std::mem::take(&mut u.load));
             // Un dépôt mieux rangé perd moins de ce que l'on y porte. Le savoir, lui, ne se range pas.
-            let kept = self.building(depot).map_or(100, |b| sorted(b.age));
+            let kept = self.building(depot).map_or(100, Building::keeps);
             let load: Stock = std::array::from_fn(|g| if g == Good::Lore as usize { load[g] } else { load[g] * kept / 100 });
             self.earn(owner, &load);
             self.bring(owner, &load);

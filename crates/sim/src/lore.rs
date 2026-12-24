@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ages::{AGES, craft};
+use crate::ages::AGES;
 use crate::grid::HEX;
 use crate::mapgen::Fog;
 use crate::math::length;
@@ -518,7 +518,7 @@ impl World {
             let Some(study) = b.study.filter(|_| b.open() && b.hp > 0) else { continue };
             let owner = b.owner;
             let pace = self.haste(owner, Gift::Study);
-            let left = study.left.saturating_sub(u32::from(pace) * craft(b.age) as u32);
+            let left = study.left.saturating_sub(u32::from(pace) * b.brisk(false) as u32);
             if left > 0 {
                 self.buildings[i].study = Some(Study { left, ..study });
                 continue;

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ages::AGES;
 use crate::grid::{HEX, STEP_X};
+use crate::land::LANE;
 use crate::lore::{Gift, Lesson};
 use crate::mapgen::Level;
 use crate::math::{HASH, around, hash_int, length};
@@ -154,6 +155,8 @@ const RENEWED: usize = 2;
 /// Un ennemi à cette distance d'un bâtiment fait sonner l'alarme.
 const ALARM: i32 = 9 * HEX;
 const REACH: i32 = 26 * HEX;
+/// On ne rejoint pas un compagnon plus loin que cela du foyer.
+const CLOSE: i32 = 12 * HEX;
 /// Une récolte à cette distance de tout dépôt en mérite un, tant que l'on n'en a pas déjà trop.
 const REMOTE: i32 = 11 * HEX;
 const STORES: usize = 6;
@@ -603,7 +606,8 @@ impl<'a> Turn<'a> {
         let depots = self.buildings.iter().filter(|b| picky && b.make.depot());
         let hardy = depots.flat_map(|b| (0..7).flat_map(|k| ring((b.x, b.z), 2000 + k * 700)));
         let hardy = hardy.filter(|(x, z)| !self.w.land.ground(*x, *z).freezes()).find(fits);
-        let (x, z) = hardy.or_else(|| (0..14).flat_map(|k| ring((cx, cz), from + k * 700)).find(fits))?;
+        let usual = || (0..14).flat_map(|k| ring((cx, cz), from + k * 700)).find(fits);
+        let (x, z) = hardy.or_else(|| self.beside(make).find(fits)).or_else(usual)?;
         // Face au foyer, à peu près.
         let face = (0..24).min_by_key(|&a| {
             let (px, pz) = around(x, z, a, HEX);
@@ -611,6 +615,20 @@ impl<'a> Turn<'a> {
         });
         let turn = face.unwrap_or(0) * 256 / 24 + (luck >> 8) as i32 % 21 - 10;
         Some((x, z, turn.rem_euclid(256) as u8))
+    }
+
+    /// À côté de son compagnon, s'il en a un près du foyer. Un champ, un dépôt ou une tour ont une meilleure raison
+    /// d'être là où ils sont : c'est à l'autre de les rejoindre.
+    fn beside(&self, make: Make) -> impl Iterator<Item = (i32, i32)> {
+        let seeks = !matches!(make, Make::Field | Make::Store | Make::Tower);
+        let home = self.hearth.map_or((0, 0), |b| (b.x, b.z));
+        let far = |b: &Building| length(b.x - home.0, b.z - home.1);
+        let mut mates: Vec<&Building> = self.w.mates(self.me, make).filter(|b| seeks && far(b) < CLOSE).collect();
+        mates.sort_by_key(|b| (far(b), b.id));
+        mates.into_iter().take(3).flat_map(move |b| {
+            let near = make.plan().radius + b.make.plan().radius + LANE + 60;
+            (0..3).flat_map(move |k| (0..24).map(move |a| around(b.x, b.z, a * 7, near + k * 400)))
+        })
     }
 
     /// Le milieu de la case la plus proche où l'on trouve ceci, hors de portée des dépôts existants.

@@ -1,6 +1,6 @@
 //! Comment chaque chose se présente : son image, son nom, à quoi elle sert et la lettre qui l'appelle.
 
-use sim::{Beast, Biome, Good, Kind, Make, No, Species, Wait};
+use sim::{Beast, Biome, Boon, Good, Kind, Make, No, Species, Wait};
 
 use crate::icons::Icon;
 use crate::look::studio::Shot;
@@ -132,6 +132,24 @@ pub fn make(make: Make, ground: Biome, age: u8) -> About {
     };
     let name = if age == 0 { name } else { later(make)[usize::from(age).min(5) - 1] };
     About { name, hint, letter: letter(make) }
+}
+
+/// Le compagnon d'un bâtiment, en photo, et ce qu'il lui apporte. `None` tant qu'il n'existe pas à cette époque.
+pub fn tie(make: Make, ground: Biome, age: u8, lang: Lang) -> Option<(Shot, String)> {
+    let mate = make.mate();
+    if mate.since() > age {
+        return None;
+    }
+    let (text, n) = match make.boon(age) {
+        Boon::Work(n) => (T::BoonWork, n),
+        Boon::Drill(n) => (T::BoonDrill, n),
+        Boon::Keep(n) => (T::BoonKeep, n),
+        Boon::Cargo(n) => (T::BoonCargo, n),
+        Boon::Reach(n) => (T::BoonReach, n),
+        Boon::Room(n) => (T::BoonRoom, n as i32),
+    };
+    let name = lang.get(self::make(mate, ground, age).name);
+    Some((Shot::House(mate, ground, age), lang.with(T::NextTo, name) + &lang.with(text, n)))
 }
 
 /// Un terrain, et ce qu'il change à la vie que l'on y mène.

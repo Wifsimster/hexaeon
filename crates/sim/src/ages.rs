@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::lore::Gift;
 use crate::terrain::Biome;
+use crate::ties::Boon;
 use crate::works::{Form, GOODS, Good, Guard, Kind, Make, Recipe, Stock, stock};
 use crate::world::{Building, Event, Unit, World};
 
@@ -199,20 +200,17 @@ impl Building {
 
     /// Le temps d'y transformer quelque chose, compté comme le travail : deux par pas.
     pub fn labor(&self) -> u16 {
-        self.recipe().map_or(1, |r| self.quick(r.time))
+        self.recipe().map_or(1, |r| (i32::from(r.time) * 200 / self.brisk(false)) as u16)
     }
 
     /// Le temps d'y former quelqu'un, compté de même.
     pub fn drill(&self, kind: Kind) -> u16 {
-        self.quick(kind.trade().time)
-    }
-
-    fn quick(&self, time: u16) -> u16 {
-        (i32::from(time) * 200 / craft(self.age)) as u16
+        (i32::from(kind.trade().time) * 200 / self.brisk(true)) as u16
     }
 
     pub fn guard(&self) -> Option<Guard> {
-        self.make.guard(self.age)
+        let far = if let Some(Boon::Reach(n)) = self.boon() { n } else { 0 };
+        self.make.guard(self.age).map(|g| Guard { range: g.range * (100 + far) / 100, ..g })
     }
 
     /// Le temps que prennent ses travaux jusqu'à cette époque, compté comme le travail.

@@ -15,6 +15,7 @@ use crate::sight::Sight;
 use crate::tale::Tale;
 use crate::temper::Sapling;
 use crate::terrain::Biome;
+use crate::ties::Boon;
 use crate::trade::{Post, Route};
 use crate::trails::Trails;
 use crate::walk::{Goal, slots};
@@ -250,6 +251,9 @@ pub struct Building {
     /// Ce que l'on y étudie, pour une maison du savoir.
     #[serde(default)]
     pub study: Option<Study>,
+    /// Son compagnon est à côté : voir `ties.rs`.
+    #[serde(default)]
+    pub paired: bool,
 }
 
 impl Building {
@@ -511,6 +515,7 @@ impl World {
         }
         self.bots = bots;
         self.land.refresh(self.tick);
+        self.pair();
         self.live();
         self.toil();
         self.produce();
@@ -547,7 +552,7 @@ impl World {
         }
         for b in &self.buildings {
             add(&[b.id as i32, i32::from(b.owner), b.make as i32, b.x, b.z, i32::from(b.turn), b.hp, b.built as i32]);
-            add(&[i32::from(b.made), i32::from(b.cool), b.queue.len() as i32, i32::from(b.age)]);
+            add(&[i32::from(b.made), i32::from(b.cool), b.queue.len() as i32, i32::from(b.age), i32::from(b.paired)]);
             if let Some(r) = b.rise {
                 add(&[i32::from(r.to), i32::from(r.left)]);
             }
@@ -627,7 +632,10 @@ impl World {
     pub fn room(&self, b: &Building) -> usize {
         match b.make.room(b.age) {
             0 => 0,
-            n => n + self.gift(b.owner, Gift::Room) as usize,
+            n => {
+                let more = if let Some(Boon::Room(more)) = b.boon() { more } else { 0 };
+                n + more + self.gift(b.owner, Gift::Room) as usize
+            }
         }
     }
 
@@ -711,6 +719,7 @@ impl World {
             age,
             rise: None,
             study: None,
+            paired: false,
         });
         self.land.add(id, make, x, z);
         self.events.push(Event::Placed(id));
