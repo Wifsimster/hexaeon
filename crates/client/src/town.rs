@@ -192,6 +192,12 @@ struct House {
 #[derive(Component)]
 struct Blaze(usize);
 
+/// Combien de feux le rongent : un bâtiment touché à moitié s'enflamme, et de plus en plus.
+pub fn burning(b: &Building) -> usize {
+    let part = b.hp as f32 / b.full() as f32;
+    if !b.done() || part > 0.5 { 0 } else { (1 + ((0.5 - part) * 12.0) as usize).min(BLAZE.len()) }
+}
+
 /// La taille de ce feu, en tuiles, quand il y en a tant. Un grand bâtiment en fait de grands.
 fn fierce(b: &Building, k: usize, all: usize) -> f32 {
     let own = 0.4 + 0.22 * dice(b.id * 31 + k as u32 * 7);
@@ -294,9 +300,7 @@ fn raise(
             let bounce = left * left * (house.age * 11.0).cos();
             at.scale = vec3(1.0 + bounce * 0.1, 1.0 - bounce * 0.28, 1.0 + bounce * 0.1) * SIZE;
         }
-        // Un bâtiment touché à moitié prend feu.
-        let part = b.hp as f32 / b.full() as f32;
-        let blaze = if !b.done() || part > 0.5 { 0 } else { (1 + ((0.5 - part) * 12.0) as usize).min(BLAZE.len()) };
+        let blaze = burning(b);
         if blaze != house.blaze {
             house.blaze = blaze;
             let mut lit = [false; BLAZE.len()];

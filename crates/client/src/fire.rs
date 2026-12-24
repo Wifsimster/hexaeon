@@ -210,3 +210,25 @@ impl Plugin for FirePlugin {
         app.insert_resource(Tinder(mesh)).add_systems(Update, feed);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::look::library::Library;
+
+    #[test]
+    fn fire_takes_on_the_roofs_and_spreads_out() {
+        let library = Library::default();
+        for name in ["make:hut.meadow", "make:hearth.forest", "make:barracks.mountain", "make:field.meadow"] {
+            let model = library.model(name);
+            let high = model.faces().flatten().map(|p| p.y).fold(0.0, f32::max);
+            let all = roofs(model, high, BLAZE.len(), 7);
+            assert_eq!(all, roofs(model, high, BLAZE.len(), 7), "{name}");
+            assert_eq!(all.len(), BLAZE.len(), "{name}");
+            for (k, p) in all.iter().enumerate() {
+                assert!(p.y > high * 0.3 && p.y < high, "{name} : {p}, haut de {high}");
+                assert!(all[..k].iter().all(|q| q.distance(*p) > 0.05), "{name}");
+            }
+        }
+    }
+}
