@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use bevy::ui::UiTransform;
 use sim::grid::HEX;
 use sim::math::length;
-use sim::trade::{CARAVANS, POST_RADIUS, wares};
+use sim::trade::{CARAVANS, POST_RADIUS};
 use sim::{Biome, Building, Command, Event, GameMap, Good, Kind, Make, Post, Route, Stock, Target, Unit};
 
 use crate::about;
@@ -358,7 +358,7 @@ fn quotes(play: &Play, k: u32) -> Vec<(Good, bool, i32, i32)> {
         let drift = if drift.abs() < DRIFT { 0 } else { drift.signum() };
         (g, sells, if sells { post.asks(g, LOT) } else { post.pays(g, LOT, far) }, drift)
     };
-    Good::ALL.into_iter().filter(|g| *g != Good::Coin).map(quote).collect()
+    Good::ALL.into_iter().filter(|g| g.sells()).map(quote).collect()
 }
 
 /// Sous le nom d'un comptoir : ce qu'il vend, ce qu'il achète, et à quel prix.
@@ -468,8 +468,8 @@ pub fn ledger(p: &mut ChildSpawnerCommands, tools: Tools, lang: Lang, play: &Pla
             }
             to => {
                 let team = play.owner(to).map_or(0, usize::from);
-                let ground = if let Target::Building(id) = to { world.building(id).map(|b| b.ground) } else { None };
-                p.spawn(studio.photo(Shot::House(Make::Market, ground.unwrap_or(b.ground)), team, 34.0, 1.0));
+                let there = if let Target::Building(id) = to { world.building(id) } else { None }.unwrap_or(b);
+                p.spawn(studio.photo(Shot::House(Make::Market, there.ground, there.age), team, 34.0, 1.0));
                 if !world.open(b) {
                     p.spawn(look.text(&lang.with(T::RouteWaits, team + 1), 15.0, WARN));
                 }
@@ -479,13 +479,13 @@ pub fn ledger(p: &mut ChildSpawnerCommands, tools: Tools, lang: Lang, play: &Pla
             p.spawn((Bargain(b.id), Node { margin: UiRect::left(px(6)), min_width: px(210), ..row(8.0) }, Pickable::IGNORE));
         }
     });
-    let ground = if let Target::Post(k) = route.to { world.posts.get(k as usize).map(|p| p.ground) } else { None };
-    let sold = |g: &Good| *g != Good::Coin && ground.is_none_or(|land| !wares(land).contains(g));
+    let post = if let Target::Post(k) = route.to { world.posts.get(k as usize) } else { None };
+    let sold = |g: &Good| g.sells() && post.is_none_or(|p| !p.sells(*g));
     let sells: Vec<_> = Good::ALL.into_iter().filter(sold).map(|g| (g, Do::Sell(Some(g)))).collect();
     choice(p, tools, lang, (T::ToSell, T::ToSellHint), route.sell, &sells, Do::Sell(None));
     // Chez un autre joueur, on ne rapporte que des pièces.
-    if let Some(land) = ground {
-        let buys: Vec<_> = wares(land).iter().chain(&[Good::Coin]).map(|&g| (g, Do::Buy(Some(g)))).collect();
+    if let Some(post) = post {
+        let buys: Vec<_> = post.wares().chain([Good::Coin]).map(|g| (g, Do::Buy(Some(g)))).collect();
         choice(p, tools, lang, (T::ToBuy, T::ToBuyHint), route.buy, &buys, Do::Buy(None));
     }
 }

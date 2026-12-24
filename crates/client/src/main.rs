@@ -5,6 +5,7 @@ mod beasts;
 mod bustle;
 mod convoy;
 mod critters;
+mod epoch;
 mod eye;
 mod folk;
 mod game;
@@ -85,7 +86,7 @@ fn main() {
             season::SeasonPlugin,
             bustle::BustlePlugin,
             temper::TemperPlugin,
-            (convoy::ConvoyPlugin, puff::PuffPlugin),
+            (convoy::ConvoyPlugin, puff::PuffPlugin, epoch::EpochPlugin),
         ),
     ));
     if let Some(names) = settings::option("--vitrine") {

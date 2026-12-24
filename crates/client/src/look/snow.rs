@@ -170,7 +170,7 @@ fn smoke(
         let warm = |b: &&Building| b.heated() && b.make != Make::Hearth && !play.world.lacks(b.owner, Good::Wood);
         for b in play.buildings().filter(warm) {
             let p = place(&play.world.map, b.x, b.z);
-            wanted.insert(b.id, Transform::from_xyz(p.x, relief.floor(p) + tall(b.make, b.ground) + 0.15, p.y));
+            wanted.insert(b.id, Transform::from_xyz(p.x, relief.floor(p) + tall(b.make, b.ground, b.age) + 0.15, p.y));
         }
     }
     for (e, Smoke(id)) in &old {

@@ -1,0 +1,337 @@
+//! Les époques : ce que chacune change, et ce qu'il faut pour y passer.
+//!
+//! L'époque d'un joueur est celle de son foyer. Tout ce qu'il bâtit naît à cette époque ; ce qu'il avait déjà se transforme
+//! quand il le demande, et s'arrête le temps des travaux. Tous les chiffres sont ici.
+
+use serde::{Deserialize, Serialize};
+
+use crate::terrain::Biome;
+use crate::works::{Form, GOODS, Good, Guard, Kind, Make, Stock};
+use crate::world::{Building, Event, Unit, World};
+
+pub const AGES: usize = 6;
+
+/// Une époque, en centièmes de ce que vaut l'âge de pierre.
+struct Age {
+    /// Ce que tiennent les murs.
+    walls: i32,
+    /// La vitesse à laquelle on y travaille, on y forme, et ce qu'emporte une caravane.
+    craft: i32,
+    /// La force et la santé de ceux que l'on y forme.
+    arms: i32,
+    /// Combien on y loge.
+    room: i32,
+    /// Le bois et la pierre qu'il faut.
+    price: i32,
+    /// Outils, métal et monnaie en plus, pour un bâtiment de soixante matières.
+    extra: [i32; 3],
+}
+
+const TABLE: [Age; AGES] = [
+    Age { walls: 100, craft: 100, arms: 100, room: 100, price: 100, extra: [0, 0, 0] },
+    Age { walls: 130, craft: 120, arms: 125, room: 120, price: 125, extra: [5, 3, 0] },
+    Age { walls: 170, craft: 145, arms: 155, room: 140, price: 155, extra: [8, 6, 3] },
+    Age { walls: 220, craft: 175, arms: 190, room: 170, price: 190, extra: [12, 11, 8] },
+    Age { walls: 280, craft: 210, arms: 235, room: 200, price: 230, extra: [16, 16, 14] },
+    Age { walls: 350, craft: 250, arms: 290, room: 250, price: 280, extra: [20, 22, 22] },
+];
+
+/// Ce qu'il faut au foyer pour entrer dans une époque.
+struct Passage {
+    cost: Stock,
+    /// Combien d'autres bâtiments doivent déjà être de l'époque que l'on quitte.
+    peers: usize,
+    time: u16,
+}
+
+const PASSAGES: [Passage; AGES - 1] = [
+    Passage { cost: [250, 150, 90, 0, 15, 0, 0, 40], peers: 5, time: 600 },
+    Passage { cost: [400, 220, 170, 0, 35, 30, 30, 110], peers: 6, time: 800 },
+    Passage { cost: [600, 330, 260, 0, 60, 70, 90, 220], peers: 7, time: 1000 },
+    Passage { cost: [800, 430, 340, 0, 90, 110, 190, 370], peers: 8, time: 1200 },
+    Passage { cost: [1000, 500, 420, 0, 120, 150, 320, 580], peers: 9, time: 1400 },
+];
+
+/// Le temps que prend la transformation d'un autre bâtiment.
+const RENEWAL: u16 = 300;
+/// Ce que gagne une récolte posée dans un dépôt, en centièmes, par époque.
+const SORTED: i32 = 10;
+
+/// Ce qu'il vaut mieux transformer d'abord : de quoi se battre, puis de quoi produire.
+const FIRST: [Make; 10] = [
+    Make::Barracks,
+    Make::Camp,
+    Make::Field,
+    Make::Smelter,
+    Make::Workshop,
+    Make::Lore,
+    Make::Market,
+    Make::Tower,
+    Make::Store,
+    Make::Hut,
+];
+
+/// Les travaux d'un bâtiment qui change d'époque.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Rise {
+    pub to: u8,
+    /// Ce qu'il reste à faire, deux par pas d'ordinaire.
+    pub left: u16,
+}
+
+/// Ce qui manque à un bâtiment pour changer d'époque.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wait {
+    /// Il est déjà de la dernière époque que l'on connaisse, ou en travaux.
+    Latest,
+    /// Tant de bâtiments transformés, sur tant.
+    Peers(usize, usize),
+    Poor,
+}
+
+fn age(age: u8) -> &'static Age {
+    &TABLE[usize::from(age).min(AGES - 1)]
+}
+
+impl Make {
+    /// Ce que coûte ce bâtiment, bâti tout neuf à cette époque.
+    pub fn price(self, ground: Biome, when: u8) -> Stock {
+        let (mut cost, age) = (self.form(ground).cost, age(when));
+        let bulk = cost[Good::Wood as usize] + cost[Good::Stone as usize];
+        for good in [Good::Wood, Good::Stone] {
+            cost[good as usize] = cost[good as usize] * age.price / 100;
+        }
+        for (good, n) in [Good::Tools, Good::Metal, Good::Coin].into_iter().zip(age.extra) {
+            cost[good as usize] += n * bulk / 60;
+        }
+        cost
+    }
+
+    /// Le prix d'une remise à neuf complète : la moitié de celui du bâtiment.
+    pub fn mending(self, ground: Biome, when: u8) -> Stock {
+        let worn = |n: i32| n * age(when).price / 100;
+        match self {
+            Self::Hearth if ground.stony() => [0, worn(30), worn(90), 0, 0, 0, 0, 0],
+            Self::Hearth => [0, worn(120), 0, 0, 0, 0, 0, 0],
+            _ => self.price(ground, when).map(|n| n / 2),
+        }
+    }
+
+    /// Ce qu'il tient à cette époque, tout neuf.
+    pub fn walls(self, when: u8) -> i32 {
+        self.plan().hp * age(when).walls / 100
+    }
+
+    pub fn room(self, when: u8) -> usize {
+        self.plan().room * age(when).room as usize / 100
+    }
+
+    /// Les traits que tirent ses guetteurs à cette époque.
+    pub fn guard(self, when: u8) -> Option<Guard> {
+        self.watch().map(|g| Guard { damage: g.damage * age(when).arms / 100, ..*g })
+    }
+}
+
+/// De combien on travaille plus vite à cette époque qu'à l'âge de pierre, en centièmes.
+pub fn craft(when: u8) -> i32 {
+    age(when).craft
+}
+
+/// Combien valent ceux que l'on forme à cette époque, en centièmes de ceux de l'âge de pierre.
+pub fn arms(when: u8) -> i32 {
+    age(when).arms
+}
+
+/// Ce que vaut une époque : ses murs, son travail, ses armes et ses logements, en centièmes de l'âge de pierre.
+pub fn merits(when: u8) -> [i32; 4] {
+    let Age { walls, craft, arms, room, .. } = *age(when);
+    [walls, craft, arms, room]
+}
+
+/// Ce que gagne une récolte posée dans un dépôt de cette époque, en centièmes.
+pub fn sorted(when: u8) -> i32 {
+    100 + SORTED * i32::from(when)
+}
+
+impl Building {
+    pub fn form(&self) -> &'static Form {
+        self.make.form(self.ground)
+    }
+
+    /// Ses points quand il est neuf.
+    pub fn full(&self) -> i32 {
+        self.make.walls(self.age)
+    }
+
+    /// Fini, et pas en travaux : on peut s'en servir.
+    pub fn open(&self) -> bool {
+        self.done() && self.rise.is_none()
+    }
+
+    /// Le temps d'y transformer quelque chose, compté comme le travail : deux par pas.
+    pub fn labor(&self) -> u16 {
+        self.form().recipe.as_ref().map_or(1, |r| self.quick(r.time))
+    }
+
+    /// Le temps d'y former quelqu'un, compté de même.
+    pub fn drill(&self, kind: Kind) -> u16 {
+        self.quick(kind.trade().time)
+    }
+
+    fn quick(&self, time: u16) -> u16 {
+        (i32::from(time) * 200 / craft(self.age)) as u16
+    }
+
+    pub fn guard(&self) -> Option<Guard> {
+        self.make.guard(self.age)
+    }
+
+    /// Le temps que prennent ses travaux jusqu'à cette époque, compté comme le travail.
+    fn works(&self, to: u8) -> u16 {
+        2 * if self.make == Make::Hearth { PASSAGES[usize::from(to) - 1].time } else { RENEWAL }
+    }
+
+    /// Où en sont ses travaux, de zéro à mille.
+    pub fn renewed(&self) -> Option<i32> {
+        self.rise.map(|r| 1000 - i32::from(r.left) * 1000 / i32::from(self.works(r.to)))
+    }
+
+    /// Ce que coûte de passer à cette époque : pour le foyer, le passage ; pour un autre, ce qui le sépare du neuf.
+    pub fn ascent(&self, to: u8) -> Stock {
+        if self.make == Make::Hearth {
+            return PASSAGES[usize::from(to) - 1].cost;
+        }
+        let (now, then) = (self.make.price(self.ground, self.age), self.make.price(self.ground, to));
+        std::array::from_fn(|g| (then[g] - now[g]).max(0))
+    }
+}
+
+impl Unit {
+    /// Ses points quand il va bien.
+    pub fn full(&self) -> i32 {
+        self.kind.trade().hp * arms(self.age) / 100
+    }
+
+    pub fn damage(&self) -> i32 {
+        self.kind.trade().damage * arms(self.age) / 100
+    }
+}
+
+impl World {
+    /// L'époque de ce joueur : celle de son foyer.
+    pub fn age(&self, player: u8) -> u8 {
+        self.buildings.iter().find(|b| b.owner == player && b.make == Make::Hearth).map_or(0, |b| b.age)
+    }
+
+    /// L'époque que prendrait ce bâtiment. Le foyer ouvre la voie, les autres le suivent.
+    pub fn next_age(&self, b: &Building) -> Option<u8> {
+        let to = if b.make == Make::Hearth { b.age + 1 } else { self.age(b.owner) };
+        (b.open() && b.hp > 0 && to > b.age && usize::from(to) < AGES).then_some(to)
+    }
+
+    /// Combien de bâtiments sont déjà de l'époque du foyer, et combien il en faut pour la suivante.
+    pub fn peers(&self, player: u8) -> (usize, usize) {
+        let now = self.age(player);
+        let ready = |b: &&Building| b.owner == player && b.make != Make::Hearth && b.done() && b.age >= now;
+        let need = PASSAGES.get(usize::from(now)).map_or(0, |p| p.peers);
+        (self.buildings.iter().filter(ready).count(), need)
+    }
+
+    /// Ses bâtiments d'une époque passée, les plus utiles à transformer d'abord.
+    pub fn stale(&self, player: u8) -> Vec<&Building> {
+        let old = |b: &&Building| b.owner == player && b.make != Make::Hearth && self.next_age(b).is_some();
+        let mut all: Vec<&Building> = self.buildings.iter().filter(old).collect();
+        all.sort_by_key(|b| (FIRST.iter().position(|m| *m == b.make), b.id));
+        all
+    }
+
+    /// Ce bâtiment peut-il changer d'époque tout de suite ?
+    pub fn may_rise(&self, b: &Building) -> Result<(u8, Stock), Wait> {
+        let to = self.next_age(b).ok_or(Wait::Latest)?;
+        if b.make == Make::Hearth {
+            let (have, need) = self.peers(b.owner);
+            if have < need {
+                return Err(Wait::Peers(have, need));
+            }
+        }
+        let cost = b.ascent(to);
+        if self.affords(b.owner, &cost) { Ok((to, cost)) } else { Err(Wait::Poor) }
+    }
+
+    /// Les travaux commencent, une fois payés.
+    pub(crate) fn ascend(&mut self, player: u8, id: u32) {
+        let Some((to, cost)) = self.building(id).filter(|b| b.owner == player).and_then(|b| self.may_rise(b).ok()) else {
+            return;
+        };
+        self.pay(player, &cost);
+        if let Some(b) = self.building_mut(id) {
+            b.rise = Some(Rise { to, left: b.works(to) });
+        }
+        self.events.push(Event::Rising(id));
+    }
+
+    /// On y renonce, et l'on est remboursé.
+    pub(crate) fn renounce(&mut self, player: u8, id: u32) {
+        let Some(b) = self.building_mut(id).filter(|b| b.owner == player) else { return };
+        let Some(rise) = b.rise.take() else { return };
+        let cost = b.ascent(rise.to);
+        self.earn(player, &cost);
+    }
+
+    /// Les travaux avancent tout seuls, moins vite quand on a faim ou froid.
+    pub(crate) fn refit(&mut self) {
+        for i in 0..self.buildings.len() {
+            let Some(rise) = self.buildings[i].rise.filter(|_| self.buildings[i].hp > 0) else { continue };
+            let left = rise.left.saturating_sub(self.pace(self.buildings[i].owner));
+            let b = &mut self.buildings[i];
+            if left > 0 {
+                b.rise = Some(Rise { left, ..rise });
+                continue;
+            }
+            // Ce qui était abîmé le reste d'autant.
+            let was = b.full();
+            (b.age, b.rise) = (rise.to, None);
+            b.hp = (i64::from(b.hp) * i64::from(b.full()) / i64::from(was)).max(1) as i32;
+            let (id, owner, make) = (b.id, b.owner, b.make);
+            self.events.push(Event::Risen(id));
+            if make == Make::Hearth {
+                self.events.push(Event::Epoch(owner));
+                self.modernize(rise.to);
+            }
+        }
+    }
+}
+
+/// Une partie rangée avant le savoir compte une matière de moins : ce qui manque vaut zéro.
+pub(crate) mod padded {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::{GOODS, Stock};
+
+    fn pad(few: &[i32]) -> Stock {
+        std::array::from_fn(|g| few.get(g).copied().unwrap_or(0))
+    }
+
+    pub fn serialize<S: Serializer>(stock: &Stock, to: S) -> Result<S::Ok, S::Error> {
+        stock.as_slice().serialize(to)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Stock, D::Error> {
+        Vec::deserialize(from).map(|few: Vec<i32>| pad(&few))
+    }
+
+    /// De même pour ce que chacun possède.
+    pub mod all {
+        use super::*;
+
+        pub fn serialize<S: Serializer>(all: &[Stock], to: S) -> Result<S::Ok, S::Error> {
+            to.collect_seq(all.iter().map(|s| s.as_slice()))
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Stock>, D::Error> {
+            Vec::deserialize(from).map(|all: Vec<Vec<i32>>| all.iter().map(|few| pad(few)).collect())
+        }
+    }
+
+    const _: () = assert!(GOODS == 8, "une matière de plus : elle vaut zéro dans les parties d'avant, est-ce juste ?");
+}

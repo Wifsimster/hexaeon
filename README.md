@@ -14,8 +14,8 @@ Un jeu de stratégie en temps réel, seul ou de 2 à 4 joueurs. Windows, en fran
 
 </div>
 
-> L'âge de pierre se joue déjà : récolter, bâtir, forger, se battre, seul contre l'ordinateur ou à plusieurs.
-> Les cinq époques suivantes arrivent : voir [le plan](tasks/todo.md).
+> Les six époques se jouent, seul contre l'ordinateur ou à plusieurs. La suite, dont les bâtiments de chaque terrain pour les
+> époques 2 à 6, est dans [le plan](tasks/todo.md).
 
 | On pose les bâtiments où l'on veut, dans le sens que l'on veut | Les chemins naissent sous les pas |
 | :-: | :-: |
@@ -24,6 +24,19 @@ Un jeu de stratégie en temps réel, seul ou de 2 à 4 joueurs. Windows, en fran
 | ![Une attaque sur un village](docs/combat.jpg) | ![Un village au milieu de la brume](docs/brume.jpg) |
 | **On répare ce qui a souffert** | **On se rappelle ce que l'on a vu** |
 | ![Trois colons réparent une hutte](docs/reparer.jpg) | ![Un village ennemi, tel qu'on l'a quitté](docs/souvenir.jpg) |
+
+## Du silex aux étoiles
+
+![Le même village aux six époques : chaume, bronze et fer, colombages, brique et fonte, toits rayés des années cinquante, dômes de céramique](docs/epoques.webp)
+
+Au cercle des anciens, on apprend. Quand on en sait assez, et que le village a suivi, le foyer change d'époque : tout ce que l'on
+bâtit ensuite est de son temps, et ce que l'on avait se transforme sur place, en quelques secondes et sans colons. Murs, travail,
+armes et logements y gagnent à chaque fois. L'interface s'habille avec.
+
+![La frise des six époques : ce que chacune apporte, et ce qu'il faut pour la suivante](docs/frise.jpg)
+
+La frise s'ouvre d'un clic sur le nom de l'époque, en haut à gauche. Le minerai de l'île s'épuise ? À partir de l'âge industriel, tous
+les comptoirs vendent du métal.
 
 ## Chaque terrain a ses bâtiments
 
@@ -121,6 +134,7 @@ réglages la font revenir.
 | choisir | clic, glisser autour du groupe, double clic pour tous les mêmes, Maj pour ajouter |
 | donner un ordre | clic droit : aller, récolter, bâtir, réparer ou attaquer selon ce que l'on vise ; Maj pour enchaîner |
 | bâtir | B, puis la lettre du bâtiment ; molette ou T pour tourner, clic pour poser, Maj pour en poser plusieurs |
+| changer d'époque | U : le foyer s'il est prêt, sinon le bâtiment le plus utile à transformer ; ou ceux que l'on a choisis |
 | réparer | choisir le bâtiment abîmé, puis R ; ou R d'abord, puis le bâtiment |
 | commercer | choisir un marché, puis clic droit sur un comptoir ou sur le marché d'un autre joueur |
 | commander | A attaquer (Q sur un clavier QWERTY), M déplacer, P patrouiller, E explorer, C chasser, H tenir, X arrêter, Y point de ralliement |

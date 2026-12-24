@@ -1,5 +1,6 @@
 //! Le combat : repérer, poursuivre, frapper.
 
+use crate::ages::arms;
 use crate::fauna::Beast;
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
@@ -41,7 +42,7 @@ impl World {
         let raids = matches!(u.task, Task::March(_) | Task::Patrol(..));
         let walls = self.buildings.iter().filter(|b| raids && b.owner != u.owner && b.hp > 0);
         let walls = walls.map(|b| {
-            let armed = b.done() && b.make.guard().is_some();
+            let armed = b.open() && b.guard().is_some();
             (if armed { 1 } else { 2 }, seen(b.x, b.z, b.make.plan().radius), Target::Building(b.id))
         });
         foes.chain(walls).filter(|(_, d, _)| *d <= sight).min_by_key(|(rank, d, _)| (*rank, *d)).map(|(.., on)| on)
@@ -150,10 +151,11 @@ impl World {
     fn strike(&mut self, k: usize, on: Target) {
         let u = &self.units[k];
         let (trade, by, from) = (u.kind.trade(), Target::Unit(u.id), (u.x, u.z));
+        let (damage, raze) = (u.damage(), trade.raze * arms(u.age) / 100);
         if trade.range > THROWN {
-            self.loose(from, on, by, trade.damage, trade.raze);
+            self.loose(from, on, by, damage, raze);
         } else {
-            self.hurt(on, Some(by), trade.damage, trade.raze);
+            self.hurt(on, Some(by), damage, raze);
         }
     }
 
@@ -219,7 +221,7 @@ impl World {
         for i in 0..self.buildings.len() {
             let b = &mut self.buildings[i];
             b.cool = b.cool.saturating_sub(1);
-            let Some(guard) = b.make.guard().filter(|_| b.cool == 0 && b.done() && b.hp > 0) else { continue };
+            let Some(guard) = b.guard().filter(|_| b.cool == 0 && b.open() && b.hp > 0) else { continue };
             let b = &self.buildings[i];
             let foes = self.units.iter().filter(|u| self.hostile(b.owner, u));
             let near = foes.map(|u| (length(u.x - b.x, u.z - b.z), !u.kind.soldier(), u.id));

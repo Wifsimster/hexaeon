@@ -1,6 +1,6 @@
 //! Comment chaque chose se présente : son image, son nom, à quoi elle sert et la lettre qui l'appelle.
 
-use sim::{Beast, Biome, Good, Kind, Make, No, Species};
+use sim::{Beast, Biome, Good, Kind, Make, No, Species, Wait};
 
 use crate::icons::Icon;
 use crate::look::studio::Shot;
@@ -74,12 +74,30 @@ pub fn letter(make: Make) -> char {
         Make::Barracks => 'B',
         Make::Tower => 'G',
         Make::Market => 'M',
+        Make::Lore => 'L',
     }
 }
 
-/// Le logement et de quoi manger changent de nom avec le terrain, tant ils changent d'allure. Les autres gardent le leur :
-/// on doit reconnaître une tour partout.
-pub fn make(make: Make, ground: Biome) -> About {
+/// Ce que devient un bâtiment du bronze au stellaire. Il sert toujours à la même chose.
+fn later(make: Make) -> [T; 5] {
+    match make {
+        Make::Hearth => [T::Hearth2, T::Hearth3, T::Hearth4, T::Hearth5, T::Hearth6],
+        Make::Hut => [T::Hut2, T::Hut3, T::Hut4, T::Hut5, T::Hut6],
+        Make::Store => [T::Store2, T::Store3, T::Store4, T::Store5, T::Store6],
+        Make::Field => [T::Field2, T::Field3, T::Field4, T::Field5, T::Field6],
+        Make::Workshop => [T::Workshop2, T::Workshop3, T::Workshop4, T::Workshop5, T::Workshop6],
+        Make::Smelter => [T::Smelter2, T::Smelter3, T::Smelter4, T::Smelter5, T::Smelter6],
+        Make::Camp => [T::Camp2, T::Camp3, T::Camp4, T::Camp5, T::Camp6],
+        Make::Barracks => [T::Barracks2, T::Barracks3, T::Barracks4, T::Barracks5, T::Barracks6],
+        Make::Tower => [T::Tower2, T::Tower3, T::Tower4, T::Tower5, T::Tower6],
+        Make::Market => [T::Market2, T::Market3, T::Market4, T::Market5, T::Market6],
+        Make::Lore => [T::Lore2, T::Lore3, T::Lore4, T::Lore5, T::Lore6],
+    }
+}
+
+/// À l'âge de pierre, le logement et de quoi manger changent de nom avec le terrain, tant ils changent d'allure. Les autres
+/// gardent le leur : on doit reconnaître une tour partout. Ensuite, c'est l'époque qui les nomme.
+pub fn make(make: Make, ground: Biome, age: u8) -> About {
     let (name, hint) = match make {
         Make::Hearth => (T::Hearth, T::HearthHint),
         Make::Hut => {
@@ -103,7 +121,9 @@ pub fn make(make: Make, ground: Biome) -> About {
         Make::Barracks => (T::Barracks, T::BarracksHint),
         Make::Tower => (T::Tower, T::TowerHint),
         Make::Market => (T::Market, T::MarketHint),
+        Make::Lore => (T::Lore, T::LoreHint),
     };
+    let name = if age == 0 { name } else { later(make)[usize::from(age).min(5) - 1] };
     About { name, hint, letter: letter(make) }
 }
 
@@ -128,13 +148,23 @@ pub fn good(good: Good) -> T {
         Good::Tools => T::Tools,
         Good::Metal => T::Metal,
         Good::Coin => T::Coin,
+        Good::Lore => T::Knowledge,
+    }
+}
+
+/// Pourquoi on ne peut pas encore changer d'époque.
+pub fn wait(wait: Wait, lang: Lang) -> String {
+    match wait {
+        Wait::Latest => String::new(),
+        Wait::Peers(have, need) => lang.with(T::PeersFirst, format!("{have}/{need}")),
+        Wait::Poor => lang.get(T::TooPoor).into(),
     }
 }
 
 /// Pourquoi on ne peut pas bâtir là.
 pub fn no(no: No, lang: Lang) -> String {
     let text = match no {
-        No::Needs(need) => return lang.with(T::NeedsFirst, lang.get(make(need, Biome::Meadow).name).to_lowercase()),
+        No::Needs(need) => return lang.with(T::NeedsFirst, lang.get(make(need, Biome::Meadow, 0).name).to_lowercase()),
         No::Poor => T::TooPoor,
         No::Water => T::OnWater,
         No::Rock => T::OnRock,

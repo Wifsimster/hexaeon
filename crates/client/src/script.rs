@@ -63,6 +63,10 @@ enum Step {
     Resize(Vec2),
     /// Laisse à mes bâtiments ce centième de leurs points.
     Hurt(i32),
+    /// Fait passer mon village à cette époque, de 1 à 6.
+    Age(u8),
+    /// Me donne autant de chaque matière.
+    Give(i32),
     /// Attend ce tour, puis note l'empreinte de la partie.
     Mark(u32),
 }
@@ -131,6 +135,8 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "fenetre" => Step::Resize(place()?),
             "joueurs" => Step::Seats(rest.parse().ok()?),
             "abime" => Step::Hurt(rest.parse().ok()?),
+            "epoque" => Step::Age(rest.parse().ok().filter(|n| (1..=6).contains(n))?),
+            "donne" => Step::Give(rest.parse().ok()?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
             _ => return None,
         })
@@ -449,7 +455,24 @@ fn play(
         Step::Hurt(part) => {
             if let Some(play) = session.play.as_mut() {
                 let mine = play.world.buildings.iter_mut().filter(|b| b.owner == play.me && b.done());
-                mine.for_each(|b| b.hp = b.make.plan().hp * part / 100);
+                mine.for_each(|b| b.hp = b.full() * part / 100);
+            }
+            true
+        }
+        Step::Age(age) => {
+            if let Some(play) = session.play.as_mut() {
+                for b in play.world.buildings.iter_mut().filter(|b| b.owner == play.me) {
+                    (b.age, b.rise) = (age - 1, None);
+                    b.hp = if b.done() { b.full() } else { b.hp };
+                }
+                // Sans savoir, l'ordinateur qui joue pour nous en reste là.
+                play.world.stock[usize::from(play.me)][sim::Good::Lore as usize] = 0;
+            }
+            true
+        }
+        Step::Give(n) => {
+            if let Some(play) = session.play.as_mut() {
+                play.world.stock[usize::from(play.me)].iter_mut().for_each(|have| *have += n);
             }
             true
         }

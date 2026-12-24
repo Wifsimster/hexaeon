@@ -6,7 +6,7 @@ use sim::{Command, Event, Fog, Kind, Make, MapSize, No, Order, Rules, Setup, Tar
 fn world(fog: Fog) -> World {
     let rules = Rules { fog, ..Rules::default() };
     let mut world = World::new(&Setup { rules, ..Setup::new("BRUME", MapSize::Small, 2) });
-    world.stock = vec![[5000; 7]; 2];
+    world.stock = vec![[5000; 8]; 2];
     world
 }
 

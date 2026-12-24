@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ages::{Rise, padded};
 use crate::bot::Bot;
 use crate::fauna::{Fauna, NOBODY};
 use crate::grid::HEX;
@@ -16,7 +17,7 @@ use crate::terrain::Biome;
 use crate::trade::{Post, Route};
 use crate::trails::Trails;
 use crate::walk::{Goal, slots};
-use crate::works::{ENOUGH, ENOUGH_MAX, Form, GOODS, Good, Kind, Make, POP_MAX, QUEUE_MAX, START, Stock};
+use crate::works::{ENOUGH, ENOUGH_MAX, GOODS, Good, Kind, Make, POP_MAX, QUEUE_MAX, START, Stock};
 
 /// Ce que l'on désigne d'un clic.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -85,8 +86,16 @@ pub enum Command {
         building: u32,
         kind: Kind,
     },
-    /// Retire le dernier de la file, et rend son prix.
+    /// Fait passer ce bâtiment à l'époque du foyer ; pour le foyer, à la suivante.
+    Rise {
+        building: u32,
+    },
+    /// Retire le dernier de la file, et rend ce que cela coûtait.
     Untrain {
+        building: u32,
+    },
+    /// Arrête les travaux de ce bâtiment, et rend leur prix.
+    Renounce {
         building: u32,
     },
     Rally {
@@ -163,12 +172,16 @@ pub struct Unit {
     pub x: i32,
     pub z: i32,
     pub hp: i32,
+    /// L'époque de l'endroit où on l'a formé, dont dépend ce qu'il vaut.
+    #[serde(default)]
+    pub age: u8,
     pub goal: Option<Goal>,
     pub task: Task,
     /// Ce que l'on fera ensuite.
     pub next: Vec<Task>,
     /// Le travail que l'on reprend après un chantier.
     pub habit: Option<Task>,
+    #[serde(with = "padded")]
     pub load: Stock,
     /// Où en est le travail en cours.
     pub wait: u16,
@@ -215,13 +228,14 @@ pub struct Building {
     /// Où vont ses caravanes, pour un marché.
     #[serde(default)]
     pub route: Option<Route>,
+    /// Son époque, et ses travaux s'il en change.
+    #[serde(default)]
+    pub age: u8,
+    #[serde(default)]
+    pub rise: Option<Rise>,
 }
 
 impl Building {
-    pub fn form(&self) -> &'static Form {
-        self.make.form(self.ground)
-    }
-
     pub fn whole(&self) -> u32 {
         2 * self.make.plan().work
     }
@@ -232,13 +246,13 @@ impl Building {
 
     /// Fini, mais abîmé.
     pub fn hurt(&self) -> bool {
-        self.done() && self.hp < self.make.plan().hp
+        self.done() && self.hp < self.full()
     }
 
     /// Ce que coûte de le réparer d'ici à ce qu'il ait tant de points. Par petits bouts ou d'un coup, le total est le même.
     pub fn repairs(&self, to: i32) -> Stock {
-        let full = self.make.plan().hp;
-        self.make.mending(self.ground).map(|n| n * to / full - n * self.hp / full)
+        let full = self.full();
+        self.make.mending(self.ground, self.age).map(|n| n * to / full - n * self.hp / full)
     }
 
     /// Jusqu'où l'on voit d'ici. Un chantier n'a pas encore d'étage.
@@ -253,7 +267,7 @@ impl Building {
 
     /// Où en est celui que l'on forme, en millièmes.
     pub fn progress(&self) -> i32 {
-        self.queue.first().map_or(0, |k| i32::from(self.made) * 1000 / (2 * i32::from(k.trade().time)))
+        self.queue.first().map_or(0, |k| i32::from(self.made) * 1000 / i32::from(self.drill(*k)))
     }
 }
 
@@ -277,6 +291,13 @@ pub enum Event {
     Fell(Building),
     Placed(u32),
     Built(u32),
+    /// Ce bâtiment change d'époque : les travaux commencent, puis finissent.
+    Rising(u32),
+    Risen(u32),
+    /// Ce joueur entre dans une nouvelle époque.
+    Epoch(u8),
+    /// Tous les comptoirs vendent désormais cette matière.
+    Wares(Good),
     Trained(u32),
     /// Il ne reste rien dans cette case.
     Spent(u32),
@@ -423,7 +444,7 @@ impl World {
         self.found(player, Make::Hearth, x, z, turn as u8);
         let hearth = self.buildings.last_mut().expect("le foyer que l'on vient de poser");
         hearth.built = hearth.whole();
-        hearth.hp = hearth.make.plan().hp;
+        hearth.hp = hearth.full();
         let cells: Vec<usize> = self.land.grid().within(start, 2).into_iter().skip(1).take(8).collect();
         for (k, cell) in cells.into_iter().enumerate() {
             let (x, z) = self.land.grid().center(cell);
@@ -447,6 +468,7 @@ impl World {
         self.live();
         self.toil();
         self.produce();
+        self.refit();
         self.shoot();
         self.walk();
         self.spread_out();
@@ -467,6 +489,7 @@ impl World {
         for u in &self.units {
             add(&[u.id as i32, i32::from(u.owner), u.kind as i32, u.x, u.z, u.hp, i32::from(u.wait), i32::from(u.cool)]);
             add(&u.load);
+            add(&[i32::from(u.age)]);
             add(&[i32::from(u.lost), i32::from(u.busy), u.next.len() as i32]);
             add(&u.task.digits());
             add(&u.habit.map_or([0; 4], Task::digits));
@@ -477,7 +500,10 @@ impl World {
         }
         for b in &self.buildings {
             add(&[b.id as i32, i32::from(b.owner), b.make as i32, b.x, b.z, i32::from(b.turn), b.hp, b.built as i32]);
-            add(&[i32::from(b.made), i32::from(b.cool), b.queue.len() as i32]);
+            add(&[i32::from(b.made), i32::from(b.cool), b.queue.len() as i32, i32::from(b.age)]);
+            if let Some(r) = b.rise {
+                add(&[i32::from(r.to), i32::from(r.left)]);
+            }
             if let Some(r) = b.rally {
                 add(&[r.x, r.z]);
             }
@@ -538,7 +564,7 @@ impl World {
         let (mut coming, mut room) = (0, 0);
         for b in self.buildings.iter().filter(|b| b.owner == player && b.done()) {
             coming += usize::from(b.made > 0 && b.make != Make::Market);
-            room += b.make.plan().room;
+            room += b.make.room(b.age);
         }
         let here = self.units.iter().filter(|u| u.owner == player && u.kind != Kind::Caravan).count();
         (here, coming, room.min(POP_MAX).min(usize::from(self.rules.pop)))
@@ -592,7 +618,7 @@ impl World {
     pub fn can_place(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
         self.knows(player, make)?;
         self.fits(player, make, x, z)?;
-        if self.affords(player, &make.form(self.land.ground(x, z)).cost) { Ok(()) } else { Err(No::Poor) }
+        if self.affords(player, &make.price(self.land.ground(x, z), self.age(player))) { Ok(()) } else { Err(No::Poor) }
     }
 
     pub(crate) fn new_id(&mut self) -> u32 {
@@ -601,8 +627,8 @@ impl World {
     }
 
     fn found(&mut self, owner: u8, make: Make, x: i32, z: i32, turn: u8) -> u32 {
-        let id = self.new_id();
-        let hp = make.plan().hp / GROUNDWORK;
+        let (id, age) = (self.new_id(), self.age(owner));
+        let hp = make.walls(age) / GROUNDWORK;
         self.buildings.push(Building {
             id,
             owner,
@@ -618,6 +644,8 @@ impl World {
             rally: None,
             cool: 0,
             route: None,
+            age,
+            rise: None,
         });
         self.land.add(id, make, x, z);
         self.events.push(Event::Placed(id));
@@ -628,7 +656,7 @@ impl World {
     pub(crate) fn raise(&mut self, id: u32) {
         let pace = self.building(id).map_or(0, |b| u32::from(self.pace(b.owner)));
         let Some(b) = self.building_mut(id).filter(|b| b.hp > 0 && pace > 0) else { return };
-        let (whole, full) = (b.whole(), i64::from(b.make.plan().hp));
+        let (whole, full) = (b.whole(), i64::from(b.full()));
         let first = full / i64::from(GROUNDWORK);
         let standing = |built: u32| first + (full - first) * i64::from(built) / i64::from(whole);
         let after = (b.built + pace).min(whole);
@@ -655,6 +683,7 @@ impl World {
             x,
             z,
             hp: kind.trade().hp,
+            age: 0,
             goal: None,
             task: Task::Idle,
             next: Vec::new(),
@@ -715,7 +744,7 @@ impl World {
                 let mut units = self.owned(p, units);
                 units.retain(|&k| self.units[k].kind == Kind::Settler);
                 let can = Make::BUILDABLE.contains(make) && self.on_map(*x, *z) && self.can_place(p, *make, *x, *z).is_ok();
-                if units.is_empty() || !can || !self.pay(p, &make.form(self.land.ground(*x, *z)).cost) {
+                if units.is_empty() || !can || !self.pay(p, &make.price(self.land.ground(*x, *z), self.age(p))) {
                     return;
                 }
                 let site = self.found(p, *make, *x, *z, *turn);
@@ -734,6 +763,8 @@ impl World {
                     self.pay(p, &cost);
                 }
             }
+            Command::Rise { building } => self.ascend(p, *building),
+            Command::Renounce { building } => self.renounce(p, *building),
             Command::Untrain { building } => {
                 let Some(b) = self.mine(p, *building) else { return };
                 if let Some(kind) = b.queue.pop() {
@@ -762,7 +793,7 @@ impl World {
             Command::Raze { building } => {
                 // Personne ne perd la partie sur un clic de trop.
                 let Some(b) = self.mine(p, *building).filter(|b| b.make != Make::Hearth && b.hp > 0) else { return };
-                let refund = if b.done() { [0; GOODS] } else { b.form().cost };
+                let refund = if b.done() { [0; GOODS] } else { b.make.price(b.ground, b.age) };
                 b.hp = 0;
                 self.earn(p, &refund);
             }

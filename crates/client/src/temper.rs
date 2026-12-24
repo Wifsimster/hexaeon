@@ -99,7 +99,7 @@ impl Isleland<'_> {
             p.spawn((row(size * 0.24), Pickable::IGNORE)).with_children(|p| {
                 let cell = Node { width: px(size), flex_shrink: 0.0, justify_content: JustifyContent::Center, ..default() };
                 p.spawn((cell, Pickable::IGNORE)).with_children(|p| match k {
-                    0 => _ = p.spawn(studio.photo(Shot::House(Make::Hearth, home), self.me, size, 1.0)),
+                    0 => _ = p.spawn(studio.photo(Shot::House(Make::Hearth, home, 0), self.me, size, 1.0)),
                     _ => _ = p.spawn(look.icon(sign, size * 0.68, look.accent())),
                 });
                 p.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(2.0) }, Pickable::IGNORE)).with_children(|p| {

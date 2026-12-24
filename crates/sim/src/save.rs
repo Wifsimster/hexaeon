@@ -7,13 +7,14 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ages::padded;
 use crate::bot::Bot;
 use crate::fauna::Fauna;
 use crate::mapgen::{GENERATOR, GameMap, Setup};
 use crate::season::Home;
 use crate::tale::Tale;
 use crate::temper::Sapling;
-use crate::works::Stock;
+use crate::works::{Good, Stock};
 use crate::world::{Arrow, Building, Unit, World};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -25,7 +26,9 @@ pub struct Save {
     units: Vec<Unit>,
     buildings: Vec<Building>,
     arrows: Vec<Arrow>,
+    #[serde(with = "padded::all")]
     stock: Vec<Stock>,
+    #[serde(with = "padded::all")]
     enough: Vec<Stock>,
     out: Vec<bool>,
     pub bots: Vec<Bot>,
@@ -41,8 +44,11 @@ pub struct Save {
     #[serde(default)]
     homes: Vec<Home>,
     /// Les prix de chaque comptoir.
-    #[serde(default)]
+    #[serde(default, with = "padded::all")]
     rates: Vec<Stock>,
+    /// La plus haute époque que les comptoirs aient vue.
+    #[serde(default)]
+    epoch: u8,
     #[serde(default)]
     saplings: Vec<Sapling>,
     /// Depuis quand chacun a quitté des yeux chaque case, quand la brume revient.
@@ -74,6 +80,7 @@ impl World {
             tales: self.tales.clone(),
             homes: self.homes.clone(),
             rates: self.posts.iter().map(|p| p.rates).collect(),
+            epoch: self.posts.first().map_or(0, |p| p.age),
             saplings: self.saplings.clone(),
             unseen: self.sight.unseen.clone(),
             fauna: Some(self.fauna.clone()),
@@ -101,6 +108,10 @@ impl World {
         }
         (world.units, world.buildings, world.arrows) = (save.units, save.buildings, save.arrows);
         (world.stock, world.enough, world.out, world.bots) = (save.stock, save.enough, save.out, save.bots);
+        // Avant le savoir, personne ne disait qu'il en faut toujours plus.
+        for most in &mut world.enough {
+            Good::ALL.into_iter().filter(|g| !g.crafted()).for_each(|g| most[g as usize] = i32::MAX);
+        }
         // Les parties d'avant le bilan n'en ont pas.
         if save.tales.len() == world.tales.len() {
             world.tales = save.tales;
@@ -109,8 +120,10 @@ impl World {
         if save.homes.len() == world.homes.len() {
             world.homes = save.homes;
         }
+        world.posts.iter_mut().for_each(|p| p.age = save.epoch);
         for (post, rates) in world.posts.iter_mut().zip(save.rates) {
-            post.rates = rates;
+            // Une matière qu'il ne connaissait pas encore garde son prix d'usage.
+            post.rates.iter_mut().zip(rates).filter(|(_, rate)| *rate > 0).for_each(|(now, rate)| *now = rate);
         }
         match save.fauna {
             Some(fauna) => world.fauna = fauna,

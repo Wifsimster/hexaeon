@@ -1,6 +1,12 @@
 import { writeFileSync } from 'node:fs';
+import { ARMS } from './ages/arms.ts';
+import { CRAFTS } from './ages/crafts.ts';
+import { LORE } from './ages/lore.ts';
+import { MARKETS } from './ages/markets.ts';
+import { STORES } from './ages/stores.ts';
 import { BUILDINGS } from './buildings.ts';
 import { DWELLINGS } from './dwellings.ts';
+import { EPOCHS } from './epochs.ts';
 import { EXTRA } from './extra.ts';
 import { FAUNA } from './fauna.ts';
 import { FOLK } from './folk.ts';
@@ -49,6 +55,12 @@ const all = Object.entries({
   ...COAST,
   ...ORDERS,
   ...FAUNA,
+  ...EPOCHS,
+  ...ARMS,
+  ...CRAFTS,
+  ...STORES,
+  ...MARKETS,
+  ...LORE,
 });
 for (const [name, make] of all) {
   put(name, make());

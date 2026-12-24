@@ -38,10 +38,12 @@ pub enum Noise {
     Blast,
     /// La mer monte ou se retire.
     Surf,
+    /// Un nouvel âge commence.
+    Epoch,
 }
 
 impl Noise {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Click,
         Self::Tick,
         Self::Refused,
@@ -59,6 +61,7 @@ impl Noise {
         Self::Rumble,
         Self::Blast,
         Self::Surf,
+        Self::Epoch,
     ];
 
     pub fn bus(self) -> Bus {
@@ -197,6 +200,26 @@ impl Noise {
                     v = v.tone((at, 0.45), 0.9, Sine, |u| 92.0 * 0.5_f32.powf(u), ping);
                 }
                 (v.dark(5200.0).room(0.35, 1.8), 0.55)
+            }
+            // Un grand tambour, puis un accord qui s'ouvre comme une porte.
+            Self::Epoch => {
+                let mut e = c(5.0);
+                for (at, loud) in [(0.0, 1.0), (0.42, 0.7), (0.63, 1.1)] {
+                    e = e.tone((at, 0.7), loud, Sine, |u| 84.0 * 0.45_f32.powf(u), ping).hiss(
+                        (at, 0.05),
+                        0.35 * loud,
+                        |_| (520.0, 0.9),
+                        ping,
+                    );
+                }
+                for (k, note) in [50.0, 57.0, 62.0, 66.0, 69.0, 74.0].into_iter().enumerate() {
+                    let (at, f) = (0.63 + 0.11 * k as f32, hz(note));
+                    e = e
+                        .tone((at, 3.4 - 0.11 * k as f32), 0.2, Reed, move |u| f * (1.0 + 0.003 * (u * 46.0).sin()), swell)
+                        .pluck((at, 2.6), 0.5, note, 0.4)
+                        .wood(at, 0.3, note + 12.0);
+                }
+                (e.dark(4200.0).room(0.4, 2.2), 0.5)
             }
             // Pas de moquerie : quatre notes qui descendent, et le silence.
             Self::Defeat => {

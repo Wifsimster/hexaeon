@@ -8,6 +8,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use sim::season::{FAIR, NOTICE};
+use sim::works::GOODS;
 use sim::{Beast, Building, Fog, Good, Kind, Make, Species, Stock, Task, Unit, Walk};
 
 use crate::about::{self, Sign};
@@ -42,6 +43,8 @@ enum Step {
     Build(Make),
     /// Que quelqu'un occupe toutes ses places.
     Fill(Make),
+    /// Que le foyer change d'époque.
+    Rise,
     Attack,
     /// Que l'on ait de quoi passer le premier hiver. Cette étape passe devant les autres quand il approche.
     Winter,
@@ -49,7 +52,7 @@ enum Step {
     Free,
 }
 
-const STEPS: [(Step, T); 17] = [
+const STEPS: [(Step, T); 19] = [
     (Step::Gather(Good::Wood), T::StepWood),
     (Step::Train(Kind::Settler, 7), T::StepSettler),
     (Step::Scout, T::StepScout),
@@ -64,6 +67,8 @@ const STEPS: [(Step, T); 17] = [
     (Step::Build(Make::Barracks), T::StepBarracks),
     (Step::Train(Kind::Warrior, 3), T::StepWarriors),
     (Step::Build(Make::Market), T::StepMarket),
+    (Step::Build(Make::Lore), T::StepLore),
+    (Step::Rise, T::StepAge),
     (Step::Attack, T::StepAttack),
     (Step::Winter, T::StepWinter),
     (Step::Free, T::StepFree),
@@ -107,6 +112,10 @@ fn owned(play: &Play) -> impl Iterator<Item = &Building> {
     play.world.buildings.iter().filter(|b| b.owner == play.me)
 }
 
+fn mine_hearth(play: &Play) -> Option<&Building> {
+    owned(play).find(|b| b.make == Make::Hearth)
+}
+
 /// Ceux que l'on a, et ceux que l'on forme.
 fn people(play: &Play, kind: Kind) -> usize {
     let coming = owned(play).flat_map(|b| &b.queue).filter(|k| **k == kind).count();
@@ -141,6 +150,7 @@ impl Step {
             Self::Hunt => mine(play).any(|u| matches!(u.task, Task::Hunt(_))),
             Self::Build(make) => owned(play).any(|b| b.make == make),
             Self::Fill(make) => owned(play).any(|b| b.make == make && play.world.staff(b.id) >= b.form().seats),
+            Self::Rise => mine_hearth(play).is_some_and(|b| b.age > 0 || b.rise.is_some()),
             Self::Attack => mine(play).any(|u| u.kind.soldier() && matches!(u.task, Task::March(_) | Task::Attack(_))),
             Self::Winter => play.world.tick >= FAIR || self.due(play) && ready(play),
             Self::Free => true,
@@ -161,9 +171,10 @@ impl Step {
         match self {
             Self::Gather(good) => Sign::Good(good),
             Self::Train(kind, _) => photo(Shot::Folk(kind)),
-            Self::Build(make) | Self::Fill(make) => photo(Shot::House(make, play.home())),
+            Self::Build(make) | Self::Fill(make) => photo(Shot::House(make, play.home(), play.world.age(play.me))),
             Self::Scout => photo(Shot::Order(Order::Explore)),
             Self::Hunt => photo(Shot::Beast(Species::of(play.home())[0])),
+            Self::Rise => photo(Shot::House(Make::Hearth, play.home(), 1)),
             Self::Attack => photo(Shot::Order(Order::Attack)),
             Self::Winter => Icon::Snow.into(),
             Self::Free => Icon::Eon.into(),
@@ -179,16 +190,19 @@ impl Step {
             Self::Scout => vec![label(Action::Army), label(Action::Explore)],
             Self::Hunt => vec![label(Action::Hunt)],
             Self::Attack => vec![label(Action::Army), label(Action::Attack)],
-            Self::Gather(_) | Self::Fill(_) | Self::Winter | Self::Free => vec![],
+            Self::Gather(_) | Self::Fill(_) | Self::Rise | Self::Winter | Self::Free => vec![],
         }
     }
 
     /// L'endroit de l'île où cela se passe, si on le connaît.
     fn spot(self, play: &Play) -> Option<Spot> {
         let world = &play.world;
-        let home = owned(play).find(|b| b.make == Make::Hearth)?;
-        let house =
-            |b: &Building| Spot { at: place(&world.map, b.x, b.z), far: radius(b.make) + 0.25, tall: tall(b.make, b.ground) };
+        let home = mine_hearth(play)?;
+        let house = |b: &Building| Spot {
+            at: place(&world.map, b.x, b.z),
+            far: radius(b.make) + 0.25,
+            tall: tall(b.make, b.ground, b.age),
+        };
         match self {
             Self::Gather(good) => {
                 let grid = world.land.grid();
@@ -199,6 +213,7 @@ impl Step {
             }
             Self::Train(kind, _) => owned(play).find(|b| b.done() && b.make.plan().trains.contains(&kind)).map(house),
             Self::Fill(make) => owned(play).find(|b| b.make == make).map(house),
+            Self::Rise => Some(house(home)),
             Self::Hunt => {
                 let b = prey(play)?;
                 Some(Spot { at: place(&world.map, b.x, b.z), far: wild::girth(b) + 0.35, tall: 1.4 })
@@ -236,6 +251,7 @@ impl Guide {
             (Step::Build(_), Mode::None) => Some(Do::Build),
             (Step::Build(make), Mode::Build) => Some(Do::Place(make)),
             (Step::Train(kind, _), Mode::None) => Some(Do::Train(kind)),
+            (Step::Rise, Mode::None) => Some(Do::Ascend),
             (Step::Attack, Mode::None) => army(Do::Aim(Walk::March)),
             _ => None,
         }
@@ -367,13 +383,16 @@ fn card(
     let text = match (missing, step, play) {
         (Some(good), ..) => lang.with(T::StepSeek, lang.get(about::good(good)).to_lowercase()),
         // Le même bâtiment n'a pas le même nom partout.
-        (None, Step::Build(make), Some(play)) => lang.with(text, lang.get(about::make(make, play.home()).name).to_lowercase()),
+        (None, Step::Build(make), Some(play)) => {
+            lang.with(text, lang.get(about::make(make, play.home(), play.world.age(play.me)).name).to_lowercase())
+        }
         _ => lang.get(text).into(),
     };
     // Ce qu'il manque pour le payer, et combien on en a déjà formé.
     let lacks = play.map_or(vec![], |play| {
         let cost: Stock = match step {
-            Step::Build(make) => make.form(play.home()).cost,
+            Step::Build(make) => make.price(play.home(), play.world.age(play.me)),
+            Step::Rise => mine_hearth(play).map_or([0; GOODS], |b| b.ascent(1)),
             Step::Train(kind, _) => kind.trade().cost,
             Step::Winter => season::reserves(play),
             _ => return vec![],
@@ -387,7 +406,8 @@ fn card(
     });
     let keys = missing.map_or(step, |_| Step::Scout).keys(&map, &settings);
     let won = guide.won.is_some() && step != Step::Free;
-    let state = play.map(|_| format!("{}{won}{text}{}{:?}{lacks:?}{count:?}{keys:?}", guide.at, look.age, guide.spot));
+    let state =
+        play.map(|_| format!("{}{won}{text}{:?}{:?}{lacks:?}{count:?}{keys:?}", guide.at, (look.age, studio.prints), guide.spot));
     if *last == state {
         return;
     }

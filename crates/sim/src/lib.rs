@@ -1,5 +1,6 @@
 //! La partie, sans image ni réseau. Rien que des entiers : mêmes ordres, même partie, sur tous les ordinateurs.
 
+pub mod ages;
 pub mod bot;
 pub mod fauna;
 mod fight;
@@ -22,6 +23,7 @@ mod walk;
 pub mod works;
 pub mod world;
 
+pub use ages::{AGES, Rise, Wait};
 pub use bot::Bot;
 pub use fauna::{Beast, Mood, Species};
 pub use grid::Grid;

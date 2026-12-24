@@ -10,9 +10,10 @@ use bevy::prelude::*;
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
 use sim::terrain::Water;
 use sim::works::QUEUE_MAX;
-use sim::{Biome, Building, Command, Fog, Good, Kind, Make, No, Rally, Target, Task, Unit, Walk, World as Sim};
+use sim::{Biome, Building, Command, Fog, Good, Kind, Make, No, Rally, Target, Task, Unit, Wait, Walk, World as Sim};
 
 use crate::about;
+use crate::epoch;
 use crate::eye::{Eye, Lens, Posed, notches};
 use crate::game::{Isle, Play, Session};
 use crate::herald::Herald;
@@ -82,8 +83,14 @@ pub enum Do {
     Train(Kind),
     /// Relever ou baisser la réserve à laquelle les ateliers s'arrêtent.
     Enough(Good, i32),
-    /// Annuler : le dernier que l'on forme, un chantier, ou le bâtiment lui-même.
+    /// Annuler : le dernier que l'on forme, un chantier, des travaux, ou le bâtiment lui-même.
     Cancel,
+    /// Faire passer le foyer à l'époque suivante, où que l'on soit.
+    Ascend,
+    /// Transformer ce que l'on a choisi, ou le prochain de ceux qui restent.
+    Renew,
+    /// Arrêter ces travaux.
+    Renounce,
     Everyone,
     Army,
     IdleWorker,
@@ -218,10 +225,10 @@ impl Picked {
         faces.get(self.focus % faces.len().max(1)).map(|f| f.0)
     }
 
-    /// Le terrain du premier bâtiment choisi de cette sorte.
-    pub fn ground_of(&self, play: &Play, make: Make) -> Biome {
-        let all = self.buildings.iter().filter_map(|id| play.world.building(*id));
-        all.into_iter().find(|b| b.make == make).map_or(play.home(), |b| b.ground)
+    /// Le terrain et l'époque du premier bâtiment choisi de cette sorte.
+    pub fn kind_of(&self, play: &Play, make: Make) -> (Biome, u8) {
+        let mut all = self.buildings.iter().filter_map(|id| play.world.building(*id));
+        all.find(|b| b.make == make).map_or((play.home(), 0), |b| (b.ground, b.age))
     }
 
     /// Ceux de ce groupe qui sont encore là : des unités, ou des bâtiments s'il n'y a qu'eux.
@@ -338,7 +345,7 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
         return Some(Target::Beast(id));
     }
     // Un bâtiment est un cylindre ; on garde le premier que le rayon traverse.
-    let houses = play.buildings().map(|b| (Target::Building(b.id), (b.x, b.z), radius(b.make), tall(b.make, b.ground)));
+    let houses = play.buildings().map(|b| (Target::Building(b.id), (b.x, b.z), radius(b.make), tall(b.make, b.ground, b.age)));
     let posts = trade::posts(play).map(|(k, p)| (Target::Post(k), (p.x, p.z), trade::radius(), trade::TALL));
     let hit = houses.chain(posts).filter_map(|(on, (x, z), wide, high)| {
         let (p, r) = (place(&world.map, x, z), wide * 0.92);
@@ -444,7 +451,14 @@ fn listen(
         asks.write(Ask(Do::Train(kind)));
         return;
     }
+    let world = session.play.as_ref().map(|play| &play.world);
+    let hearth = |id: &u32| world.and_then(|w| w.building(*id)).is_some_and(|b| b.make == Make::Hearth);
+    // Sans bâtiment choisi, le foyer d'abord, s'il est prêt.
+    let ready = |play: &Play| epoch::hearth(play).is_some_and(|b| play.world.may_rise(b).is_ok());
+    let first = picked.buildings.is_empty() && session.play.as_ref().is_some_and(ready);
+    let rise = if first || picked.buildings.iter().any(hearth) { Do::Ascend } else { Do::Renew };
     for (action, what) in [
+        (Action::Rise, rise),
         (Action::Attack, Do::Aim(Walk::March)),
         (Action::Move, Do::Aim(Walk::Go)),
         (Action::Patrol, Do::Aim(Walk::Patrol)),
@@ -521,7 +535,7 @@ fn obey(
             Do::Place(make) => match world.knows(me, make) {
                 Err(no) => herald.refuse(about::no(no, lang)),
                 // Ce qui est trop cher ici ne l'est peut-être pas un peu plus loin.
-                Ok(()) if !Biome::ALL.iter().any(|g| world.affords(me, &make.form(*g).cost)) => {
+                Ok(()) if !Biome::ALL.iter().any(|g| world.affords(me, &make.price(*g, world.age(me)))) => {
                     herald.refuse(lang.get(T::TooPoor).into());
                 }
                 Ok(()) => (picked.mode, picked.anchor, picked.turned) = (Mode::Place(make), None, false),
@@ -583,6 +597,8 @@ fn obey(
                     orders.push(Command::Untrain { building: busy.id });
                 } else if let Some(site) = all().find(|b| !b.done()) {
                     orders.push(Command::Raze { building: site.id });
+                } else if let Some(b) = all().find(|b| b.rise.is_some()) {
+                    orders.push(Command::Renounce { building: b.id });
                 } else if let Some(b) = all().find(|b| b.make != Make::Hearth) {
                     // Un bâtiment fini ne tombe pas sur une touche de trop.
                     if picked.sure.is_some_and(|(t, id)| id == b.id && now - t < SURE) {
@@ -592,6 +608,38 @@ fn obey(
                         herald.refuse(lang.get(T::RazeSure).into());
                         picked.sure = Some((now, id));
                     }
+                }
+            }
+            Do::Ascend => {
+                let hearth = world.buildings.iter().find(|b| b.owner == me && b.make == Make::Hearth);
+                match hearth.map(|b| (b.id, world.may_rise(b))) {
+                    Some((building, Ok(_))) => orders.push(Command::Rise { building }),
+                    Some((_, Err(wait))) if wait != Wait::Latest => herald.refuse(about::wait(wait, lang)),
+                    _ => {}
+                }
+            }
+            Do::Renounce => {
+                let works = picked.buildings.iter().filter(|id| world.building(**id).is_some_and(|b| b.rise.is_some()));
+                orders.extend(works.map(|id| Command::Renounce { building: *id }));
+            }
+            // Dans l'ordre où l'on peut les payer.
+            Do::Renew => {
+                let chosen = picked.buildings.iter().filter_map(|id| world.building(*id)).filter(|b| world.next_age(b).is_some());
+                let mut all: Vec<&Building> = chosen.filter(|b| b.make != Make::Hearth).collect();
+                if picked.buildings.is_empty() {
+                    all = world.stale(me).into_iter().take(1).collect();
+                }
+                let mut left = world.stock[usize::from(me)];
+                for b in &all {
+                    let cost = b.ascent(world.age(me));
+                    if left.iter().zip(&cost).all(|(have, need)| have >= need) {
+                        left.iter_mut().zip(&cost).for_each(|(have, need)| *have -= need);
+                        orders.push(Command::Rise { building: b.id });
+                        picked.ping(place(&world.map, b.x, b.z), Ink::Good);
+                    }
+                }
+                if orders.is_empty() && !all.is_empty() {
+                    herald.refuse(lang.get(T::TooPoor).into());
                 }
             }
             Do::Everyone => picked.choose(mine(&|u| u.kind != Kind::Caravan), vec![]),
@@ -793,7 +841,8 @@ fn touch(
             }
         } else if let Some(aim) = ground {
             let (spot, no) = pose::settle(play, make, unplace(&world.map, aim), was.map(|g| (g.x, g.z)));
-            let no = no.or((!world.affords(me, &make.form(world.land.ground(spot.0, spot.1)).cost)).then_some(No::Poor));
+            let no =
+                no.or((!world.affords(me, &make.price(world.land.ground(spot.0, spot.1), world.age(me)))).then_some(No::Poor));
             if !picked.turned {
                 picked.turn = pose::outlook(play, make, spot);
             }

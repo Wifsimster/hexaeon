@@ -14,17 +14,25 @@ pub enum Good {
     Metal,
     /// La monnaie. Elle ne se récolte pas : on la gagne en vendant.
     Coin,
+    /// Le savoir. On le rapporte de la maison où l'on étudie, et il ouvre les époques.
+    Lore,
 }
 
-pub const GOODS: usize = 7;
+pub const GOODS: usize = 8;
 pub type Stock = [i32; GOODS];
 
 impl Good {
-    pub const ALL: [Self; GOODS] = [Self::Food, Self::Wood, Self::Stone, Self::Ore, Self::Tools, Self::Metal, Self::Coin];
+    pub const ALL: [Self; GOODS] =
+        [Self::Food, Self::Wood, Self::Stone, Self::Ore, Self::Tools, Self::Metal, Self::Coin, Self::Lore];
 
     /// Sort d'un atelier, et non du sol ou d'un champ.
     pub fn crafted(self) -> bool {
         matches!(self, Self::Tools | Self::Metal)
+    }
+
+    /// Se vend et s'achète. La monnaie sert à payer, et le savoir ne se vend pas.
+    pub fn sells(self) -> bool {
+        !matches!(self, Self::Coin | Self::Lore)
     }
 
     /// Ce que donne ce gisement. Charbon, pétrole, uranium et cristaux attendent leur époque.
@@ -53,7 +61,7 @@ pub const ENOUGH: i32 = 200;
 pub const ENOUGH_STEP: i32 = 50;
 pub const ENOUGH_MAX: i32 = 1000;
 
-pub const START: Stock = [250, 200, 60, 0, 0, 0, 0];
+pub const START: Stock = [250, 200, 60, 0, 0, 0, 0, 0];
 /// Personne ne dépasse ce nombre d'habitants, quel que soit son logement.
 pub const POP_MAX: usize = 150;
 pub const QUEUE_MAX: usize = 5;
@@ -102,7 +110,7 @@ impl Kind {
                 rest: 24,
                 sight: 0,
                 view: 6400,
-                cost: [50, 0, 0, 0, 0, 0, 0],
+                cost: [50, 0, 0, 0, 0, 0, 0, 0],
                 time: 220,
             },
             Self::Hunter => &Trade {
@@ -115,7 +123,7 @@ impl Kind {
                 rest: 32,
                 sight: 7600,
                 view: 9400,
-                cost: [40, 30, 0, 0, 0, 0, 0],
+                cost: [40, 30, 0, 0, 0, 0, 0, 0],
                 time: 280,
             },
             Self::Warrior => &Trade {
@@ -128,7 +136,7 @@ impl Kind {
                 rest: 22,
                 sight: 7000,
                 view: 8200,
-                cost: [50, 0, 0, 0, 10, 15, 0],
+                cost: [50, 0, 0, 0, 10, 15, 0, 0],
                 time: 340,
             },
             Self::Caravan => &Trade {
@@ -141,7 +149,7 @@ impl Kind {
                 rest: 0,
                 sight: 0,
                 view: 6000,
-                cost: [30, 40, 0, 0, 0, 0, 0],
+                cost: [30, 40, 0, 0, 0, 0, 0, 0],
                 time: 260,
             },
         }
@@ -164,6 +172,8 @@ pub enum Make {
     Barracks,
     Tower,
     Market,
+    /// La maison du savoir : le cercle des anciens, puis les scribes, l'université…
+    Lore,
 }
 
 /// Des matières deviennent autre chose, en tant de pas de simulation.
@@ -199,7 +209,7 @@ pub struct Form {
 
 /// Du bois et de la pierre, rien d'autre.
 const fn built(wood: i32, stone: i32) -> Form {
-    Form { cost: [0, wood, stone, 0, 0, 0, 0], seats: 0, recipe: None }
+    Form { cost: [0, wood, stone, 0, 0, 0, 0, 0], seats: 0, recipe: None }
 }
 
 const fn food(wood: i32, stone: i32, seats: usize, time: u16) -> Form {
@@ -207,17 +217,17 @@ const fn food(wood: i32, stone: i32, seats: usize, time: u16) -> Form {
 }
 
 const fn tools(wood: i32, stone: i32, takes: (i32, i32), time: u16) -> Form {
-    let takes = [0, takes.0, takes.1, 0, 0, 0, 0];
+    let takes = [0, takes.0, takes.1, 0, 0, 0, 0, 0];
     Form { seats: 2, recipe: Some(Recipe { takes, gives: (Good::Tools, 5), time }), ..built(wood, stone) }
 }
 
 const fn metal(wood: i32, stone: i32, fuel: i32, time: u16) -> Form {
-    let takes = [0, fuel, 0, 10, 0, 0, 0];
+    let takes = [0, fuel, 0, 10, 0, 0, 0, 0];
     Form { seats: 3, recipe: Some(Recipe { takes, gives: (Good::Metal, 5), time }), ..built(wood, stone) }
 }
 
 const fn walls(wood: i32, stone: i32) -> Form {
-    Form { cost: [0, wood, stone, 0, 10, 0, 0], ..built(0, 0) }
+    Form { cost: [0, wood, stone, 0, 10, 0, 0, 0], ..built(0, 0) }
 }
 
 /// Un bâtiment, vu des six terrains : prairie, forêt, marais, montagne, volcan, côte.
@@ -258,8 +268,16 @@ static TOWER: Forms = [built(40, 100), built(90, 40), built(90, 45), built(15, 1
 /// Sa première caravane est comprise.
 static MARKET: Forms = [built(80, 20), built(95, 0), built(85, 10), built(45, 85), built(10, 60), built(85, 10)];
 
+/// Trois personnes y étudient, et rapportent ce qu'elles ont appris. Elles mangent en travaillant.
+const fn lore(wood: i32, stone: i32) -> Form {
+    let takes = [8, 0, 0, 0, 0, 0, 0, 0];
+    Form { seats: 3, recipe: Some(Recipe { takes, gives: (Good::Lore, 5), time: 240 }), ..built(wood, stone) }
+}
+
+static LORE: Forms = [lore(70, 50), lore(100, 15), lore(85, 30), lore(30, 100), lore(15, 115), lore(80, 40)];
+
 impl Make {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Hearth,
         Self::Hut,
         Self::Store,
@@ -270,15 +288,17 @@ impl Make {
         Self::Barracks,
         Self::Tower,
         Self::Market,
+        Self::Lore,
     ];
     /// Le foyer ne se bâtit pas : on naît avec, et on perd avec lui.
-    pub const BUILDABLE: [Self; 9] = [
+    pub const BUILDABLE: [Self; 10] = [
         Self::Hut,
         Self::Store,
         Self::Field,
         Self::Workshop,
         Self::Smelter,
         Self::Market,
+        Self::Lore,
         Self::Camp,
         Self::Barracks,
         Self::Tower,
@@ -300,6 +320,7 @@ impl Make {
             Self::Market => {
                 &Plan { radius: 1200, hp: 500, work: 450, trains: &[Kind::Caravan], needs: Some(Self::Store), ..PLAIN }
             }
+            Self::Lore => &Plan { radius: 1100, hp: 500, work: 500, needs: Some(Self::Workshop), ..PLAIN },
         }
     }
 
@@ -316,6 +337,7 @@ impl Make {
             Self::Barracks => &BARRACKS,
             Self::Tower => &TOWER,
             Self::Market => &MARKET,
+            Self::Lore => &LORE,
         };
         &forms[ground as usize]
     }
@@ -323,15 +345,6 @@ impl Make {
     /// On y transforme ou l'on y récolte quelque chose.
     pub fn works(self) -> bool {
         self.form(Biome::Meadow).recipe.is_some()
-    }
-
-    /// Le prix d'une remise à neuf complète : la moitié de celui du bâtiment.
-    pub fn mending(self, ground: Biome) -> Stock {
-        match self {
-            Self::Hearth if ground.stony() => [0, 30, 90, 0, 0, 0, 0],
-            Self::Hearth => [0, 120, 0, 0, 0, 0, 0],
-            _ => self.form(ground).cost.map(|n| n / 2),
-        }
     }
 
     /// On y dépose ce que l'on a récolté.
@@ -353,8 +366,8 @@ impl Make {
         }
     }
 
-    /// Les traits que tirent ses guetteurs.
-    pub fn guard(self) -> Option<&'static Guard> {
+    /// Les traits que tirent ses guetteurs, à l'âge de pierre.
+    pub(crate) fn watch(self) -> Option<&'static Guard> {
         match self {
             Self::Tower => Some(&Guard { damage: 9, range: 6200, rest: 26 }),
             Self::Hearth => Some(&Guard { damage: 5, range: 5200, rest: 34 }),

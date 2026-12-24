@@ -29,20 +29,26 @@ pub const GOOD: u32 = 0x5fe0a0;
 pub struct Look {
     font: Handle<Font>,
     icons: Icons,
-    /// L'époque dont l'interface porte l'habit, de 0 à 5.
+    /// L'époque dont l'interface porte l'habit, de 0 à 5 : celle de son foyer.
     pub age: usize,
+    /// `--age 1` à `--age 6` : pour voir l'habit d'une époque sans y être.
+    asked: Option<usize>,
 }
 
 impl FromWorld for Look {
     fn from_world(world: &mut World) -> Self {
         let font = world.resource::<AssetServer>().load("fonts/Saira.ttf");
-        // `--age 1` à `--age 6` : pour voir l'habit d'une époque sans y être.
-        let age = option("--age").and_then(|a| a.parse::<usize>().ok()).unwrap_or(1).clamp(1, THEMES.len()) - 1;
-        Self { font, icons: Icons::new(&mut world.resource_mut::<Assets<Image>>()), age }
+        let asked = option("--age").and_then(|a| a.parse::<usize>().ok()).map(|a| a.clamp(1, THEMES.len()) - 1);
+        Self { font, icons: Icons::new(&mut world.resource_mut::<Assets<Image>>()), age: asked.unwrap_or(0), asked }
     }
 }
 
 impl Look {
+    /// Prend l'habit de cette époque, sauf si l'on a demandé à en voir une autre.
+    pub fn wear(&mut self, age: usize) {
+        self.age = self.asked.unwrap_or(age);
+    }
+
     fn write(&self, text: &str, size: f32, (weight, width): (u16, f32), color: u32) -> impl Bundle + use<> {
         (
             // Une espace insécable avant la ponctuation : elle ne passe jamais seule à la ligne.
