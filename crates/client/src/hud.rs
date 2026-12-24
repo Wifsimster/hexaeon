@@ -133,13 +133,15 @@ pub struct Hint {
     pub cost: Stock,
     /// Ce que l'on y fera, et de quoi.
     pub makes: Option<&'static Recipe>,
+    /// Son bon voisin, et ce qu'il apporte.
+    pub tie: Option<(Shot, String)>,
     pub warn: String,
 }
 
 impl Hint {
     pub fn new(title: T, text: T) -> Self {
         let (gives, key, cost) = (Vec::new(), String::new(), Stock::default());
-        Self { title, text, gives, key, cost, makes: None, warn: String::new() }
+        Self { title, text, gives, key, cost, makes: None, tie: None, warn: String::new() }
     }
 }
 
@@ -724,6 +726,14 @@ fn portrait(play: &Play, on: Target) -> Option<Portrait> {
     })
 }
 
+/// Un bon voisin : sa photo, et ce qu'il apporte.
+fn neighbour(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), tie: &(Shot, String), team: usize, ink: u32) {
+    p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
+        p.spawn(studio.photo(tie.0, team, 32.0, if ink == SOFT { 0.6 } else { 1.0 }));
+        p.spawn(look.text(&tie.1, 15.0, ink));
+    });
+}
+
 /// Ce que l'on dit d'un bâtiment à soi, sous son nom.
 fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: Lang, play: &Play, b: &Building) {
     let plan = b.make.plan();
@@ -741,6 +751,9 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             gauge(p, px(150), 9.0, look.accent(), Live::Works);
             p.spawn((Live::Works, look.strong("", 15.0, INK)));
         });
+    }
+    if let Some(tie) = about::tie(b.make, b.ground, b.age, lang) {
+        neighbour(p, (look, studio), &tie, usize::from(b.owner), if b.paired { GOOD } else { SOFT });
     }
     if let Some(r) = b.recipe() {
         p.spawn((row(16.0), Pickable::IGNORE)).with_children(|p| {
@@ -839,7 +852,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 let ash = b.make == Make::Field && world.ashes(b.x, b.z);
                 let study = (b.study.map(|s| s.lesson), b.make == Make::Lore && mind::shelf(play).is_empty());
                 let when = (b.age, world.age(play.me), b.rise.map(|r| r.to), study);
-                format!("{}{:?}{}{full}{halt:?}{ash}{when:?}", b.done(), b.queue, world.staff(id) == 0)
+                format!("{}{}{:?}{}{full}{halt:?}{ash}{when:?}", b.done(), b.paired, b.queue, world.staff(id) == 0)
             }
             Some(Target::Unit(id)) => format!("{:?}", play.unit(id)?.carried().map(|c| c.0)),
             Some(Target::Node(cell)) => {
@@ -1015,6 +1028,7 @@ struct Slot {
     key: String,
     cost: Stock,
     makes: Option<&'static Recipe>,
+    tie: Option<(Shot, String)>,
     on: bool,
     /// Pourquoi on ne peut pas, pour l'instant.
     warn: String,
@@ -1022,7 +1036,7 @@ struct Slot {
 
 fn slot(what: Do, sign: impl Into<Sign>, (name, hint): (T, T), key: String) -> Slot {
     let (gives, cost) = (Vec::new(), Stock::default());
-    Slot { what, sign: sign.into(), name, hint, gives, key, cost, makes: None, on: false, warn: String::new() }
+    Slot { what, sign: sign.into(), name, hint, gives, key, cost, makes: None, tie: None, on: false, warn: String::new() }
 }
 
 fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
@@ -1056,6 +1070,7 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                 on,
                 warn,
                 makes: make.recipe(picked.ground, age),
+                tie: about::tie(make, picked.ground, age, lang),
                 ..slot(
                     Do::Place(make),
                     photo(Shot::House(make, picked.ground, age)),
@@ -1267,7 +1282,7 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Gu
             let ink = if blocked { SOFT } else { INK };
             let cost = if s.what == Do::Repair { Stock::default() } else { s.cost };
             let (title, text, key) = (s.name, s.hint, s.key.clone());
-            let hint = Hint { title, text, gives: s.gives, key, cost, makes: s.makes, warn: s.warn };
+            let hint = Hint { title, text, gives: s.gives, key, cost, makes: s.makes, tie: s.tie, warn: s.warn };
             p.spawn((look.button(node, tone, s.what), hint)).with_children(|p| {
                 match s.sign {
                     Sign::Photo(shot, team) if blocked => {
@@ -1384,9 +1399,12 @@ fn label(
         let at = (g.x, g.z);
         let far = || pose::haul(play, g.make, at).filter(|(_, far)| *far).map(|_| (lang.get(T::FarDepot).to_string(), WARN));
         let goods = if g.no.is_none() && g.make == Make::Store { pose::within_reach(play, at) } else { vec![] };
-        (g.no.map(|no| (about::no(no, lang), BAD)).or_else(far), goods)
+        // Son bon voisin, s'il est là : on voit ce que l'on y gagne.
+        let mate = play.world.mate(play.me, (g.make, g.x, g.z)).filter(|_| g.no.is_none());
+        let tie = mate.and_then(|b| about::tie(g.make, b.ground, play.world.age(play.me), lang));
+        (g.no.map(|no| (about::no(no, lang), BAD)).or_else(far), goods, tie)
     });
-    let ghost = ghost.filter(|(text, goods)| text.is_some() || !goods.is_empty());
+    let ghost = ghost.filter(|(text, goods, tie)| text.is_some() || !goods.is_empty() || tie.is_some());
     // À droite de la souris, ou à gauche s'il n'y a plus la place.
     let spot = cursor.map_or(default(), |(at, size)| {
         let left = at.x > size.x - 380.0;
@@ -1399,20 +1417,28 @@ fn label(
         }
         return;
     }
-    let Canvas { commands, look, studio, .. } = &mut canvas;
-    let Some((text, goods)) = ghost else { return };
+    let Some((text, goods, tie)) = ghost else { return };
     let (left, right, top) = spot;
-    let node = Node { padding: UiRect::axes(px(13), px(7)), ..row(12.0) };
+    let node = Node { padding: UiRect::axes(px(13), px(7)), align_items: AlignItems::FlexStart, ..column(5.0) };
     let node = Node { position_type: PositionType::Absolute, left, right, top, ..node };
+    let team = canvas.session.play.as_ref().map_or(0, |play| usize::from(play.me));
+    let Canvas { commands, look, studio, .. } = &mut canvas;
     commands.spawn((Part(Zone::Tag), look.theme().panel(node), GlobalZIndex(3), Pickable::IGNORE)).with_children(|p| {
         if let Some((text, color)) = text {
             p.spawn(look.strong(&text, 16.0, color));
         }
-        for (good, n) in goods {
-            p.spawn((row(5.0), Pickable::IGNORE)).with_children(|p| {
-                p.spawn(studio.good(good, 30.0));
-                p.spawn(look.strong(&n.to_string(), 16.0, INK));
+        if !goods.is_empty() {
+            p.spawn((row(12.0), Pickable::IGNORE)).with_children(|p| {
+                for (good, n) in goods {
+                    p.spawn((row(5.0), Pickable::IGNORE)).with_children(|p| {
+                        p.spawn(studio.good(good, 30.0));
+                        p.spawn(look.strong(&n.to_string(), 16.0, INK));
+                    });
+                }
             });
+        }
+        if let Some(tie) = tie {
+            neighbour(p, (look, studio), &tie, team, GOOD);
         }
     });
 }
@@ -1535,6 +1561,9 @@ fn tip(
         p.spawn(look.text(lang.get(hint.text), 16.0, SOFT));
         if let Some(r) = hint.makes.filter(|r| r.takes.iter().any(|n| *n > 0)) {
             recipe(p, (look, studio), r);
+        }
+        if let (Some(tie), Some(play)) = (&hint.tie, &session.play) {
+            neighbour(p, (look, studio), tie, usize::from(play.me), INK);
         }
         if hint.cost.iter().any(|n| *n > 0) {
             // Aligné sur le texte, et sur la recette au-dessus.

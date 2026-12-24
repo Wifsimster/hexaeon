@@ -6,6 +6,7 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use sim::grid::HEX;
+use sim::ties::{NEAR, beside};
 use sim::{AGES, Biome, Building, Event, Make, Target};
 
 use crate::eye::{Eye, Lens, Posed};
@@ -172,6 +173,9 @@ struct Ruin(f32);
 
 #[derive(Component)]
 struct Preview(Make, Biome, u8);
+
+/// Jusqu'où l'on montre les bons voisinages quand on pose.
+const SEEN: f32 = 14.0;
 
 #[derive(Component)]
 struct RallyFlag;
@@ -435,6 +439,7 @@ fn mark(
         marks.line(relief, at + way * r, to - way * radius(depot.make), ink);
         marks.circle(relief, to, radius(depot.make) + 0.12, ink);
     }
+    neighbourhood(play, relief, &mut marks, (ghost.make, ghost.x, ghost.z));
     if let Some(guard) = ghost.make.guard(world.age(play.me)) {
         marks.circle(relief, at, guard.range as f32 / HEX as f32, ink);
     }
@@ -444,6 +449,24 @@ fn mark(
         if p.distance(at) < r + radius(b.make) + 1.4 {
             marks.circle(relief, p, radius(b.make), Ink::White);
         }
+    }
+}
+
+/// Les compagnons les plus proches de ce que l'on pose : jusqu'où s'étend leur bon voisinage, et un fil quand on y est.
+fn neighbourhood(play: &Play, relief: &Relief, marks: &mut Marks, on: (Make, i32, i32)) {
+    let (world, at) = (&play.world, place(&play.world.map, on.1, on.2));
+    let mates = world.mates(play.me, on.0).map(|b| (place(&world.map, b.x, b.z), b));
+    let mut mates: Vec<(Vec2, &Building)> = mates.filter(|(p, _)| p.distance(at) < SEEN).collect();
+    mates.sort_by(|a, b| a.0.distance(at).total_cmp(&b.0.distance(at)));
+    for (p, b) in mates.into_iter().take(3) {
+        let (r, far) = (radius(b.make), radius(b.make) + radius(on.0) + NEAR as f32 / HEX as f32);
+        if beside(on, b) {
+            let way = (p - at).normalize_or_zero();
+            marks.line(relief, at + way * radius(on.0), p - way * r, Ink::Good);
+            marks.circle(relief, p, r + 0.12, Ink::Good);
+            return;
+        }
+        marks.circle(relief, p, far, Ink::Sand);
     }
 }
 

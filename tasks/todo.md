@@ -188,7 +188,12 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - [x] Modèles : 155 pièces, `tools/models/folk/`. `models.bin` : 54 Mo, dont un seul de plus.
   - [x] Preuves : `duo.py`, tout vu en jeu.
   - Ordinateur contre ordinateur, 200 parties par paire, en normal : prairie 48 %, forêt 49, marais 47, montagne 50, volcan 53.
-- [ ] **Les bons voisinages** (`feat/voisinages`). Chaque bâtiment a un voisin préféré ; à côté de lui, il travaille mieux. Un seul bonus par bâtiment, dit en une ligne, montré pendant la pose et sur la carte.
+- [x] **Les bons voisinages** (`feat/voisinages`). Chaque bâtiment a un compagnon ; à côté de lui, il travaille mieux. Un seul bonus par bâtiment, dit en une ligne, montré pendant la pose et sur la carte.
+  - Toujours deux par deux : hutte et champ, dépôt et atelier, fonderie et manufacture, camp et caserne, tour et maison du savoir, foyer et marché. Côte à côte veut dire un rayon et demi d'hexagone entre leurs murs.
+  - Le champ, l'atelier, la fonderie, la manufacture et le savoir vont 10 % plus vite ; le foyer, le camp et la caserne forment 15 % plus vite ; la hutte loge une personne de plus, puis davantage ; le dépôt garde 10 % de plus de chaque charge ; les caravanes emportent 15 % de plus ; la tour tire 15 % plus loin.
+  - En posant, on voit jusqu'où s'étend le bon voisinage des trois compagnons les plus proches, puis un fil vert et ce que l'on y gagne.
+  - L'ordinateur bâtit à côté de ses compagnons quand il y a la place.
+  - Ordinateur contre ordinateur, 200 parties par paire, en normal : prairie 46 %, forêt 50, marais 47, montagne 50, volcan 55. En difficile, 100 par paire : 42, 46, 54, 47 et 58. Avec 15 % de travail en plus au lieu de 10, le volcan et la montagne passaient à 57 en normal.
 - [ ] **Le terrain dompté ou abîmé** (`feat/sol`). Le sol autour d'un village change lentement, et cela se voit.
   - **Dompter** : au bronze et au Moyen Âge, maisons et champs soignent la terre autour d'eux. On y marche partout sans ralentir, et les champs y donnent plus.
   - **Abîmer** : à l'industrie et à l'atome, ateliers, fonderies et manufactures noircissent la terre autour d'eux. Les champs y donnent moins, la forêt n'y repousse plus, les bêtes s'en vont. À chacun d'éloigner ses fumées de ses champs, alors que les bons voisinages rapprochent tout.

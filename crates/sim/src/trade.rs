@@ -12,6 +12,7 @@ use crate::lore::{Creed, Gift};
 use crate::mapgen::MapSize;
 use crate::math::{HASH, Rng, hash_int, length};
 use crate::terrain::{Biome, FAR, Terrain, Water};
+use crate::ties::Boon;
 use crate::works::{GOODS, Good, Kind, Make, Stock, stock};
 use crate::world::{Building, Event, Target, Task, Unit, World};
 
@@ -201,7 +202,8 @@ impl Unit {
 impl World {
     /// Ce que ce marché met dans une caravane, au lieu de tant à l'âge de pierre.
     fn lift(&self, market: &Building, n: i32) -> i32 {
-        self.more(market.owner, Gift::Caravan, n * craft(market.age) / 100)
+        let more = if let Some(Boon::Cargo(more)) = market.boon() { more } else { 0 };
+        self.more(market.owner, Gift::Caravan, n * craft(market.age) * (100 + more) / 10_000)
     }
 
     /// Les caravanes de ce marché.
