@@ -180,13 +180,14 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - [x] Modèles : la manufacture à cinq époques sur six terrains, huit matières en tas et à l'épaule. `models.bin` : 53 Mo.
   - [x] Preuves : essais, équilibre ordinateur contre ordinateur, `duo.py` jusqu'après l'hiver, tout vu en jeu.
   - Ordinateur contre ordinateur, 200 parties par paire, en normal : prairie 48 %, forêt 50, marais 46, montagne 51, volcan 52. En difficile, 100 parties par paire : 50, 46, 51, 44, 55 ; avant, la montagne y était à 42 et le volcan à 58.
-- [ ] **Des gens de leur époque** (`feat/soldats`). Colons, chasseurs et guerriers changent de tenue, de coiffe, d'outils et d'armes à chaque époque.
+- [x] **Des gens de leur époque** (`feat/soldats`). Colons, chasseurs et guerriers changent de tenue, de coiffe, d'outils et d'armes à chaque époque.
   - On ne reforme personne : ses gens se rééquipent quand le bâtiment qui les forme a fini de se transformer. Le foyer habille les colons, le camp les chasseurs, la caserne les guerriers, le marché les caravanes. Transformer sa caserne vaut donc pour toute l'armée, d'un clic.
   - On tire de loin comme on le fait à cette époque : javelot, arc, arbalète, fusil, carabine, rayon ; le trait va de plus en plus vite.
-  - [ ] Simulation : rééquiper à la fin des travaux, l'époque d'un trait, sa vitesse ; essais, équilibre.
-  - [ ] Écran : assemblage par époque, gestes de l'arc et du fusil, traits, bruits des armes, photos des métiers à la bonne époque, annonce.
-  - [ ] Modèles : 155 pièces, `tools/models/folk/`.
-  - [ ] Preuves : `duo.py`, tout vu en jeu.
+  - [x] Simulation : rééquiper à la fin des travaux, l'époque d'un trait, sa vitesse ; essais, équilibre.
+  - [x] Écran : assemblage par époque, gestes de l'arc et du fusil, traits, bruits des armes, photos des métiers à la bonne époque, annonce.
+  - [x] Modèles : 155 pièces, `tools/models/folk/`. `models.bin` : 54 Mo, dont un seul de plus.
+  - [x] Preuves : `duo.py`, tout vu en jeu.
+  - Ordinateur contre ordinateur, 200 parties par paire, en normal : prairie 48 %, forêt 49, marais 47, montagne 50, volcan 53.
 - [ ] **Les bons voisinages** (`feat/voisinages`). Chaque bâtiment a un voisin préféré ; à côté de lui, il travaille mieux. Un seul bonus par bâtiment, dit en une ligne, montré pendant la pose et sur la carte.
 - [ ] **Le terrain dompté ou abîmé** (`feat/sol`). Le sol autour d'un village change lentement, et cela se voit.
   - **Dompter** : au bronze et au Moyen Âge, maisons et champs soignent la terre autour d'eux. On y marche partout sans ralentir, et les champs y donnent plus.

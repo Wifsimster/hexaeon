@@ -259,7 +259,7 @@ const braids = (): MeshData => {
 const mane = (): MeshData => {
   const b = new Builder(826);
   b.use('#ffffff', HAIR).move(0, 0.13, -0.118, () => b.ball(0.208, 0.14, 0.115, { detail: 2, shape: (n) => 1 + Math.sin(n[0] * 16) * 0.025 }));
-  if (!far()) for (const s of [-1, 1]) b.move(s * 0.21, 0.155, -0.005, () => b.ball(0.04, 0.085, 0.07, { detail: 1 }));
+  if (!far()) for (const s of [-1, 1]) b.move(s * 0.213, 0.155, -0.003, () => b.ball(0.047, 0.09, 0.077, { detail: 1 }));
   return b.build(0.1);
 };
 /** Les yeux, quand on ne voit plus qu'eux du visage. */

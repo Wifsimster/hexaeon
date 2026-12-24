@@ -21,6 +21,11 @@ import { GREEN_FINDS } from './finds/green.ts';
 import { HIGH_FINDS } from './finds/high.ts';
 import { LAST_FINDS } from './finds/last.ts';
 import { FOLK } from './folk.ts';
+import { ATOM_FOLK } from './folk/atom.ts';
+import { BRONZE_FOLK } from './folk/bronze.ts';
+import { INDUSTRY_FOLK } from './folk/industry.ts';
+import { MEDIEVAL_FOLK } from './folk/medieval.ts';
+import { STARS_FOLK } from './folk/stars.ts';
 import { FOODS } from './foods.ts';
 import { GOODS } from './goods.ts';
 import { COAST } from './lands/coast.ts';
@@ -55,6 +60,11 @@ const all = Object.entries({
   ...MODELS,
   ...EXTRA,
   ...FOLK,
+  ...BRONZE_FOLK,
+  ...MEDIEVAL_FOLK,
+  ...INDUSTRY_FOLK,
+  ...ATOM_FOLK,
+  ...STARS_FOLK,
   ...RESOURCES,
   ...GOODS,
   ...BUILDINGS,

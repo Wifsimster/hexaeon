@@ -1,6 +1,6 @@
 //! La vitrine : des modèles posés sur l'île, sous la vraie lumière, et une photo. Pour qui dessine les modèles.
 //!
-//! `hexaeon --vitrine "hut0 forge person:warrior:1:14:axe" [--loin 9] [--tourne 40] [--ecart 2.6] [--teinte 0] [--photo nom]`
+//! `hexaeon --vitrine "hut0 forge person:warrior:1:14:axe" [--loin 9] [--tourne 40] [--ecart 2.6] [--rang 6] [--teinte 0] [--photo nom]`
 //! enregistre `captures/nom.png` puis se ferme. `person:métier:allure:pose:outil@époque` assemble quelqu'un, et
 //! `beast:deer:0:walk:3` une bête : l'animal, l'allure, le mouvement, l'image.
 //!
@@ -122,7 +122,7 @@ fn show(
         3 => {
             let names: Vec<&str> = names.0.split_whitespace().collect();
             let gap = number("--ecart", 2.6);
-            let across = (names.len() as f32).sqrt().ceil().max(1.0) as usize;
+            let across = number("--rang", (names.len() as f32).sqrt().ceil().max(1.0)) as usize;
             let team = TEAMS[number("--teinte", 0.0) as usize % TEAMS.len()];
             let turn = number("--tourne", 0.0).to_radians();
             for (k, name) in names.iter().enumerate() {
