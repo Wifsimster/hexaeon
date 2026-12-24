@@ -95,6 +95,11 @@ impl Look {
         let (chosen, accent) = (rgb(self.theme().chosen), rgb(self.accent()));
         if on { Tone::new(chosen, chosen.mix(&accent, 0.2), accent, accent) } else { self.quiet() }
     }
+    /// Ce qui réclame que l'on s'en occupe : clair, pour se voir de loin sur l'herbe comme sur la neige.
+    pub fn calling(&self, color: u32) -> Tone {
+        let (edge, pale) = (rgb(color), |k: f32| rgb(color).mix(&Color::WHITE, k));
+        Tone::new(pale(0.62), pale(0.85), edge, edge)
+    }
     pub fn button<A: Component>(&self, node: Node, tone: Tone, act: A) -> impl Bundle + use<A> {
         (
             Button,

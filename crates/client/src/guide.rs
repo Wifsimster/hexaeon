@@ -252,6 +252,11 @@ impl Guide {
     }
 
     /// Le bouton qu'il faudrait presser maintenant.
+    /// Montre-t-on déjà quelque chose à cet endroit ?
+    pub fn shows(&self, at: Vec2) -> bool {
+        self.spot.is_some_and(|spot| spot.at.distance(at) < 0.1)
+    }
+
     pub fn lure(&self, play: &Play, picked: &Picked) -> Option<Do> {
         if self.game == 0 || self.won.is_some() {
             return None;
@@ -269,6 +274,7 @@ impl Guide {
             (Step::Build(_), Mode::None) => Some(Do::Build),
             (Step::Build(make), Mode::Build) => Some(Do::Place(make)),
             (Step::Train(kind, _), Mode::None) => Some(Do::Train(kind)),
+            (Step::Fill(make), Mode::None) if face == Some(Face::House(make)) => Some(Do::Staff(None)),
             (Step::Study, Mode::None) => mind::first(play, picked),
             (Step::Rise, Mode::None) => Some(Do::Ascend),
             (Step::Attack, Mode::None) => army(Do::Aim(Walk::March)),

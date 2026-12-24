@@ -342,11 +342,18 @@ impl World {
     }
 
     /// Chaque coup de marteau rend quelques points et coûte sa part. Sans de quoi le payer, on attend sur place. On ne
-    /// répare que ce qui est demandé : aller aussi chez les voisins viderait la réserve sans prévenir.
+    /// répare que ce qui est demandé : aller aussi chez les voisins viderait la réserve sans prévenir. Qui remet debout un
+    /// atelier désert y reste travailler.
     fn mend(&mut self, k: usize, id: u32) {
         let owner = self.units[k].owner;
         let Some(b) = self.building(id).filter(|b| b.owner == owner && b.hp > 0) else { return self.finish(k) };
         if !b.hurt() {
+            let (works, u) = (b.recipe().is_some(), &self.units[k]);
+            let free = u.next.is_empty() && !matches!(u.habit, Some(Task::Work(_)));
+            if works && free && self.staff(id) == 0 {
+                self.units[k].habit = None;
+                return self.begin(k, Task::Work(id));
+            }
             return self.finish(k);
         }
         match self.approach_building(k, id) {

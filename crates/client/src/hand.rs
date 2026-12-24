@@ -100,6 +100,10 @@ pub enum Do {
     RenewAll,
     /// Arrêter ces travaux.
     Renounce,
+    /// Envoyer quelqu'un travailler là, ou dans le moins occupé des bâtiments choisis.
+    Staff(Option<u32>),
+    /// Choisir ce bâtiment.
+    Show(u32),
     Everyone,
     Army,
     IdleWorker,
@@ -324,6 +328,13 @@ fn helpers(play: &Play, (x, z): (i32, i32), n: usize) -> Vec<u32> {
     let mut free: Vec<_> = free.filter(|u| !matches!(u.task, Task::Build(_) | Task::Mend(_))).map(far).collect();
     free.sort_unstable();
     free.into_iter().take(n).map(|(_, id)| id).collect()
+}
+
+/// Reste-t-il là une place où il serait utile de travailler maintenant ?
+pub fn vacant(play: &Play, b: &Building) -> bool {
+    let world = &play.world;
+    let useful = b.recipe().is_some_and(|r| r.gives.0.current(world.age(play.me)));
+    b.owner == play.me && b.open() && useful && !world.asleep(b) && world.staff(b.id) < b.form().seats
 }
 
 /// Une orientation de la simulation, telle que la tourne un modèle dont la façade regarde vers +z.
@@ -673,6 +684,21 @@ fn obey(
                 }
             }
             Do::RenewAll => orders.push(Command::Renew { on: !world.renews(me) }),
+            Do::Staff(at) => {
+                let all = at.map_or_else(|| picked.buildings.clone(), |id| vec![id]);
+                let open = all.iter().filter_map(|id| world.building(*id)).filter(|b| vacant(play, b));
+                let Some(b) = open.min_by_key(|b| world.staff(b.id)) else { continue };
+                // On ne vide pas un atelier pour en remplir un autre.
+                let employed = |u: &Unit| [Some(u.task), u.habit].into_iter().flatten().any(|t| matches!(t, Task::Work(_)));
+                let near = helpers(play, (b.x, b.z), usize::MAX).into_iter();
+                let Some(id) = near.into_iter().find(|id| world.unit(*id).is_some_and(|u| !employed(u))) else {
+                    herald.refuse(lang.get(T::NoHands).into());
+                    continue;
+                };
+                orders.push(Command::Use { units: vec![id], on: Target::Building(b.id), after: false });
+                picked.ping(place(&world.map, b.x, b.z), Ink::Good);
+            }
+            Do::Show(id) => picked.choose(vec![], vec![id]),
             Do::Everyone => picked.choose(mine(&|u| u.kind != Kind::Caravan), vec![]),
             Do::Army => picked.choose(mine(&|u| u.kind.soldier()), vec![]),
             Do::IdleWorkers => {

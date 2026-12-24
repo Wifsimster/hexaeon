@@ -18,10 +18,11 @@ use crate::about::{self, Sign};
 use crate::epoch::{Frieze, Unroll, hearth};
 use crate::game::{Isle, Play, Session, Status};
 use crate::guide::Guide;
-use crate::hand::{Ask, CLICK, Do, Face, Hand, Mode, Picked};
+use crate::hand::{Ask, CLICK, Do, Face, Hand, Mode, Picked, vacant};
 use crate::herald::{Herald, Notice};
 use crate::icons::Icon;
 use crate::keys::{Action, Keymap, Keys};
+use crate::lack;
 use crate::look::studio::{Order, Shot, Studio};
 use crate::menu::{Fresher, update_chip};
 use crate::mind;
@@ -799,6 +800,12 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             p.spawn(look.text(lang.get(T::NoWorkers), 15.0, WARN));
         } else if play.world.full(play.me, good) {
             p.spawn(look.text(lang.get(T::ReserveFull), 15.0, SOFT));
+        } else if let Some(need) = lack::short(play, b, r) {
+            p.spawn((row(7.0), Pickable::IGNORE)).with_children(|p| {
+                p.spawn(look.text(lang.get(T::Waiting), 15.0, WARN));
+                p.spawn(studio.good(need, 24.0));
+                p.spawn(look.strong(lang.get(about::good(need)), 15.0, WARN));
+            });
         } else if b.make == Make::Field && play.world.ashes(b.x, b.z) {
             p.spawn(look.text(lang.get(T::AshHere), 15.0, GOOD));
         }
@@ -892,7 +899,8 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 let halt = (world.asleep(b), !b.queue.is_empty() && world.weary(play.me));
                 let ash = (b.make == Make::Field).then(|| world.earth(b.x, b.z));
                 let study = (b.study.map(|s| s.lesson), b.make == Make::Lore && mind::shelf(play).is_empty());
-                let when = (b.age, world.age(play.me), b.rise.map(|r| r.to), study);
+                let need = b.recipe().and_then(|r| lack::short(play, b, r));
+                let when = (b.age, world.age(play.me), b.rise.map(|r| r.to), study, need);
                 format!("{}{}{:?}{}{full}{halt:?}{ash:?}{when:?}", b.done(), b.paired, b.queue, world.staff(id) == 0)
             }
             Some(Target::Unit(id)) => format!("{:?}", play.unit(id)?.carried().map(|c| c.0)),
@@ -1283,7 +1291,11 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
             if make != Make::Hearth {
                 all.push(order(Do::Cancel, Order::Raze, (T::Raze, T::RazeHint), Action::Cancel));
             }
-            mend.into_iter().chain(rise).chain(halt).chain(all).collect()
+            // Des places libres : quelqu'un y va d'un clic.
+            let staff = same()
+                .any(|b| vacant(play, b))
+                .then(|| slot(Do::Staff(None), photo(Shot::Folk(Kind::Settler)), (T::Staff, T::StaffHint), String::new()));
+            mend.into_iter().chain(staff).chain(rise).chain(halt).chain(all).collect()
         }
     }
 }

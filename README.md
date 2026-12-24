@@ -64,6 +64,13 @@ Ce qui manque s'achète aux comptoirs.
 | :-: | :-: |
 | le charbon, le pétrole et le cristal se ramassent quand leur époque est venue | la fiche dit ce qui entre, ce qui sort, et jusqu'où remplir la réserve |
 
+### Rien ne dort sans raison
+
+![Trois bulles au-dessus d'une fonderie et de deux champs où personne ne travaille](docs/bulles.jpg)
+
+Un atelier désert, une fonderie sans minerai, un marché sans caravane : une bulle au-dessus du toit montre ce qui manque. Un clic y
+envoie le colon libre le plus proche. Un champ l'hiver ou un atelier dont la réserve est pleine se reposent : on ne t'en dit rien.
+
 ### Les bons voisins
 
 ![Une hutte que l'on approche d'un champ : le champ se cercle de vert, et l'on lit ce que l'on y gagne](docs/voisins.webp)

@@ -416,7 +416,19 @@ texts! {
     BackHint: "Leave the list of buildings.", "Quitter la liste des bâtiments.", "Salir de la lista de edificios.";
     Site: "Under construction", "En chantier", "En construcción";
     Workers: "Workers: {}", "Au travail : {}", "Trabajadores: {}";
-    NoWorkers: "Nobody works here. Send settlers with a right click.", "Personne n'y travaille. Envoie des colons d'un clic droit.", "Nadie trabaja aquí. Envía colonos con clic derecho.";
+    NoWorkers: "Nobody works here", "Personne n'y travaille", "Nadie trabaja aquí";
+    NoWorkersHint: "Click to send a settler: the nearest one without work, or else one who gathers close by.", "Clique pour y envoyer un colon : le plus proche sans travail, sinon un de ceux qui récoltent par là.", "Haz clic para enviar a un colono: el más cercano sin trabajo o, si no, uno que recolecte cerca.";
+    Staff: "Send a settler", "Envoyer un colon", "Enviar un colono";
+    StaffHint: "The nearest one without work, or else one who gathers close by.", "Le plus proche sans travail, sinon un de ceux qui récoltent par là.", "El más cercano sin trabajo o, si no, uno que recolecte cerca.";
+    Waiting: "Waiting for", "On attend", "Falta";
+    Short: "The workers are waiting", "Les ouvriers attendent", "Los trabajadores esperan";
+    ShortHint: "They have run out of what they transform. Have more gathered, made or bought.", "Ils n'ont plus de quoi travailler. Fais-en récolter, fabriquer ou acheter.", "Se han quedado sin material. Haz que se recolecte, se fabrique o se compre.";
+    NoCaravan: "No caravan", "Aucune caravane", "Ninguna caravana";
+    NoCaravanHint: "Without one, this market neither sells nor buys. Click to equip one.", "Sans elle, ce marché ne vend ni n'achète rien. Clique pour en équiper une.", "Sin ella, este mercado no vende ni compra. Haz clic para equipar una.";
+    RouteLess: "No route", "Aucune route", "Ninguna ruta";
+    RouteLessHint: "The caravans do not know where to go. Click, then right-click a trading post.", "Les caravanes ne savent où aller. Clique, puis fais un clic droit sur un comptoir.", "Las caravanas no saben adónde ir. Haz clic y luego clic derecho en un puesto comercial.";
+    StudyLess: "Nothing under study", "Rien à l'étude", "Nada en estudio";
+    StudyLessHint: "You have enough for a discovery. Click to choose it.", "Tu as de quoi faire une découverte. Clique pour la choisir.", "Tienes para un descubrimiento. Haz clic para elegirlo.";
     Reserve: "Fill the reserve to", "Remplir la réserve jusqu'à", "Llenar la reserva hasta";
     ReserveHint: "Beyond this, the workers wait instead of using up your goods. Applies to all your workshops of this kind.", "Au-delà, les ouvriers attendent au lieu d'épuiser tes matières. Vaut pour tous tes ateliers de cette sorte.", "Más allá, los obreros esperan en vez de agotar tus materias. Vale para todos tus talleres de este tipo.";
     ReserveFull: "The reserve is full: they are waiting.", "La réserve est pleine : ils attendent.", "La reserva está llena: esperan.";
@@ -502,6 +514,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteLack: "Idle buildings speak up", "Un bâtiment inoccupé le dit", "Un edificio parado avisa";
+    NoteLackText: "A bubble above the roof shows what is missing: a settler, ore, a caravan… One click on it sends the nearest free settler to work.", "Une bulle au-dessus du toit montre ce qui manque : un colon, du minerai, une caravane… Un clic dessus y envoie travailler le colon libre le plus proche.", "Una burbuja sobre el tejado muestra lo que falta: un colono, mineral, una caravana… Un clic envía a trabajar al colono libre más cercano.";
     NoteFire: "Real fires", "Du vrai feu", "Fuego de verdad";
     NoteFireText: "Flames catch on the roofs, spread as the building weakens, and send up smoke and embers. The fire in front of your hearth burns through every age.", "Les flammes prennent sur les toits, gagnent à mesure que le bâtiment faiblit, et lâchent fumée et braises. Le feu devant ton foyer brûle à toutes les époques.", "Las llamas prenden en los tejados, crecen a medida que el edificio se debilita y sueltan humo y brasas. El fuego delante de tu hogar arde en todas las edades.";
     NoteRenew: "Convert everything in one click", "Tout transformer d'un clic", "Transformar todo con un clic";
@@ -516,8 +530,6 @@ texts! {
     NoteSoilText: "Homes and fields tend the ground, the workshops of industry blacken it, and the buildings of the stars heal it. Fields give more on tended land, and a third less on spoiled land.", "Maisons et champs soignent le sol, les ateliers de l'industrie le noircissent, et les bâtiments des étoiles le réparent. Les champs donnent plus sur une terre soignée, un tiers de moins sur une terre salie.", "Casas y campos cuidan el suelo, los talleres de la industria lo ennegrecen y los edificios de las estrellas lo curan. Los campos dan más en tierra cuidada y un tercio menos en tierra sucia.";
     NoteTies: "Good neighbours", "Les bons voisinages", "Buenos vecinos";
     NoteTiesText: "Some buildings help each other when they stand side by side: a workshop next to a store, a hut next to a field. While you place one, a green ring shows where.", "Certains bâtiments s'entraident quand ils sont côte à côte : un atelier et un dépôt, une hutte et un champ. Quand tu en poses un, un cercle vert te montre où.", "Algunos edificios se ayudan cuando están juntos: un taller y un almacén, una choza y un campo. Al colocar uno, un círculo verde te muestra dónde.";
-    NoteFolk: "People of their age", "Des gens de leur époque", "Gente de su época";
-    NoteFolkText: "Settlers and fighters change clothes, hats, tools and weapons with every age, from flint to the stars.", "Colons et combattants changent de vêtements, de chapeau, d'outils et d'armes à chaque époque, du silex aux étoiles.", "Colonos y combatientes cambian de ropa, sombrero, herramientas y armas en cada edad, del sílex a las estrellas.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";
