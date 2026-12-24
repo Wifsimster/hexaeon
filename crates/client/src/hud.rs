@@ -734,7 +734,7 @@ fn portrait(play: &Play, on: Target) -> Option<Portrait> {
     Some(match on {
         Target::Unit(id) => {
             let (u, team) = play.unit(id).map(|u| (u, usize::from(u.owner)))?;
-            Portrait { sign: Sign::Photo(Shot::Folk(u.kind), team), name: about::kind(u.kind).name, team: Some(team) }
+            Portrait { sign: Sign::Photo(Shot::Folk(u.kind), team), name: about::kind(u.kind, u.age).name, team: Some(team) }
         }
         Target::Building(id) => {
             let (b, team) = play.building(id).map(|b| (b, usize::from(b.owner)))?;
@@ -856,10 +856,13 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
         p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
             for (k, kind) in b.queue.iter().enumerate() {
                 let node = Node { width: px(54), height: px(54), ..default() };
-                p.spawn((look.button(node, look.choice(k == 0), Do::Cancel), Hint::new(about::kind(*kind).name, T::QueueHint)))
-                    .with_children(|p| {
-                        p.spawn(studio.photo(Shot::Folk(*kind), usize::from(b.owner), 48.0, 1.0));
-                    });
+                p.spawn((
+                    look.button(node, look.choice(k == 0), Do::Cancel),
+                    Hint::new(about::kind(*kind, b.age).name, T::QueueHint),
+                ))
+                .with_children(|p| {
+                    p.spawn(studio.photo(Shot::Folk(*kind), usize::from(b.owner), 48.0, 1.0));
+                });
             }
             if b.queue.is_empty() {
                 p.spawn(look.text(lang.get(T::QueueEmpty), 16.0, SOFT));
@@ -937,7 +940,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                     let face = picked.face(play);
                     for (kind, n) in &faces {
                         let (shot, text) = match *kind {
-                            Face::Folk(k) => (Shot::Folk(k), about::kind(k).name),
+                            Face::Folk(k) => (Shot::Folk(k), about::kind(k, picked.age_of(play, k)).name),
                             Face::House(make) => {
                                 let (ground, age) = picked.kind_of(play, make);
                                 (Shot::House(make, ground, age), about::make(make, ground, age).name)
@@ -1181,7 +1184,13 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
             let ready = hearth(play).filter(|b| world.may_rise(b).is_ok()).and_then(ascend);
             // Une touche, un geste : le foyer passe devant.
             let key = if ready.is_some() { String::new() } else { label(Action::Rise) };
-            let old = world.stale(me).first().and_then(|b| renew(&[*b], T::RenewNext)).map(|old| Slot { key, ..old });
+            // Celui qui attend de quoi payer n'a rien à se reprocher.
+            let texts = (T::RenewAll, T::RenewAllHint);
+            let old = renew(&world.stale(me), T::RenewAllHint).map(|all| Slot {
+                on: world.renews(me),
+                cost: all.cost,
+                ..slot(Do::RenewAll, all.sign, texts, key)
+            });
             here.into_iter().chain(ready).chain([build, everyone, army]).chain(repair).chain(old).collect()
         }
         Some(Face::Folk(Kind::Settler)) => {
@@ -1236,7 +1245,7 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
             let mut all: Vec<Slot> = trains
                 .iter()
                 .map(|&kind| {
-                    let (about, cost) = (about::kind(kind), kind.trade().cost);
+                    let (about, cost) = (about::kind(kind, picked.kind_of(play, make).1), kind.trade().cost);
                     let full = kind != Kind::Caravan && here + coming >= room;
                     let enough = kind == Kind::Caravan && trade::market(play, picked).is_none_or(|b| !world.hires(b));
                     let warn = match () {

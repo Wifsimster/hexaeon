@@ -202,7 +202,7 @@ impl Step {
     fn keys(self, map: &Keymap, settings: &Settings) -> Vec<String> {
         let label = |a: Action| map.label(a, settings.lang);
         match self {
-            Self::Train(kind, _) => vec![about::kind(kind).letter.into()],
+            Self::Train(kind, _) => vec![about::kind(kind, 0).letter.into()],
             Self::Build(make) => vec![label(Action::Build), about::letter(make).into()],
             Self::Scout => vec![label(Action::Army), label(Action::Explore)],
             Self::Hunt => vec![label(Action::Hunt)],

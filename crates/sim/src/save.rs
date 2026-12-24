@@ -34,6 +34,8 @@ pub struct Save {
     stock: Vec<Stock>,
     #[serde(with = "padded::all")]
     enough: Vec<Stock>,
+    #[serde(default)]
+    renews: Vec<bool>,
     out: Vec<bool>,
     pub bots: Vec<Bot>,
     /// Ce qu'il reste dans chaque case.
@@ -83,6 +85,7 @@ impl World {
             arrows: self.arrows.clone(),
             stock: self.stock.clone(),
             enough: self.enough.clone(),
+            renews: self.renews.clone(),
             out: self.out.clone(),
             bots: self.bots.clone(),
             left: self.land.left.clone(),
@@ -134,7 +137,11 @@ impl World {
             let new = Good::ALL.into_iter().filter(|g| g.crafted() && g.age() > 0 && save.goods == 0);
             new.for_each(|g| most[g as usize] = ENOUGH);
         }
-        // Les parties d'avant le bilan n'en ont pas.
+        // Les parties d'avant cet ordre ne le connaissent pas.
+        if save.renews.len() == world.renews.len() {
+            world.renews = save.renews;
+        }
+        // Ni celles d'avant le bilan.
         if save.tales.len() == world.tales.len() {
             world.tales = save.tales;
         }

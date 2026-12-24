@@ -94,8 +94,10 @@ pub enum Do {
     Cancel,
     /// Faire passer le foyer à l'époque suivante, où que l'on soit.
     Ascend,
-    /// Transformer ce que l'on a choisi, ou le prochain de ceux qui restent.
+    /// Transformer ce que l'on a choisi.
     Renew,
+    /// Que tout suive le foyer sans plus rien demander, ou que cela cesse.
+    RenewAll,
     /// Arrêter ces travaux.
     Renounce,
     Everyone,
@@ -236,6 +238,11 @@ impl Picked {
     pub fn kind_of(&self, play: &Play, make: Make) -> (Biome, u8) {
         let mut all = self.buildings.iter().filter_map(|id| play.world.building(*id));
         all.find(|b| b.make == make).map_or((play.home(), 0), |b| (b.ground, b.age))
+    }
+
+    /// L'époque des armes du premier choisi de ce métier.
+    pub fn age_of(&self, play: &Play, kind: Kind) -> u8 {
+        self.units.iter().filter_map(|id| play.world.unit(*id)).find(|u| u.kind == kind).map_or(0, |u| u.age)
     }
 
     /// Ceux de ce groupe qui sont encore là : des unités, ou des bâtiments s'il n'y a qu'eux.
@@ -461,7 +468,7 @@ fn listen(
             return;
         }
     } else if !picked.buildings.is_empty()
-        && let Some(kind) = Kind::ALL.into_iter().find(|k| keys.letter(about::kind(*k).letter))
+        && let Some(kind) = Kind::ALL.into_iter().find(|k| keys.letter(about::kind(*k, 0).letter))
     {
         asks.write(Ask(Do::Train(kind)));
         return;
@@ -471,7 +478,11 @@ fn listen(
     // Sans bâtiment choisi, le foyer d'abord, s'il est prêt.
     let ready = |play: &Play| epoch::hearth(play).is_some_and(|b| play.world.may_rise(b).is_ok());
     let first = picked.buildings.is_empty() && session.play.as_ref().is_some_and(ready);
-    let rise = if first || picked.buildings.iter().any(hearth) { Do::Ascend } else { Do::Renew };
+    let rise = match () {
+        () if first || picked.buildings.iter().any(hearth) => Do::Ascend,
+        () if picked.buildings.is_empty() => Do::RenewAll,
+        () => Do::Renew,
+    };
     for (action, what) in [
         (Action::Rise, rise),
         (Action::Attack, Do::Aim(Walk::March)),
@@ -647,10 +658,7 @@ fn obey(
             // Dans l'ordre où l'on peut les payer.
             Do::Renew => {
                 let chosen = picked.buildings.iter().filter_map(|id| world.building(*id)).filter(|b| world.next_age(b).is_some());
-                let mut all: Vec<&Building> = chosen.filter(|b| b.make != Make::Hearth).collect();
-                if picked.buildings.is_empty() {
-                    all = world.stale(me).into_iter().take(1).collect();
-                }
+                let all: Vec<&Building> = chosen.filter(|b| b.make != Make::Hearth).collect();
                 let mut left = world.stock[usize::from(me)];
                 for b in &all {
                     let cost = b.ascent(world.age(me));
@@ -664,6 +672,7 @@ fn obey(
                     herald.refuse(lang.get(T::TooPoor).into());
                 }
             }
+            Do::RenewAll => orders.push(Command::Renew { on: !world.renews(me) }),
             Do::Everyone => picked.choose(mine(&|u| u.kind != Kind::Caravan), vec![]),
             Do::Army => picked.choose(mine(&|u| u.kind.soldier()), vec![]),
             Do::IdleWorkers => {
