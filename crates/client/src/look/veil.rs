@@ -139,11 +139,11 @@ impl Veil {
             let first = place(&world.map, -BEFORE, -BEFORE);
             for u in world.units.iter().filter(|u| u.owner == play.me) {
                 let p = seen(play, u) - first;
-                self.look_from((p.x, p.y), u.kind.trade().view);
+                self.look_from((p.x, p.y), world.eyes(play.me, u.kind.trade().view));
             }
             for b in world.buildings.iter().filter(|b| b.owner == play.me) {
                 let p = place(&world.map, b.x, b.z) - first;
-                self.look_from((p.x, p.y), b.view());
+                self.look_from((p.x, p.y), world.eyes(play.me, b.view()));
             }
         }
         if world.tick > self.tick + LEAP {

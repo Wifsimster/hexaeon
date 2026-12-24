@@ -10,16 +10,19 @@ use bevy::prelude::*;
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
 use sim::terrain::Water;
 use sim::works::QUEUE_MAX;
-use sim::{Biome, Building, Command, Fog, Good, Kind, Make, No, Rally, Target, Task, Unit, Wait, Walk, World as Sim};
+use sim::{
+    Biome, Building, Command, Creed, Fog, Good, Kind, Lesson, Make, No, Rally, Target, Task, Unit, Wait, Walk, World as Sim,
+};
 
 use crate::about;
-use crate::epoch;
+use crate::epoch::{self, Frieze};
 use crate::eye::{Eye, Lens, Posed, notches};
 use crate::game::{Isle, Play, Session};
 use crate::herald::Herald;
 use crate::hud::Paused;
 use crate::keys::{Action, DIGITS, Keys};
 use crate::marks::{Ink, Marks};
+use crate::mind;
 use crate::options::Options;
 use crate::pose;
 use crate::relief::{Relief, place, unplace};
@@ -81,9 +84,13 @@ pub enum Do {
     Explore,
     Hunt,
     Train(Kind),
+    /// Étudier cela, dans la maison choisie ou dans la première qui est libre.
+    Study(Lesson),
+    /// Ce que notre peuple gardera de l'âge qui finit.
+    Creed(Creed),
     /// Relever ou baisser la réserve à laquelle les ateliers s'arrêtent.
     Enough(Good, i32),
-    /// Annuler : le dernier que l'on forme, un chantier, des travaux, ou le bâtiment lui-même.
+    /// Annuler : le dernier que l'on forme, un chantier, une étude, des travaux, ou le bâtiment lui-même.
     Cancel,
     /// Faire passer le foyer à l'époque suivante, où que l'on soit.
     Ascend,
@@ -492,7 +499,7 @@ fn obey(
     settings: Res<Settings>,
     mut asks: MessageReader<Ask>,
     (mut session, mut picked): (ResMut<Session>, ResMut<Picked>),
-    (mut eye, mut herald): (ResMut<Eye>, ResMut<Herald>),
+    (mut eye, mut herald, frieze): (ResMut<Eye>, ResMut<Herald>, Res<Frieze>),
 ) {
     let (now, lang) = (time.elapsed_secs(), settings.lang);
     for Ask(what) in asks.read() {
@@ -584,6 +591,11 @@ fn obey(
                 let left = if keys.shift() && !caravan { QUEUE_MAX - school.queue.len() } else { 1 };
                 orders.extend((0..left).map(|_| Command::Train { building: school.id, kind }));
             }
+            Do::Study(lesson) => match (mind::hold(play, lesson, lang), mind::desk(play, &picked.buildings)) {
+                (no, Some(house)) if no.is_empty() => orders.push(Command::Study { building: house.id, lesson }),
+                (no, _) => herald.refuse(no),
+            },
+            Do::Creed(creed) if frieze.ready => orders.push(Command::Follow { creed }),
             Do::Enough(good, by) => {
                 orders.push(Command::Enough { good, most: world.enough[usize::from(me)][good as usize] + by });
             }
@@ -597,6 +609,8 @@ fn obey(
                     orders.push(Command::Untrain { building: busy.id });
                 } else if let Some(site) = all().find(|b| !b.done()) {
                     orders.push(Command::Raze { building: site.id });
+                } else if let Some(b) = all().find(|b| b.study.is_some()) {
+                    orders.push(Command::Shelve { building: b.id });
                 } else if let Some(b) = all().find(|b| b.rise.is_some()) {
                     orders.push(Command::Renounce { building: b.id });
                 } else if let Some(b) = all().find(|b| b.make != Make::Hearth) {

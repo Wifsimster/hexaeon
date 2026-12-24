@@ -32,10 +32,27 @@ Au cercle des anciens, on apprend. Quand on en sait assez, et que le village a s
 bâtit ensuite est de son temps, et ce que l'on avait se transforme sur place, en quelques secondes et sans colons. Murs, travail,
 armes et logements y gagnent à chaque fois. L'interface s'habille avec.
 
-![La frise des six époques : ce que chacune apporte, et ce qu'il faut pour la suivante](docs/frise.jpg)
+![La frise des six époques : les bâtiments, les six découvertes et les forces de chacune, les traditions choisies, et ce qu'il faut pour la suivante](docs/frise.jpg)
 
 La frise s'ouvre d'un clic sur le nom de l'époque, en haut à gauche. Le minerai de l'île s'épuise ? À partir de l'âge industriel, tous
 les comptoirs vendent du métal.
+
+### Ce que l'on apprend
+
+![Le cercle des anciens étudie l'écriture ; les autres découvertes attendent leur tour](docs/savoir.jpg)
+
+Le cercle des anciens étudie une découverte à la fois, contre du savoir, des matières et, dès le bronze, des pièces. L'araire donne
+de meilleures récoltes, la dynamite ouvre la roche, la serre fait pousser le blé en plein hiver. Six par époque, dont une que seul
+le terrain de ton foyer enseigne ; aucune n'est obligatoire.
+
+### Ce que l'on garde
+
+![À l'âge du bronze, trois traditions à choisir : la chasse, les bâtisseurs ou les bois](docs/tradition.jpg)
+
+À chaque nouvelle époque, une tradition à garder pour toute la partie, une sur trois. Les trois viennent de ce que tu as le plus fait :
+qui a beaucoup chassé se voit proposer le peuple de la chasse. Il y en a quatorze, et chacun voit celles des autres.
+
+![Les totems des quatorze traditions](docs/totems.jpg)
 
 ## Chaque terrain a ses bâtiments
 
@@ -167,10 +184,10 @@ la suite n'efface pas.
 
 ![La liste des parties enregistrées](docs/parties.jpg)
 
-À la fin, le bilan raconte la partie : ce que chacun a récolté, formé, bâti et perdu, et comment son village a grandi
-ou fondu.
+À la fin, le bilan raconte la partie : les traditions de chacun, ce qu'il a récolté, formé, bâti et perdu, et comment son village
+a grandi ou fondu.
 
-![Le bilan d'une partie gagnée à trois : la courbe des habitants montre les deux villages qui tombent](docs/bilan.jpg)
+![Le bilan d'une partie : les totems de chacun sous son nom, et la courbe des habitants, où l'un des deux villages tombe](docs/bilan.jpg)
 
 À plusieurs, on peut se parler au salon en attendant le
 départ ; un mot, ou un numéro…

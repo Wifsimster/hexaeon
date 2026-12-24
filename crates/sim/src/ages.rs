@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::lore::Gift;
 use crate::terrain::Biome;
 use crate::works::{Form, GOODS, Good, Guard, Kind, Make, Stock};
 use crate::world::{Building, Event, Unit, World};
@@ -282,7 +283,7 @@ impl World {
     pub(crate) fn refit(&mut self) {
         for i in 0..self.buildings.len() {
             let Some(rise) = self.buildings[i].rise.filter(|_| self.buildings[i].hp > 0) else { continue };
-            let left = rise.left.saturating_sub(self.pace(self.buildings[i].owner));
+            let left = rise.left.saturating_sub(self.haste(self.buildings[i].owner, Gift::Build));
             let b = &mut self.buildings[i];
             if left > 0 {
                 b.rise = Some(Rise { left, ..rise });
@@ -297,6 +298,7 @@ impl World {
             if make == Make::Hearth {
                 self.events.push(Event::Epoch(owner));
                 self.modernize(rise.to);
+                self.remember(owner);
             }
         }
     }

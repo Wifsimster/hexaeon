@@ -333,7 +333,7 @@ fn a_long_winter_ends_in_deep_cold() {
     let (mut long, calm) = (world(Temper::Long, Fog::Clear), world(Temper::Calm, Fog::Clear));
     assert_eq!((long.year().long, calm.year().long), (FAIR + LONG, FAIR + WINTER));
     assert_eq!((long.year().left, long.deep(), calm.deep()), (calm.year().left, DEEP, 0));
-    let slept = Biome::INLAND.map(|ground| (long.sleep(ground), calm.sleep(ground)));
+    let slept = Biome::INLAND.map(|ground| (long.sleep(0, ground), calm.sleep(0, ground)));
     assert_eq!(slept.map(|s| s.0), Biome::INLAND.map(|g| if g.freezes() { LONG } else { DEEP }));
     assert_eq!(slept.map(|s| s.1), Biome::INLAND.map(|g| if g.freezes() { WINTER } else { 0 }));
     long.bots = (0..2).map(|p| Bot::new(p, Level::Normal)).collect();

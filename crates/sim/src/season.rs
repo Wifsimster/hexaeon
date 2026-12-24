@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::lore::Gift;
 use crate::temper::Temper;
 use crate::terrain::Biome;
 use crate::works::{GOODS, Good, Kind, LOAD, Make, Stock};
@@ -95,6 +96,11 @@ pub struct Home {
 }
 
 impl Home {
+    #[cfg(test)]
+    pub(crate) fn starving() -> Self {
+        Self { short: [true, false], ..Self::default() }
+    }
+
     pub(crate) fn digits(&self) -> impl Iterator<Item = i32> {
         let short = self.short.map(i32::from);
         self.owed.into_iter().chain(short).chain(self.won.into_iter().flatten())
@@ -138,8 +144,11 @@ impl World {
         if self.temper() == Temper::Long { DEEP } else { 0 }
     }
 
-    /// Combien de temps les champs de ce terrain dormiront, de l'hiver qui vient ou de ce qu'il en reste.
-    pub fn sleep(&self, ground: Biome) -> u32 {
+    /// Combien de temps les champs que ce joueur a sur ce terrain dormiront, de l'hiver qui vient ou de ce qu'il en reste.
+    pub fn sleep(&self, player: u8, ground: Biome) -> u32 {
+        if self.gift(player, Gift::Frost) > 0 {
+            return 0;
+        }
         let year = self.year();
         let winter = if year.winter() { year.left } else { year.long - FAIR };
         if ground.freezes() { winter } else { winter.min(self.deep()) }
@@ -147,7 +156,14 @@ impl World {
 
     /// Ce champ dort jusqu'au printemps.
     pub fn asleep(&self, b: &Building) -> bool {
-        b.make == Make::Field && self.winter() && (b.ground.freezes() || self.year().left <= self.deep())
+        let cold = b.ground.freezes() || self.year().left <= self.deep();
+        b.make == Make::Field && self.winter() && cold && self.gift(b.owner, Gift::Frost) == 0
+    }
+
+    /// Entre deux repas de chacun, ou deux bûches dans chaque logement. Ce qui dure plus longtemps se sert moins souvent.
+    pub fn meal(&self, player: u8, good: Good) -> u32 {
+        let gift = if good == Good::Wood { Gift::Fire } else { Gift::Meal };
+        self.more(player, gift, MEAL as i32) as u32
     }
 
     /// Il manque de cela depuis un moment.
@@ -163,12 +179,12 @@ impl World {
 
     /// Ce que le village consomme en une minute.
     pub fn needs(&self, player: u8, good: Good) -> i32 {
-        let each = (MINUTE / MEAL) as i32;
-        match good {
-            Good::Food => each * self.eaters(player),
-            Good::Wood if self.winter() => each * LOGS * self.fires(player),
-            _ => 0,
-        }
+        let each = match good {
+            Good::Food => self.eaters(player),
+            Good::Wood if self.winter() => LOGS * self.fires(player),
+            _ => return 0,
+        };
+        each * MINUTE as i32 / self.meal(player, good) as i32
     }
 
     /// Combien de personnes mangent au village.
@@ -187,10 +203,11 @@ impl World {
         let fields = mine.filter(|b| b.done() && b.make == Make::Field);
         let grown = fields.map(|b| {
             let time = i32::from(b.labor()) / 2;
-            self.staff(b.id) as i32 * LOAD * (winter - self.sleep(b.ground) as i32) / (time + ERRAND)
+            self.staff(b.id) as i32 * LOAD * (winter - self.sleep(player, b.ground) as i32) / (time + ERRAND)
         });
-        let food = people * winter / MEAL as i32 - grown.sum::<i32>();
-        let wood = self.fires(player) * LOGS * winter / MEAL as i32;
+        let served = |good: Good| winter / self.meal(player, good) as i32;
+        let food = people * served(Good::Food) - grown.sum::<i32>();
+        let wood = self.fires(player) * LOGS * served(Good::Wood);
         // De loin, l'hiver ne presse pas ; pendant, ce qu'il reste à passer suffit.
         let (from, full) = PUT_BY;
         let near = if year.winter() { from - full } else { from.saturating_sub(year.left.max(full)) } as i32;
@@ -231,16 +248,17 @@ impl World {
             let now = (tick / SLICE) as usize % SLICES;
             self.homes.iter_mut().flat_map(|h| &mut h.won).for_each(|won| won[now] = 0);
         }
-        let hour = |id: u32| (tick + id * TURNS).is_multiple_of(MEAL);
+        let every: Vec<_> = (0..self.homes.len() as u8).map(|p| NEEDS.map(|need| self.meal(p, need))).collect();
+        let hour = |player: u8, k: usize, id: u32| (tick + id * TURNS).is_multiple_of(every[usize::from(player)][k]);
         // Ce qu'il faut servir maintenant, et ce qu'il en faudrait pour tout le monde.
         let mut due = vec![[(0, 0); 2]; self.homes.len()];
         for u in self.units.iter().filter(|u| u.eats()) {
             let (now, all) = &mut due[usize::from(u.owner)][0];
-            (*now, *all) = (*now + i32::from(hour(u.id)), *all + 1);
+            (*now, *all) = (*now + i32::from(hour(u.owner, 0, u.id)), *all + 1);
         }
         for b in self.buildings.iter().filter(|b| winter && b.heated()) {
             let (now, all) = &mut due[usize::from(b.owner)][1];
-            (*now, *all) = (*now + LOGS * i32::from(hour(b.id)), *all + LOGS);
+            (*now, *all) = (*now + LOGS * i32::from(hour(b.owner, 1, b.id)), *all + LOGS);
         }
         for ((home, stock), due) in self.homes.iter_mut().zip(&mut self.stock).zip(due) {
             for (k, (now, all)) in due.into_iter().enumerate() {
@@ -254,7 +272,7 @@ impl World {
             }
         }
         if tick > 0 && !winter && Year::at(tick - 1, self.winter_long()).winter() {
-            self.thaw();
+            self.thaw(None);
         }
     }
 
@@ -274,16 +292,18 @@ impl World {
         self.begin(k, node.unwrap_or_default());
     }
 
-    /// C'est le printemps : chacun retourne à ce que la neige avait arrêté.
-    fn thaw(&mut self) {
+    /// C'est le printemps : chacun retourne à ce que la neige avait arrêté. En plein hiver, un seul joueur, dont les champs
+    /// ne craignent plus le froid.
+    pub(crate) fn thaw(&mut self, sheltered: Option<u8>) {
         for k in 0..self.units.len() {
             let u = &self.units[k];
-            let free = u.next.is_empty() && matches!(u.task, Task::Idle | Task::Gather(..));
+            let free =
+                sheltered.is_none_or(|p| p == u.owner) && u.next.is_empty() && matches!(u.task, Task::Idle | Task::Gather(..));
             let back = match u.habit {
                 Some(Task::Work(shop)) => {
                     self.building(shop).is_some_and(|b| b.make == Make::Field && (b.ground.freezes() || self.deep() > 0))
                 }
-                Some(Task::Gather(_, good)) => good == Good::Food,
+                Some(Task::Gather(_, good)) => good == Good::Food && sheltered.is_none(),
                 _ => false,
             };
             if free && back {

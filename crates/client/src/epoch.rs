@@ -1,43 +1,50 @@
-//! Les époques à l'écran : l'habit de l'interface, la frise que l'on ouvre depuis le panneau du haut, et l'annonce d'un
-//! nouvel âge.
+//! Les époques à l'écran : l'habit de l'interface, la frise que l'on ouvre depuis le panneau du haut, avec ce que chacune
+//! apprend.
 
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use sim::ages::{self, AGES};
-use sim::{Building, Event, Good, Make, Wait};
+use sim::lore::EACH;
+use sim::{Building, Good, Lesson, Make, Wait};
 
 use crate::about;
 use crate::game::{Play, Ran, Session};
 use crate::hand::Do;
-use crate::hud::{Live, Paused, WARN, gauge, known, price};
+use crate::hud::{Hint, Live, Paused, WARN, gauge, known, price};
 use crate::icons::Icon;
 use crate::look::studio::{Shot, Studio};
+use crate::mind;
 use crate::palette::rgb;
 use crate::settings::Settings;
 use crate::text::{Lang, T};
 use crate::ui::*;
 
-/// Combien de temps reste l'annonce d'un nouvel âge.
-const STAY: f32 = 7.0;
 const CARD: f32 = 180.0;
 
 /// Les bâtiments montrés sous chaque foyer, pour voir de quoi l'époque a l'air.
 const TOWN: [Make; 8] =
     [Make::Hut, Make::Field, Make::Workshop, Make::Smelter, Make::Barracks, Make::Tower, Make::Market, Make::Lore];
 
-/// La frise est ouverte.
+/// Ce qui est déroulé.
 #[derive(Resource, Default)]
-pub struct Frieze(pub bool);
+pub struct Frieze {
+    pub open: bool,
+    /// On choisira sa tradition plus tard.
+    pub later: bool,
+    /// On a eu le temps de voir ce que l'on choisit.
+    pub ready: bool,
+}
 
-/// Le bouton qui l'ouvre ou la ferme.
-#[derive(Component)]
-pub struct Unroll;
+/// Le bouton qui déroule la frise, ou les traditions à choisir. Un autre clic les replie.
+#[derive(Component, Clone, Copy)]
+pub enum Unroll {
+    Ages,
+    Creeds,
+}
 
 #[derive(Component)]
 struct Panel;
-
-#[derive(Component)]
-struct Fanfare;
 
 pub fn hearth(play: &Play) -> Option<&Building> {
     play.world.buildings.iter().find(|b| b.owner == play.me && b.make == Make::Hearth)
@@ -59,9 +66,12 @@ fn dress(session: Res<Session>, mut look: ResMut<Look>) {
     }
 }
 
-fn unroll(on: On<Activate>, all: Query<(), With<Unroll>>, mut frieze: ResMut<Frieze>) {
-    if all.contains(on.entity) {
-        frieze.0 = !frieze.0;
+fn unroll(on: On<Activate>, all: Query<&Unroll>, mut frieze: ResMut<Frieze>) {
+    match all.get(on.entity) {
+        Ok(Unroll::Ages) => frieze.open = !frieze.open,
+        // Depuis la frise, on y va ; sinon, on les replie ou on les rouvre.
+        Ok(Unroll::Creeds) => (frieze.open, frieze.later) = (false, !frieze.open && !frieze.later),
+        Err(_) => {}
     }
 }
 
@@ -84,19 +94,22 @@ fn frieze(
     old: Query<Entity, With<Panel>>,
     mut last: Local<Option<String>>,
 ) {
-    if open.0 && session.play.as_ref().is_none_or(Play::over) {
-        open.0 = false;
+    if open.open && session.play.as_ref().is_none_or(Play::over) {
+        open.open = false;
     }
     let lang = settings.lang;
-    let mine = session.play.as_ref().filter(|_| open.0 && !paused.0).and_then(|play| Some((play, hearth(play)?)));
+    let mine = session.play.as_ref().filter(|_| open.open && !paused.0).and_then(|play| Some((play, hearth(play)?)));
     let state = mine.map(|(play, b)| {
         let have = play.world.stock[usize::from(play.me)];
         let short = play.world.next_age(b).map(|to| b.ascent(to)).map(|cost| [0, 1, 2, 3, 4, 5, 6, 7].map(|g| have[g] < cost[g]));
+        let mind = play.world.mind(play.me);
+        let finds: Vec<String> = Lesson::all().map(|l| mind::hold(play, l, lang)).collect();
         format!(
-            "{lang:?}{:?}{:?}{:?}{short:?}",
+            "{lang:?}{:?}{:?}{:?}{short:?}{finds:?}{:?}",
             (b.age, look.age, studio.prints),
             b.rise.map(|r| r.to),
-            play.world.peers(play.me)
+            play.world.peers(play.me),
+            (&mind.creeds, mind.offer.is_empty())
         )
     });
     if *last == state {
@@ -108,7 +121,7 @@ fn frieze(
     let Some((play, b)) = mine else { return };
     let across = Node {
         position_type: PositionType::Absolute,
-        top: px(104),
+        top: px(96),
         width: percent(100),
         justify_content: JustifyContent::Center,
         ..default()
@@ -124,7 +137,7 @@ fn frieze(
                     p.spawn(look.text(lang.get(T::AgesHint), 15.5, SOFT));
                 });
                 let node = Node { width: px(40), height: px(40), ..default() };
-                p.spawn(look.button(node, look.quiet(), Unroll)).with_children(|p| {
+                p.spawn(look.button(node, look.quiet(), Unroll::Ages)).with_children(|p| {
                     p.spawn(look.icon(Icon::Close, 17.0, INK));
                 });
             });
@@ -153,7 +166,7 @@ fn card(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: La
         if here || next { rgb(look.accent()).with_alpha(if here { 1.0 } else { 0.55 }) } else { Color::WHITE.with_alpha(0.08) };
     p.spawn((node, BackgroundColor(face), BorderColor::all(edge), Pickable::IGNORE)).with_children(|p| {
         let light = if age > b.age + 1 { 0.5 } else { 1.0 };
-        p.spawn(studio.photo(Shot::House(Make::Hearth, b.ground, age), usize::from(play.me), 128.0, light));
+        p.spawn(studio.photo(Shot::House(Make::Hearth, b.ground, age), usize::from(play.me), 112.0, light));
         p.spawn(look.title(lang.get(T::AGES[usize::from(age)]), 17.5));
         p.spawn(look.text(lang.get(about::make(Make::Hearth, b.ground, age).name), 14.5, SOFT));
         let node = Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, ..row(0.0) };
@@ -162,6 +175,7 @@ fn card(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: La
                 p.spawn(studio.photo(Shot::House(make, b.ground, age), usize::from(play.me), 38.0, light));
             }
         });
+        finds(p, (look, studio), lang, play, age);
         // Ce qu'elle vaut, face à l'âge de pierre.
         let words = [T::Walls, T::Labor, T::Arms, T::Lodging];
         for (word, n) in words.into_iter().zip(ages::merits(age)).filter(|_| age > 0) {
@@ -172,6 +186,7 @@ fn card(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: La
             });
         }
         p.spawn((Node { flex_grow: 1.0, ..default() }, Pickable::IGNORE));
+        tradition(p, (look, studio), lang, play, age);
         if here {
             p.spawn(look.strong(lang.get(T::AgeNow), 15.0, look.accent()));
         } else if age < b.age {
@@ -186,6 +201,60 @@ fn card(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: La
             passage(p, (look, studio), lang, (play, b), age);
         }
     });
+}
+
+/// Ce que l'on peut découvrir à cette époque : ce que l'on sait, ce que l'on étudie, ce que l'on pourrait étudier.
+fn finds(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: Lang, play: &Play, age: u8) {
+    let world = &play.world;
+    let node = Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, row_gap: px(4), ..row(4.0) };
+    p.spawn((node, Pickable::IGNORE)).with_children(|p| {
+        for lesson in (0..EACH).map(|k| Lesson::new(age, k)) {
+            let known = world.mind(play.me).knows(lesson);
+            let (under, hint) = (world.studied(play.me, lesson).is_some(), mind::hint(play, lesson, lang));
+            let tone = look.choice(known || under);
+            let tone = if hint.warn.is_empty() { tone } else { tone.still() };
+            let light = match () {
+                () if hint.warn.is_empty() => 1.0,
+                () if age <= world.age(play.me) => 0.65,
+                () => 0.5,
+            };
+            let node = Node { width: px(48), height: px(48), ..default() };
+            p.spawn((look.button(node, tone, Do::Study(lesson)), hint)).with_children(|p| {
+                p.spawn(studio.photo(Shot::Lesson(lesson), 0, 44.0, light));
+                let corner = Node { position_type: PositionType::Absolute, right: px(2), bottom: px(2), ..default() };
+                if known {
+                    p.spawn((corner, Pickable::IGNORE)).with_children(|p| {
+                        p.spawn(look.icon(Icon::Check, 14.0, GOOD));
+                    });
+                } else if under {
+                    p.spawn((Node { left: px(4), right: px(4), ..corner }, Pickable::IGNORE)).with_children(|p| {
+                        gauge(p, percent(100), 6.0, look.accent(), Live::Study(lesson));
+                    });
+                }
+            });
+        }
+    });
+}
+
+/// Ce que notre peuple a gardé en entrant dans cette époque.
+fn tradition(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: Lang, play: &Play, age: u8) {
+    let mind = play.world.mind(play.me);
+    let Some(passage) = usize::from(age).checked_sub(1) else { return };
+    let node =
+        Node { width: percent(100), padding: UiRect::axes(px(6), px(3)), justify_content: JustifyContent::Center, ..row(7.0) };
+    if let Some(&creed) = mind.creeds.get(passage) {
+        let name = mind::creed(creed);
+        let hint = Hint { gives: creed.gifts().to_vec(), ..Hint::new(name, T::CreedOnce) };
+        p.spawn((node, Hovered::default(), hint)).with_children(|p| {
+            p.spawn(studio.photo(Shot::Creed(creed), 0, 42.0, 1.0));
+            p.spawn(look.strong(lang.get(name), 14.5, look.accent()));
+        });
+    } else if passage == mind.creeds.len() && !mind.offer.is_empty() {
+        p.spawn(look.button(node, look.choice(true), Unroll::Creeds)).with_children(|p| {
+            p.spawn(studio.photo(Shot::Creed(mind.offer[0].0), 0, 34.0, 1.0));
+            p.spawn(look.strong(lang.get(T::CreedWaits), 13.5, INK));
+        });
+    }
 }
 
 /// Ce qu'il faut pour entrer dans l'époque suivante, et le bouton pour le faire.
@@ -216,53 +285,6 @@ fn passage(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang:
     });
 }
 
-/// Son foyer vient de changer d'époque : cela se fête.
-fn announce(
-    mut commands: Commands,
-    time: Res<Time<Real>>,
-    (session, look, studio, settings, open): (Res<Session>, Res<Look>, Res<Studio>, Res<Settings>, Res<Frieze>),
-    old: Query<Entity, With<Fanfare>>,
-    (mut left, mut last): (Local<(u32, f32)>, Local<Option<(Lang, usize, u32)>>),
-) {
-    let play = session.play.as_ref();
-    if left.0 != session.games {
-        *left = (session.games, 0.0);
-    }
-    if play.is_some_and(|play| play.events.contains(&Event::Epoch(play.me))) {
-        left.1 = STAY;
-    }
-    left.1 -= time.delta_secs().min(0.1);
-    let play = play.filter(|play| left.1 > 0.0 && !play.over() && !open.0);
-    let now = play.map(|_| (settings.lang, look.age, studio.prints));
-    if *last == now {
-        return;
-    }
-    let first = last.is_none();
-    *last = now;
-    old.iter().for_each(|e| commands.entity(e).despawn());
-    let (Some((play, b)), lang) = (play.and_then(|play| Some((play, hearth(play)?))), settings.lang) else { return };
-    let across = Node {
-        position_type: PositionType::Absolute,
-        top: percent(14),
-        width: percent(100),
-        justify_content: JustifyContent::Center,
-        ..default()
-    };
-    commands.spawn((Fanfare, across, Pickable::IGNORE)).with_children(|p| {
-        let node = Node { padding: UiRect::new(px(20), px(36), px(12), px(14)), ..row(20.0) };
-        let rise = Rise::from(0.0, if first { 30.0 } else { 0.0 });
-        p.spawn((look.theme().panel(node), rise, Pickable::IGNORE)).with_children(|p| {
-            let shot = Shot::House(Make::Hearth, b.ground, b.age);
-            p.spawn((studio.photo(shot, usize::from(play.me), 132.0, 1.0), look.halo()));
-            p.spawn((column(2.0), Pickable::IGNORE)).with_children(|p| {
-                p.spawn(look.strong(lang.get(T::NewAge), 18.0, look.accent()));
-                p.spawn(look.title(lang.get(T::AGES[usize::from(b.age)]), 46.0));
-                p.spawn(look.text(lang.get(T::NewAgeHint), 17.0, SOFT));
-            });
-        });
-    });
-}
-
 pub struct EpochPlugin;
 
 impl Plugin for EpochPlugin {
@@ -270,7 +292,7 @@ impl Plugin for EpochPlugin {
         app.init_resource::<Frieze>()
             .add_observer(unroll)
             .add_systems(PreUpdate, dress.after(Ran))
-            .add_systems(Update, (frieze, announce).before(Steered));
+            .add_systems(Update, frieze.before(Steered));
     }
 }
 

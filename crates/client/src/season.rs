@@ -3,7 +3,7 @@
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use sim::season::{FAIR, LOGS, MEAL, NEEDS, NOTICE, Year};
+use sim::season::{FAIR, LOGS, NEEDS, NOTICE, Year};
 use sim::{Good, Stock, TICK_MS};
 
 use crate::about::Sign;
@@ -131,11 +131,11 @@ pub fn rate(n: i32, lang: Lang) -> String {
 /// vivres à prévoir.
 pub fn reserves(play: &Play) -> Stock {
     let world = &play.world;
-    let meals = |ticks: u32| (ticks / MEAL) as i32;
+    let served = |good: Good, ticks: u32| (ticks / world.meal(play.me, good)) as i32;
     let eaters = world.eaters(play.me);
     let mut all = Stock::default();
-    all[Good::Food as usize] = eaters * meals(world.sleep(play.home()));
-    all[Good::Wood as usize] = world.fires(play.me) * LOGS * meals(world.year().long - FAIR);
+    all[Good::Food as usize] = eaters * served(Good::Food, world.sleep(play.me, play.home()));
+    all[Good::Wood as usize] = world.fires(play.me) * LOGS * served(Good::Wood, world.year().long - FAIR);
     all
 }
 

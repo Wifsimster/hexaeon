@@ -10,7 +10,7 @@ use bevy::ui::UiGlobalTransform;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
 use sim::works::{ENOUGH_STEP, Recipe};
-use sim::{AGES, Building, Command, Fog, Good, Kind, Make, Species, Stock, Target, Task, Unit, Walk};
+use sim::{AGES, Building, Command, Fog, Gift, Good, Kind, Lesson, Make, Species, Stock, Target, Task, Unit, Walk};
 
 use crate::about::{self, Sign};
 use crate::epoch::{Frieze, Unroll, hearth};
@@ -22,6 +22,7 @@ use crate::icons::Icon;
 use crate::keys::{Action, Keymap, Keys};
 use crate::look::studio::{Order, Shot, Studio};
 use crate::menu::{Fresher, update_chip};
+use crate::mind;
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::pose;
@@ -108,6 +109,8 @@ pub enum Live {
     /// Des travaux qui le changent d'époque.
     Works,
     Training,
+    /// L'étude de cette découverte, où qu'on la mène.
+    Study(Lesson),
     Load,
     Staff,
     /// La réserve de ce que l'on fabrique ici, et là où l'on s'arrête.
@@ -120,16 +123,18 @@ pub enum Live {
 /// Ce que dit la bulle au survol.
 #[derive(Component, Clone)]
 pub struct Hint {
-    title: T,
-    text: T,
-    key: String,
-    cost: Stock,
-    warn: String,
+    pub title: T,
+    pub text: T,
+    /// Ce que cela change, une ligne pour chaque don.
+    pub gives: Vec<(Gift, i32)>,
+    pub key: String,
+    pub cost: Stock,
+    pub warn: String,
 }
 
 impl Hint {
     pub fn new(title: T, text: T) -> Self {
-        Self { title, text, key: String::new(), cost: Stock::default(), warn: String::new() }
+        Self { title, text, gives: Vec::new(), key: String::new(), cost: Stock::default(), warn: String::new() }
     }
 }
 
@@ -231,8 +236,10 @@ fn keys(
         // Échap revient d'abord en arrière, puis ouvre la pause.
         if !paused.0 && picked.mode != Mode::None {
             picked.mode = Mode::None;
-        } else if !paused.0 && frieze.0 {
-            frieze.0 = false;
+        } else if !paused.0 && frieze.open {
+            frieze.open = false;
+        } else if !paused.0 && frieze.ready {
+            frieze.later = true;
         } else {
             paused.0 = !paused.0;
         }
@@ -380,6 +387,11 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
             let part = house.map_or(0.0, |b| b.progress() as f32 / 1000.0);
             (format!("{:.0}\u{a0}%", part * 100.0), part, None)
         }
+        Live::Study(lesson) => {
+            let study = world.studied(play.me, lesson).and_then(|b| b.study);
+            let part = study.map_or(0.0, |s| s.progress() as f32 / 1000.0);
+            (format!("{:.0}\u{a0}%", part * 100.0), part, None)
+        }
         Live::Load => plain(unit.and_then(Unit::carried).map_or(String::new(), |(_, n)| n.to_string())),
         Live::Staff => {
             let seats = house.map_or(0, |b| b.form().seats);
@@ -505,7 +517,7 @@ fn age(mut canvas: Canvas, isle: Res<Isle>) {
     commands.spawn((Part(Zone::Age), Tray, look.panel(node))).with_children(|p| {
         // Son foyer, tel qu'il est : un clic déroule la frise des époques.
         let node = Node { padding: UiRect::axes(px(8), px(3)), justify_content: JustifyContent::FlexStart, ..row(12.0) };
-        p.spawn((look.button(node, look.quiet(), Unroll), Hint::new(T::Ages, T::AgesOpen))).with_children(|p| {
+        p.spawn((look.button(node, look.quiet(), Unroll::Ages), Hint::new(T::Ages, T::AgesOpen))).with_children(|p| {
             let shot = Shot::House(Make::Hearth, play.home(), look.age as u8);
             p.spawn(studio.photo(shot, usize::from(play.me), 50.0, 1.0));
             p.spawn((column(0.0), Pickable::IGNORE)).with_children(|p| {
@@ -735,6 +747,29 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             });
         }
     }
+    if b.make == Make::Lore && b.rise.is_none() {
+        p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
+            let Some(study) = b.study else {
+                let none = mind::shelf(play).is_empty();
+                let (text, ink) = if none { (T::StudyAll, SOFT) } else { (T::StudyNone, WARN) };
+                p.spawn(look.text(lang.get(text), 15.0, ink));
+                return;
+            };
+            let name = mind::name(study.lesson, play.home());
+            let node = Node { width: px(54), height: px(54), ..default() };
+            let hint = Hint { gives: vec![study.lesson.find(play.home()).gift], ..Hint::new(name, T::ShelveHint) };
+            p.spawn((look.button(node, look.choice(true), Do::Cancel), hint)).with_children(|p| {
+                p.spawn(studio.photo(Shot::Lesson(study.lesson), 0, 48.0, 1.0));
+            });
+            p.spawn((column(5.0), Pickable::IGNORE)).with_children(|p| {
+                p.spawn(look.strong(lang.get(name), 16.0, INK));
+                p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
+                    gauge(p, px(130), 9.0, look.accent(), Live::Study(study.lesson));
+                    p.spawn((Live::Study(study.lesson), look.strong("", 15.0, INK)));
+                });
+            });
+        });
+    }
     if b.make == Make::Market {
         trade::ledger(p, (look, studio), lang, play, b);
     }
@@ -774,7 +809,8 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 let full = b.form().recipe.as_ref().is_some_and(|r| world.full(play.me, r.gives.0));
                 let halt = (world.asleep(b), !b.queue.is_empty() && world.weary(play.me));
                 let ash = b.make == Make::Field && world.ashes(b.x, b.z);
-                let when = (b.age, b.rise.map(|r| r.to));
+                let study = (b.study.map(|s| s.lesson), b.make == Make::Lore && mind::shelf(play).is_empty());
+                let when = (b.age, b.rise.map(|r| r.to), study);
                 format!("{}{:?}{}{full}{halt:?}{ash}{when:?}", b.done(), b.queue, world.staff(id) == 0)
             }
             Some(Target::Unit(id)) => format!("{:?}", play.unit(id)?.carried().map(|c| c.0)),
@@ -860,8 +896,8 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                         if let Target::Unit(id) = on
                             && let Some(u) = play.unit(id)
                         {
-                            stat(p, look, Icon::Sword, u.damage());
-                            stat(p, look, Icon::Shield, u.kind.trade().armor);
+                            stat(p, look, Icon::Sword, play.world.might(u));
+                            stat(p, look, Icon::Shield, play.world.armor(u));
                         }
                         // De quelle époque il est : ce que l'on a gardé d'avant se reconnaît.
                         let age = match on {
@@ -934,6 +970,7 @@ struct Slot {
     sign: Sign,
     name: T,
     hint: T,
+    gives: Vec<(Gift, i32)>,
     key: String,
     cost: Stock,
     on: bool,
@@ -942,7 +979,8 @@ struct Slot {
 }
 
 fn slot(what: Do, sign: impl Into<Sign>, (name, hint): (T, T), key: String) -> Slot {
-    Slot { what, sign: sign.into(), name, hint, key, cost: Stock::default(), on: false, warn: String::new() }
+    let (gives, cost) = (Vec::new(), Stock::default());
+    Slot { what, sign: sign.into(), name, hint, gives, key, cost, on: false, warn: String::new() }
 }
 
 fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
@@ -1115,6 +1153,14 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                 let rally = order(Do::Rally, Order::Rally, (T::Rally, T::RallyHint), Action::Rally);
                 all.push(Slot { on: mode == Mode::Rally, ..rally });
             }
+            if make == Make::Lore {
+                all.extend(mind::shelf(play).into_iter().map(|lesson| {
+                    let Hint { title, text, gives, cost, warn, .. } = mind::hint(play, lesson, lang);
+                    let on = world.studied(me, lesson).is_some();
+                    let act = slot(Do::Study(lesson), photo(Shot::Lesson(lesson)), (title, text), String::new());
+                    Slot { gives, cost, warn, on, ..act }
+                }));
+            }
             if make != Make::Hearth {
                 all.push(order(Do::Cancel, Order::Raze, (T::Raze, T::RazeHint), Action::Cancel));
             }
@@ -1172,7 +1218,7 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Gu
             let tone = if blocked { look.quiet().still() } else { look.choice(s.on) };
             let ink = if blocked { SOFT } else { INK };
             let cost = if s.what == Do::Repair { Stock::default() } else { s.cost };
-            let hint = Hint { title: s.name, text: s.hint, key: s.key.clone(), cost, warn: s.warn };
+            let hint = Hint { title: s.name, text: s.hint, gives: s.gives, key: s.key.clone(), cost, warn: s.warn };
             p.spawn((look.button(node, tone, s.what), hint)).with_children(|p| {
                 match s.sign {
                     Sign::Photo(shot, team) if blocked => {
@@ -1434,6 +1480,9 @@ fn tip(
                 key(p, look, &hint.key);
             }
         });
+        for by in &hint.gives {
+            p.spawn(look.strong(&mind::gift(*by, lang), 16.0, GOOD));
+        }
         p.spawn(look.text(lang.get(hint.text), 16.0, SOFT));
         if hint.cost.iter().any(|n| *n > 0) {
             price(p, (look, studio), &hint.cost, have.as_ref(), 16.0);
@@ -1514,7 +1563,7 @@ fn overlay(
                     });
                 });
                 p.spawn(Node { height: px(4), ..default() });
-                let show = Show { look, lang, session, play };
+                let show = Show { look, studio, lang, session, play };
                 show.table(p);
                 p.spawn(Node { height: px(4), ..default() });
                 show.curve(p, &mut curve, &mut images);

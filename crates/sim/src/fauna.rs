@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::grid::HEX;
 use crate::labor::Step;
 use crate::land::{Spot, UNIT_RADIUS};
+use crate::lore::Gift;
 use crate::math::{HASH, Rng, around, hash_int, hash_text, length};
 use crate::terrain::Biome;
 use crate::works::{GATHER, GOODS, Good, Kind, LOAD};
@@ -485,7 +486,7 @@ impl World {
         let held = u.load[Good::Food as usize];
         let kind = u.kind;
         let prey = self.beast(id).filter(|b| b.dead() && b.meat > 0 && kind != Kind::Warrior).map(|b| (b.x, b.z));
-        if held >= MEAT || prey.is_none() && held > 0 {
+        if held >= self.game(u.owner) || prey.is_none() && held > 0 {
             if self.deliver(k) == Step::Lost {
                 self.abandon(k);
             }
@@ -528,7 +529,12 @@ impl World {
         let u = &self.units[k];
         let tracks = |b: &Beast| u.kind == Kind::Hunter && length(b.x - u.x, b.z - u.z) < TRACK;
         let found = |b: &Beast| !b.dead() && (tracks(b) || self.sees(u.owner, b.x, b.z));
-        u.load[Good::Food as usize] < MEAT && self.beast(id).is_some_and(found)
+        u.load[Good::Food as usize] < self.game(u.owner) && self.beast(id).is_some_and(found)
+    }
+
+    /// Ce qu'un chasseur de ce joueur rapporte à chaque fois.
+    pub fn game(&self, player: u8) -> i32 {
+        self.more(player, Gift::Hunt, MEAT) + self.gift(player, Gift::Load)
     }
 
     /// Là où revient cette bête, si elle vit et qu'on l'a perdue de vue. Il faut connaître l'endroit.

@@ -2,6 +2,7 @@
 
 use bevy::asset::RenderAssetUsages;
 use bevy::color::Luminance;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::RelativeCursorPosition;
@@ -9,7 +10,10 @@ use bevy::ui_widgets::Activate;
 use sim::{Mark, TICK_MS, Tale};
 
 use crate::game::{Play, Session};
+use crate::hud::Hint;
 use crate::icons::Icon;
+use crate::look::studio::{Shot, Studio};
+use crate::mind;
 use crate::palette::{TEAMS, rgb};
 use crate::text::{Lang, T, clock};
 use crate::ui::*;
@@ -144,6 +148,7 @@ fn grouped(n: i32) -> String {
 
 pub struct Show<'a> {
     pub look: &'a Look,
+    pub studio: &'a Studio,
     pub lang: Lang,
     pub session: &'a Session,
     pub play: &'a Play,
@@ -169,10 +174,9 @@ impl Show<'_> {
         ];
         let cell = Node { width: px(CELL), justify_content: JustifyContent::FlexEnd, flex_shrink: 0.0, ..row(0.0) };
         let line = |gap: f32| Node { padding: UiRect::axes(px(14), px(gap)), ..row(0.0) };
-        let first = Node { flex_grow: 1.0, flex_basis: px(0), overflow: Overflow::clip(), ..row(10.0) };
         p.spawn((column(3.0), Pickable::IGNORE)).with_children(|p| {
             p.spawn((line(0.0), Pickable::IGNORE)).with_children(|p| {
-                p.spawn((first.clone(), Pickable::IGNORE));
+                p.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..default() }, Pickable::IGNORE));
                 for (title, ..) in columns {
                     p.spawn((cell.clone(), Pickable::IGNORE)).with_children(|p| {
                         p.spawn(look.text(lang.get(title), 14.0, SOFT));
@@ -183,14 +187,26 @@ impl Show<'_> {
                 let node = Node { border_radius: look.theme().corners(0.5), ..line(7.0) };
                 let face = Color::WHITE.with_alpha(if k == usize::from(self.play.me) { 0.09 } else { 0.03 });
                 p.spawn((node, BackgroundColor(face), Pickable::IGNORE)).with_children(|p| {
-                    p.spawn((first.clone(), Pickable::IGNORE)).with_children(|p| {
-                        p.spawn(dot(TEAMS[k], 14.0));
-                        p.spawn(look.strong(&self.name(k), 18.0, INK));
-                        if world.winner() == Some(k as u8) {
-                            p.spawn(look.icon(Icon::Eon, 20.0, look.accent()));
-                        } else if let Some(fell) = tale.fell {
-                            p.spawn(look.text(&lang.with(T::FellAt, clock(seconds(fell) as u32)), 14.0, SOFT));
-                        }
+                    let who = Node { align_items: AlignItems::FlexStart, ..column(2.0) };
+                    p.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..who }, Pickable::IGNORE)).with_children(|p| {
+                        p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
+                            p.spawn(dot(TEAMS[k], 14.0));
+                            p.spawn(look.strong(&self.name(k), 18.0, INK));
+                            if world.winner() == Some(k as u8) {
+                                p.spawn(look.icon(Icon::Eon, 20.0, look.accent()));
+                            } else if let Some(fell) = tale.fell {
+                                p.spawn(look.text(&lang.with(T::FellAt, clock(seconds(fell) as u32)), 14.0, SOFT));
+                            }
+                        });
+                        // Ce que son peuple est devenu.
+                        p.spawn((Node { padding: UiRect::left(px(20)), ..row(4.0) }, Pickable::IGNORE)).with_children(|p| {
+                            for creed in &world.mind(k as u8).creeds {
+                                let hint = Hint { gives: creed.gifts().to_vec(), ..Hint::new(mind::creed(*creed), T::CreedOnce) };
+                                p.spawn((Node::default(), Hovered::default(), hint)).with_children(|p| {
+                                    p.spawn(self.studio.photo(Shot::Creed(*creed), 0, 32.0, 1.0));
+                                });
+                            }
+                        });
                     });
                     for (_, of, more) in columns {
                         let n = of(tale);

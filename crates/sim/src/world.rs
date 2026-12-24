@@ -7,6 +7,7 @@ use crate::bot::Bot;
 use crate::fauna::{Fauna, NOBODY};
 use crate::grid::HEX;
 use crate::land::{Land, No, Spot, UNIT_RADIUS};
+use crate::lore::{Creed, GIFTS, Gift, Lesson, Mind, Study};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
 use crate::season::Home;
@@ -115,6 +116,19 @@ pub enum Command {
     /// Abandonne un chantier, dont le prix est rendu, ou démolit un bâtiment.
     Raze {
         building: u32,
+    },
+    /// Étudier cela dans cette maison du savoir.
+    Study {
+        building: u32,
+        lesson: Lesson,
+    },
+    /// Renoncer à ce que l'on y étudie, et en reprendre le prix.
+    Shelve {
+        building: u32,
+    },
+    /// Garder cette tradition, parmi celles que l'on propose.
+    Follow {
+        creed: Creed,
     },
     /// Découvrir l'île tout seul. Pour ceux qui savent se battre.
     Scout {
@@ -233,6 +247,9 @@ pub struct Building {
     pub age: u8,
     #[serde(default)]
     pub rise: Option<Rise>,
+    /// Ce que l'on y étudie, pour une maison du savoir.
+    #[serde(default)]
+    pub study: Option<Study>,
 }
 
 impl Building {
@@ -296,6 +313,15 @@ pub enum Event {
     Risen(u32),
     /// Ce joueur entre dans une nouvelle époque.
     Epoch(u8),
+    /// On a fini d'étudier cela dans cette maison.
+    Learned {
+        player: u8,
+        house: u32,
+        lesson: Lesson,
+    },
+    /// Ce joueur a une tradition à choisir, puis il l'a choisie.
+    Offered(u8),
+    Followed(u8, Creed),
     /// Tous les comptoirs vendent désormais cette matière.
     Wares(Good),
     Trained(u32),
@@ -362,6 +388,9 @@ pub struct World {
     pub enough: Vec<Stock>,
     /// Ce que chacun mange et brûle, et ce qui lui en manque.
     pub(crate) homes: Vec<Home>,
+    /// Ce que chacun sait, et ce que cela lui donne : le second se déduit du premier.
+    pub(crate) minds: Vec<Mind>,
+    pub(crate) gifts: Vec<[i32; GIFTS]>,
     pub out: Vec<bool>,
     pub trails: Trails,
     /// Les jeunes pousses, rangées par case.
@@ -421,6 +450,8 @@ impl World {
             stock: vec![stock; players],
             enough: vec![Good::ALL.map(|g| if g.crafted() { ENOUGH } else { i32::MAX }); players],
             homes: vec![Home::default(); players],
+            minds: vec![Mind::default(); players],
+            gifts: vec![[0; GIFTS]; players],
             out: vec![false; players],
             bots: Vec::new(),
             events: Vec::new(),
@@ -469,6 +500,7 @@ impl World {
         self.toil();
         self.produce();
         self.refit();
+        self.ponder();
         self.shoot();
         self.walk();
         self.spread_out();
@@ -504,6 +536,9 @@ impl World {
             if let Some(r) = b.rise {
                 add(&[i32::from(r.to), i32::from(r.left)]);
             }
+            if let Some(s) = b.study {
+                add(&s.digits());
+            }
             if let Some(r) = b.rally {
                 add(&[r.x, r.z]);
             }
@@ -524,6 +559,9 @@ impl World {
         }
         for home in &self.homes {
             home.digits().for_each(|v| add(&[v]));
+        }
+        for mind in &self.minds {
+            mind.digits().for_each(|v| add(&[v]));
         }
         for s in &self.saplings {
             add(&[s.cell as i32, s.ripe as i32]);
@@ -564,10 +602,18 @@ impl World {
         let (mut coming, mut room) = (0, 0);
         for b in self.buildings.iter().filter(|b| b.owner == player && b.done()) {
             coming += usize::from(b.made > 0 && b.make != Make::Market);
-            room += b.make.room(b.age);
+            room += self.room(b);
         }
         let here = self.units.iter().filter(|u| u.owner == player && u.kind != Kind::Caravan).count();
         (here, coming, room.min(POP_MAX).min(usize::from(self.rules.pop)))
+    }
+
+    /// Combien d'habitants loge ce bâtiment.
+    pub fn room(&self, b: &Building) -> usize {
+        match b.make.room(b.age) {
+            0 => 0,
+            n => n + self.gift(b.owner, Gift::Room) as usize,
+        }
     }
 
     /// Combien de personnes travaillent dans ce bâtiment, même parties un moment sur un chantier.
@@ -646,6 +692,7 @@ impl World {
             route: None,
             age,
             rise: None,
+            study: None,
         });
         self.land.add(id, make, x, z);
         self.events.push(Event::Placed(id));
@@ -654,7 +701,7 @@ impl World {
 
     /// Le chantier avance, et ses murs se renforcent d'autant.
     pub(crate) fn raise(&mut self, id: u32) {
-        let pace = self.building(id).map_or(0, |b| u32::from(self.pace(b.owner)));
+        let pace = self.building(id).map_or(0, |b| u32::from(self.haste(b.owner, Gift::Build)));
         let Some(b) = self.building_mut(id).filter(|b| b.hp > 0 && pace > 0) else { return };
         let (whole, full) = (b.whole(), i64::from(b.full()));
         let first = full / i64::from(GROUNDWORK);
@@ -665,6 +712,7 @@ impl World {
         let (owner, make) = (b.owner, b.make);
         if after == whole {
             self.note(owner, |tale| tale.built += 1);
+            self.credit(owner, Creed::Build, 1);
             self.events.push(Event::Built(id));
             if make == Make::Market
                 && let Ok(i) = self.buildings.binary_search_by_key(&id, |b| b.id)
@@ -765,6 +813,9 @@ impl World {
             }
             Command::Rise { building } => self.ascend(p, *building),
             Command::Renounce { building } => self.renounce(p, *building),
+            Command::Study { building, lesson } => self.study(p, *building, *lesson),
+            Command::Shelve { building } => self.shelve(p, *building),
+            Command::Follow { creed } => self.follow(p, *creed),
             Command::Untrain { building } => {
                 let Some(b) = self.mine(p, *building) else { return };
                 if let Some(kind) = b.queue.pop() {
