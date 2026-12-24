@@ -13,7 +13,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use image_webp::{DecodingError, WebPDecoder};
 use sim::{Kind, Make, Species, terrain::Biome};
 
-use crate::look::studio::{Shot, Studio};
+use crate::look::studio::{Shot, Studio, Token};
 use crate::settings::{Settings, option};
 use crate::text::{Lang, T};
 use crate::ui::*;
@@ -37,6 +37,14 @@ macro_rules! film {
 
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
+    Note {
+        id: 10,
+        fix: false,
+        title: T::NoteThings,
+        text: T::NoteThingsText,
+        shot: Shot::Token(Token::Eon),
+        film: film!("objets"),
+    },
     Note { id: 9, fix: false, title: T::NoteLack, text: T::NoteLackText, shot: Shot::Folk(Kind::Settler), film: film!("bulles") },
     Note {
         id: 8,
@@ -78,14 +86,6 @@ pub static NOTES: [Note; 8] = [
         text: T::NoteSoilText,
         shot: Shot::House(Make::Field, Biome::Meadow, 2),
         film: film!("terre"),
-    },
-    Note {
-        id: 2,
-        fix: false,
-        title: T::NoteTies,
-        text: T::NoteTiesText,
-        shot: Shot::House(Make::Hut, Biome::Meadow, 0),
-        film: film!("voisins"),
     },
 ];
 

@@ -16,6 +16,7 @@ use net::NAME_MAX;
 
 use crate::icons::Icon;
 use crate::keys::{Action, Bind, Keymap};
+use crate::look::studio::{Studio, Token};
 use crate::palette::{TEAMS, rgb};
 use crate::settings::{Bars, Confine, Details, Display, LIMITS, RELAY, RENDERS, SCALES, Settings, Smooth};
 use crate::sound::{Noise, Sound};
@@ -278,6 +279,7 @@ fn guard(options: Res<Options>, mut places: ResMut<ButtonInput<KeyCode>>, mut le
 
 struct Draw<'a> {
     look: &'a Look,
+    studio: &'a Studio,
     lang: Lang,
     settings: &'a Settings,
     panel: &'a Panel,
@@ -543,7 +545,7 @@ impl Draw<'_> {
     fn page(&self, p: &mut ChildSpawnerCommands, screens: &[(String, String)], at: f32) {
         let look = self.look;
         p.spawn(row(14.0)).with_children(|p| {
-            p.spawn(look.icon(Icon::Gear, 34.0, look.accent()));
+            p.spawn(self.studio.token(Token::Gear, 58.0));
             p.spawn(look.title(self.t(T::Settings), 34.0));
         });
         // Un cadre de hauteur fixe : la page ne bouge pas d'un onglet à l'autre.
@@ -618,7 +620,7 @@ fn screens(settings: &Settings, all: &Query<(Entity, &Monitor)>, here: Option<En
 fn draw(
     mut commands: Commands,
     (options, mut panel): (Res<Options>, ResMut<Panel>),
-    (look, settings, map): (Res<Look>, Res<Settings>, Res<Keymap>),
+    (look, studio, settings, map): (Res<Look>, Res<Studio>, Res<Settings>, Res<Keymap>),
     monitors: Query<(Entity, &Monitor)>,
     window: Query<&OnMonitor, With<PrimaryWindow>>,
     old: Query<Entity, With<Page>>,
@@ -648,7 +650,7 @@ fn draw(
         return;
     }
     let at = bodies.iter().find(|(b, _)| b.0 == panel.tab).map_or(0.0, |(_, at)| at.y);
-    let d = Draw { look: &look, lang: settings.lang, settings: &settings, panel: &panel, map: &map };
+    let d = Draw { look: &look, studio: &studio, lang: settings.lang, settings: &settings, panel: &panel, map: &map };
     let veil = Node {
         position_type: PositionType::Absolute,
         width: percent(100),

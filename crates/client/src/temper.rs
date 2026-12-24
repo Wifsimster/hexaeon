@@ -19,9 +19,8 @@ use crate::game::{Isle, Session, Status};
 use crate::hand::Hand;
 use crate::herald::Herald;
 use crate::hud::Paused;
-use crate::icons::Icon;
 use crate::land::{Afloat, FLOATS};
-use crate::look::studio::{Shot, Studio};
+use crate::look::studio::{Shot, Studio, Token};
 use crate::look::veil::Veil;
 use crate::look::{Paints, Sky};
 use crate::marks::{Ink, Marks};
@@ -64,14 +63,14 @@ pub fn christen(seed: &str) -> String {
 }
 
 /// Son signe, son nom, et ce qu'il change en deux phrases.
-fn words(temper: Temper) -> (Icon, T, T) {
+fn words(temper: Temper) -> (Token, T, T) {
     match temper {
-        Temper::Calm => (Icon::Calm, T::CalmName, T::CalmHint),
-        Temper::Tides => (Icon::Wave, T::TidesName, T::TidesHint),
-        Temper::Wild => (Icon::Tree, T::WildName, T::WildHint),
-        Temper::Mist => (Icon::Cloud, T::MistName, T::MistHint),
-        Temper::Fire => (Icon::Volcano, T::FireName, T::FireHint),
-        Temper::Long => (Icon::Snow, T::LongName, T::LongHint),
+        Temper::Calm => (Token::Calm, T::CalmName, T::CalmHint),
+        Temper::Tides => (Token::Tides, T::TidesName, T::TidesHint),
+        Temper::Wild => (Token::Wild, T::WildName, T::WildHint),
+        Temper::Mist => (Token::Mist, T::MistName, T::MistHint),
+        Temper::Fire => (Token::Fire, T::FireName, T::FireHint),
+        Temper::Long => (Token::Long, T::LongName, T::LongHint),
     }
 }
 
@@ -100,7 +99,7 @@ impl Isleland<'_> {
                 let cell = Node { width: px(size), flex_shrink: 0.0, justify_content: JustifyContent::Center, ..default() };
                 p.spawn((cell, Pickable::IGNORE)).with_children(|p| match k {
                     0 => _ = p.spawn(studio.photo(Shot::House(Make::Hearth, home, 0), self.me, size, 1.0)),
-                    _ => _ = p.spawn(look.icon(sign, size * 0.68, look.accent())),
+                    _ => _ = p.spawn(studio.token(sign, size)),
                 });
                 p.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..column(2.0) }, Pickable::IGNORE)).with_children(|p| {
                     p.spawn(look.strong(name, title, INK));
@@ -207,14 +206,14 @@ impl Omen {
         }
     }
 
-    fn words(self) -> Option<(Icon, T, u32)> {
+    fn words(self) -> Option<(Token, T, u32)> {
         Some(match self {
             Self::None => return None,
-            Self::Swell => (Icon::Wave, T::TideComes, BAD),
-            Self::Flood => (Icon::Wave, T::TideHigh, INK),
-            Self::Rumble => (Icon::Volcano, T::FireWakes, BAD),
-            Self::Salvo => (Icon::Volcano, T::FireFalls, BAD),
-            Self::Cold => (Icon::Snow, T::DeepComes, BAD),
+            Self::Swell => (Token::Tides, T::TideComes, BAD),
+            Self::Flood => (Token::Tides, T::TideHigh, INK),
+            Self::Rumble => (Token::Fire, T::FireWakes, BAD),
+            Self::Salvo => (Token::Fire, T::FireFalls, BAD),
+            Self::Cold => (Token::Long, T::DeepComes, BAD),
         })
     }
 }
@@ -228,7 +227,7 @@ struct Countdown;
 /// En haut, au milieu : ce qui vient, et dans combien de temps.
 fn announce(
     mut commands: Commands,
-    (session, look, settings): (Res<Session>, Res<Look>, Res<Settings>),
+    (session, look, studio, settings): (Res<Session>, Res<Look>, Res<Studio>, Res<Settings>),
     old: Query<Entity, With<Banner>>,
     mut counts: Query<&mut Text, With<Countdown>>,
     mut last: Local<Option<(Omen, bool, Lang, usize)>>,
@@ -250,7 +249,7 @@ fn announce(
     let first = last.is_none();
     *last = now;
     old.iter().for_each(|e| commands.entity(e).despawn());
-    let Some((icon, text, color)) = omen.words() else { return };
+    let Some((sign, text, color)) = omen.words() else { return };
     let across = Node {
         position_type: PositionType::Absolute,
         top: px(if below { 150 } else { 104 }),
@@ -259,10 +258,10 @@ fn announce(
         ..default()
     };
     commands.spawn((Banner, across, Pickable::IGNORE)).with_children(|p| {
-        let node = Node { padding: UiRect::axes(px(20), px(10)), ..row(14.0) };
+        let node = Node { padding: UiRect::new(px(12), px(20), px(4), px(4)), ..row(12.0) };
         let rise = Rise::from(0.0, if first { -20.0 } else { 0.0 });
         p.spawn((look.theme().panel(node), rise, Pickable::IGNORE)).with_children(|p| {
-            p.spawn(look.icon(icon, 30.0, color));
+            p.spawn(studio.token(sign, 62.0));
             p.spawn(look.strong(settings.lang.get(text), 19.0, INK));
             let room = Node { min_width: px(46), ..default() };
             p.spawn((Countdown, look.strong(&shown, 21.0, color), room));
@@ -313,9 +312,9 @@ fn tell(
         }
         (Omen::Flood, _) => {
             sound.play(Noise::Surf);
-            herald.say(Icon::Wave, lang.get(T::TideGone).into(), INK, None);
+            herald.say(Token::Tides, lang.get(T::TideGone).into(), INK, None);
         }
-        (Omen::Salvo, _) => herald.say(Icon::Volcano, lang.get(T::AshLies).into(), INK, craters.clone().next()),
+        (Omen::Salvo, _) => herald.say(Token::Fire, lang.get(T::AshLies).into(), INK, craters.clone().next()),
         _ => {}
     }
     if omen == Omen::Rumble && left > 3 * SECOND {
@@ -328,7 +327,7 @@ fn tell(
     told.mist -= dt;
     if veil.closing && told.mist <= 0.0 {
         told.mist = REMIND;
-        herald.say(Icon::Cloud, lang.get(T::MistComes).into(), INK, None);
+        herald.say(Token::Mist, lang.get(T::MistComes).into(), INK, None);
     }
     if !told.wild && world.temper() == Temper::Wild {
         let seen = |s: &sim::temper::Sapling| {
@@ -337,7 +336,7 @@ fn tell(
         };
         if let Some(young) = world.saplings.iter().find(|s| seen(s)) {
             told.wild = true;
-            herald.say(Icon::Tree, lang.get(T::WildGains).into(), INK, Some(spot(young.cell as usize)));
+            herald.say(Token::Wild, lang.get(T::WildGains).into(), INK, Some(spot(young.cell as usize)));
         }
     }
 }

@@ -465,7 +465,7 @@ pub fn ledger(p: &mut ChildSpawnerCommands, tools: Tools, lang: Lang, play: &Pla
         let count = format!("{} / {CARAVANS}", world.caravans(b.id));
         p.spawn(studio.photo(Shot::Folk(Kind::Caravan), usize::from(b.owner), 34.0, 1.0));
         p.spawn(look.strong(&count, 16.0, INK));
-        p.spawn(look.icon(Icon::Patrol, 17.0, SOFT));
+        p.spawn(look.icon(Icon::Next, 17.0, SOFT));
         match route.to {
             Target::Post(k) => {
                 if let Some(post) = world.posts.get(k as usize) {

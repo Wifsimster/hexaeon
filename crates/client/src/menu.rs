@@ -9,11 +9,11 @@ use bevy::ui_widgets::Activate;
 use net::update::{Update as Fresh, Updates, browse, relaunch, update};
 use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, WORDS_MAX, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
-use sim::{Fog, Homes, Level, Make, MapSize, Rules, Setup, Wealth};
+use sim::{Fog, Homes, Kind, Level, Make, MapSize, Rules, Setup, Wealth};
 
 use crate::game::{Isle, Session, Status, new_seed};
 use crate::icons::Icon;
-use crate::look::studio::{Shot, Studio};
+use crate::look::studio::{Shot, Studio, Token};
 use crate::news::{self, NOTES, Reel};
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
@@ -392,7 +392,7 @@ impl Draw<'_> {
     }
 
     /// Une carte du menu principal.
-    fn wide(&self, p: &mut ChildSpawnerCommands, icon: Icon, (text, hint): (T, T), act: Act) {
+    fn wide(&self, p: &mut ChildSpawnerCommands, sign: Token, (text, hint): (T, T), act: Act) {
         let node = Node {
             justify_content: JustifyContent::FlexStart,
             column_gap: px(20),
@@ -404,7 +404,7 @@ impl Draw<'_> {
             card.insert(Lead);
         }
         card.with_children(|p| {
-            p.spawn(self.look.icon(icon, 34.0, self.look.accent()));
+            p.spawn(self.studio.token(sign, 66.0));
             p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
                 p.spawn(self.look.strong(self.t(text), 27.0, INK));
                 p.spawn(self.look.text(self.t(hint), 17.0, SOFT));
@@ -414,7 +414,7 @@ impl Draw<'_> {
     }
 
     /// Les choix secondaires se partagent une ligne.
-    fn aside(&self, p: &mut ChildSpawnerCommands, icon: Icon, text: T, act: Act) {
+    fn aside(&self, p: &mut ChildSpawnerCommands, sign: Token, text: T, act: Act) {
         let node = Node {
             height: px(56),
             flex_grow: 1.0,
@@ -425,7 +425,7 @@ impl Draw<'_> {
             ..default()
         };
         p.spawn(self.look.button(node, self.look.quiet(), act)).with_children(|p| {
-            p.spawn(self.look.icon(icon, 23.0, SOFT));
+            p.spawn(self.studio.token(sign, 44.0));
             p.spawn(self.look.strong(self.t(text), 21.0, INK));
         });
     }
@@ -474,12 +474,16 @@ impl Draw<'_> {
                     card.remove::<(Act, bevy::ui_widgets::Button)>();
                 }
                 card.with_children(|p| {
-                    let accent = if on { self.look.accent() } else { SOFT };
-                    p.spawn(self.look.icon(Icon::Eon, 22.0 + 7.0 * size as u8 as f32, accent));
+                    // La même île, de plus en plus grande.
+                    let island = Shot::Token(Token::Calm);
+                    let light = if on { 1.0 } else { 0.6 };
+                    p.spawn(Node { height: px(66), align_items: AlignItems::Center, ..default() }).with_children(|p| {
+                        p.spawn(self.studio.photo(island, 0, 38.0 + 14.0 * size as u8 as f32, light));
+                    });
                     p.spawn(self.look.strong(self.t(size_name(size)), 19.0, INK));
                     let count = if max == 2 { "2".into() } else { format!("2 – {max}") };
                     p.spawn(row(6.0)).with_children(|p| {
-                        p.spawn(self.look.icon(Icon::Users, 15.0, SOFT));
+                        p.spawn(self.studio.photo(Shot::Folk(Kind::Settler), 0, 24.0, 1.0));
                         p.spawn(self.look.text(&count, 15.0, SOFT));
                     });
                 });
@@ -688,14 +692,14 @@ impl Draw<'_> {
 
     fn home(&self, p: &mut ChildSpawnerCommands) {
         self.kept(p);
-        self.wide(p, Icon::User, (T::Solo, T::SoloHint), Act::Go(Page::Solo));
-        self.wide(p, Icon::Users, (T::Multi, T::MultiHint), Act::Go(Page::Multi));
+        self.wide(p, Token::Solo, (T::Solo, T::SoloHint), Act::Go(Page::Solo));
+        self.wide(p, Token::Multi, (T::Multi, T::MultiHint), Act::Go(Page::Multi));
         if !self.shelf.all.is_empty() {
-            p.spawn(row(12.0)).with_children(|p| self.aside(p, Icon::Save, T::Saves, Act::Go(Page::Saves)));
+            p.spawn(row(12.0)).with_children(|p| self.aside(p, Token::Save, T::Saves, Act::Go(Page::Saves)));
         }
         p.spawn(row(12.0)).with_children(|p| {
-            self.aside(p, Icon::Gear, T::Settings, Act::Options);
-            self.aside(p, Icon::Power, T::Quit, Act::Quit);
+            self.aside(p, Token::Gear, T::Settings, Act::Options);
+            self.aside(p, Token::Door, T::Quit, Act::Quit);
         });
     }
 
@@ -914,7 +918,7 @@ fn draw(
     commands.spawn((Screen, Modal(0), screen, BackgroundGradient(vec![shade.into()]), Pickable::IGNORE)).with_children(|p| {
         p.spawn(column(0.0)).with_children(|p| {
             p.spawn(row(20.0)).with_children(|p| {
-                p.spawn(look.icon(Icon::Eon, 66.0, look.accent()));
+                p.spawn(studio.token(Token::Eon, 104.0));
                 p.spawn((look.title("HEXAEON", 82.0), LetterSpacing::Px(5.0)));
             });
             if menu.page == Page::Home {

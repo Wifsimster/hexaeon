@@ -43,14 +43,15 @@ import { pack } from './pack.ts';
 import { RESOURCES } from './resources.ts';
 import { sketched } from './rig.ts';
 import { SOIL } from './soil.ts';
+import { TOKENS } from './tokens.ts';
 import { CONVOYS, TRADE } from './trade.ts';
 import { WILDS } from './wilds.ts';
 
 /**
  * Range tous les modèles dans le fichier que le jeu embarque : `node tools/models/export.ts [--list] [--out fichier]`.
  * `lib/` vient de Petit Peuple (commit 9bfc2e9), sans autre changement que les `.ts` des imports.
- * Chaque modèle y est deux fois : tel quel, puis allégé pour être vu de loin (`nom~`). Les découvertes et les traditions
- * ne se voient que dans le studio, toujours de près : elles n'y sont qu'une fois.
+ * Chaque modèle y est deux fois : tel quel, puis allégé pour être vu de loin (`nom~`). Les découvertes, les
+ * traditions et les signes ne se voient que dans le studio, toujours de près : ils n'y sont qu'une fois.
  */
 
 const parts: Buffer[] = [];
@@ -104,7 +105,7 @@ for (const [name, make] of all) {
   put(name, make());
   if (!name.startsWith('speck')) put(`${name}~`, sketch(make));
 }
-const shown = Object.entries({ ...FIRST_FINDS, ...LAST_FINDS, ...GREEN_FINDS, ...HIGH_FINDS, ...CREEDS });
+const shown = Object.entries({ ...FIRST_FINDS, ...LAST_FINDS, ...GREEN_FINDS, ...HIGH_FINDS, ...CREEDS, ...TOKENS });
 for (const [name, make] of shown) put(name, make());
 for (const [name, make] of Object.entries(CONVOYS)) {
   for (const [piece, mesh] of make().pieces()) put(`${name}/${piece}`, mesh);

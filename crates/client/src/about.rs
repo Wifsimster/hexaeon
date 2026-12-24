@@ -2,23 +2,21 @@
 
 use sim::{Beast, Biome, Boon, Good, Kind, Make, No, Species, Wait};
 
-use crate::icons::Icon;
-use crate::look::studio::Shot;
+use crate::look::studio::{Shot, Token};
 use crate::text::{Lang, T};
 
 /// Ce qui la représente : sa photo si on la croise sur l'île, dans les couleurs d'un joueur s'il en a, un signe sinon.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sign {
-    Icon(Icon),
     Photo(Shot, usize),
     Good(Good),
     /// Un comptoir, selon sa forme.
     Stall(usize),
 }
 
-impl From<Icon> for Sign {
-    fn from(icon: Icon) -> Self {
-        Self::Icon(icon)
+impl From<Token> for Sign {
+    fn from(token: Token) -> Self {
+        Self::Photo(Shot::Token(token), 0)
     }
 }
 
