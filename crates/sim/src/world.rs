@@ -355,6 +355,8 @@ pub enum Event {
         z: i32,
     },
     Out(u8),
+    /// La Merveille de ce joueur s'est éveillée : la partie est finie.
+    Crowned(u8),
     /// Une caravane vient de vendre.
     Traded {
         unit: u32,
@@ -428,6 +430,8 @@ pub struct World {
     /// La vitesse du travail : deux d'ordinaire, trois en partie rapide.
     pub(crate) pace: u16,
     pub(crate) next_id: u32,
+    /// Celui dont la Merveille s'est éveillée la première : il a gagné.
+    pub(crate) crowned: Option<u8>,
 }
 
 impl World {
@@ -483,6 +487,7 @@ impl World {
             rules,
             pace: if rules.fast { 3 } else { 2 },
             next_id: 0,
+            crowned: None,
         }
     }
 
@@ -525,6 +530,7 @@ impl World {
         self.toil();
         self.produce();
         self.refit();
+        self.kindle();
         self.ponder();
         self.shoot();
         self.walk();
@@ -543,6 +549,7 @@ impl World {
     /// Deux ordinateurs qui jouent la même partie trouvent le même nombre.
     pub fn hash(&self) -> u32 {
         let mut h = hash_int(hash_int(HASH, self.tick as i32), self.next_id as i32);
+        h = hash_int(h, self.crowned.map_or(-1, i32::from));
         let mut add = |values: &[i32]| h = values.iter().fold(h, |h, v| hash_int(h, *v));
         for u in &self.units {
             add(&[u.id as i32, i32::from(u.owner), u.kind as i32, u.x, u.z, u.hp, i32::from(u.wait), i32::from(u.cool)]);
@@ -654,8 +661,11 @@ impl World {
         self.units.iter().filter(|u| u.task == job || u.habit == Some(job)).count()
     }
 
-    /// Le dernier joueur debout.
+    /// Celui dont la Merveille s'est éveillée ; sinon, le dernier joueur debout.
     pub fn winner(&self) -> Option<u8> {
+        if self.crowned.is_some() {
+            return self.crowned;
+        }
         let mut left = (0..self.out.len()).filter(|&p| !self.out[p]);
         let first = left.next()?;
         (self.out.len() > 1 && left.next().is_none()).then_some(first as u8)

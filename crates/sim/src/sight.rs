@@ -8,6 +8,7 @@ use crate::lore::Gift;
 use crate::mapgen::Fog;
 use crate::temper::{FADE, Temper};
 use crate::terrain::Water;
+use crate::wonder::SHINES;
 use crate::works::Make;
 use crate::world::{Building, Task, World};
 
@@ -97,6 +98,10 @@ impl World {
         for (owner, at, r) in folk.chain(houses) {
             disc(grid, at, r * eyes[usize::from(owner)] / 100, |cell| now[cell] |= 1 << owner);
         }
+        // Une Merveille qui s'éveille se voit de partout.
+        for b in self.buildings.iter().filter(|b| b.slumber().is_some()) {
+            disc(grid, (b.x, b.z), SHINES, |cell| now[cell] = u8::MAX);
+        }
         ever.iter_mut().zip(&*now).for_each(|(ever, now)| *ever |= now);
         for (p, memory) in memory.iter_mut().enumerate() {
             let p = p as u8;
@@ -169,12 +174,23 @@ impl World {
 
     /// Le terrain s'y prête-t-il ? On ne bâtit pas sur ce que l'on n'a jamais vu.
     pub fn fits(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
-        if self.explored(player, x, z) { self.land.fits(make, x, z) } else { Err(No::Unknown) }
+        self.vouch(player, make, x, z)?;
+        self.land.fits(make, x, z)
     }
 
     /// Un premier avis, bien plus vite rendu : on ne sait pas encore si cela fermerait un passage.
     pub fn stands(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
-        if self.explored(player, x, z) { self.land.stands(make, x, z) } else { Err(No::Unknown) }
+        self.vouch(player, make, x, z)?;
+        self.land.stands(make, x, z)
+    }
+
+    /// Ce qui ne tient pas au terrain : il faut y être allé, et ne pas avoir déjà sa Merveille.
+    fn vouch(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
+        match () {
+            () if make == Make::Wonder && self.wonder(player).is_some() => Err(No::Single),
+            () if !self.explored(player, x, z) => Err(No::Unknown),
+            () => Ok(()),
+        }
     }
 
     /// La cible est sortie de notre vue : on va voir là où elle était.

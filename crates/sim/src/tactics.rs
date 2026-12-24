@@ -21,6 +21,9 @@ const STAGE: i32 = 17 * HEX;
 /// Ce qu'il faut pour un assaut, et pour y envoyer des renforts : sept guerriers, puis deux.
 const ASSAULT: i32 = 500;
 const RELIEF: i32 = 140;
+/// Quand une Merveille s'éveille ailleurs : ce qu'il faut pour y aller, et combien de retraites cela efface.
+const LAST: i32 = 210;
+const NERVE: i32 = 5;
 /// Les retardataires ont une minute pour rejoindre les autres ; après un échec, on souffle une demi-minute.
 const PATIENCE: u32 = 1200;
 const REST: u32 = 600;
@@ -100,6 +103,12 @@ impl Chief {
         let rivals = || w.buildings.iter().filter(|b| b.owner != me && b.make == Make::Hearth);
         let Some(home) = mine.iter().find(|b| b.make == Make::Hearth).map(|b| (b.x, b.z)) else { return orders };
         let Some(rival) = rivals().min_by_key(|b| (length(b.x - home.0, b.z - home.1), b.id)) else { return orders };
+        // Une Merveille s'éveille ailleurs : c'est elle qu'il faut abattre, sans attendre d'être sûr de soi.
+        let omen = w.omen(me);
+        let rival = omen.unwrap_or(rival);
+        if omen.is_some_and(|b| self.aim.is_some_and(|aim| aim != b.id)) {
+            (self.aim, self.charge, self.since) = (Some(rival.id), false, w.tick);
+        }
         let army: Vec<&Unit> = w.units.iter().filter(|u| u.owner == me && u.kind.soldier()).collect();
         let seen = |u: &&Unit| u.owner != me && u.kind.soldier() && w.sees(me, u.x, u.z);
         let foes: Vec<&Unit> = w.units.iter().filter(seen).collect();
@@ -141,8 +150,10 @@ impl Chief {
 
         let Some(aim) = aim else {
             // À force d'attendre, on y va moins sûr de soi.
+            let peace = if omen.is_some() { 0 } else { peace };
             let Some(waited) = w.tick.checked_sub(peace.max(self.since)) else { return orders };
             let enough = ASSAULT.max(self.feared * 6 / 5) * 10 / (10 + (waited / 1200) as i32);
+            let enough = if omen.is_some() { LAST } else { enough };
             if threat.is_none() && total(army.iter().copied()) >= enough {
                 self.squad = army.iter().map(|u| u.id).collect();
                 (self.aim, self.charge, self.since) = (Some(rival.id), false, w.tick);
@@ -178,7 +189,8 @@ impl Chief {
         let known = if w.rules.fog == Fog::Clear { &w.buildings } else { w.recalls(me) };
         let theirs = if theirs > 0 { theirs + walls(known.iter().filter(|b| b.owner != me), front.x, front.z) } else { 0 };
         // Chaque retraite rend plus hardi : sans cela, deux armées égales se craindraient sans fin.
-        if theirs * 10 > ours * (11 + 3 * self.tries) {
+        let nerve = self.tries + if aim.make == Make::Wonder { NERVE } else { 0 };
+        if theirs * 10 > ours * (11 + 3 * nerve) {
             self.tries += 1;
             (self.aim, self.since, self.feared) = (None, w.tick + REST, theirs);
             return go(squad.iter().copied(), home, Walk::Go);

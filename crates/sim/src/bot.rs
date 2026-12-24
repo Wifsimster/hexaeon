@@ -14,6 +14,7 @@ use crate::tactics::{Chief, power};
 use crate::temper::Temper;
 use crate::terrain::Biome;
 use crate::trade::Route;
+use crate::wonder::MASONS;
 use crate::works::{GOODS, Good, Kind, Make, Stock, stock};
 use crate::world::{Building, Command, Target, Task, Unit, Walk, World};
 
@@ -257,6 +258,7 @@ impl Bot {
             return vec![];
         }
         turn.lessons = if self.studies { skill.lessons } else { 0 };
+        turn.humble = skill.gentle;
         turn.study();
         // Tant que personne n'attaque, une époque vaut mieux que quelques guerriers de plus.
         let calm = turn.calm();
@@ -352,12 +354,18 @@ impl Bot {
             }
         }
         let home = mine.iter().find(|b| b.make == Make::Hearth)?;
-        let hearth = self.raid.and_then(|id| w.building(id));
+        // Une Merveille s'éveille ailleurs : tout le reste attendra. Sauf en facile, où l'on ne s'y met pas à trois.
+        let omen = w.omen(me).filter(|_| !skill.gentle);
+        let hearth = self.raid.and_then(|id| w.building(id)).filter(|b| omen.is_none_or(|o| o.id == b.id));
         let Some(hearth) = hearth else {
             self.raid = None;
             let rivals = w.buildings.iter().filter(|b| b.owner != me && b.make == Make::Hearth);
-            let target = rivals.min_by_key(|b| (length(b.x - home.x, b.z - home.z), b.id))?;
-            let ready = self.due(w, skill).and_then(|spell| Some((spell, self.muster(w, skill, &army, target)?)));
+            let target = omen.or_else(|| rivals.min_by_key(|b| (length(b.x - home.x, b.z - home.z), b.id)))?;
+            let ready = match omen {
+                // Toute l'armée, sans attendre son tour.
+                Some(_) => (army.len() >= GANG.0 && !self.meek).then(|| (self.spell, army.clone())),
+                None => self.due(w, skill).and_then(|spell| Some((spell, self.muster(w, skill, &army, target)?))),
+            };
             let Some((spell, band)) = ready else {
                 let gang = if skill.gentle { None } else { self.ambush(w, &army, home) };
                 return gang.or_else(|| stray(w, &army, &mine, home));
@@ -435,6 +443,8 @@ struct Turn<'a> {
     orders: Vec<Command>,
     trades: bool,
     lessons: usize,
+    /// Il ne bâtira pas de Merveille.
+    humble: bool,
 }
 
 impl<'a> Turn<'a> {
@@ -456,6 +466,7 @@ impl<'a> Turn<'a> {
             orders: Vec::new(),
             trades,
             lessons: 0,
+            humble: false,
         }
     }
 
@@ -469,10 +480,13 @@ impl<'a> Turn<'a> {
         self.hearth.map_or(0, |b| b.age)
     }
 
-    /// Ce que demande la prochaine époque. Rien, une fois à la dernière.
+    /// Ce que demande la prochaine époque ; à la dernière, sa Merveille. Rien une fois qu'il l'a.
     fn passage(&self) -> Stock {
-        let next = self.hearth.filter(|b| usize::from(b.age) + 1 < AGES);
-        next.map_or([0; GOODS], |b| b.ascent(b.age + 1))
+        match self.hearth {
+            Some(b) if usize::from(b.age) + 1 < AGES => b.ascent(b.age + 1),
+            Some(b) if !self.humble && self.w.wonder(self.me).is_none() => Make::Wonder.price(b.ground, b.age),
+            _ => [0; GOODS],
+        }
     }
 
     /// Changer d'époque dès que l'on sait assez de choses, puis transformer le village, quelques bâtiments à la fois.
@@ -502,6 +516,14 @@ impl<'a> Turn<'a> {
         if let Some(b) = self.w.stale(self.me).into_iter().find(spare) {
             self.spend(&b.ascent(self.age()));
             self.orders.push(Command::Rise { building: b.id });
+            return;
+        }
+        // La Merveille : une fois le plus rare en main, le reste se met de côté.
+        let open = !self.humble && Make::Wonder.since() <= self.age() && self.w.wonder(self.me).is_none();
+        let ready = open && self.buildings.iter().any(|b| b.make == Make::Factory && b.done());
+        let cost = self.passage();
+        if ready && [Good::Uranium, Good::Prism].iter().all(|&g| self.have(g) >= cost[g as usize]) {
+            self.raise(Make::Wonder);
         }
     }
 
@@ -580,10 +602,10 @@ impl<'a> Turn<'a> {
         let alone = sites.iter().find(|b| !self.settlers.iter().any(|u| u.task == Task::Build(b.id)));
         // Un chantier dont les bâtisseurs sont morts.
         if let Some(site) = alone {
-            let units = self.hands(site.x, site.z, 2);
+            let units = self.hands(site.x, site.z, if site.make == Make::Wonder { MASONS } else { 2 });
             self.orders.push(Command::Use { units, on: Target::Building(site.id), after: false });
         }
-        if sites.len() >= skill.sites {
+        if sites.iter().filter(|b| b.make != Make::Wonder).count() >= skill.sites {
             return;
         }
         let cap = usize::from(self.w.rules.pop);
@@ -664,7 +686,7 @@ impl<'a> Turn<'a> {
             return;
         }
         if let Some((x, z, turn)) = self.place(make) {
-            let units = self.hands(x, z, if make == Make::Hut { 2 } else { 3 });
+            let units = self.hands(x, z, masons(make));
             self.orders.push(Command::Build { units, make, x, z, turn, after: false });
         }
     }
@@ -745,9 +767,12 @@ impl<'a> Turn<'a> {
         far.min_by_key(|((cx, cz), c)| (length(cx - x, cz - z), *c)).map(|(center, _)| center)
     }
 
-    /// Ce que brûle ou raffine sa manufacture : le charbon, le pétrole ou le cristal de son époque.
-    fn fuel(&self) -> Option<Good> {
-        Good::ALL.into_iter().find(|&g| g.age() > 0 && !g.crafted() && self.w.useful(self.me, g))
+    /// Ce que brûle ou raffine sa manufacture, le charbon, le pétrole ou le cristal de son époque ; et ce qui éveille sa
+    /// Merveille, tant qu'il n'en a pas assez.
+    fn fuels(&self) -> impl Iterator<Item = Good> {
+        let enough = self.have(Good::Uranium) >= self.passage()[Good::Uranium as usize];
+        let raw = move |g: &Good| g.age() > 0 && !g.crafted() && !(enough && *g == Good::Uranium);
+        Good::ALL.into_iter().filter(raw).filter(|g| self.w.useful(self.me, *g))
     }
 
     /// Ce que l'on ne trouve plus qu'à bonne distance de tous ses dépôts.
@@ -760,7 +785,7 @@ impl<'a> Turn<'a> {
         };
         // Trop loin, le reste s'achète.
         let close = |(x, z): &(i32, i32)| length(x - hearth.x, z - hearth.z) < REACH;
-        let fuel = self.fuel().filter(|&g| near(g).filter(close).is_some_and(far));
+        let fuel = self.fuels().find(|&g| near(g).filter(close).is_some_and(far));
         [Good::Wood, Good::Stone, Good::Ore].into_iter().find(|&g| near(g).is_some_and(far)).or(fuel)
     }
 
@@ -831,7 +856,7 @@ impl<'a> Turn<'a> {
         let (wood, stone) = if self.hearth.is_some_and(|b| b.ground.stony()) { (22, 25) } else { (36, 11) };
         let (stone, ore) = if forge { (stone + 2, 13) } else { (stone - 2, 0) };
         let mut shares = stock([(Good::Food, 38), (Good::Wood, wood), (Good::Stone, stone), (Good::Ore, ore)]);
-        if let Some(fuel) = self.fuel().filter(|g| self.handy(*g)) {
+        for fuel in self.fuels().filter(|g| self.handy(*g)) {
             shares[fuel as usize] = 13;
         }
         let stock: Stock = std::array::from_fn(|g| self.w.stock[self.me as usize][g] - self.keep[g]);
@@ -924,6 +949,15 @@ impl<'a> Turn<'a> {
     }
 }
 
+/// Combien il en faut sur ce chantier.
+fn masons(make: Make) -> usize {
+    match make {
+        Make::Hut => 2,
+        Make::Wonder => MASONS,
+        _ => 3,
+    }
+}
+
 /// Ce que fait en plus celui qui sait jouer.
 impl Turn<'_> {
     /// Pas plus d'outils ni de métal que l'on n'en dépensera bientôt : ce qu'ils coûtent manquerait ailleurs.
@@ -974,6 +1008,9 @@ impl Turn<'_> {
         for recipe in plants.filter(busy).filter_map(|b| b.recipe()) {
             let raw = |g: &Good| !g.crafted() && (g.age() == 0 || self.handy(*g));
             Good::ALL.into_iter().filter(raw).for_each(|g| need[g as usize] += BATCHES * recipe.takes[g as usize]);
+        }
+        if self.handy(Good::Uranium) {
+            need[Good::Uranium as usize] = self.passage()[Good::Uranium as usize];
         }
         let mut lack: Stock = std::array::from_fn(|g| (need[g] - self.stock[g]).max(0));
         // Des champs lents veulent plus de monde.

@@ -26,9 +26,11 @@ pub enum Good {
     Plastic,
     Crystal,
     Prism,
+    /// L'uranium de la dernière époque, dont on n'a besoin que pour la Merveille.
+    Uranium,
 }
 
-pub const GOODS: usize = 16;
+pub const GOODS: usize = 17;
 pub type Stock = [i32; GOODS];
 
 /// Une réserve, matière par matière : ce que l'on n'y dit pas vaut zéro.
@@ -60,6 +62,7 @@ impl Good {
         Self::Plastic,
         Self::Crystal,
         Self::Prism,
+        Self::Uranium,
     ];
 
     /// Sort d'un atelier, et non du sol ou d'un champ.
@@ -74,7 +77,7 @@ impl Good {
             Self::Cloth => 2,
             Self::Coal | Self::Steel => 3,
             Self::Oil | Self::Plastic => 4,
-            Self::Crystal | Self::Prism => 5,
+            Self::Crystal | Self::Prism | Self::Uranium => 5,
             _ => 0,
         }
     }
@@ -94,7 +97,7 @@ impl Good {
         !matches!(self, Self::Coin | Self::Lore)
     }
 
-    /// Ce que donne ce gisement. L'uranium attend qu'on lui trouve un usage.
+    /// Ce que donne ce gisement.
     pub fn of(deposit: Deposit) -> Option<Self> {
         match deposit {
             Deposit::Berries => Some(Self::Food),
@@ -104,7 +107,8 @@ impl Good {
             Deposit::Coal => Some(Self::Coal),
             Deposit::Oil => Some(Self::Oil),
             Deposit::Crystal => Some(Self::Crystal),
-            Deposit::Uranium | Deposit::None => None,
+            Deposit::Uranium => Some(Self::Uranium),
+            Deposit::None => None,
         }
     }
 }
@@ -238,6 +242,8 @@ pub enum Make {
     Lore,
     /// La manufacture, qui change de métier à chaque époque : briqueterie, tisserands, aciérie, raffinerie, cristallerie.
     Factory,
+    /// La Merveille de la dernière époque, une par joueur : voir `wonder`.
+    Wonder,
 }
 
 /// Des matières deviennent autre chose, en tant de pas de simulation.
@@ -347,6 +353,14 @@ const fn plant(wood: i32, stone: i32) -> Form {
 
 static FACTORY: Forms = [plant(70, 50), plant(95, 15), plant(80, 30), plant(30, 95), plant(15, 110), plant(75, 40)];
 
+/// Bien plus que tout le reste, et de quoi l'éveiller. Outils, métal et prismes viennent de `price`.
+const fn monument(wood: i32, stone: i32) -> Form {
+    Form { cost: stock([(Good::Wood, wood), (Good::Stone, stone), (Good::Uranium, 200)]), ..built(0, 0) }
+}
+
+static WONDER: Forms =
+    [monument(240, 200), monument(340, 100), monument(290, 150), monument(130, 310), monument(80, 360), monument(260, 180)];
+
 /// Les recettes de la manufacture, vues des six terrains comme les bâtiments. Chacun la tire de ce qu'il a.
 type Recipes = [Recipe; 6];
 
@@ -401,7 +415,7 @@ static PRISM: Recipes = [
 ];
 
 impl Make {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Hearth,
         Self::Hut,
         Self::Store,
@@ -414,9 +428,10 @@ impl Make {
         Self::Market,
         Self::Lore,
         Self::Factory,
+        Self::Wonder,
     ];
     /// Le foyer ne se bâtit pas : on naît avec, et on perd avec lui.
-    pub const BUILDABLE: [Self; 11] = [
+    pub const BUILDABLE: [Self; 12] = [
         Self::Hut,
         Self::Store,
         Self::Field,
@@ -428,6 +443,7 @@ impl Make {
         Self::Camp,
         Self::Barracks,
         Self::Tower,
+        Self::Wonder,
     ];
 
     pub fn plan(self) -> &'static Plan {
@@ -448,6 +464,7 @@ impl Make {
             }
             Self::Lore => &Plan { radius: 1100, hp: 500, work: 500, needs: Some(Self::Workshop), ..PLAIN },
             Self::Factory => &Plan { radius: 1100, hp: 500, work: 500, needs: Some(Self::Workshop), ..PLAIN },
+            Self::Wonder => &Plan { radius: 1900, hp: 1500, work: 18_000, needs: Some(Self::Factory), ..PLAIN },
         }
     }
 
@@ -466,6 +483,7 @@ impl Make {
             Self::Market => &MARKET,
             Self::Lore => &LORE,
             Self::Factory => &FACTORY,
+            Self::Wonder => &WONDER,
         };
         &forms[ground as usize]
     }
@@ -486,7 +504,11 @@ impl Make {
 
     /// L'époque où l'on apprend à le bâtir.
     pub fn since(self) -> u8 {
-        u8::from(self == Self::Factory)
+        match self {
+            Self::Factory => 1,
+            Self::Wonder => 5,
+            _ => 0,
+        }
     }
 
     /// On y transforme ou l'on y récolte quelque chose.
@@ -513,7 +535,7 @@ impl Make {
     pub fn view(self) -> i32 {
         match self {
             Self::Tower => 12_000,
-            Self::Hearth => 10_500,
+            Self::Hearth | Self::Wonder => 10_500,
             _ => 6000,
         }
     }

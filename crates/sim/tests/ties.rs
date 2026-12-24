@@ -27,12 +27,14 @@ fn rest(world: &mut World, ticks: usize) {
 
 #[test]
 fn everyone_has_one_mate() {
-    for make in Make::ALL {
-        assert_eq!(make.mate().mate(), make);
-        assert_ne!(make.mate(), make);
+    // Seule la Merveille se suffit.
+    for make in Make::ALL.into_iter().filter(|m| *m != Make::Wonder) {
+        let mate = make.mate().unwrap();
+        assert_eq!(mate.mate(), Some(make));
+        assert_ne!(mate, make);
         // Ce que l'on promet se voit dès l'âge de pierre, malgré les entiers.
         for age in 0..AGES as u8 {
-            match make.boon(age) {
+            match make.boon(age).unwrap() {
                 Boon::Room(n) => assert!(n > 0 && make.room(age) > 0),
                 Boon::Reach(n) => assert!(n > 0 && make.guard(age).is_some()),
                 Boon::Drill(n) => assert!(n > 0 && !make.plan().trains.is_empty()),

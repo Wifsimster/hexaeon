@@ -379,5 +379,5 @@ pub(crate) mod padded {
         }
     }
 
-    const _: () = assert!(GOODS == 16, "une matière de plus : elle vaut zéro dans les parties d'avant, est-ce juste ?");
+    const _: () = assert!(GOODS == 17, "une matière de plus : elle vaut zéro dans les parties d'avant, est-ce juste ?");
 }

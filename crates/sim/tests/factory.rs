@@ -61,7 +61,7 @@ fn one_age_one_good() {
 }
 
 /// Ce que l'on bâtit à une époque demande sa matière. Ni la manufacture, qui la fait, ni le marché, qui va chercher le
-/// reste ; et réparer n'en demande jamais.
+/// reste ; et réparer n'en demande jamais. La Merveille veut en plus de l'uranium.
 #[test]
 fn nobody_is_stuck_without_it() {
     for make in Make::BUILDABLE {
@@ -69,9 +69,11 @@ fn nobody_is_stuck_without_it() {
             let special = |cost: &sim::Stock| Good::ALL.into_iter().filter(|g| g.age() > 0 && cost[*g as usize] > 0).collect();
             let asked: Vec<Good> = special(&make.price(ground, age));
             let free = matches!(make, Make::Factory | Make::Market);
-            assert_eq!(asked, Good::staple(age).filter(|_| !free).into_iter().collect::<Vec<_>>(), "{make:?} {ground:?} {age}");
+            let more = (make == Make::Wonder).then_some(Good::Uranium);
+            let wanted: Vec<Good> = Good::staple(age).filter(|_| !free).into_iter().chain(more).collect();
+            assert_eq!(asked, wanted, "{make:?} {ground:?} {age}");
             let mending: Vec<Good> = special(&make.mending(ground, age));
-            assert!(mending.is_empty());
+            assert!(mending.is_empty(), "{make:?}");
         }
     }
 }
