@@ -13,6 +13,7 @@ use sim::terrain::{Biome, Deposit, MOUNTAIN, Water};
 use sim::works::{BERRY_CELL, PEAT_CELL, ROCK_CELL};
 use sim::{Building, Event, Fog, GameMap};
 
+use crate::fire::{self, Tinder};
 use crate::game::{Isle, Session};
 use crate::look::library::{Library, Model, SIZE, fragile, frail, piece};
 use crate::look::{Paint, Paints, Sky};
@@ -79,16 +80,6 @@ struct Stump(u32);
 /// Un arbre que l'on vient d'abattre : comment il se tenait, l'axe autour duquel il bascule, et son avancée.
 #[derive(Component)]
 struct Felled(Quat, Vec3, f32);
-
-/// Une flamme qui danse : son rythme, et sa taille.
-#[derive(Component)]
-pub struct Flame(f32, f32);
-
-impl Flame {
-    pub fn new(beat: f32, size: f32) -> Self {
-        Self(beat, size)
-    }
-}
 
 /// Ce qui se récolte dans chaque case, et si on le montre déjà entamé.
 #[derive(Resource, Default)]
@@ -262,6 +253,7 @@ struct Gardener<'a, 'w, 's> {
     meshes: &'a mut Assets<Mesh>,
     paints: &'a Paints,
     props: &'a Props,
+    tinder: &'a Tinder,
     relief: &'a Relief,
 }
 
@@ -471,10 +463,8 @@ impl Gardener<'_, '_, '_> {
     fn hearth(&mut self, p: Vec2, team: u32) {
         self.put("make:hearth0", p, 0.02, 0.0, SIZE, team);
         let fire = p + vec2(0.43, 0.37) * SIZE;
-        let mesh = self.library.mesh("flame", self.meshes);
-        let place = at(fire.x, self.relief.height(fire) + 0.05, fire.y, 0.0, SIZE);
-        let look = piece(self.paints, mesh, 0xff_ffff, 0xff_ffff);
-        self.commands.spawn((Grown, Flame(p.x, SIZE * 0.8), look, place, NotShadowCaster));
+        let from = vec3(fire.x, self.relief.height(fire) + 0.05, fire.y);
+        self.commands.spawn((Grown, self.tinder.light(self.paints, fire::CAMP, from, SIZE * fire::CAMPFIRE)));
     }
 }
 
@@ -589,7 +579,7 @@ fn whole(deposit: Deposit) -> u16 {
 fn plant(
     mut commands: Commands,
     (isle, session): (Res<Isle>, Res<Session>),
-    (props, paints): (Res<Props>, Res<Paints>),
+    (props, paints, tinder): (Res<Props>, Res<Paints>, Res<Tinder>),
     old: Query<Entity, With<Grown>>,
     mut library: ResMut<Library>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -620,6 +610,7 @@ fn plant(
         meshes: &mut meshes,
         paints: &paints,
         props: &props,
+        tinder: &tinder,
         relief,
     };
     for (fire, plume) in relief.fires.iter().zip(plume.iter().cycle()) {
@@ -913,21 +904,12 @@ fn tend(
     }
 }
 
-fn flicker(time: Res<Time>, mut flames: Query<(&Flame, &mut Transform)>) {
-    let t = time.elapsed_secs();
-    for (Flame(k, size), mut at) in &mut flames {
-        let beat = (t * 9.0 + k * 2.0).sin() * 0.12 + (t * 17.0 + k).sin() * 0.08;
-        at.scale = vec3(1.0 - beat * 0.4, 1.0 + beat, 1.0 - beat * 0.4) * *size;
-        at.rotation = Quat::from_rotation_y(t * 1.7);
-    }
-}
-
 pub struct LandPlugin;
 
 impl Plugin for LandPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Crops>()
             .add_systems(Startup, prepare)
-            .add_systems(Update, ((raise, settle, plant, harvest, sprout, tend).chain(), topple, flicker));
+            .add_systems(Update, ((raise, settle, plant, harvest, sprout, tend).chain(), topple));
     }
 }

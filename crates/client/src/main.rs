@@ -8,6 +8,7 @@ mod critters;
 mod earth;
 mod epoch;
 mod eye;
+mod fire;
 mod folk;
 mod game;
 mod guide;
@@ -67,7 +68,7 @@ fn main() {
         (settings::SettingsPlugin, saves::SavesPlugin, game::GamePlugin),
         look::LookPlugin,
         land::LandPlugin,
-        earth::EarthPlugin,
+        (earth::EarthPlugin, fire::FirePlugin),
         eye::EyePlugin,
         (units::UnitsPlugin, wild::WildPlugin, critters::CrittersPlugin),
         ui::UiPlugin,

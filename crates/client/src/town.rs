@@ -11,10 +11,10 @@ use sim::wonder::AWAKEN;
 use sim::{AGES, Biome, Building, Event, Make, Target};
 
 use crate::eye::{Eye, Lens, Posed};
+use crate::fire::{self, BLAZE, Fire, Tinder};
 use crate::folk::dart;
 use crate::game::{Isle, Play, Session};
 use crate::hand::{Hand, Mode, Picked, facing};
-use crate::land::Flame;
 use crate::look::library::{Library, SIZE, piece, tag};
 use crate::look::snow::coat;
 use crate::look::{Paint, Paints};
@@ -188,9 +188,15 @@ struct House {
     blaze: usize,
 }
 
-/// Un feu qui ronge un bâtiment, enfant de celui-ci.
+/// Un des feux qui rongent un bâtiment, enfant de celui-ci.
 #[derive(Component)]
-struct Blaze;
+struct Blaze(usize);
+
+/// La taille de ce feu, en tuiles, quand il y en a tant. Un grand bâtiment en fait de grands.
+fn fierce(b: &Building, k: usize, all: usize) -> f32 {
+    let own = 0.4 + 0.22 * dice(b.id * 31 + k as u32 * 7);
+    if k < all { own * (0.8 + 0.1 * all as f32) * (radius(b.make) / 0.95).clamp(0.75, 1.7) } else { 0.0 }
+}
 
 /// Les échafaudages d'un bâtiment en travaux, à cette époque.
 #[derive(Component)]
@@ -234,11 +240,11 @@ fn raise(
     mut commands: Commands,
     time: Res<Time>,
     session: Res<Session>,
-    (isle, eye, stuff, paints): (Res<Isle>, Res<Eye>, Res<Puffs>, Res<Paints>),
+    (isle, eye, stuff, paints, tinder): (Res<Isle>, Res<Eye>, Res<Puffs>, Res<Paints>, Res<Tinder>),
     mut library: ResMut<Library>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut houses: Query<(Entity, &mut House, &mut Mesh3d, &mut Transform, &mut MeshTag)>,
-    blazes: Query<(Entity, &ChildOf), With<Blaze>>,
+    mut blazes: Query<(Entity, &Blaze, &ChildOf, &mut Fire)>,
     remains: Query<Entity, Or<(With<Ruin>, With<Puff>)>>,
     mut game: Local<u32>,
 ) {
@@ -273,6 +279,10 @@ fn raise(
             (house.model, house.age) = (now, 0.0);
             shape.0 = library.mesh(&far(&house.model, light), &mut meshes);
             house.light = light;
+            // Ses toits ont changé de place : le feu y reprend.
+            house.blaze = 0;
+            blazes.iter().filter(|(_, _, on, _)| on.parent() == e).for_each(|(f, ..)| commands.entity(f).despawn());
+            continue;
         }
         if light != house.light {
             house.light = light;
@@ -286,27 +296,21 @@ fn raise(
         }
         // Un bâtiment touché à moitié prend feu.
         let part = b.hp as f32 / b.full() as f32;
-        let blaze = if !b.done() || part > 0.5 { 0 } else { 1 + ((0.5 - part) * 6.0) as usize };
+        let blaze = if !b.done() || part > 0.5 { 0 } else { (1 + ((0.5 - part) * 12.0) as usize).min(BLAZE.len()) };
         if blaze != house.blaze {
             house.blaze = blaze;
-            blazes.iter().filter(|(_, on)| on.parent() == e).for_each(|(f, _)| commands.entity(f).despawn());
-            let flame = library.mesh("flame", &mut meshes);
-            let high = tall(b.make, b.ground, b.age) / SIZE;
-            commands.entity(e).with_children(|p| {
-                for k in 0..blaze as u32 {
-                    let s = b.id * 31 + k * 7;
-                    let a = dice(s) * std::f32::consts::TAU;
-                    let far = 0.2 + dice(s + 1) * 0.28;
-                    let spot = Transform::from_xyz(a.sin() * far, high * (0.45 + dice(s + 2) * 0.3), a.cos() * far);
-                    p.spawn((
-                        Blaze,
-                        Flame::new(s as f32, 1.0),
-                        piece(&paints, flame.clone(), WHITE, WHITE),
-                        spot,
-                        NotShadowCaster,
-                    ));
-                }
-            });
+            let mut lit = [false; BLAZE.len()];
+            for (_, Blaze(k), _, mut fire) in blazes.iter_mut().filter(|(_, _, on, _)| on.parent() == e) {
+                (lit[*k], fire.want) = (true, fierce(b, *k, blaze));
+            }
+            if lit[..blaze].contains(&false) {
+                let roofs = fire::roofs(library.model(&house.model), tall(b.make, b.ground, b.age) / SIZE, BLAZE.len(), b.id);
+                commands.entity(e).with_children(|p| {
+                    for (k, at) in roofs.into_iter().enumerate().take(blaze).filter(|(k, _)| !lit[*k]) {
+                        p.spawn((Blaze(k), tinder.light(&paints, BLAZE[k], at, fierce(b, k, blaze))));
+                    }
+                });
+            }
         }
     }
     for b in play.buildings().filter(|b| !known.contains(&b.id)) {
@@ -322,10 +326,8 @@ fn raise(
         let look = piece(&paints, shape, TEAMS[usize::from(b.owner)], coat(world, b));
         let mut house = commands.spawn((house, look, at));
         if b.make == Make::Hearth {
-            let flame = library.mesh("flame", &mut meshes);
             house.with_children(|p| {
-                let look = piece(&paints, flame, WHITE, WHITE);
-                p.spawn((Flame::new(b.id as f32, 0.8), look, Transform::from_translation(FIRE), NotShadowCaster));
+                p.spawn(tinder.light(&paints, fire::CAMP, FIRE, fire::CAMPFIRE));
             });
         }
     }
