@@ -5,6 +5,7 @@ hiver, en cinq minutes et demie : chacun y bâtit aussi un marché, dont les car
 l'un chasse et l'autre explore.
 """
 
+import json
 import os
 import re
 import socket
@@ -67,8 +68,9 @@ def cut():
 def play(who, port, script):
     home = TEMP / who
     (home / "Hexaeon").mkdir(parents=True, exist_ok=True)
-    if TRADE:
-        (home / "Hexaeon" / "settings.json").write_text('{"wealth": "High"}', encoding="utf-8")
+    # Qui débute voit d'abord l'école, à la place où l'on clique ici.
+    settings = {"learned": True} | ({"wealth": "High"} if TRADE else {})
+    (home / "Hexaeon" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
     env = {**os.environ, "APPDATA": str(home), "RUST_LOG": "warn,hexaeon=info,wgpu_hal=off", "NO_COLOR": "1"}
     args = [ROOT / "target" / "debug" / f"hexaeon{EXE}", "--relay", f"ws://127.0.0.1:{port}/ws", "--script", script]
     return subprocess.Popen(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
