@@ -103,15 +103,10 @@ fn land(make: Make, ground: Biome) -> &'static str {
     }
 }
 
-/// Le modèle d'un bâtiment fini, tel qu'on le fait sur ce terrain à cette époque. Après l'âge de pierre, celui de la prairie
-/// sert partout où il n'a pas encore le sien.
-pub fn shape(library: &Library, make: Make, ground: Biome, age: u8, form: u32) -> String {
+/// Le modèle d'un bâtiment fini, tel qu'on le fait sur ce terrain à cette époque. Seul l'âge de pierre a plusieurs formes.
+pub fn shape(make: Make, ground: Biome, age: u8, form: u32) -> String {
     let (name, land) = (name(make), land(make, ground));
-    if age == 0 {
-        return format!("make:{name}{land}{form}");
-    }
-    let own = format!("make:{name}{land}@{}", age + 1);
-    if library.has(&own) { own } else { format!("make:{name}@{}", age + 1) }
+    if age == 0 { format!("make:{name}{land}{form}") } else { format!("make:{name}{land}@{}", age + 1) }
 }
 
 /// Un village n'a pas deux huttes pareilles côte à côte.
@@ -124,9 +119,9 @@ fn part(b: &Building) -> f32 {
     b.built as f32 / b.whole() as f32
 }
 
-fn model(library: &Library, b: &Building) -> String {
+fn model(b: &Building) -> String {
     if part(b) >= 1.0 || b.age > 0 {
-        return shape(library, b.make, b.ground, b.age, form(b.make, b.id));
+        return shape(b.make, b.ground, b.age, form(b.make, b.id));
     }
     site(b.make, b.ground, u32::from(part(b) >= 0.4))
 }
@@ -220,7 +215,7 @@ fn raise(
         };
         known.push(b.id);
         dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(world, b)));
-        let now = model(&library, b);
+        let now = model(b);
         if !b.done() {
             at.translation.y = stand(relief, play, (b.x, b.z), b.turn).translation.y - sunk(b);
         }
@@ -266,7 +261,7 @@ fn raise(
         }
     }
     for b in play.buildings().filter(|b| !known.contains(&b.id)) {
-        let (mut at, model) = (stand(relief, play, (b.x, b.z), b.turn), model(&library, b));
+        let (mut at, model) = (stand(relief, play, (b.x, b.z), b.turn), model(b));
         let shape = library.mesh(&far(&model, light), &mut meshes);
         // Celui que l'on découvre était déjà là.
         let fresh = play.events.contains(&Event::Placed(b.id));
@@ -475,7 +470,7 @@ fn haunt(
         }
     }
     if !there {
-        let shape = shape(&library, ghost.make, ground, age, 0);
+        let shape = shape(ghost.make, ground, age, 0);
         let shape = library.mesh(&shape, &mut meshes);
         let look = (Mesh3d(shape), MeshMaterial3d(paint.clone()), tag(TEAMS[usize::from(play.me)], WHITE));
         commands.spawn((Preview(ghost.make, ground, age), look, at, NotShadowCaster));
@@ -607,8 +602,8 @@ mod tests {
         let library = Library::default();
         assert!((2..=AGES).all(|age| library.has(&format!("scaffold{age}"))));
         for (make, ground) in Make::ALL.into_iter().flat_map(|m| Biome::ALL.map(|g| (m, g))) {
-            let forms = (0..6).map(|id| shape(&library, make, ground, 0, form(make, id)));
-            let later = (1..AGES as u8).map(|age| shape(&library, make, ground, age, 0));
+            let forms = (0..6).map(|id| shape(make, ground, 0, form(make, id)));
+            let later = (1..AGES as u8).map(|age| shape(make, ground, age, 0));
             for model in forms.chain(later).chain([0, 1].map(|step| site(make, ground, step))) {
                 assert!(library.has(&model) && library.has(&format!("{model}~")), "{model}");
             }

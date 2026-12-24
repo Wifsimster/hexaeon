@@ -1318,9 +1318,6 @@ export const SCHEMES: Record<string, Scheme> = {
 };
 
 /** Une part changée suffit à une version de terrain : `raise(5012, { ...SCHEMES['make:market@2'], base: stilts })`. */
-/** Une part changée suffit à une version de terrain : `raise(5012, { ...SCHEMES['make:market@2'], base: stilts })`. */
-/** Une part changée suffit à une version de terrain : `raise(5012, { ...SCHEMES['make:market@2'], base: stilts })`. */
-/** Une part changée suffit à une version de terrain : `raise(5012, { ...SCHEMES['make:market@2'], base: stilts })`. */
 export const MARKETS: Record<string, () => MeshData> = {
   ...Object.fromEntries(Object.entries(SCHEMES).map(([name, plan], k) => [name, (): MeshData => raise(5012 + k, plan)])),
   ...Object.fromEntries(SCAFFOLDS.map((draw, k) => [`scaffold${k + 2}`, (): MeshData => { const b = new Builder(5032 + k); draw(b); return b.build(); }])),

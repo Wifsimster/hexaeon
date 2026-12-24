@@ -1,7 +1,7 @@
 import {
   agave, AMBER, AQUA, arch, ASHLAR, awning, bar, blocks, blooms, box, BRICK, bricks, bronzeShield, ceramic, CERAMIC, CHROME, CLAYTILE, coping, COPPER, DARK, disc, DRESSED, drum, framed, gaslight, GLASS, GOLD, HONEY, honey, IRON,
   KILN, LAMP, LIME, loft, MINT, MUSTARD, OAK, oblong, painted, pans, PATINA, petal, PLASTER, plate, plaza, prow, quoins, round, roundDoor, roundShield, sash, SEA, sheer, SHELLAC, shell, shrub, slabs, SLATE, slopes, starburst, TEAK,
-  TERRAZZO, TILE, tiles, timber, walls, type Flat, type Skin,
+  TERRAZZO, TILE, tiles, timber, walls, raise, type Craft, type Flat, type Skin,
 } from '../epochs.ts';
 import { along, axe, basket, cream, CREAM, crown, EARTH, ground, heap, jar, motif, over, pan, pile, pole, rock, ROPE, TAU, team, upright, WHITE, type Spot } from '../buildings.ts';
 import { barrel, WOOD, WOOD_DARK, WOOD_PALE } from '../lib/assets/homes.ts';
@@ -14,24 +14,6 @@ import { Builder, mix, type MeshData } from '../lib/engine/mesh.ts';
  * La fonderie : une gueule de feu devant, une cheminée ouverte sur la braise, le minerai et les lingots de part et d'autre.
  * Façade vers +z. Même emprise que les modèles de l'âge de pierre.
  */
-
-export type Draw = (b: Builder) => void;
-/** Un bâtiment en cinq pièces. Une version par terrain n'en remplace qu'une ou deux : `raise({ ...turnery, base: stilts })`. */
-export interface Craft {
-  seed: number;
-  /** Le sol et ce qui porte. */
-  base: Draw;
-  walls: Draw;
-  roof: Draw;
-  /** Ce qui dit le métier. */
-  trade: Draw;
-  decor: Draw;
-}
-export const raise = (c: Craft) => (): MeshData => {
-  const b = new Builder(c.seed);
-  for (const draw of [c.base, c.walls, c.roof, c.trade, c.decor]) draw(b);
-  return b.build();
-};
 
 // -------------------------------------------------- outils communs
 
@@ -1530,15 +1512,16 @@ export const sunForge: Craft = (() => {
 })();
 
 /** `make:<métier>@<époque>`, de l'âge du bronze (2) à l'âge stellaire (6). */
-export const CRAFTS: Record<string, () => MeshData> = {
-  'make:workshop@2': raise(turnery),
-  'make:workshop@3': raise(guild),
-  'make:workshop@4': raise(manufactory),
-  'make:workshop@5': raise(assembly),
-  'make:workshop@6': raise(loom),
-  'make:smelter@2': raise(bloomery),
-  'make:smelter@3': raise(hammerForge),
-  'make:smelter@4': raise(blastFurnace),
-  'make:smelter@5': raise(arcFurnace),
-  'make:smelter@6': raise(sunForge),
+export const TRADES: Record<string, Craft> = {
+  'make:workshop@2': turnery,
+  'make:workshop@3': guild,
+  'make:workshop@4': manufactory,
+  'make:workshop@5': assembly,
+  'make:workshop@6': loom,
+  'make:smelter@2': bloomery,
+  'make:smelter@3': hammerForge,
+  'make:smelter@4': blastFurnace,
+  'make:smelter@5': arcFurnace,
+  'make:smelter@6': sunForge,
 };
+export const CRAFTS: Record<string, () => MeshData> = Object.fromEntries(Object.entries(TRADES).map(([name, craft]) => [name, raise(craft)]));

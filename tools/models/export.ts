@@ -1,9 +1,14 @@
 import { writeFileSync } from 'node:fs';
 import { ARMS } from './ages/arms.ts';
+import { COAST_AGES } from './ages/coast.ts';
 import { CRAFTS } from './ages/crafts.ts';
+import { FOREST_AGES } from './ages/forest.ts';
 import { LORE } from './ages/lore.ts';
 import { MARKETS } from './ages/markets.ts';
+import { MARSH_AGES } from './ages/marsh.ts';
+import { MOUNTAIN_AGES } from './ages/mountain.ts';
 import { STORES } from './ages/stores.ts';
+import { VOLCANO_AGES } from './ages/volcano.ts';
 import { BUILDINGS } from './buildings.ts';
 import { DWELLINGS } from './dwellings.ts';
 import { EPOCHS } from './epochs.ts';
@@ -61,6 +66,11 @@ const all = Object.entries({
   ...STORES,
   ...MARKETS,
   ...LORE,
+  ...FOREST_AGES,
+  ...MARSH_AGES,
+  ...MOUNTAIN_AGES,
+  ...VOLCANO_AGES,
+  ...COAST_AGES,
 });
 for (const [name, make] of all) {
   put(name, make());
