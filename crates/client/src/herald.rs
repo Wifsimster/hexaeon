@@ -1,7 +1,7 @@
 //! Le héraut : ce qui arrive loin des yeux, et pourquoi un ordre n'est pas suivi.
 
 use bevy::prelude::*;
-use sim::{Building, Event, Good, Kind, Target};
+use sim::{Building, Event, Good, Kind, Make, Target};
 
 use crate::about::{self, Sign};
 use crate::game::{Play, Session};
@@ -82,7 +82,7 @@ impl Herald {
     fn hear(&mut self, (session, play): (&Session, &Play), event: &Event, lang: Lang, sound: &mut Sound) {
         let (world, me) = (&play.world, play.me);
         let at = |x, z| place(&world.map, x, z);
-        let photo = |b: &Building| Sign::Photo(Shot::House(b.make, b.ground), usize::from(b.owner));
+        let photo = |b: &Building| Sign::Photo(Shot::House(b.make, b.ground, b.age), usize::from(b.owner));
         match event {
             Event::Hurt { owner, x, z, by, .. } => {
                 if *owner == me || play.sees(*x, *z) {
@@ -114,14 +114,41 @@ impl Herald {
             Event::Trained(id) if world.unit(*id).is_some_and(|u| u.owner == me) => sound.play(Noise::Ready),
             Event::Built(id) => {
                 if let Some(b) = world.building(*id).filter(|b| b.owner == me) {
-                    let text = lang.with(T::Finished, lang.get(about::make(b.make, b.ground).name));
+                    let text = lang.with(T::Finished, lang.get(about::make(b.make, b.ground, b.age).name));
                     sound.play(Noise::Built);
                     self.say(photo(b), text, GOOD, Some(at(b.x, b.z)));
                 }
             }
+            Event::Rising(id) => {
+                if let Some(b) = play.building(*id) {
+                    sound.play_at(Noise::Placed, at(b.x, b.z));
+                }
+            }
+            // Le foyer a sa propre annonce.
+            Event::Risen(id) => {
+                if let Some(b) = world.building(*id).filter(|b| b.owner == me && b.make != Make::Hearth) {
+                    let text = lang.with(T::Renewed, lang.get(about::make(b.make, b.ground, b.age).name));
+                    sound.play_at(Noise::Built, at(b.x, b.z));
+                    self.say(photo(b), text, GOOD, Some(at(b.x, b.z)));
+                }
+            }
+            Event::Epoch(who) if *who == me => sound.play(Noise::Epoch),
+            // On ne le voit pas forcément, mais cela se sait.
+            Event::Epoch(who) => {
+                let sign =
+                    Sign::Photo(Shot::House(Make::Hearth, world.map.home(usize::from(*who)), world.age(*who)), usize::from(*who));
+                let text = lang.with(T::TheyRise, session.name(*who, lang));
+                let text = format!("{text} · {}", lang.get(T::AGES[usize::from(world.age(*who))]));
+                sound.play(Noise::Ready);
+                self.say(sign, text, INK, None);
+            }
+            Event::Wares(good) => {
+                let name = lang.get(about::good(*good)).to_lowercase();
+                self.say(Sign::Good(*good), lang.with(T::NewWares, name), GOOD, None);
+            }
             // Celui que l'on démolit soi-même n'est pas une nouvelle.
             Event::Fell(b) if b.owner == me && b.done() && self.near_fight(at(b.x, b.z)) => {
-                let text = lang.with(T::Lost, lang.get(about::make(b.make, b.ground).name));
+                let text = lang.with(T::Lost, lang.get(about::make(b.make, b.ground, b.age).name));
                 self.say(photo(b), text, BAD, Some(at(b.x, b.z)));
             }
             Event::Out(who) if *who != me => {

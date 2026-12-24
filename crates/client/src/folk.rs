@@ -571,6 +571,7 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
                 Good::Tools => "carried:tools",
                 Good::Metal => "carried:metal",
                 Good::Coin => "coin1",
+                Good::Lore => "carried:lore",
             };
             let name = if library.has(name) { name } else { "carried:stone" };
             if hugged(good) {

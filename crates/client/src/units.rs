@@ -56,7 +56,7 @@ pub fn to_turn(from: f32, to: f32) -> f32 {
 
 /// Ce qu'il reste de vie à cette unité, si l'on veut le savoir.
 pub fn health_bar(marks: &mut Marks, (camera, settings, play): (&Transform, &Settings, &Play), u: &Unit, chosen: bool, at: Vec3) {
-    let part = u.hp as f32 / u.kind.trade().hp as f32;
+    let part = u.hp as f32 / u.full() as f32;
     let bar = match settings.bars {
         Bars::Always => true,
         Bars::Hurt => part < 1.0,

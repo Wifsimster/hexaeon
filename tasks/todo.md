@@ -138,6 +138,23 @@ Quatre livraisons, chacune jouable seule.
 
 L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, chaque terrain contre chaque autre.
 
+## Étape 3 : les six époques
+
+- [x] **Changer d'époque** (`feat/six-epoques`). L'époque d'un joueur est celle de son foyer.
+  - Le **savoir** est une huitième matière. Il vient d'un bâtiment à lui, touche L : cercle des anciens, puis maison des scribes, université, académie, laboratoire, observatoire.
+  - Le **passage** se demande au foyer, touche U : des matières, du savoir, et assez de bâtiments de l'époque du moment. Les travaux durent de 40 à 80 secondes, pendant lesquelles le foyer ne forme personne. Y renoncer rend tout.
+  - Ce que l'on bâtit ensuite naît à cette époque. Ce que l'on avait se **transforme** contre la différence de prix, sans colon, en une quinzaine de secondes, pendant lesquelles il s'arrête.
+  - Chaque époque rend les murs, le travail, les armes et les logements meilleurs (`ages.rs`, `merits`).
+  - La **frise**, sous le nom de l'époque en haut à gauche, montre les six et ce qu'il faut pour la suivante.
+  - L'interface prend l'habit de l'époque de son propre foyer.
+  - Personne ne reste bloqué faute de gisements : tous les comptoirs vendent de la pierre dès qu'un joueur est au Moyen Âge, du métal dès l'âge industriel. Sans consigne, une caravane met de côté la moitié de son gain jusqu'à pouvoir payer le passage suivant. Avant : 7 villages sur 10 s'arrêtaient à l'industrie ou à l'atome, minerai épuisé et des milliers de pièces inutiles.
+  - L'ordinateur, laissé tranquille sur dix îles : bronze vers 9 minutes, Moyen Âge vers 13, industrie vers 17, atome vers 23, étoiles vers 32.
+  - En chemin : un colon de l'ordinateur recevait deux ordres contraires au même instant, et les champs restaient vides toute la partie en facile et en normal.
+- [ ] Les formes de chaque terrain aux époques 2 à 6. Pour l'instant, celle de la prairie sert partout.
+- [ ] Les découvertes, et les traditions : le peuple se souvient de sa façon de jouer.
+- [ ] De nouvelles matières et recettes, et des soldats qui changent d'allure avec l'époque.
+- [ ] Le terrain dompté ou abîmé, les bons voisinages, la Merveille.
+
 ## À décider en jouant
 
 - La chaîne du minerai à l'arme est-elle amusante ? À juger souris en main avant les 122 formes de l'étape 3.

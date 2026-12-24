@@ -186,7 +186,7 @@ impl World {
         let mine = self.buildings.iter().filter(|b| b.owner == player);
         let fields = mine.filter(|b| b.done() && b.make == Make::Field);
         let grown = fields.map(|b| {
-            let time = b.form().recipe.as_ref().map_or(1, |r| i32::from(r.time));
+            let time = i32::from(b.labor()) / 2;
             self.staff(b.id) as i32 * LOAD * (winter - self.sleep(b.ground) as i32) / (time + ERRAND)
         });
         let food = people * winter / MEAL as i32 - grown.sum::<i32>();

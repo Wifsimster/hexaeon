@@ -2,13 +2,14 @@
 
 use std::collections::BTreeMap;
 
+use crate::ages::sorted;
 use crate::fauna::Beast;
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
 use crate::math::{around, length};
 use crate::terrain::{Deposit, FAR};
 use crate::walk::Goal;
-use crate::works::{GATHER, GOODS, Good, Kind, LOAD, Make};
+use crate::works::{GATHER, GOODS, Good, Kind, LOAD, Make, Stock};
 use crate::world::{Building, Event, Target, Task, Walk, World};
 
 /// À cette distance du bord d'un bâtiment, on y travaille.
@@ -127,6 +128,9 @@ impl World {
         if step == Step::There {
             let u = &mut self.units[k];
             let (owner, load) = (u.owner, std::mem::take(&mut u.load));
+            // Un dépôt mieux rangé perd moins de ce que l'on y porte. Le savoir, lui, ne se range pas.
+            let kept = self.building(depot).map_or(100, |b| sorted(b.age));
+            let load: Stock = std::array::from_fn(|g| if g == Good::Lore as usize { load[g] } else { load[g] * kept / 100 });
             self.earn(owner, &load);
             self.bring(owner, &load);
             self.note(owner, |tale| tale.gathered += load.iter().sum::<i32>());
@@ -241,7 +245,7 @@ impl World {
             self.units[k].task = Task::Build(shop);
             return;
         }
-        let (x, z, make, plan) = (b.x, b.z, b.make, b.make.plan());
+        let (x, z, make, plan, whole) = (b.x, b.z, b.make, b.make.plan(), b.labor());
         let Some(recipe) = &b.form().recipe else { return self.finish(k) };
         let ready = u.load.iter().zip(&recipe.takes).all(|(have, need)| have >= need);
         if u.load[recipe.gives.0 as usize] > 0 || !ready {
@@ -260,6 +264,7 @@ impl World {
         if self.asleep(b) {
             return self.rest(k);
         }
+        let open = b.open();
         let step = if b.make.solid() {
             self.approach_building(k, shop)
         } else {
@@ -272,6 +277,8 @@ impl World {
         match step {
             Step::Walking => {}
             Step::Lost => self.abandon(k),
+            // On attend à la porte la fin des travaux.
+            Step::There if !open => {}
             Step::There => {
                 // La cendre fait lever les champs une fois et demie plus vite.
                 let ashes = make == Make::Field && self.ashes(x, z);
@@ -280,7 +287,7 @@ impl World {
                 let u = &mut self.units[k];
                 u.busy = true;
                 u.wait += pace;
-                if u.wait >= 2 * recipe.time {
+                if u.wait >= whole {
                     u.wait = 0;
                     u.load = [0; GOODS];
                     u.load[recipe.gives.0 as usize] = recipe.gives.1;
@@ -326,7 +333,7 @@ impl World {
                     return;
                 }
                 let Some(b) = self.building(id) else { return };
-                let full = b.make.plan().hp;
+                let full = b.full();
                 let to = (b.hp + full / MEND).min(full);
                 let cost = b.repairs(to);
                 let paid = self.pay(owner, &cost);
@@ -453,7 +460,7 @@ impl World {
         for i in 0..self.buildings.len() {
             let b = &self.buildings[i];
             // Même affamé, on équipe une caravane : c'est elle qui rapporte à manger. Et elle ne loge pas au village.
-            let ready = |kind: &&Kind| b.done() && b.hp > 0 && (**kind == Kind::Caravan || !self.weary(b.owner));
+            let ready = |kind: &&Kind| b.open() && b.hp > 0 && (**kind == Kind::Caravan || !self.weary(b.owner));
             let Some(&kind) = b.queue.first().filter(ready) else { continue };
             if b.made == 0 && kind != Kind::Caravan {
                 let (here, coming, room) = self.people(b.owner);
@@ -463,7 +470,7 @@ impl World {
             }
             let b = &mut self.buildings[i];
             b.made += self.pace;
-            if b.made >= 2 * kind.trade().time {
+            if b.made >= b.drill(kind) {
                 b.made = 0;
                 b.queue.remove(0);
                 self.release(i, kind);
@@ -486,7 +493,11 @@ impl World {
         let ahead = ahead.unwrap_or(front);
         let sides = (0..24).map(|k| ahead + if k % 2 == 0 { k / 2 } else { -(k + 1) / 2 });
         let (x, z) = sides.map(exit).find(|&(x, z)| self.land.free(x, z)).unwrap_or((b.x, b.z));
+        let age = b.age;
         let k = self.born(owner, kind, x, z);
+        let u = &mut self.units[k];
+        u.age = age;
+        u.hp = u.full();
         self.events.push(Event::Trained(self.units[k].id));
         if kind == Kind::Caravan {
             return self.begin(k, Task::Trade(market, false));

@@ -528,7 +528,7 @@ impl Draw<'_> {
                 let map = self.isle.ready().filter(|map| usize::from(k) < map.starts.len());
                 p.spawn(Node { width: px(62), height: px(62), flex_shrink: 0.0, ..default() }).with_children(|p| {
                     if let Some(map) = map {
-                        let home = Shot::House(Make::Hearth, map.home(usize::from(k)));
+                        let home = Shot::House(Make::Hearth, map.home(usize::from(k)), 0);
                         p.spawn(self.studio.photo(home, usize::from(k), 62.0, 1.0));
                     }
                 });
@@ -591,7 +591,7 @@ impl Draw<'_> {
             ..default()
         };
         p.spawn((self.look.button(node, self.look.choice(true), Act::Resume(k)), Lead)).with_children(|p| {
-            p.spawn(self.studio.photo(Shot::House(Make::Hearth, kept.home), usize::from(kept.me), 84.0, 1.0));
+            p.spawn(self.studio.photo(Shot::House(Make::Hearth, kept.home, kept.age), usize::from(kept.me), 84.0, 1.0));
             p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
                 p.spawn(self.look.strong(self.t(T::Continue), 27.0, INK));
                 let about = format!("{} · {} · {}", self.t(T::Stone), clock(kept.seconds), kept.setup.seed);
@@ -642,7 +642,12 @@ impl Draw<'_> {
                         card.insert(Lead);
                     }
                     card.with_children(|p| {
-                        p.spawn(self.studio.photo(Shot::House(Make::Hearth, kept.home), usize::from(kept.me), 60.0, light));
+                        p.spawn(self.studio.photo(
+                            Shot::House(Make::Hearth, kept.home, kept.age),
+                            usize::from(kept.me),
+                            60.0,
+                            light,
+                        ));
                         p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
                             p.spawn(row(12.0)).with_children(|p| {
                                 p.spawn(self.look.strong(&format!("{} · {}", kept.setup.seed, clock(kept.seconds)), 21.0, ink));

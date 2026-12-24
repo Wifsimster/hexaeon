@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ages::AGES;
 use crate::grid::{HEX, STEP_X};
 use crate::mapgen::Level;
 use crate::math::{HASH, around, hash_int, length};
@@ -55,7 +56,7 @@ struct Skill {
 }
 
 /// Ce qu'il bâtit, dans l'ordre : quoi, combien en tout, et à partir de combien d'habitants.
-const WISHES: [(Make, usize, usize); 19] = [
+const WISHES: [(Make, usize, usize); 21] = [
     (Make::Store, 1, 8),
     (Make::Field, 1, 9),
     (Make::Camp, 1, 10),
@@ -67,6 +68,7 @@ const WISHES: [(Make, usize, usize); 19] = [
     (Make::Barracks, 1, 18),
     (Make::Market, 1, 20),
     (Make::Store, 2, 20),
+    (Make::Lore, 1, 20),
     (Make::Tower, 2, 24),
     (Make::Field, 5, 26),
     (Make::Barracks, 2, 30),
@@ -75,10 +77,11 @@ const WISHES: [(Make, usize, usize); 19] = [
     (Make::Camp, 2, 36),
     (Make::Market, 2, 37),
     (Make::Tower, 3, 38),
+    (Make::Lore, 2, 40),
 ];
 
 /// Celui qui sait jouer va droit à la caserne : un guerrier vaut plus de trois chasseurs.
-const SHARP: [(Make, usize, usize); 26] = [
+const SHARP: [(Make, usize, usize); 28] = [
     (Make::Store, 1, 8),
     (Make::Field, 1, 9),
     (Make::Field, 2, 11),
@@ -90,6 +93,7 @@ const SHARP: [(Make, usize, usize); 26] = [
     (Make::Barracks, 2, 22),
     (Make::Market, 1, 23),
     (Make::Field, 5, 24),
+    (Make::Lore, 1, 23),
     (Make::Smelter, 2, 25),
     (Make::Store, 2, 27),
     (Make::Workshop, 2, 28),
@@ -101,11 +105,15 @@ const SHARP: [(Make, usize, usize); 26] = [
     (Make::Field, 9, 36),
     (Make::Tower, 3, 38),
     (Make::Market, 2, 40),
+    (Make::Lore, 2, 42),
     (Make::Camp, 2, 44),
     (Make::Barracks, 4, 46),
     (Make::Smelter, 3, 47),
     (Make::Camp, 3, 50),
 ];
+
+/// Combien de bâtiments il met en travaux à la fois : le reste continue de tourner.
+const RENEWED: usize = 2;
 
 /// Un ennemi à cette distance d'un bâtiment fait sonner l'alarme.
 const ALARM: i32 = 9 * HEX;
@@ -145,12 +153,20 @@ impl Bot {
         if turn.hearth.is_none() {
             return vec![];
         }
+        // Tant que personne n'attaque, une époque vaut mieux que quelques guerriers de plus.
+        let calm = turn.calm();
         if skill.sharp {
+            if calm {
+                turn.ascend();
+            }
             // L'armée passe avant tout le reste.
             turn.arm(&skill);
             turn.limit();
         }
         turn.grow(&skill);
+        if !(skill.sharp && calm) {
+            turn.ascend();
+        }
         turn.build(&skill);
         turn.mend();
         turn.flee();
@@ -291,6 +307,50 @@ impl<'a> Turn<'a> {
         }
     }
 
+    /// Aucun soldat ennemi en vue du village.
+    fn calm(&self) -> bool {
+        let near = |u: &Unit| self.buildings.iter().any(|b| length(u.x - b.x, u.z - b.z) < ALARM);
+        !self.foes.iter().any(|u| near(u))
+    }
+
+    fn age(&self) -> u8 {
+        self.hearth.map_or(0, |b| b.age)
+    }
+
+    /// Ce que demande la prochaine époque. Rien, une fois à la dernière.
+    fn passage(&self) -> Stock {
+        let next = self.hearth.filter(|b| usize::from(b.age) + 1 < AGES);
+        next.map_or([0; GOODS], |b| b.ascent(b.age + 1))
+    }
+
+    /// Changer d'époque dès que l'on sait assez de choses, puis transformer le village, quelques bâtiments à la fois.
+    fn ascend(&mut self) {
+        let Some(hearth) = self.hearth else { return };
+        if self.buildings.iter().filter(|b| b.rise.is_some()).count() >= RENEWED || self.w.weary(self.me) {
+            return;
+        }
+        let (have, need) = self.w.peers(self.me);
+        if self.w.next_age(hearth).is_some() && have >= need {
+            let cost = self.passage();
+            // Une fois que l'on en sait assez, le reste se met de côté.
+            if self.have(Good::Lore) >= cost[Good::Lore as usize] {
+                if self.spend(&cost) {
+                    self.orders.push(Command::Rise { building: hearth.id });
+                } else {
+                    self.stock.iter_mut().zip(&cost).for_each(|(have, need)| *have = (*have - need).max(0));
+                }
+                return;
+            }
+        }
+        // Il reste de quoi vivre et s'armer.
+        let spare =
+            |b: &&Building| b.ascent(self.age()).iter().zip(&self.stock).all(|(need, have)| *need == 0 || need * 3 / 2 <= *have);
+        if let Some(b) = self.w.stale(self.me).into_iter().find(spare) {
+            self.spend(&b.ascent(self.age()));
+            self.orders.push(Command::Rise { building: b.id });
+        }
+    }
+
     fn have(&self, good: Good) -> i32 {
         self.stock[good as usize]
     }
@@ -389,8 +449,8 @@ impl<'a> Turn<'a> {
             let foes = self.w.units.iter().filter(|u| u.owner != self.me);
             foes.map(|u| length(u.x - b.x, u.z - b.z)).all(|far| far > ALARM)
         };
-        let worst = self.buildings.iter().filter(|b| b.hurt()).min_by_key(|b| (b.hp * 100 / b.make.plan().hp, b.id));
-        let afford = |b: &Building| b.repairs(b.make.plan().hp).iter().zip(&self.stock).all(|(need, have)| need <= have);
+        let worst = self.buildings.iter().filter(|b| b.hurt()).min_by_key(|b| (b.hp * 100 / b.full(), b.id));
+        let afford = |b: &Building| b.repairs(b.full()).iter().zip(&self.stock).all(|(need, have)| need <= have);
         if let Some(b) = worst.filter(|b| !manned(b) && calm(b) && afford(b)) {
             let units = self.hands(b.x, b.z, 2);
             self.orders.push(Command::Use { units, on: Target::Building(b.id), after: false });
@@ -411,7 +471,7 @@ impl<'a> Turn<'a> {
     fn raise(&mut self, make: Make) {
         // Le prix d'ici ; ailleurs, il change un peu.
         let home = self.hearth.map_or(Biome::Meadow, |b| b.ground);
-        if !self.spend(&make.form(home).cost) {
+        if !self.spend(&make.price(home, self.age())) {
             return;
         }
         if let Some((x, z, turn)) = self.place(make) {
@@ -507,6 +567,8 @@ impl<'a> Turn<'a> {
         let mut pool: Vec<&Unit> = self.settlers.iter().copied().filter(|u| u.carried().is_none()).collect();
         // Les ateliers d'abord : sans outils ni métal, pas de guerriers.
         let shops: Vec<&Building> = self.buildings.iter().copied().filter(|b| b.done() && b.make.works()).collect();
+        // Qui vient de recevoir un ordre n'en reçoit pas un autre, sinon le second défait le premier.
+        let mut sent: Vec<u32> = Vec::new();
         for shop in shops {
             let Some(recipe) = shop.form().recipe.as_ref().filter(|_| !self.w.asleep(shop)) else { continue };
             if self.w.full(self.me, recipe.gives.0) {
@@ -518,11 +580,15 @@ impl<'a> Turn<'a> {
             let vacant = shop.form().seats.saturating_sub(self.w.staff(shop.id));
             let gives = recipe.gives.0 as usize;
             let plenty = self.w.stock[self.me as usize][gives] > 150 + self.keep[gives];
-            let plenty = if self.sharp && gives == 0 { hands[0] >= wants[0] } else { plenty };
+            let plenty = match recipe.gives.0 {
+                Good::Lore => self.w.stock[self.me as usize][gives] >= self.passage()[gives],
+                Good::Food if self.sharp => hands[0] >= wants[0],
+                _ => plenty,
+            };
             if vacant == 0 || plenty || self.risky(shop.x, shop.z) {
                 continue;
             }
-            let pull = |u: &&&Unit| matches!(u.task, Task::Gather(..)) && u.carried().is_none();
+            let pull = |u: &&&Unit| matches!(u.task, Task::Gather(..)) && u.carried().is_none() && !sent.contains(&u.id);
             let from = idle.pop().or_else(|| {
                 if self.sharp {
                     return draft(&mut pool, &mut hands, &wants, farms, |g, _| g != gives);
@@ -532,6 +598,7 @@ impl<'a> Turn<'a> {
                 self.settlers.iter().filter(pull).find(from).copied()
             });
             if let Some(u) = from {
+                sent.push(u.id);
                 self.orders.push(Command::Use { units: vec![u.id], on: Target::Building(shop.id), after: false });
                 hands[0] += i32::from(self.sharp && gives == 0);
             }
@@ -539,7 +606,8 @@ impl<'a> Turn<'a> {
         let forge = self.count(Make::Workshop) > 0;
         // Là où l'on bâtit en pierre, elle prend la place du bois.
         let (wood, stone) = if self.hearth.is_some_and(|b| b.ground.stony()) { (22, 25) } else { (36, 11) };
-        let shares: [i32; GOODS] = if forge { [38, wood, stone + 2, 13, 0, 0, 0] } else { [38, wood, stone - 2, 0, 0, 0, 0] };
+        let shares: [i32; GOODS] =
+            if forge { [38, wood, stone + 2, 13, 0, 0, 0, 0] } else { [38, wood, stone - 2, 0, 0, 0, 0, 0] };
         let stock: Stock = std::array::from_fn(|g| self.w.stock[self.me as usize][g] - self.keep[g]);
         // Trop de l'un et plus rien de l'autre : quelqu'un change de métier.
         // L'hiver, les baies ne donnent rien.
@@ -551,7 +619,8 @@ impl<'a> Turn<'a> {
         let rich = used.iter().copied().filter(|&g| !self.sharp && hands[g] > 2).max_by_key(|&g| stock[g]);
         let poor = used.iter().map(|&g| stock[g]).min().unwrap_or(0);
         if let Some(rich) = rich.filter(|&g| stock[g] > 300 && (poor < 100 || stock[g] > 3 * poor))
-            && let Some(u) = self.settlers.iter().find(|u| wins(u) == Some(rich) && u.carried().is_none())
+            && let Some(u) =
+                self.settlers.iter().find(|u| wins(u) == Some(rich) && u.carried().is_none() && !sent.contains(&u.id))
             && idle.is_empty()
         {
             idle.push(u);
@@ -634,7 +703,12 @@ impl Turn<'_> {
     /// Pas plus d'outils ni de métal que l'on n'en dépensera bientôt : ce qu'ils coûtent manquerait ailleurs.
     fn limit(&mut self) {
         let schools = self.count(Make::Barracks) as i32;
+        // Le savoir est là, ou presque : on met de côté pour la suite.
+        let next = self.passage();
+        let soon = self.have(Good::Lore) * 2 > next[Good::Lore as usize];
+        let aside = i32::from(soon || self.age() > 0);
         for (good, most) in [(Good::Tools, 15 + 35 * schools), (Good::Metal, 45 + 45 * schools)] {
+            let most = most + aside * next[good as usize];
             if self.w.enough[self.me as usize][good as usize] != most {
                 self.orders.push(Command::Enough { good, most });
             }
@@ -647,7 +721,7 @@ impl Turn<'_> {
         let (shops, ovens, schools) = (n(Make::Workshop), n(Make::Smelter), n(Make::Barracks));
         let home = self.hearth.map_or(Biome::Meadow, |b| b.ground);
         let coming = |good: Good| {
-            let price = |make: Make| make.form(home).cost[good as usize];
+            let price = |make: Make| make.price(home, self.age())[good as usize];
             self.missing().take(2).map(|(make, ..)| price(*make)).sum::<i32>() + price(Make::Hut) * 3 / 2
         };
         // Ce qui part en une minute : des repas, des colons, des guerriers, des murs, et ce que brûlent les ateliers.
@@ -659,6 +733,7 @@ impl Turn<'_> {
             coming(Good::Wood) + 50 * ovens + 25 * shops,
             coming(Good::Stone) + 25 * shops,
             140 * ovens,
+            0,
             0,
             0,
             0,

@@ -53,7 +53,7 @@ impl World {
         let others: Vec<usize> =
             others.filter_map(|v| if let Task::Scout(p) = v.task { Some(p.cell as usize) } else { None }).collect();
         let armed = self.recalls(u.owner).iter().filter(|b| b.done());
-        let armed: Vec<_> = armed.filter_map(|b| Some((b.x, b.z, b.make.guard()?.range + WIDE))).collect();
+        let armed: Vec<_> = armed.filter_map(|b| Some((b.x, b.z, b.guard()?.range + WIDE))).collect();
         let known = |cell: usize| self.fresh(u.owner, cell);
         let price = |cell: usize| {
             let (x, z) = grid.center(cell);

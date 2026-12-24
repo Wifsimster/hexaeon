@@ -27,6 +27,8 @@ use crate::units::spot;
 const DETAIL: f32 = 30.0;
 /// Le foyer brûle à cet endroit de son modèle, en tuiles. Voir `HEARTH_FIRE` dans `tools/models/buildings.ts`.
 pub const FIRE: Vec3 = Vec3::new(0.43, 0.04, 0.37);
+/// Ce qu'il faut à un échafaudage, dessiné pour un rayon d'une tuile, pour entourer un bâtiment et monter le long de ses murs.
+const SCAFFOLD: (f32, f32) = (0.72, 0.46);
 /// Combien de temps restent des ruines.
 const RUIN: f32 = 24.0;
 const WHITE: u32 = 0xff_ffff;
@@ -37,8 +39,24 @@ pub fn radius(make: Make) -> f32 {
 }
 
 /// Sa hauteur, pour le désigner et pour poser sa barre de vie. Celles de la prairie, de la forêt, du marais, de la montagne,
-/// du volcan et de la côte, relevées sur les modèles, fanions à part.
-pub fn tall(make: Make, ground: Biome) -> f32 {
+/// du volcan et de la côte, relevées sur les modèles, fanions à part ; puis celles du bronze au stellaire.
+pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
+    let later = match make {
+        Make::Hearth => [2.2, 2.7, 2.4, 2.4, 2.3],
+        Make::Hut => [1.6, 1.7, 1.6, 1.5, 1.6],
+        Make::Store => [1.4, 1.7, 1.1, 1.6, 1.4],
+        Make::Field => [0.9, 1.2, 0.9, 1.1, 1.6],
+        Make::Workshop => [2.0, 1.9, 1.7, 1.8, 1.7],
+        Make::Smelter => [1.8, 2.1, 2.0, 1.9, 1.9],
+        Make::Camp => [2.0, 2.5, 3.3, 2.6, 2.2],
+        Make::Barracks => [1.6, 2.3, 1.5, 1.5, 1.6],
+        Make::Tower => [3.9, 4.0, 3.8, 4.0, 3.7],
+        Make::Market => [1.5, 1.6, 1.5, 1.7, 1.5],
+        Make::Lore => [1.6, 2.0, 2.0, 2.0, 1.8],
+    };
+    if age > 0 {
+        return later[usize::from(age).min(later.len()) - 1];
+    }
     let all = match make {
         Make::Hearth => [2.4, 3.1, 2.4, 2.7, 2.4, 2.4],
         Make::Hut => [1.7, 1.7, 1.7, 1.5, 1.5, 1.7],
@@ -50,6 +68,7 @@ pub fn tall(make: Make, ground: Biome) -> f32 {
         Make::Barracks => [1.7, 1.6, 1.7, 1.8, 1.6, 1.7],
         Make::Tower => [3.1, 4.1, 3.5, 3.5, 3.3, 3.5],
         Make::Market => [1.6, 1.9, 1.5, 1.5, 1.5, 1.7],
+        Make::Lore => [1.6, 2.0, 1.6, 1.3, 1.3, 1.6],
     };
     all[ground as usize]
 }
@@ -66,12 +85,13 @@ fn name(make: Make) -> &'static str {
         Make::Barracks => "barracks",
         Make::Tower => "tower",
         Make::Market => "market",
+        Make::Lore => "lore",
     }
 }
 
-/// Le nom d'une étape d'un bâtiment sur ce terrain. Ceux de la prairie n'ont pas de suffixe.
-fn stage(what: &str, make: Make, ground: Biome, form: u32) -> String {
-    let land = match ground {
+/// Ce qui distingue le nom d'un modèle sur ce terrain. Ceux de la prairie n'ont pas de suffixe.
+fn land(make: Make, ground: Biome) -> &'static str {
+    match ground {
         // On ne naît pas au bord de l'eau : ce foyer-là n'a pas été dessiné.
         Biome::Coast if make == Make::Hearth => "",
         Biome::Meadow => "",
@@ -80,13 +100,18 @@ fn stage(what: &str, make: Make, ground: Biome, form: u32) -> String {
         Biome::Mountain => ".mountain",
         Biome::Volcano => ".volcano",
         Biome::Coast => ".coast",
-    };
-    format!("{what}:{}{land}{form}", name(make))
+    }
 }
 
-/// Le modèle d'un bâtiment fini, tel qu'on le fait sur ce terrain.
-pub fn shape(make: Make, ground: Biome, form: u32) -> String {
-    stage("make", make, ground, form)
+/// Le modèle d'un bâtiment fini, tel qu'on le fait sur ce terrain à cette époque. Après l'âge de pierre, celui de la prairie
+/// sert partout où il n'a pas encore le sien.
+pub fn shape(library: &Library, make: Make, ground: Biome, age: u8, form: u32) -> String {
+    let (name, land) = (name(make), land(make, ground));
+    if age == 0 {
+        return format!("make:{name}{land}{form}");
+    }
+    let own = format!("make:{name}{land}@{}", age + 1);
+    if library.has(&own) { own } else { format!("make:{name}@{}", age + 1) }
 }
 
 /// Un village n'a pas deux huttes pareilles côte à côte.
@@ -94,12 +119,31 @@ fn form(make: Make, id: u32) -> u32 {
     if make == Make::Hut { id % 3 } else { 0 }
 }
 
-fn model(b: &Building) -> String {
-    let part = b.built as f32 / b.whole() as f32;
-    match part {
-        p if p >= 1.0 => shape(b.make, b.ground, form(b.make, b.id)),
-        p => stage("site", b.make, b.ground, u32::from(p >= 0.4)),
+/// Ce qui est bâti, de zéro à un.
+fn part(b: &Building) -> f32 {
+    b.built as f32 / b.whole() as f32
+}
+
+fn model(library: &Library, b: &Building) -> String {
+    if part(b) >= 1.0 || b.age > 0 {
+        return shape(library, b.make, b.ground, b.age, form(b.make, b.id));
     }
+    site(b.make, b.ground, u32::from(part(b) >= 0.4))
+}
+
+/// Une étape d'un chantier de l'âge de pierre.
+fn site(make: Make, ground: Biome, step: u32) -> String {
+    format!("site:{}{}{step}", name(make), land(make, ground))
+}
+
+/// De combien il est encore sous terre : après l'âge de pierre, un chantier monte entre ses échafaudages.
+fn sunk(b: &Building) -> f32 {
+    if b.age == 0 { 0.0 } else { (1.0 - part(b)) * tall(b.make, b.ground, b.age) * 0.92 }
+}
+
+/// L'époque de ses échafaudages, s'il en faut.
+fn scaffolding(b: &Building) -> Option<u8> {
+    b.rise.map(|r| r.to).or((!b.done()).then_some(b.age)).filter(|age| *age > 0)
 }
 
 #[derive(Component)]
@@ -117,11 +161,15 @@ struct House {
 #[derive(Component)]
 struct Blaze;
 
+/// Les échafaudages d'un bâtiment en travaux, à cette époque.
+#[derive(Component)]
+struct Scaffold(u32, u8);
+
 #[derive(Component)]
 struct Ruin(f32);
 
 #[derive(Component)]
-struct Preview(Make, Biome);
+struct Preview(Make, Biome, u8);
 
 #[derive(Component)]
 struct RallyFlag;
@@ -163,7 +211,7 @@ fn raise(
         houses.iter().map(|h| h.0).chain(&remains).for_each(|e| commands.entity(e).despawn());
         return;
     }
-    let mut mesh = |model: &str, light: bool| library.mesh(&format!("{model}{}", if light { "~" } else { "" }), &mut meshes);
+    let far = |model: &str, light: bool| format!("{model}{}", if light { "~" } else { "" });
     let mut known = Vec::with_capacity(world.buildings.len());
     for (e, mut house, mut shape, mut at, mut dye) in &mut houses {
         let Some(b) = play.building(house.id) else {
@@ -172,16 +220,19 @@ fn raise(
         };
         known.push(b.id);
         dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(world, b)));
-        let now = model(b);
+        let now = model(&library, b);
+        if !b.done() {
+            at.translation.y = stand(relief, play, (b.x, b.z), b.turn).translation.y - sunk(b);
+        }
         if now != house.model {
             stuff.ring(&mut commands, Fluff::Dust, at.translation, radius(b.make), 9);
             (house.model, house.age) = (now, 0.0);
-            shape.0 = mesh(&house.model, light);
+            shape.0 = library.mesh(&far(&house.model, light), &mut meshes);
             house.light = light;
         }
         if light != house.light {
             house.light = light;
-            shape.0 = mesh(&house.model, light);
+            shape.0 = library.mesh(&far(&house.model, light), &mut meshes);
         }
         if house.age < 1.0 {
             house.age = (house.age + time.delta_secs() / 0.5).min(1.0);
@@ -190,13 +241,13 @@ fn raise(
             at.scale = vec3(1.0 + bounce * 0.1, 1.0 - bounce * 0.28, 1.0 + bounce * 0.1) * SIZE;
         }
         // Un bâtiment touché à moitié prend feu.
-        let part = b.hp as f32 / b.make.plan().hp as f32;
+        let part = b.hp as f32 / b.full() as f32;
         let blaze = if !b.done() || part > 0.5 { 0 } else { 1 + ((0.5 - part) * 6.0) as usize };
         if blaze != house.blaze {
             house.blaze = blaze;
             blazes.iter().filter(|(_, on)| on.parent() == e).for_each(|(f, _)| commands.entity(f).despawn());
-            let flame = mesh("flame", false);
-            let high = tall(b.make, b.ground) / SIZE;
+            let flame = library.mesh("flame", &mut meshes);
+            let high = tall(b.make, b.ground, b.age) / SIZE;
             commands.entity(e).with_children(|p| {
                 for k in 0..blaze as u32 {
                     let s = b.id * 31 + k * 7;
@@ -215,18 +266,19 @@ fn raise(
         }
     }
     for b in play.buildings().filter(|b| !known.contains(&b.id)) {
-        let (at, model) = (stand(relief, play, (b.x, b.z), b.turn), model(b));
-        let shape = mesh(&model, light);
+        let (mut at, model) = (stand(relief, play, (b.x, b.z), b.turn), model(&library, b));
+        let shape = library.mesh(&far(&model, light), &mut meshes);
         // Celui que l'on découvre était déjà là.
         let fresh = play.events.contains(&Event::Placed(b.id));
         if fresh {
             stuff.ring(&mut commands, Fluff::Dust, at.translation, radius(b.make), 12);
         }
+        at.translation.y -= sunk(b);
         let house = House { id: b.id, model, light, age: if fresh { 0.0 } else { 1.0 }, blaze: 0 };
         let look = piece(&paints, shape, TEAMS[usize::from(b.owner)], coat(world, b));
         let mut house = commands.spawn((house, look, at));
         if b.make == Make::Hearth {
-            let flame = mesh("flame", false);
+            let flame = library.mesh("flame", &mut meshes);
             house.with_children(|p| {
                 let look = piece(&paints, flame, WHITE, WHITE);
                 p.spawn((Flame::new(b.id as f32, 0.8), look, Transform::from_translation(FIRE), NotShadowCaster));
@@ -242,7 +294,7 @@ fn raise(
         stuff.ring(&mut commands, Fluff::Dust, at.translation, radius(b.make) * 0.6, 16);
         if b.done() {
             let size = SIZE * radius(b.make) / 0.95;
-            let shape = mesh(&format!("ruin{}", b.id % 2), false);
+            let shape = library.mesh(&format!("ruin{}", b.id % 2), &mut meshes);
             commands.spawn((
                 Ruin(0.0),
                 piece(&paints, shape, TEAMS[usize::from(b.owner)], WHITE),
@@ -250,6 +302,61 @@ fn raise(
             ));
         }
     }
+}
+
+/// Les échafaudages montent autour de ce qui est en travaux, et tombent avec eux.
+#[allow(clippy::too_many_arguments)]
+fn prop(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    session: Res<Session>,
+    (isle, paints, stuff): (Res<Isle>, Res<Paints>, Res<Puffs>),
+    mut library: ResMut<Library>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut all: Query<(Entity, &Scaffold, &mut Transform, &mut MeshTag)>,
+) {
+    let (Some(play), Some(relief)) = (&session.play, &isle.relief) else {
+        all.iter().for_each(|(e, ..)| commands.entity(e).despawn());
+        return;
+    };
+    let mut there = Vec::new();
+    for (e, &Scaffold(id, age), mut at, mut dye) in &mut all {
+        let Some(b) = play.building(id).filter(|b| scaffolding(b) == Some(age)) else {
+            commands.entity(e).despawn();
+            continue;
+        };
+        there.push(id);
+        dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(&play.world, b)));
+        // Ils se dressent en un instant.
+        let to = raised(b, age).y;
+        if at.scale.y < to {
+            at.scale.y = (at.scale.y + to * time.delta_secs() * 2.5).min(to);
+        }
+    }
+    for b in play.buildings().filter(|b| !there.contains(&b.id)) {
+        let Some(age) = scaffolding(b) else { continue };
+        let at = stand(relief, play, (b.x, b.z), b.turn);
+        let look = piece(
+            &paints,
+            library.mesh(&format!("scaffold{}", age + 1), &mut meshes),
+            TEAMS[usize::from(b.owner)],
+            coat(&play.world, b),
+        );
+        // Ceux que l'on découvre étaient déjà là.
+        let fresh = play.events.iter().any(|e| matches!(e, Event::Rising(id) | Event::Placed(id) if *id == b.id));
+        if fresh {
+            stuff.ring(&mut commands, Fluff::Dust, at.translation, radius(b.make), 12);
+        }
+        let scale = raised(b, age) * if fresh { vec3(1.0, 0.05, 1.0) } else { Vec3::ONE };
+        commands.spawn((Scaffold(b.id, age), look, at.with_scale(scale)));
+    }
+}
+
+/// La taille des échafaudages autour de ce bâtiment : ils entourent son pied, et lui arrivent aux trois quarts.
+fn raised(b: &Building, age: u8) -> Vec3 {
+    let wide = SIZE * radius(b.make) * SCAFFOLD.0;
+    let high = tall(b.make, b.ground, b.age).max(tall(b.make, b.ground, age));
+    vec3(wide, SIZE * high.max(1.2) * SCAFFOLD.1, wide)
 }
 
 /// La terre reprend les ruines.
@@ -281,20 +388,22 @@ fn mark(
         let chosen = picked.buildings.contains(&b.id);
         if chosen {
             marks.circle(relief, at, radius(b.make) + 0.12, Ink::White);
-            if let Some(guard) = b.make.guard().filter(|_| b.make == Make::Tower) {
+            if let Some(guard) = b.guard().filter(|_| b.make == Make::Tower) {
                 marks.circle(relief, at, guard.range as f32 / HEX as f32, Ink::Team(b.owner));
             }
         }
-        let part = b.hp as f32 / b.make.plan().hp as f32;
+        let part = b.hp as f32 / b.full() as f32;
         let bar = match settings.bars {
             Bars::Always => true,
             Bars::Hurt => part < 1.0,
             Bars::Picked => false,
         };
-        let over = vec3(at.x, relief.floor(at) + tall(b.make, b.ground) + 0.25, at.y);
+        let over = vec3(at.x, relief.floor(at) + tall(b.make, b.ground, b.age) + 0.25, at.y);
         let wide = radius(b.make) * 1.1;
         if !b.done() && b.owner == play.me {
-            marks.bar(camera, over, (wide, 0.1), b.built as f32 / b.whole() as f32, Ink::White);
+            marks.bar(camera, over, (wide, 0.1), self::part(b), Ink::White);
+        } else if let Some(done) = b.renewed().filter(|_| b.owner == play.me && part >= 1.0) {
+            marks.bar(camera, over, (wide, 0.1), done as f32 / 1000.0, Ink::White);
         } else if chosen || bar || picked.look == Some(Target::Building(b.id)) {
             let ink = if b.owner == play.me { health(part) } else { Ink::Team(b.owner) };
             marks.bar(camera, over, (wide, 0.1), part, ink);
@@ -321,7 +430,7 @@ fn mark(
         marks.line(relief, at + way * r, to - way * radius(depot.make), ink);
         marks.circle(relief, to, radius(depot.make) + 0.12, ink);
     }
-    if let Some(guard) = ghost.make.guard() {
+    if let Some(guard) = ghost.make.guard(world.age(play.me)) {
         marks.circle(relief, at, guard.range as f32 / HEX as f32, ink);
     }
     // Les voisins : on voit d'où vient la gêne.
@@ -352,10 +461,10 @@ fn haunt(
     at.translation.y += 0.06;
     let paint = &paints.ghost[usize::from(ghost.no.is_some())];
     // Il prend la forme du terrain que l'on survole.
-    let ground = picked.ground;
+    let (ground, age) = (picked.ground, play.world.age(play.me));
     let mut there = false;
     for (e, preview, mut old, mut worn) in &mut shown {
-        if (preview.0, preview.1) == (ghost.make, ground) {
+        if (preview.0, preview.1, preview.2) == (ghost.make, ground, age) {
             there = true;
             old.set_if_neq(at);
             if worn.0 != *paint {
@@ -366,9 +475,10 @@ fn haunt(
         }
     }
     if !there {
-        let shape = library.mesh(&shape(ghost.make, ground, 0), &mut meshes);
+        let shape = shape(&library, ghost.make, ground, age, 0);
+        let shape = library.mesh(&shape, &mut meshes);
         let look = (Mesh3d(shape), MeshMaterial3d(paint.clone()), tag(TEAMS[usize::from(play.me)], WHITE));
-        commands.spawn((Preview(ghost.make, ground), look, at, NotShadowCaster));
+        commands.spawn((Preview(ghost.make, ground, age), look, at, NotShadowCaster));
     }
 }
 
@@ -434,7 +544,7 @@ fn fly(
             let Some(&to) = ends.get(&a.on) else { continue };
             let from = place(&world.map, a.from.0, a.from.1);
             let high = match a.by {
-                Target::Building(id) => world.building(id).map_or(1.5, |b| tall(b.make, b.ground) * 0.75),
+                Target::Building(id) => world.building(id).map_or(1.5, |b| tall(b.make, b.ground, b.age) * 0.75),
                 _ => 0.6,
             };
             let deep = match a.on {
@@ -481,21 +591,25 @@ pub struct TownPlugin;
 
 impl Plugin for TownPlugin {
     fn build(&self, app: &mut App) {
-        let after = (raise, crumble, mark, haunt, rally, fly).after(Hand).after(Posed);
+        let after = (raise, prop, crumble, mark, haunt, rally, fly).after(Hand).after(Posed);
         app.add_systems(Update, after);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use sim::AGES;
+
     use super::*;
 
     #[test]
     fn every_building_is_drawn_on_every_ground() {
         let library = Library::default();
+        assert!((2..=AGES).all(|age| library.has(&format!("scaffold{age}"))));
         for (make, ground) in Make::ALL.into_iter().flat_map(|m| Biome::ALL.map(|g| (m, g))) {
-            let forms = (0..6).map(|id| shape(make, ground, form(make, id)));
-            for model in forms.chain([0, 1].map(|step| stage("site", make, ground, step))) {
+            let forms = (0..6).map(|id| shape(&library, make, ground, 0, form(make, id)));
+            let later = (1..AGES as u8).map(|age| shape(&library, make, ground, age, 0));
+            for model in forms.chain(later).chain([0, 1].map(|step| site(make, ground, step))) {
                 assert!(library.has(&model) && library.has(&format!("{model}~")), "{model}");
             }
         }

@@ -23,7 +23,6 @@ use crate::palette::TEAMS;
 use crate::puff::{Fluff, Puffs};
 use crate::relief::{Relief, dice, smooth};
 use crate::settings::Settings;
-use crate::ui::Look;
 use crate::units::{DETAIL, health_bar, seen, to_turn};
 
 /// La vitesse à partir de laquelle un convoi est tout à fait lancé, en rayons d'hexagone par seconde.
@@ -531,7 +530,7 @@ fn follow(
     mut commands: Commands,
     time: Res<Time<Real>>,
     session: Res<Session>,
-    (isle, eye, settings, age): (Res<Isle>, Res<Eye>, Res<Settings>, Res<Look>),
+    (isle, eye, settings): (Res<Isle>, Res<Eye>, Res<Settings>),
     (picked, paints, library, puffs): (Res<Picked>, Res<Paints>, Res<Library>, Res<Puffs>),
     (mut rigs, mut meshes, mut marks): (ResMut<Rigs>, ResMut<Assets<Mesh>>, ResMut<Marks>),
     mut all: Query<(Entity, &mut Caravan, &mut Convoy, &mut Transform), Without<Lens>>,
@@ -598,7 +597,7 @@ fn follow(
         let turn = u.id as f32 * 2.4;
         let at = Transform::from_xyz(to.x, relief.floor(to), to.y).with_rotation(Quat::from_rotation_y(turn));
         let (kit, team) = ((&*library, &mut *meshes, &*paints), TEAMS[usize::from(u.owner)]);
-        let e = spawn(&mut commands, kit, &mut rigs, (Gait::new(age.age, u.id), light), team, at);
+        let e = spawn(&mut commands, kit, &mut rigs, (Gait::new(usize::from(u.age), u.id), light), team, at);
         commands.entity(e).insert(Caravan { id: u.id, owner: u.owner, spot: to, turn, up: Vec3::Y });
     }
 }

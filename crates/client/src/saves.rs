@@ -42,6 +42,9 @@ pub struct About {
     /// Le terrain où l'on est né.
     #[serde(default)]
     pub home: Biome,
+    /// L'époque de son foyer.
+    #[serde(default)]
+    pub age: u8,
     /// Ce qui a dessiné son île. D'une version à l'autre, elle n'est plus la même : on ne peut plus la reprendre.
     #[serde(default)]
     pub generator: u32,
@@ -151,8 +154,8 @@ impl Shelf {
         // Avec `--demo`, l'ordinateur jouait aussi pour la personne : c'est elle qui reprend.
         world.bots.retain(|b| b.player != play.me);
         let (setup, seconds, file) = (world.setup.clone(), play.seconds(), Self::name(play, wished));
-        let (home, generator) = (play.home(), GENERATOR);
-        let about = About { me: play.me, setup, seconds, when: now(), wished, home, generator, file };
+        let (home, age, generator) = (play.home(), play.world.age(play.me), GENERATOR);
+        let about = About { me: play.me, setup, seconds, when: now(), wished, home, age, generator, file };
         let desk = Desk { groups: picked.groups.clone(), eye: Some((eye.to.x, eye.to.y, eye.to_far)) };
         self.all.retain(|a| a.file != about.file);
         self.all.insert(0, about.clone());
@@ -243,7 +246,7 @@ mod tests {
         play.skip(90.0);
         let desk = Desk { groups: std::array::from_fn(|g| (vec![g as u32], vec![])), eye: Some((3.0, -4.5, 21.0)) };
         let (home, generator, file) = (play.home(), GENERATOR, String::new());
-        let about = About { me: 0, setup, seconds: 90, when: 1_766_500_000_000, wished: false, home, generator, file };
+        let about = About { me: 0, setup, seconds: 90, when: 1_766_500_000_000, wished: false, home, age: 0, generator, file };
         let bytes = Kept { about: about.clone(), world: play.world.save(), desk }.pack().unwrap();
         assert_eq!(unroll(&bytes).unwrap().0, about);
         let kept = Kept::unpack(&bytes).unwrap();
@@ -262,7 +265,7 @@ mod tests {
         let again = |wished: bool| {
             let file = Shelf::name(&play, wished);
             let (home, generator) = (play.home(), GENERATOR);
-            let about = About { me: 0, setup: setup.clone(), seconds: 0, when: 0, wished, home, generator, file };
+            let about = About { me: 0, setup: setup.clone(), seconds: 0, when: 0, wished, home, age: 0, generator, file };
             Play::resume(map.clone(), Kept { about, world: play.world.save(), desk: Desk::default() }).unwrap()
         };
         // Celle qui suivait son cours le reprend ; le moment gardé n'est jamais remplacé.

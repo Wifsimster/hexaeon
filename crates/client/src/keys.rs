@@ -27,6 +27,8 @@ pub enum Action {
     Build,
     Repair,
     Rally,
+    /// Changer d'époque, ou transformer.
+    Rise,
     Cancel,
     // Choisir.
     Everyone,
@@ -108,7 +110,7 @@ impl Layout {
 }
 
 impl Action {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Attack,
         Self::Move,
         Self::Stop,
@@ -119,6 +121,7 @@ impl Action {
         Self::Build,
         Self::Repair,
         Self::Rally,
+        Self::Rise,
         Self::Cancel,
         Self::Everyone,
         Self::Army,
@@ -157,6 +160,7 @@ impl Action {
             Self::Build => Letter('b'),
             Self::Repair => Letter('r'),
             Self::Rally => Letter('y'),
+            Self::Rise => Letter('u'),
             Self::Cancel => Place(KeyCode::Delete),
             Self::Everyone => Place(KeyCode::F4),
             Self::Army => Place(KeyCode::F2),
@@ -194,6 +198,7 @@ impl Action {
             Self::Build => (T::KeysUnits, T::DoBuild),
             Self::Repair => (T::KeysUnits, T::DoRepair),
             Self::Rally => (T::KeysUnits, T::DoRally),
+            Self::Rise => (T::KeysUnits, T::DoRise),
             Self::Cancel => (T::KeysUnits, T::DoCancel),
             Self::Turn => (T::KeysUnits, T::DoTurn),
             Self::Everyone => (T::KeysPick, T::DoEveryone),

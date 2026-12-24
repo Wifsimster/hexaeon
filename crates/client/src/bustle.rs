@@ -104,7 +104,7 @@ impl Ear {
                     let craft = match good {
                         Good::Wood => Craft::LoadWood,
                         Good::Stone | Good::Ore | Good::Metal => Craft::LoadStone,
-                        Good::Food | Good::Tools | Good::Coin => Craft::LoadSoft,
+                        Good::Food | Good::Tools | Good::Coin | Good::Lore => Craft::LoadSoft,
                     };
                     heard.push((craft, p));
                 }

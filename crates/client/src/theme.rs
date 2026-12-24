@@ -156,6 +156,11 @@ impl Theme {
         rgb(self.edge)
     }
 
+    /// De quoi rendre un panneau tout à fait opaque.
+    pub fn back(&self) -> BackgroundColor {
+        BackgroundColor(rgb(self.panel.0))
+    }
+
     pub fn panel(&self, node: Node) -> impl Bundle + use<> {
         let face = |c: u32| rgb(c).with_alpha(self.alpha);
         let shade = LinearGradient::to_bottom(vec![

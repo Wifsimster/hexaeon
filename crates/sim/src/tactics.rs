@@ -47,7 +47,7 @@ pub(crate) fn power(u: &Unit) -> i32 {
         Kind::Hunter => 20,
         Kind::Warrior => 70,
     };
-    let full = u.kind.trade().hp;
+    let full = u.full();
     weight * (full + u.hp) / (2 * full)
 }
 
@@ -66,7 +66,7 @@ fn hunts(u: &Unit) -> bool {
 
 /// Ce que pèsent, à cet endroit, les tours et le foyer d'un camp.
 fn walls<'a>(all: impl Iterator<Item = &'a Building>, x: i32, z: i32) -> i32 {
-    let near = all.filter(|b| b.done() && b.make.guard().is_some_and(|g| length(b.x - x, b.z - z) < g.range + 2 * HEX));
+    let near = all.filter(|b| b.open() && b.guard().is_some_and(|g| length(b.x - x, b.z - z) < g.range + 2 * HEX));
     near.map(|b| if b.make == Make::Tower { 60 } else { 20 }).sum()
 }
 

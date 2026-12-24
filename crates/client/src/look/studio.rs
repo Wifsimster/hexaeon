@@ -13,12 +13,13 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
-use sim::{Biome, Good, Kind, Make, Species};
+use sim::{AGES, Biome, Good, Kind, Make, Species};
 
 use super::library::{Library, Model, SIZE, tag};
 use super::{Grade, Paints, sunlight, textures};
 use crate::beasts::{Gait, beast};
 use crate::folk::{Gear, SKINS, person};
+use crate::game::{Play, Session};
 use crate::palette::TEAMS;
 use crate::trade::{self, STALLS};
 use crate::ui::Look;
@@ -26,9 +27,10 @@ use crate::{convoy, town, wild};
 
 /// Le côté d'une photo, en points.
 const CELL: usize = 192;
-const ACROSS: usize = 10;
-/// Un bâtiment a une photo par terrain.
-const HOUSES: usize = Make::ALL.len() * Biome::ALL.len();
+const ACROSS: usize = 18;
+/// Un bâtiment a une photo par terrain à l'époque du moment, puis une par époque sur le terrain de chez soi.
+const EACH: usize = Biome::ALL.len() + AGES;
+const HOUSES: usize = Make::ALL.len() * EACH;
 const PEOPLE: usize = HOUSES + Kind::ALL.len();
 const GOODS: usize = PEOPLE + Good::ALL.len();
 const ORDERS: usize = GOODS + Order::ALL.len();
@@ -47,7 +49,7 @@ const FILL: f32 = 0.95;
 /// L'appareil regarde un peu de haut, et chacun lui montre deux côtés.
 const PITCH: f32 = 0.5;
 const TURN: f32 = 0.62;
-const AWAY: f32 = 60.0;
+const AWAY: f32 = 68.0;
 /// Sous l'île : en altitude, les toits se couvrent de neige.
 const PLACE: Vec3 = Vec3::new(0.0, -100.0, 0.0);
 /// Ce que l'on garde du sol sous un bâtiment, en tuiles. Le reste de ses fondations est fait pour les pentes.
@@ -64,8 +66,11 @@ const NEXT: u32 = 8;
 pub struct Studio {
     /// Les pellicules de tous les joueurs, l'une sous l'autre.
     sheet: Handle<Image>,
-    /// Les couleurs des joueurs, et l'époque de leurs convois et de leur monnaie.
-    dyes: Option<([u32; 4], usize)>,
+    /// Les couleurs des joueurs, et le moment que l'on photographie.
+    dyes: Option<([u32; 4], Scene)>,
+    /// Le moment que montre la planche, et combien on en a tiré : les cases changent de sens d'un tirage à l'autre.
+    shown: Scene,
+    pub prints: u32,
     taken: Vec<u8>,
     /// Depuis combien de temps, et d'images, la pose est bonne.
     steady: f32,
@@ -75,15 +80,22 @@ pub struct Studio {
 impl FromWorld for Studio {
     fn from_world(world: &mut World) -> Self {
         let sheet = world.resource_mut::<Assets<Image>>().add(Image::transparent());
-        Self { sheet, dyes: None, taken: Vec::new(), steady: 0.0, count: 0 }
+        Self { sheet, dyes: None, shown: Scene::default(), prints: 0, taken: Vec::new(), steady: 0.0, count: 0 }
     }
+}
+
+/// L'époque de l'interface, et le terrain de chez soi. À l'âge de pierre, il ne compte pas : on les photographie tous.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+struct Scene {
+    age: usize,
+    home: Biome,
 }
 
 /// Ce que l'on photographie.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shot {
-    /// Un bâtiment, tel qu'on le fait sur ce terrain.
-    House(Make, Biome),
+    /// Un bâtiment, tel qu'on le fait sur ce terrain à cette époque.
+    House(Make, Biome, u8),
     Folk(Kind),
     Good(Good),
     Order(Order),
@@ -152,8 +164,11 @@ impl Order {
 }
 
 /// Dans l'ordre des photos.
-fn shots() -> impl Iterator<Item = Shot> {
-    let houses = Make::ALL.into_iter().flat_map(|make| Biome::ALL.map(|ground| Shot::House(make, ground)));
+fn shots(now: Scene) -> impl Iterator<Item = Shot> {
+    let houses = Make::ALL.into_iter().flat_map(move |make| {
+        let grounds = Biome::ALL.into_iter().map(move |ground| Shot::House(make, ground, now.age as u8));
+        grounds.chain((0..AGES as u8).map(move |age| Shot::House(make, now.home, age)))
+    });
     houses
         .chain(Kind::ALL.map(Shot::Folk))
         .chain(Good::ALL.map(Shot::Good))
@@ -162,9 +177,10 @@ fn shots() -> impl Iterator<Item = Shot> {
         .chain((0..STALLS).map(Shot::Stall))
 }
 
-fn rank(shot: Shot) -> usize {
+fn rank(shot: Shot, now: Scene) -> usize {
     match shot {
-        Shot::House(make, ground) => make as usize * Biome::ALL.len() + ground as usize,
+        Shot::House(make, ground, age) if usize::from(age) == now.age => make as usize * EACH + ground as usize,
+        Shot::House(make, _, age) => make as usize * EACH + Biome::ALL.len() + usize::from(age),
         Shot::Folk(kind) => HOUSES + kind as usize,
         Shot::Good(good) => PEOPLE + good as usize,
         Shot::Order(order) => GOODS + order as usize,
@@ -176,7 +192,7 @@ fn rank(shot: Shot) -> usize {
 impl Studio {
     /// Sa photo dans les couleurs de ce joueur. `light` : 1 pour la montrer telle quelle.
     pub fn photo(&self, shot: Shot, team: usize, size: f32, light: f32) -> impl Bundle + use<> {
-        let k = rank(shot);
+        let k = rank(shot, self.shown);
         let at = vec2((k % ACROSS) as f32, (team * DOWN + k / ACROSS) as f32) * CELL as f32;
         let rect = Some(Rect::from_corners(at, at + CELL as f32));
         let color = Color::srgb(light, light, light);
@@ -243,12 +259,13 @@ fn dressed(library: &Library, shot: Shot, age: usize) -> (Model, f32, f32) {
                 Good::Wood => "pile:wood",
                 Good::Stone => "pile:stone",
                 Good::Ore => "pile:ore",
+                Good::Lore => &format!("lore{}", age + 1),
                 Good::Tools | Good::Metal | Good::Coin => "pile:metal",
             };
             (library.copy(name), SIZE, TURN)
         }
-        Shot::House(make, ground) => {
-            let mut model = library.copy(&town::shape(make, ground, 0));
+        Shot::House(make, ground, age) => {
+            let mut model = library.copy(&town::shape(library, make, ground, age, 0));
             model.trim(-SOIL);
             if make == Make::Hearth {
                 model.add(library.model("flame"), Transform::from_translation(town::FIRE).with_scale(Vec3::splat(0.8)), None);
@@ -258,19 +275,21 @@ fn dressed(library: &Library, shot: Shot, age: usize) -> (Model, f32, f32) {
     }
 }
 
-/// Ouvre le studio au démarrage, et quand les joueurs changent de couleurs.
+/// Ouvre le studio au démarrage, et quand les joueurs changent de couleurs ou la personne d'époque.
 fn open(
     mut commands: Commands,
     mut studio: ResMut<Studio>,
-    (library, paints, look): (Res<Library>, Res<Paints>, Res<Look>),
+    (library, paints, look, session): (Res<Library>, Res<Paints>, Res<Look>, Res<Session>),
     (mut meshes, mut images): (ResMut<Assets<Mesh>>, ResMut<Assets<Image>>),
     old: Query<Entity, With<Prop>>,
 ) {
     let dyes = [0, 1, 2, 3].map(|k| TEAMS[k]);
-    if studio.dyes == Some((dyes, look.age)) {
+    let home = session.play.as_ref().filter(|_| look.age > 0).map_or(Biome::Meadow, Play::home);
+    let now = Scene { age: look.age, home };
+    if studio.dyes == Some((dyes, now)) {
         return;
     }
-    (studio.dyes, studio.steady, studio.count) = (Some((dyes, look.age)), 0.0, 0);
+    (studio.dyes, studio.steady, studio.count) = (Some((dyes, now)), 0.0, 0);
     studio.taken.clear();
     old.iter().for_each(|e| commands.entity(e).despawn());
 
@@ -278,7 +297,7 @@ fn open(
     let way = vec3(0.0, PITCH.sin(), PITCH.cos());
     let eye = Transform::from_translation(PLACE + way * AWAY).looking_at(PLACE, Vec3::Y);
     let (right, up) = (*eye.right(), *eye.up());
-    for (k, shot) in shots().enumerate() {
+    for (k, shot) in shots(now).enumerate() {
         let (model, size, turn) = dressed(&library, shot, look.age);
         let turn = Quat::from_rotation_y(turn);
         // Ce qu'il occupe vu d'ici, pour qu'il remplisse sa case sans en sortir.
@@ -350,7 +369,7 @@ fn develop(
     mut sitters: Query<(&mut MeshTag, &Sitter)>,
     props: Query<Entity, With<Prop>>,
 ) {
-    let Some((dyes, _)) = studio.dyes.filter(|_| props.contains(film.entity)) else { return };
+    let Some((dyes, now)) = studio.dyes.filter(|_| props.contains(film.entity)) else { return };
     if !whole(&film.data) {
         (studio.steady, studio.count) = (0.0, 0);
         return;
@@ -368,6 +387,7 @@ fn develop(
         let mut sheet = studio.taken.clone();
         sheet.resize(film.data.len() * dyes.len(), 0);
         images.insert(studio.sheet.id(), printed(sheet)).ok();
+        (studio.shown, studio.prints) = (now, studio.prints + 1);
     }
     if let Some(dye) = dyes.get(next) {
         sitters.iter_mut().for_each(|(mut t, sitter)| *t = tag(*dye, sitter.0));
@@ -426,8 +446,11 @@ mod tests {
 
     #[test]
     fn everyone_has_their_own_photo() {
-        assert!(shots().enumerate().all(|(k, shot)| rank(shot) == k));
-        assert_eq!(shots().count(), FACES);
+        let now = Scene { age: 2, home: Biome::Forest };
+        // Chez soi à l'époque du moment, le même bâtiment est photographié deux fois : on montre la première.
+        let twice = |shot: Shot| matches!(shot, Shot::House(_, Biome::Forest, 2));
+        assert!(shots(now).enumerate().all(|(k, shot)| rank(shot, now) == k || twice(shot)));
+        assert_eq!(shots(now).count(), FACES);
         // Aucune carte graphique n'accepte à coup sûr une image plus haute.
         assert!(FILM.1 * TEAMS.len() <= 8192, "{FILM:?}");
         // La première rangée ne doit pas passer derrière l'appareil.
