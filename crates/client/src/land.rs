@@ -765,6 +765,14 @@ fn harvest(
                 };
                 library.mesh(&format!("{name}Low{}", cell % 3), &mut meshes)
             }
+            // Ceux-là n'ont pas de second modèle : ils se tassent.
+            Deposit::Coal | Deposit::Oil | Deposit::Crystal if left < f32::from(whole(deposit)) * LOW => {
+                *low = true;
+                for (e, (_, at)) in all.iter().filter_map(|e| Some((*e, shapes.get(*e).ok()?))) {
+                    commands.entity(e).insert(at.with_scale(at.scale * vec3(0.8, 0.62, 0.8)));
+                }
+                continue;
+            }
             _ => continue,
         };
         *low = true;

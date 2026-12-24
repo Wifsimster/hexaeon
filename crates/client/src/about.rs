@@ -75,6 +75,7 @@ pub fn letter(make: Make) -> char {
         Make::Tower => 'G',
         Make::Market => 'M',
         Make::Lore => 'L',
+        Make::Factory => 'I',
     }
 }
 
@@ -92,6 +93,7 @@ fn later(make: Make) -> [T; 5] {
         Make::Tower => [T::Tower2, T::Tower3, T::Tower4, T::Tower5, T::Tower6],
         Make::Market => [T::Market2, T::Market3, T::Market4, T::Market5, T::Market6],
         Make::Lore => [T::Lore2, T::Lore3, T::Lore4, T::Lore5, T::Lore6],
+        Make::Factory => [T::Factory2, T::Factory3, T::Factory4, T::Factory5, T::Factory6],
     }
 }
 
@@ -122,6 +124,11 @@ pub fn make(make: Make, ground: Biome, age: u8) -> About {
         Make::Tower => (T::Tower, T::TowerHint),
         Make::Market => (T::Market, T::MarketHint),
         Make::Lore => (T::Lore, T::LoreHint),
+        // Elle change de métier, et pas seulement de nom.
+        Make::Factory => {
+            let hints = [T::FactoryHint2, T::FactoryHint3, T::FactoryHint4, T::FactoryHint5, T::FactoryHint6];
+            (T::Factory2, hints[usize::from(age).clamp(1, 5) - 1])
+        }
     };
     let name = if age == 0 { name } else { later(make)[usize::from(age).min(5) - 1] };
     About { name, hint, letter: letter(make) }
@@ -149,6 +156,14 @@ pub fn good(good: Good) -> T {
         Good::Metal => T::Metal,
         Good::Coin => T::Coin,
         Good::Lore => T::Knowledge,
+        Good::Brick => T::Bricks,
+        Good::Cloth => T::Cloth,
+        Good::Coal => T::Coal,
+        Good::Steel => T::Steel,
+        Good::Oil => T::Oil,
+        Good::Plastic => T::Plastic,
+        Good::Crystal => T::Crystal,
+        Good::Prism => T::Prisms,
     }
 }
 
@@ -164,6 +179,7 @@ pub fn wait(wait: Wait, lang: Lang) -> String {
 /// Pourquoi on ne peut pas bâtir là.
 pub fn no(no: No, lang: Lang) -> String {
     let text = match no {
+        No::Later(age) => return lang.with(T::AgeFirst, lang.get(T::AGES[usize::from(age)])),
         No::Needs(need) => return lang.with(T::NeedsFirst, lang.get(make(need, Biome::Meadow, 0).name).to_lowercase()),
         No::Poor => T::TooPoor,
         No::Water => T::OnWater,

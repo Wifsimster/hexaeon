@@ -168,7 +168,19 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - [x] Les premiers pas ont une étape de plus : choisir sa première découverte. Le bilan montre les totems de chacun.
   - [x] Preuves : un essai par don, qui mesure son effet dans une vraie partie ; `duo.py` jusqu'après l'hiver ; tout vu en jeu, dans les trois langues.
   - Ordinateur contre ordinateur, 60 parties par paire, en normal : prairie 49 %, forêt 54, marais 50, montagne 46, volcan 48 ; à deux points près, comme avant. Qui étudie bat qui n'étudie pas 56 fois sur 100 en normal, 57 en difficile : cela aide sans décider.
-- [ ] De nouvelles matières et recettes, et des soldats qui changent d'allure avec l'époque.
+- [x] **De nouvelles matières et recettes** (`feat/matieres`). Une époque, une matière : elle se fabrique dans un seul bâtiment, la **manufacture**, dont le métier change à chaque époque.
+  - Bronze : **briques** (briqueterie). Moyen Âge : **étoffe** (tisserands). Industrie : **acier** (aciérie), avec du **charbon**. Atome : **plastique** (raffinerie), avec du **pétrole**. Étoiles : **prismes** (cristallerie), avec du **cristal**. L'uranium attend la Merveille.
+  - La recette vient du terrain : la forêt fait son acier au charbon de bois, le volcan le sien à la chaleur de la terre, la montagne file la laine, le marais presse ses algues.
+  - Ce que l'on bâtit ou transforme à une époque demande sa matière, et le passage suivant aussi. La manufacture et le marché s'en passent : on ne reste jamais bloqué.
+  - La barre du haut ne montre que les matières de l'époque. Les restes des époques passées se vendent seuls.
+  - Charbon, pétrole et cristal ne se ramassent qu'à partir de leur époque, et tous les comptoirs en vendent dès qu'un joueur y est.
+  - [x] Simulation : `Good` à seize matières, `Make::Factory`, recettes par terrain et par époque, prix, passages, commerce, sauvegardes d'avant, protocole 11.
+  - [x] L'ordinateur bâtit sa manufacture, la sert, et achète ce qui lui manque.
+  - [x] Écran : barre, menu de construction, carte de la manufacture, frise, premiers pas, annonces, bruits, trois langues.
+  - [x] Modèles : la manufacture à cinq époques sur six terrains, huit matières en tas et à l'épaule. `models.bin` : 53 Mo.
+  - [x] Preuves : essais, équilibre ordinateur contre ordinateur, `duo.py` jusqu'après l'hiver, tout vu en jeu.
+  - Ordinateur contre ordinateur, 200 parties par paire, en normal : prairie 48 %, forêt 50, marais 46, montagne 51, volcan 52. En difficile, 100 parties par paire : 50, 46, 51, 44, 55 ; avant, la montagne y était à 42 et le volcan à 58.
+- [ ] Des soldats qui changent d'allure avec l'époque.
 - [ ] Le terrain dompté ou abîmé, les bons voisinages, la Merveille.
 
 ## À décider en jouant

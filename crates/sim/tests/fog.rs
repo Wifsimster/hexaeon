@@ -1,12 +1,13 @@
 //! Le brouillard de guerre : ce que l'on voit, ce que l'on a vu, et ce que l'on croit encore debout.
 
 use sim::math::length;
+use sim::works::GOODS;
 use sim::{Command, Event, Fog, Kind, Make, MapSize, No, Order, Rules, Setup, Target, Task, Walk, World};
 
 fn world(fog: Fog) -> World {
     let rules = Rules { fog, ..Rules::default() };
     let mut world = World::new(&Setup { rules, ..Setup::new("BRUME", MapSize::Small, 2) });
-    world.stock = vec![[5000; 8]; 2];
+    world.stock = vec![[5000; GOODS]; 2];
     world
 }
 

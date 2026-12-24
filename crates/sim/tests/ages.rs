@@ -1,6 +1,7 @@
 //! Changer d'époque : au foyer d'abord, puis bâtiment par bâtiment.
 
 use sim::ages::{arms, craft, sorted};
+use sim::works::{GOODS, stock};
 use sim::{AGES, Command, Event, Good, Kind, Make, MapSize, Order, Rally, Save, Setup, Target, Task, Wait, World};
 
 fn world() -> World {
@@ -26,7 +27,7 @@ fn raise(world: &mut World, make: Make) -> u32 {
     let spots = (3..14).flat_map(|r| (0..24).map(move |a| sim::math::around(hx, hz, a, r * 1024)));
     let (x, z) = spots.into_iter().find(|&(x, z)| world.fits(0, make, x, z).is_ok()).expect("une place");
     let units = world.units.iter().filter(|u| u.owner == 0 && u.kind == Kind::Settler).map(|u| u.id).collect();
-    world.stock[0] = [5000; 8];
+    world.stock[0] = [5000; GOODS];
     world.step(&order(Command::Build { units, make, x, z, turn: 0, after: false }));
     let id = world.buildings.last().unwrap().id;
     let b = world.buildings.iter_mut().find(|b| b.id == id).unwrap();
@@ -53,7 +54,7 @@ fn the_hearth_leads_and_the_village_follows() {
     let hut = houses[1];
     // Rien à transformer tant que le foyer n'a pas montré la voie.
     assert_eq!(world.may_rise(world.building(hut).unwrap()).unwrap_err(), Wait::Latest);
-    world.stock[0] = [5000; 8];
+    world.stock[0] = [5000; GOODS];
     let cost = hearth(&world).ascent(1);
     world.step(&order(Command::Rise { building: id }));
     assert!(world.events.contains(&Event::Rising(id)));
@@ -84,13 +85,21 @@ fn the_hearth_leads_and_the_village_follows() {
 #[test]
 fn a_lone_hearth_waits() {
     let mut world = world();
-    world.stock[0] = [5000; 8];
+    world.stock[0] = [5000; GOODS];
     assert_eq!(world.may_rise(hearth(&world)).unwrap_err(), Wait::Peers(0, 5));
     let id = hearth(&world).id;
     world.step(&order(Command::Rise { building: id }));
     assert!(hearth(&world).rise.is_none());
     let (mut world, _) = village();
-    world.stock[0] = [5000, 5000, 5000, 5000, 5000, 5000, 5000, 0];
+    world.stock[0] = stock([
+        (Good::Food, 5000),
+        (Good::Wood, 5000),
+        (Good::Stone, 5000),
+        (Good::Ore, 5000),
+        (Good::Tools, 5000),
+        (Good::Metal, 5000),
+        (Good::Coin, 5000),
+    ]);
     assert_eq!(world.may_rise(hearth(&world)).unwrap_err(), Wait::Poor);
 }
 
@@ -98,7 +107,7 @@ fn a_lone_hearth_waits() {
 fn giving_up_costs_nothing() {
     let (mut world, _) = village();
     let id = hearth(&world).id;
-    world.stock[0] = [900; 8];
+    world.stock[0] = [900; GOODS];
     let mut calm = World::resume(world.map.clone(), world.save()).unwrap();
     world.step(&order(Command::Rise { building: id }));
     calm.step(&[]);
@@ -115,7 +124,7 @@ fn what_a_newer_barracks_trains_is_stronger() {
     let camp = houses[4];
     let k = world.buildings.iter().position(|b| b.id == camp).unwrap();
     world.buildings[k].age = 2;
-    world.stock[0] = [5000; 8];
+    world.stock[0] = [5000; GOODS];
     let slow = Kind::Hunter.trade().time as usize;
     world.step(&order(Command::Train { building: camp, kind: Kind::Hunter }));
     let seen = run(&mut world, slow * 100 / craft(2) as usize + 2);
@@ -129,7 +138,7 @@ fn what_a_newer_barracks_trains_is_stronger() {
 fn elders_study_and_bring_it_home() {
     let (mut world, _) = village();
     let lore = raise(&mut world, Make::Lore);
-    world.stock[0] = [2000, 2000, 2000, 0, 0, 0, 0, 0];
+    world.stock[0] = stock([(Good::Food, 2000), (Good::Wood, 2000), (Good::Stone, 2000)]);
     let units: Vec<u32> = world.units.iter().filter(|u| u.owner == 0 && u.kind == Kind::Settler).map(|u| u.id).collect();
     world.step(&order(Command::Use { units, on: Target::Building(lore), after: false }));
     assert_eq!(world.staff(lore), Make::Lore.form(world.building(lore).unwrap().ground).seats);
@@ -172,7 +181,9 @@ fn every_age_costs_more_and_gives_more() {
         for ground in grounds {
             for age in 1..AGES as u8 {
                 let (was, now) = (make.price(ground, age - 1), make.price(ground, age));
-                assert!(now.iter().zip(&was).all(|(a, b)| a >= b), "{make:?} {ground:?} {age}");
+                // La matière d'une époque laisse la place à celle de la suivante ; tout le reste monte.
+                let common = Good::ALL.into_iter().filter(|g| g.age() == 0);
+                assert!(common.map(|g| g as usize).all(|g| now[g] >= was[g]), "{make:?} {ground:?} {age}");
                 assert!(now.iter().sum::<i32>() > was.iter().sum::<i32>());
             }
         }
@@ -192,7 +203,7 @@ fn metal_can_be_bought_once_industry_is_here() {
         let id = raise(&mut world, Make::Hut);
         assert_eq!(world.building(id).unwrap().age, 2);
     });
-    world.stock[0] = [5000; 8];
+    world.stock[0] = [5000; GOODS];
     assert_eq!(sells(&world), 0);
     world.step(&order(Command::Rise { building: hearth }));
     let seen = run(&mut world, 1300);
@@ -208,8 +219,8 @@ fn metal_can_be_bought_once_industry_is_here() {
 fn everyone_agrees_on_the_new_age() {
     let (mut one, houses) = village();
     let mut two = World::resume(one.map.clone(), one.save()).unwrap();
-    one.stock[0] = [5000; 8];
-    two.stock[0] = [5000; 8];
+    one.stock[0] = [5000; GOODS];
+    two.stock[0] = [5000; GOODS];
     let orders = [Command::Rise { building: hearth(&one).id }, Command::Rise { building: houses[0] }];
     for command in orders {
         one.step(&order(command.clone()));
@@ -235,9 +246,8 @@ fn games_from_before_still_open() {
     let settler = world.units.iter().find(|u| u.kind == Kind::Settler).unwrap().id;
     world.step(&order(Command::Rally { buildings: vec![0], to: Rally { x: 0, z: 0, on: None } }));
     let mut old = serde_json::to_value(world.save()).unwrap();
-    let cut = |v: &mut serde_json::Value| {
-        v.as_array_mut().unwrap().pop();
-    };
+    old.as_object_mut().unwrap().remove("goods");
+    let cut = |v: &mut serde_json::Value| v.as_array_mut().unwrap().truncate(7);
     for list in ["stock", "enough", "rates"] {
         old[list].as_array_mut().unwrap().iter_mut().for_each(cut);
     }

@@ -335,7 +335,7 @@ pub fn state(play: &Play, on: Target) -> String {
     match on {
         Target::Post(k) => format!("{:?}{}", quotes(play, k), closest(play, on).is_some()),
         Target::Building(id) => match world.building(id).filter(|b| b.make == Make::Market && b.owner == play.me) {
-            Some(b) => format!("{:?}{}{}", b.route, world.open(b), world.caravans(id)),
+            Some(b) => format!("{:?}{}{}{:?}", b.route, world.open(b), world.caravans(id), traded(play).collect::<Vec<_>>()),
             None => String::new(),
         },
         Target::Unit(id) => match world.unit(id).filter(|u| u.kind == Kind::Caravan) {
@@ -344,6 +344,12 @@ pub fn state(play: &Play, on: Target) -> String {
         },
         Target::Node(_) | Target::Beast(_) => String::new(),
     }
+}
+
+/// Ce dont il vaut la peine de parler : ce qui sert à cette époque, et ce qu'il nous reste des autres.
+fn traded(play: &Play) -> impl Iterator<Item = Good> + use<> {
+    let (age, have) = (play.world.age(play.me), play.world.stock[usize::from(play.me)]);
+    Good::ALL.into_iter().filter(move |g| g.sells() && (g.current(age) || have[*g as usize] > 0))
 }
 
 /// Pour chaque matière : ce comptoir la vend-il, à quel prix, et où en est ce prix par rapport à l'habitude.
@@ -358,7 +364,7 @@ fn quotes(play: &Play, k: u32) -> Vec<(Good, bool, i32, i32)> {
         let drift = if drift.abs() < DRIFT { 0 } else { drift.signum() };
         (g, sells, if sells { post.asks(g, LOT) } else { post.pays(g, LOT, far) }, drift)
     };
-    Good::ALL.into_iter().filter(|g| g.sells()).map(quote).collect()
+    traded(play).map(quote).collect()
 }
 
 /// Sous le nom d'un comptoir : ce qu'il vend, ce qu'il achète, et à quel prix.
@@ -480,12 +486,13 @@ pub fn ledger(p: &mut ChildSpawnerCommands, tools: Tools, lang: Lang, play: &Pla
         }
     });
     let post = if let Target::Post(k) = route.to { world.posts.get(k as usize) } else { None };
-    let sold = |g: &Good| g.sells() && post.is_none_or(|p| !p.sells(*g));
-    let sells: Vec<_> = Good::ALL.into_iter().filter(sold).map(|g| (g, Do::Sell(Some(g)))).collect();
+    let sold = |g: &Good| post.is_none_or(|p| !p.sells(*g));
+    let sells: Vec<_> = traded(play).filter(sold).map(|g| (g, Do::Sell(Some(g)))).collect();
     choice(p, tools, lang, (T::ToSell, T::ToSellHint), route.sell, &sells, Do::Sell(None));
     // Chez un autre joueur, on ne rapporte que des pièces.
     if let Some(post) = post {
-        let buys: Vec<_> = post.wares().chain([Good::Coin]).map(|g| (g, Do::Buy(Some(g)))).collect();
+        let wares = post.wares().filter(|g| g.current(world.age(play.me)));
+        let buys: Vec<_> = wares.chain([Good::Coin]).map(|g| (g, Do::Buy(Some(g)))).collect();
         choice(p, tools, lang, (T::ToBuy, T::ToBuyHint), route.buy, &buys, Do::Buy(None));
     }
 }

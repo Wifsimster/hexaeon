@@ -15,12 +15,15 @@ use crate::mapgen::{GENERATOR, GameMap, Setup};
 use crate::season::Home;
 use crate::tale::Tale;
 use crate::temper::Sapling;
-use crate::works::{Good, Stock};
+use crate::works::{ENOUGH, GOODS, Good, Stock};
 use crate::world::{Arrow, Building, Unit, World};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Save {
     generator: u32,
+    /// Combien de matières le jeu connaissait. Zéro : moins qu'aujourd'hui.
+    #[serde(default)]
+    goods: usize,
     pub setup: Setup,
     pub tick: u32,
     next_id: u32,
@@ -66,6 +69,7 @@ impl World {
     pub fn save(&self) -> Save {
         Save {
             generator: GENERATOR,
+            goods: GOODS,
             setup: Setup { rules: self.rules, ..self.map.setup.clone() },
             tick: self.tick,
             next_id: self.next_id,
@@ -115,6 +119,9 @@ impl World {
         // Avant le savoir, personne ne disait qu'il en faut toujours plus.
         for most in &mut world.enough {
             Good::ALL.into_iter().filter(|g| !g.crafted()).for_each(|g| most[g as usize] = i32::MAX);
+            // Ni, avant les manufactures, combien en garder de ce qu'elles font.
+            let new = Good::ALL.into_iter().filter(|g| g.crafted() && g.age() > 0 && save.goods == 0);
+            new.for_each(|g| most[g as usize] = ENOUGH);
         }
         // Les parties d'avant le bilan n'en ont pas.
         if save.tales.len() == world.tales.len() {

@@ -4862,6 +4862,590 @@ const rainCircle = (plain: Craft): Craft => {
   };
 };
 
+// ------------------------------------------------------ la manufacture
+
+/** La vase à peine moulée, la brique sèche, la brique cuite. */
+const SLIP = ['#6f5a45', '#64503d', '#7a644d'] as const;
+const DRIED = ['#cdb087', '#bd9f76', '#d9c199'] as const;
+const BAKED = ['#c27a55', '#a9603f', '#d08f68', '#98563c'] as const;
+/** Des briques en rang le long de x, un doigt d'air entre deux. */
+function brickRow(b: Builder, x: number, y: number, z: number, n: number, step: number, [w, h, d]: Vec3, tone: (k: number) => string): void {
+  for (let k = 0; k < n; k++) b.use(tone(k), { vary: 0.06, snow: 0.6 }).move(x + (k - (n - 1) / 2) * step, y, z, () => b.turn((b.random() - 0.5) * 0.14, () => b.box(w, h, d, { bevel: 0 })));
+}
+/** Une pile de briques à joints croisés : un rang en long, un rang en travers. */
+function brickStack(b: Builder, x: number, y: number, z: number, yaw: number, rows: number, tones: readonly string[], s = 1): void {
+  b.move(x, y, z, () => b.turn(yaw, () => b.size(s, s, s, () => {
+    for (let r = 0; r < rows; r++) b.turn(r % 2 ? Math.PI / 2 : 0, () => {
+      for (let i = 0; i < 2; i++) for (let k = 0; k < 4; k++) b.use(tones[(r * 3 + i * 5 + k * 2) % tones.length], { vary: 0.05, snow: 0.5 }).move((k - 1.5) * 0.056, r * 0.046, (i - 0.5) * 0.112, () => b.box(0.05, 0.043, 0.106, { bevel: 0 }));
+    });
+  })));
+}
+/** Une petite bouche de four : le noir, la braise, son arc de briques. Le mur est en z = 0. */
+function stokehole(b: Builder, w: number, h: number, paint: (k: number) => void, n = 5, t = 0.034): void {
+  b.use('#2b1712', { snow: 0, vary: 0 }).face(arch(w, h, 6).map(([x, y]): Vec3 => [x, y, 0.014]));
+  hot(b, EMBER); b.face(arch(w * 0.86, h * 0.84, 6).map(([x, y]): Vec3 => [x, y, 0.018]));
+  hot(b, SPARK); b.face(arch(w * 0.5, h * 0.5, 5).map(([x, y]): Vec3 => [x, y, 0.021]));
+  const [r, y0] = [w / 2 + t / 2, h - w / 2];
+  for (let k = 0; k < n; k++) { const a = ((k + 0.5) / n) * Math.PI; paint(k); b.move(Math.cos(a) * r, y0 + Math.sin(a) * r, 0.02, () => b.roll(a - Math.PI / 2, () => b.box(((Math.PI * r) / n) * 1.04, t, 0.05, { bevel: 0, middle: true }))); }
+  both((s) => { paint(s + 1); b.move(s * r, -0.02, 0.02, () => b.box(t, y0 + 0.02, 0.05, { bevel: 0 })); });
+}
+
+/** Bronze : la briqueterie. La vase moulée sèche en gradins au-dessus de l'eau ; le four n'est rien d'autre qu'une montagne de briques. */
+const reedKiln: Craft = (() => {
+  const [hx, hz, y0] = [-0.32, -0.205, 0.15];
+  const [kx, kz, k0] = [0.26, -0.2, 0.13];
+  const h: Hull = { half: 0.24, long: 0.285, low: 0.48, high: 0.88, sweep: 0.08, over: 0.09 };
+  // Les étages du four : demi-largeur en bas, en haut, puis les deux hauteurs.
+  const tiers = [[0.27, 0.245, k0, 0.5], [0.205, 0.185, 0.5, 0.8], [0.14, 0.125, 0.8, 1.03]] as const;
+  const racks = [[0.5, 0.15, 0.3, 6], [0.385, 0.245, 0.33, 7], [0.27, 0.34, 0.345, 8]] as const;
+  return {
+    seed: 4162,
+    base: (b) => {
+      basin(b, 2, shore(0.71, 1), 7);
+      vat(b, kx, kz, 0.385, 0.37, k0, { n: 30, fill: '#a5714c' });
+      oaks(b, [[-0.55, 0.06], [-0.09, 0.09], [-0.53, -0.48], [-0.12, -0.5]], y0 - 0.02, 0.027);
+      oaken(b);
+      for (const z of [0.05, -0.47]) bar(b, [-0.59, 0.108, z], [-0.06, 0.108, z], 0.04, 0.036);
+      boards(b, y0, -0.52, 0.15, (z) => [z < -0.4 ? -0.54 : -0.6, z > -0.02 ? 0.03 : -0.09], DECKS[2], 0.09);
+      bridge(b, [-0.05, 0.145, 0.15], [-0.05, 0.05, 0.67], 0.17, { tones: DECKS[2], beam: () => oaken(b) });
+      // Les claies : trois gradins d'osier sur leurs pieux.
+      [[0.09, 0.53], [0.51, 0.53], [0.07, 0.4], [0.57, 0.4], [0.05, 0.27], [0.62, 0.27]].forEach(([x, z], k) => b.use(OAKEN[k % 2], { vary: 0.07, snow: 0.4 }).tube([[x, -0.3, z], [x, 0.12 + Math.floor(k / 2) * 0.095, z]], 0.019, 6));
+      for (const [z, y, x, n] of racks) {
+        const half = n * 0.036 + 0.02;
+        oaken(b);
+        both((s) => bar(b, [x - half, y - 0.024, z + s * 0.045], [x + half, y - 0.024, z + s * 0.045], 0.018, 0.018));
+        const mat: Spot = (u, v) => [x + (u - 0.5) * 2 * half, y - 0.006, z + (0.5 - v) * 0.125];
+        weave(b, mat, n + 2, 2, ['#b98d55', '#d7b375'], 0.008);
+        b.use('#8a6236', { vary: 0.04, snow: 0.3 }).tube([[x - half, y - 0.008, z + 0.064], [x + half, y - 0.008, z + 0.064]], 0.009, 4);
+      }
+    },
+    walls: (b) => {
+      b.move(hx, 0, hz, () => {
+        both((s) => reedwall(b, h, s * (h.long - 0.03), y0, 6));
+        walls(b, 0.44, 0.5, (len) => weave(b, sheer(len, y0, 0.52), 6, 4, ['#b39a55', '#d9c67e'], 0.01), [1, 3]);
+      });
+      b.move(kx, 0, kz, () => tiers.forEach(([r0, r1, low, high], t) => {
+        const last = t === 2;
+        // Le cœur : sombre en bas, encore en feu tout en haut, entre les briques.
+        if (last) hot(b, EMBER); else b.use('#5a3022', { vary: 0.02, snow: 0 });
+        const rect = (r: number, y: number): Vec3[] => [[-r, y, r], [r, y, r], [r, y, -r], [-r, y, -r]];
+        const [p, q] = [rect(r0, low), rect(r1, high)];
+        for (let k = 0; k < 4; k++) b.face([p[k], p[(k + 1) % 4], q[(k + 1) % 4], q[k]]);
+        b.use(last ? DRIED[0] : '#a5573a', { vary: 0.02, snow: 0.8 }).face(q);
+        for (let k = 0; k < 4; k++) {
+          const wall: Spot = (u, v) => along(along(p[k], p[(k + 1) % 4], u), along(q[k], q[(k + 1) % 4], u), v);
+          blocks(b, wall, [5, 4, 3][t], 0.12, (row, i) => b.use(last || (t === 1 && row > 1) ? DRIED[(row + i * 2 + k) % 3] : BAKED[(row * 3 + i * 2 + k) % 4], { vary: 0.06, snow: 0.3 }), { depth: 0.016, gap: last ? 0.06 : 0.045 });
+        }
+      }));
+    },
+    roof: (b) => {
+      b.move(hx, 0, hz, () => {
+        reeded(b, h, { rows: 4, width: 0.135, foot: y0, keel: 0.038, horn: 0.1 });
+        both((s) => frieze(b, flank(h, s), 0.42, 0.7, 6, 0.09, 0.1));
+        for (const s of [-1, 1]) b.move(0, h.high + 0.2, s * (h.long + 0.145), () => b.turn(s > 0 ? -Math.PI / 2 : Math.PI / 2, () => beak(b, 0.66)));
+      });
+      // Le haut du four : quatre merlons de briques crues autour de la braise.
+      b.move(kx, 0, kz, () => {
+        throat(b, 0.085, 1.035);
+        for (let k = 0; k < 4; k++) b.turn((k * Math.PI) / 2, () => { brickRow(b, 0, 1.03, 0.1, 2, 0.13, [0.1, 0.05, 0.05], (i) => DRIED[(i + k) % 3]); brickRow(b, 0, 1.03, 0.1, 1, 0.13, [0.05, 0.028, 0.045], () => DRIED[2]); });
+      });
+      // Le mât de roseau et sa bannière.
+      mast(b, -0.03, -0.47, 0.1, 1.42, 0.032);
+      b.move(-0.03, 1.24, -0.43, () => hanging(b, 0.17, 0.42));
+    },
+    trade: (b) => {
+      b.move(hx, y0, 0.055, () => roundDoor(b, 0.115, { frame: PATINA, sill: '#a5865a', step: 0.09 }));
+      // Les deux bouches à tourbe, au pied du four.
+      for (const x of [-0.11, 0.11]) b.move(kx + x, k0, kz + 0.268, () => stokehole(b, 0.1, 0.135, (k) => b.use(BAKED[(k * 2) % 4], { vary: 0.05, snow: 0.3 })));
+      // Les briques crues sur les claies : la vase luisante devant, la terre pâle derrière.
+      racks.forEach(([z, y, x, n], t) => brickRow(b, x, y, z, t ? n : n - 1, 0.072, [0.05, 0.05, 0.1], (k) => (t === 0 ? SLIP[k % 3] : t === 1 ? mix(SLIP[k % 3], DRIED[k % 3], 0.55) : DRIED[k % 3])));
+      // Le cadre de bois qui les moule, encore plein.
+      b.move(0.5, 0.15, 0.5, () => { b.use('#e2bd8a', { vary: 0.03, snow: 0.3 }); both((s) => { b.move(0, 0, s * 0.055, () => b.box(0.08, 0.055, 0.014, { bevel: 0 })); b.move(s * 0.036, 0, 0, () => b.box(0.012, 0.055, 0.11, { bevel: 0 })); }); b.use(SLIP[1], { vary: 0, snow: 0.2, glow: 1 }).box(0.062, 0.046, 0.1, { bevel: 0 }); });
+      // Le radeau de briques cuites, prêt à partir.
+      b.move(-0.34, 0.02, 0.405, () => b.turn(0.24, () => {
+        for (let k = 0; k < 5; k++) { const q = (k - 2) * 0.056; b.use(k % 2 ? '#8f6745' : '#9d7550', { vary: 0.07, snow: 0.5 }).tube([[-0.19 - b.random() * 0.03, 0.02, q], [0.19 + b.random() * 0.03, 0.02, q]], 0.028, 6); both((s) => { b.use('#e2bd8a', { vary: 0.05, snow: 0.3 }).move(s * 0.187, 0.02, q, () => b.turn((s * Math.PI) / 2, () => b.face(round(0.024, 6).map(([p, r]): Vec3 => [-p, r, 0.032])))); }); }
+        b.use(ROPE, { snow: 0.3 }); both((s) => b.tube([[s * 0.18, 0.05, -0.13], [s * 0.18, 0.05, 0.13]], 0.009, 4));
+        brickStack(b, -0.06, 0.047, 0, 0.04, 5, BAKED, 0.96);
+        brickStack(b, 0.1, 0.047, 0.0, -0.05, 3, BAKED, 0.74);
+      }));
+      // La pirogue ramène la vase du fond.
+      b.move(-0.635, 0.015, 0.09, () => b.turn(1.48, () => {
+        canoe(b, 0.44, 0.17, 0.09, { band: true, sheer: 0.5 });
+        b.use('#57442f', { vary: 0.03, snow: 0.1, glow: 1 }).move(0, 0.055, 0, () => b.size(1, 0.5, 0.42, () => b.ball(0.15, 0.09, 0.15, { detail: 1, rough: 0.05 })));
+        paddle(b, [0.02, 0.09, 0], [-0.1, 0.32, 0.05]);
+      }));
+      ladder(b, [0.02, y0, 0.02], [0.075, 0.55, -0.12], 0.04);
+    },
+    decor: (b) => {
+      // Un canard traverse la vase fraîche : les briques d'ici ont des pattes imprimées.
+      duck(b, 0.16, 0.49, 0.25, true, 0.72, 0.198);
+      for (let k = 0; k < 4; k++) b.use(BAKED[k], { vary: 0.05, snow: 0.5 }).move(kx + [0.225, 0.2, -0.22, 0.17][k], [0.5, 0.546, 0.5, 0.8][k], kz + [0.2, 0.215, 0.215, 0.14][k], () => b.turn(k * 0.7, () => b.box(0.085, 0.042, 0.048, { bevel: 0 })));
+            rush(b, 0.67, 0.12, 0.9, 2); rush(b, 0.6, -0.42, 1.05, 2); rush(b, -0.62, -0.3, 1, 2); rush(b, 0.1, -0.64, 0.95); rush(b, -0.6, 0.38, 0.8);
+      pads(b, 0.3, 0.62, 3, '#f1a9bd'); pads(b, -0.16, 0.63, 2);
+    },
+  };
+})();
+
+/** Garance, pastel, safran, gaude : les teintures ne prennent jamais la couleur du joueur. */
+const DYES = ['#e3a42f', '#4d7ea8', '#a94a5e', '#8fa548'] as const;
+/** Moyen Âge : les tisserands. Le lin rouit dans l'eau, l'étoffe sort des cuves de teinture et monte sécher en plein ciel, le grand métier a les pieds au marais. */
+const flaxLoom: Craft = (() => {
+  const [cx, cz, y0, top] = [-0.16, -0.18, 0.16, 0.66];
+  const roof = bonnet({ x: cx, z: cz - 0.01, w: 0.8, d: 0.68, round: 0.17, low: 0.6, high: 1.16, ridge: 0.17, belly: 0.04, brows: [[0.062, 0.05, 0.12]] });
+  // Les trois cuves ; de chacune sort son lé, jusqu'à la grande perche.
+  const lanes = [0.255, 0.4, 0.545] as const;
+  const [vz, beamY, beamZ] = [0.485, 1.42, -0.36];
+  const rise = bend([[vz, 0.27], [vz - 0.03, 0.4], [0.26, 0.55], [0.02, 0.78], [-0.2, 1.08], [beamZ + 0.035, beamY - 0.02], [beamZ, beamY + 0.032], [beamZ - 0.035, beamY - 0.02], [beamZ - 0.05, 1.12]]);
+  const lane = (k: number): Spot => (u, v) => {
+    const [z, y] = rise(v);
+    const slack = Math.sin(v * Math.PI);
+    return [lanes[k] + (u - 0.5) * lerp(0.075, 0.13, clamp(v * 5, 0, 1)) + 0.008 * Math.sin(v * 9 + k * 2) * slack, y + 0.014 * Math.sin(v * 9 + k * 1.7) * slack, z];
+  };
+  return {
+    seed: 4164,
+    base: (b) => {
+      basin(b, 3, shore(0.715, 2), 7);
+      trestles(b, [[-0.4, 0.04], [0.1, 0.04], [-0.4, -0.42], [0.12, -0.42], [0.2, 0.55], [0.58, 0.5], [0.6, 0.37], [0.18, 0.37]], y0 - 0.03, [[0, 1], [0, 2], [4, 5]], 0.052);
+      oak(b);
+      for (const z of [0.05, -0.41]) bar(b, [-0.48, 0.125, z], [0.17, 0.125, z], 0.045, 0.04);
+      boards(b, y0, -0.46, 0.14, () => [-0.5, 0.2], DECKS[3], 0.1);
+      boards(b, y0 - 0.01, 0.33, 0.57, (z) => [0.13, z > 0.45 ? 0.63 : 0.66], DECKS[3], 0.08);
+      bridge(b, [-0.02, 0.155, 0.13], [-0.02, 0.05, 0.68], 0.18, { tones: DECKS[3], beam: () => oak(b), rise: 0.075, rail: 0.12 });
+    },
+    walls: (b) => b.move(cx, 0, cz, () => {
+      const [w, d, mid] = [0.6, 0.42, 0.4];
+      b.use(LIMED, { vary: 0.02, snow: 0.2 });
+      loft(b, oblong(w, d), [[0, y0], [0, top]], false);
+      walls(b, w, d, (len, side) => {
+        framed(b, len, y0, mid, side % 2 ? 3 : 4, { t: 0.034, brace: 'none' });
+        framed(b, len, mid - 0.012, top - 0.02, side % 2 ? 3 : 5, { t: 0.03, brace: side % 2 ? 'cross' : 'ends' });
+        if (side === 2) for (const x of [-0.15, 0.15]) b.move(x, 0.22, 0.004, () => sash(b, 0.09, 0.13, { frame: OAK, lit: x > 0, bars: [1, 1] }));
+        if (side === 1 || side === 3) b.move(0, 0.22, 0.004, () => sash(b, 0.09, 0.13, { frame: OAK, lit: true, bars: [1, 1] }));
+        if (!side) b.move(-0.16, 0.24, 0.004, () => sash(b, 0.11, 0.12, { frame: OAK, lit: true, bars: [2, 1] }));
+      });
+    }),
+    roof: (b) => {
+      combed(b, roof, { n: 30, rows: 5, thick: 0.075 });
+      crest(b, roof, 18, { thick: 0.075, point: 0.12 });
+      swans(b, cx - 0.17, 1.22, cz, 0.7); swans(b, cx + 0.17, 1.22, cz, 0.7);
+    },
+    trade: (b) => {
+      b.move(0.0, y0, cz + 0.222, () => roundDoor(b, 0.115, { frame: OAK, sill: '#8d7250', metal: '#4a4542', step: 0.1 }));
+      // La grande perche et ses deux mâts.
+      for (const x of [0.17, 0.635]) {
+        oak(b); b.move(x, 0, beamZ, () => { b.box(0.05, beamY + 0.05, 0.05, { bevel: 0, taper: 0.8 }); });
+        b.tube([[x, -0.3, beamZ], [x, 0.02, beamZ]], 0.034, 6);
+        bar(b, [x, 0.06, beamZ - 0.14], [x, 0.62, beamZ - 0.01], 0.026, 0.026, [1, 0, 0]);
+        tinted(b); for (const y of [0.98, 1.2]) b.move(x, y, beamZ, () => b.box(0.052, 0.05, 0.052, { bevel: 0 }));
+        b.use(CREAM, { vary: 0.03, snow: 0.6 }).move(x, beamY + 0.05, beamZ, () => b.lathe([[0.026, 0], [0.034, 0.02], [0.018, 0.045], [0, 0.075]], 6));
+      }
+      b.use('#a87a4c', { vary: 0.03, snow: 0.4 }).tube([[0.1, beamY, beamZ], [0.7, beamY, beamZ]], 0.024, 7);
+      // L'étoffe : elle sort de la cuve encore foncée, elle sèche en montant.
+      lanes.forEach((x, k) => {
+        const hue = DYES[k];
+        cloth(b, lane(k), 1, 18, (_, j) => (j === 11 || j === 13 ? b.use(CREAM, { vary: 0.02, snow: 0.3 }) : b.use(j < 3 ? mix(hue, '#3a2f2a', 0.28) : mix(hue, '#fff4dc', 0.008 * j), { vary: 0.03, snow: 0.3, sway: j > 3 && j < 9 ? 0.004 : 0 })));
+        b.move(x, y0 - 0.01, vz, () => {
+          b.use('#9a7046', { vary: 0.12, snow: 0.4 }).lathe([[0.06, 0], [0.071, 0.13], [0.06, 0.13]], 11, { smooth: false });
+          b.use(hue, { vary: 0, snow: 0, glow: 1 }).lathe([[0.063, 0.112], [0, 0.114]], 11);
+          b.use('#4a4542', { vary: 0.02, snow: 0.3 }); for (const y of [0.028, 0.092]) b.lathe([[0.062 + y * 0.085, y], [0.068 + y * 0.085, y + 0.002], [0.069 + y * 0.085, y + 0.016], [0.063 + y * 0.085, y + 0.018]], 11);
+          b.use(hue, { vary: 0.03, snow: 0.2 }).face([[-0.02, 0.128, 0.0735], [0.012, 0.128, 0.0735], [0.004, 0.06, 0.071], [-0.012, 0.075, 0.071]]);
+        });
+      });
+      oak(b); b.tube([[0.13, 0.395, 0.4], [0.67, 0.395, 0.4]], 0.014, 5); for (const x of [0.16, 0.64]) b.tube([[x, 0.12, 0.4], [x, 0.42, 0.4]], 0.015, 5);
+      b.tube([[0.27, 0.2, 0.5], [0.3, 0.5, 0.57]], 0.009, 5);
+      // Le grand métier, penché sur ses pieux : la chaîne tendue par des poids de terre, l'étoffe qui descend.
+      trestles(b, [[-0.61, 0.33], [-0.19, 0.33]], 0.12, [], 0.046);
+      b.move(-0.4, 0.1, 0.33, () => b.pitch(-0.16, () => {
+        const [half, high, fell] = [0.21, 0.82, 0.4];
+        oak(b);
+        both((s) => { b.move(s * half, 0, 0, () => b.box(0.044, high + 0.04, 0.05, { bevel: 0 })); bar(b, [s * half, 0.02, 0.0], [s * half, 0.02, 0.12], 0.03, 0.04, [1, 0, 0]); bar(b, [s * half, 0.05, 0.1], [s * half, 0.27, 0.02], 0.022, 0.022, [1, 0, 0]); });
+        bar(b, [-half - 0.03, 0.03, 0], [half + 0.03, 0.03, 0], 0.04, 0.036);
+        both((s) => { b.use('#a87a4c', { vary: 0.03, snow: 0.4 }).move(s * (half + 0.045), high, 0.02, () => { for (let k = 0; k < 3; k++) b.pitch((k * Math.PI) / 3, () => b.box(0.014, 0.15, 0.018, { bevel: 0, middle: true })); }); });
+        tinted(b, 0.5); b.tube([[-half + 0.022, high, 0.02], [half - 0.022, high, 0.02]], 0.05, 9);
+        oak(b); b.tube([[-half - 0.06, high, 0.02], [half + 0.06, high, 0.02]], 0.022, 6);
+        // La pièce du joueur, ses chevrons clairs.
+        const piece: Spot = (u, v) => [(u - 0.5) * 0.36, lerp(fell, high, v), 0.066 - 0.012 * Math.sin(v * Math.PI)];
+        cloth(b, piece, 8, 8, (i, j) => (([0, 1, 2, 1][i % 4] + j) % 4 === 0 ? cream(b, 0) : team(b, 0)));
+        b.use('#f3e6c8', { vary: 0.05, snow: 0.1 });
+        for (let k = 0; k < 13; k++) { const x = (k / 12 - 0.5) * 0.35; const z = k % 2 ? 0.066 : 0.045; b.face([[x - 0.005, 0.1, z], [x + 0.005, 0.1, z], [x + 0.005, fell, 0.066], [x - 0.005, fell, 0.066]]); b.face([[x + 0.005, 0.1, z], [x - 0.005, 0.1, z], [x - 0.005, fell, 0.066], [x + 0.005, fell, 0.066]]); }
+        for (let k = 0; k < 7; k++) b.use(k % 2 ? '#c98f60' : '#b97c50', { vary: 0.05, snow: 0.2 }).move((k / 6 - 0.5) * 0.35, 0.075, 0.056, () => b.ball(0.024, 0.028, 0.02, { detail: 0 }));
+        b.use('#a87a4c', { vary: 0.03, snow: 0.3 });
+        for (const [y, z] of [[0.2, 0.085], [0.29, 0.092]]) { b.tube([[-half - 0.03, y, z], [half + 0.03, y, z]], 0.01, 5); both((s) => bar(b, [s * half, y - 0.012, 0.0], [s * half, y - 0.012, z + 0.02], 0.016, 0.014, [1, 0, 0])); }
+        // La navette, son fil de safran.
+        b.use('#e2bd8a', { vary: 0.02, snow: 0.2 }).move(0.09, fell - 0.025, 0.085, () => b.slab([[-0.06, 0], [-0.03, -0.014], [0.03, -0.014], [0.06, 0], [0.03, 0.014], [-0.03, 0.014]], 0.018));
+        b.use(DYES[0], { vary: 0, snow: 0 }).move(0.09, fell - 0.025, 0.096, () => b.box(0.044, 0.014, 0.01, { bevel: 0, middle: true }));
+      }));
+    },
+    decor: (b) => {
+      // On rince au ponton : un long lé de safran flotte dans le courant.
+      const drift: Spot = (u, v) => [-0.13 - v * 0.33 - 0.035 * Math.sin(v * 7), v < 0.12 ? lerp(0.15, LEVEL + 0.008, v / 0.12) : LEVEL + 0.008 + 0.003 * Math.sin(v * 16), 0.54 + (0.5 - u) * 0.09 + 0.022 * Math.sin(v * 5.5) - v * 0.04];
+      cloth(b, drift, 1, 12, (_, j) => b.use(j === 7 || j === 9 ? CREAM : DYES[0], { vary: 0.03, snow: 0.1 }), 0.004);
+      // Le lin qui rouit, en bottes, une pierre dessus.
+      for (let k = 0; k < 3; k++) bundle(b, [[-0.6 + k * 0.05, 0.035, 0.09 + k * 0.012], [-0.61 + k * 0.05, 0.04, -0.02], [-0.6 + k * 0.05, 0.036, -0.14 - k * 0.012]], [0.034, 0.022, 0.036], [1, 0, 0], 5, k % 2 ? '#a9ad62' : '#c3bd76');
+      b.use(ASHLAR[2], { vary: 0.05, snow: 0.5 }).move(-0.55, 0.06, -0.02, () => b.ball(0.05, 0.026, 0.038, { detail: 0, flat: true, rough: 0.1 }));
+      // Une pelote est tombée à l'eau : le canard tire le fil.
+      basket(b, -0.33, 0.09, 0.62, DYES[3], y0, 6);
+      b.use(DYES[2], { vary: 0.03, snow: 0.1 }).move(0.14, LEVEL + 0.012, 0.645, () => b.ball(0.03, 0.028, 0.03, { detail: 0 }));
+      b.tube([[0.14, LEVEL + 0.02, 0.645], [0.2, LEVEL + 0.006, 0.665], [0.27, LEVEL + 0.008, 0.64], [0.31, 0.105, 0.635]], 0.005, 3);
+      duck(b, 0.39, 0.615, 2.9, true, 0.8);
+      rush(b, 0.68, 0.16, 0.95, 2); rush(b, 0.64, -0.28, 1.1, 2); rush(b, -0.5, -0.46, 1.1, 2); rush(b, -0.1, -0.64, 0.95); rush(b, -0.68, 0.12, 0.8);
+      pads(b, -0.24, 0.63, 2, '#fff0d8');
+    },
+  };
+})();
+
+const STEELS = ['#8d9ca5', '#7d8d97', '#9fadb4'] as const;
+/** Une poutrelle en I le long de z, ou un rail : semelle, âme, tête. */
+function girder(b: Builder, x: number, y: number, z: number, len: number, paint: () => void, rail = false): void {
+  const [foot, head, h] = rail ? [0.05, 0.026, 0.05] : [0.062, 0.062, 0.066];
+  b.move(x, y, z, () => { paint(); b.box(foot, 0.014, len, { bevel: 0 }); b.move(0, 0.012, 0, () => b.box(0.015, h - 0.024, len, { bevel: 0 })); b.move(0, h - 0.016, 0, () => b.box(head, 0.016, len, { bevel: 0 })); });
+}
+/** Des étincelles qui partent d'un point : des lames minces, blanches puis orangées. */
+function sparks(b: Builder, p: Vec3, n: number, far: number, lean: Vec3 = [0, 1, 0]): void {
+  for (let k = 0; k < n; k++) {
+    const [a, f] = [k * 2.4, 0.3 + 0.7 * ((k * 7) % n) / n];
+    const d = unit([lean[0] + Math.cos(a) * 0.9 * f, lean[1] + 0.35 * f, lean[2] + Math.sin(a) * 0.9 * f]);
+    const r = far * (0.35 + 0.65 * b.random());
+    hot(b, k % 3 ? SPARK : '#fff2c4');
+    b.blade([p[0] + d[0] * r, p[1] + d[1] * r - r * r * 0.6, p[2] + d[2] * r], [d[0], d[1] - r * 1.4, d[2]], 0.05 + 0.03 * b.random(), 0.014, [0, 0.6, 0.8]);
+  }
+}
+/** Industrie : l'aciérie. La poire bascule sur ses tourillons et verse une coulée blanche ; la roue à aubes mène le laminoir, qui sort des poutrelles rouges. */
+const pearConverter: Craft = (() => {
+  const [hx, hz, w, d, y0, top] = [-0.22, -0.2, 0.62, 0.46, 0.15, 0.47];
+  const roof = tunnel(0.7, 0.54, 0.46, 0.7, 0.84);
+  // La poire : son centre, vers où elle penche, de combien.
+  const [c, yaw, tilt] = [[0.33, 0.75, -0.07] as Vec3, -0.86, 1.2];
+  const pear: Flat[] = [[0, -0.265], [0.1, -0.262], [0.15, -0.225], [0.187, -0.13], [0.2, -0.02], [0.196, 0.07], [0.168, 0.16], [0.128, 0.24], [0.104, 0.3], [0.1, 0.335]];
+  const girth = (y: number): number => { const k = Math.max(1, pear.findIndex((p) => p[1] >= y)); const [p, q] = [pear[k - 1], pear[k]]; return lerp(p[0], q[0], (y - p[1]) / (q[1] - p[1])); };
+  const out = (l: number, drop: number): Vec3 => { const [sx, sy] = [Math.sin(tilt) * l + Math.cos(tilt) * drop, Math.cos(tilt) * l - Math.sin(tilt) * drop]; return [c[0] + Math.cos(yaw) * sx, c[1] + sy, c[2] - Math.sin(yaw) * sx]; };
+  const lip = out(0.345, 0.07);
+  const ladle: Vec3 = [lip[0] + 0.012, 0.225, lip[2] + 0.045];
+  return {
+    seed: 4166,
+    base: (b) => {
+      basin(b, 4, shore(0.72, 3), 6);
+      screws(b, [[-0.52, 0.09], [0.54, 0.09], [-0.52, -0.46], [0.54, -0.46], [-0.6, 0.42], [-0.22, 0.42], [0.57, 0.45], [0.13, 0.45]], 0.12);
+      b.move(0.01, 0, -0.18, () => pontoon(b, 1.06, 0.6, y0, { stud: 0.1 }));
+      b.move(-0.41, 0, 0.275, () => pontoon(b, 0.4, 0.33, y0, { stud: 0.1, r: 0.03 }));
+      b.move(0.375, 0, 0.29, () => pontoon(b, 0.5, 0.34, y0, { stud: 0.1, r: 0.03 }));
+      bridge(b, [-0.045, 0.145, 0.12], [-0.045, 0.055, 0.67], 0.2, { tones: DECKS[4], beam: () => iron(b), rail: 0.11, step: 0.055 });
+    },
+    walls: (b) => b.move(hx, 0, hz, () => {
+      b.use(BRICK, { vary: 0.02, snow: 0.2 });
+      loft(b, oblong(w, d, 0.01), [[0.012, y0], [0.012, y0 + 0.04], [0, y0 + 0.045], [0, top]], false);
+      walls(b, w, d, (len, side) => {
+        bricks(b, len, y0 + 0.05, top - y0 - 0.06, KILN, 0.4, 0.07, 0.034);
+        if (side === 0) b.move(-0.12, 0.24, 0, () => sash(b, 0.15, 0.19, { frame: DRESSED, round: true, lit: true, bars: [1, 2] }));
+        else if (side === 2) for (const x of [-0.18, 0, 0.18]) b.move(x, 0.24, 0, () => sash(b, 0.11, 0.17, { frame: DRESSED, round: true, lit: x === 0, bars: [1, 1] }));
+        else if (side === 1) b.move(-0.04, 0.24, 0, () => sash(b, 0.13, 0.17, { frame: DRESSED, round: true, lit: true, bars: [1, 1] }));
+        b.use(DRESSED, { vary: 0.02, snow: 0.5 }).move(0, top - 0.03, 0.002, () => b.box(len + 0.02, 0.03, 0.022, { bevel: 0 }));
+      });
+      both((s) => { const fan = seq(8).map((v) => { const p = roof(s > 0 ? 1 : 0, v); return [s * 0.312, p[1] - 0.004, p[2]] as Vec3; }); b.use(LAMP, { glow: 2, vary: 0.03, snow: 0 }).face(s > 0 ? fan : [...fan].reverse()); iron(b); for (const v of [0.25, 0.5, 0.75]) { const p = roof(s > 0 ? 1 : 0, v); b.tube([[s * 0.318, top, 0], [s * 0.318, p[1], p[2]]], 0.008, 3); } });
+    }),
+    roof: (b) => {
+      b.move(hx, 0, hz, () => { seamed(b, roof, 6, 8, { paint: banded(b, 1, 2) }); vault(b, -0.22, 0.22, 0.7, 0.065, 4, 2); });
+      // La chaudière à tourbe et sa cheminée, qui souffle dans la poire.
+      b.move(0.38, 0, -0.4, () => {
+        b.use('#55706f', { vary: 0.02, snow: 0.3 }).lathe([[0.125, y0], [0.12, 0.5], [0.09, 0.56], [0, 0.575]], 14);
+        metal(b, BRASS); for (const y of [0.24, 0.47]) b.lathe([[0.121, y], [0.13, y + 0.003], [0.13, y + 0.02], [0.12, y + 0.023]], 14);
+        b.move(0, 0.55, 0, () => funnel(b, 0.72, 0.046));
+        b.turn(1.1, () => b.move(0, 0.34, 0.122, () => porthole(b, 0.04, { ring: () => metal(b, BRASS), pane: EMBER, glow: 2 })));
+      });
+      b.use(COPPER, { vary: 0.02, snow: 0.4 }); pipe(b, [[0.42, 0.5, -0.33], [0.47, 0.56, -0.29], [0.525, 0.66, -0.26], [0.52, 0.75, -0.235]], 0.026, 7);
+    },
+    trade: (b) => {
+      b.move(-0.055, y0, hz + d / 2 + 0.006, () => roundDoor(b, 0.115, { frame: DRESSED, sill: DRESSED, metal: BRASS, step: 0.09 }));
+      b.move(...c, () => b.turn(yaw, () => {
+        // Les deux bâtis de fonte, leurs paliers.
+        for (const s of [-1, 1]) {
+          for (const q of [-1, 1]) { iron(b); bar(b, [q * (s > 0 && q < 0 ? 0.08 : 0.13), y0 - c[1], s * 0.27], [q * 0.024, -0.01, s * 0.255], 0.044, 0.036, [1, 0, 0]); }
+          iron(b); bar(b, [-0.085, -0.33, s * 0.265], [0.085, -0.33, s * 0.265], 0.03, 0.03); b.move(0, y0 - c[1], s * 0.27, () => b.box(0.3, 0.026, 0.08, { bevel: 0 }));
+          b.move(0, 0, s * 0.255, () => { iron(b); puck(b, 0.062, 0.05, 14); metal(b, BRASS); puck(b, 0.034, 0.075, 10); });
+        }
+        // La roue dentée qui la fait basculer.
+        b.move(0, 0, 0.305, () => cog(b, 0.115, 12, 0.026, { rim: () => b.use(COPPER, { vary: 0.02, snow: 0.3 }), spoke: () => iron(b), spokes: 4 }));
+        b.move(0.0, -0.135, 0.305, () => { iron(b); puck(b, 0.036, 0.034, 8); });
+        b.roll(-tilt, () => {
+          b.use('#4b5d61', { vary: 0.01, snow: 0.3 }).lathe(pear.slice(0, 8), 20);
+          b.use('#5b4238', { vary: 0.02, snow: 0.1 }).lathe(pear.slice(7, 9), 20);
+          b.use('#8a4128', { glow: 1, vary: 0.02, snow: 0 }).lathe([[girth(0.3) + 0.004, 0.292], [0.112, 0.335], [0.1, 0.345], [0.082, 0.34]], 20);
+          hot(b, MOLTEN); b.lathe([[0.083, 0.34], [0.074, 0.29]], 16); hot(b, '#fff0c0'); b.lathe([[0.076, 0.3], [0, 0.285]], 16);
+          tinted(b); b.lathe([[girth(-0.05) + 0.002, -0.05], [girth(-0.05) + 0.014, -0.047], [girth(0.055) + 0.014, 0.052], [girth(0.055) + 0.002, 0.055]], 20);
+          points(b, 11, 0.004, 0.211, 1.35, 0.0, () => b.use(CREAM, { vary: 0, snow: 0.3 }));
+          for (const y of [-0.15, 0.115, 0.2]) for (let k = 0; k < 14; k++) { metal(b, '#8ba3a0'); b.turn((k * TAU) / 14, () => rivets(b, [-0.001, y, girth(y)], [0.001, y, girth(y)], 1, [0, 0, 1], 0.011)); }
+          b.use(IRON, { vary: 0.02, snow: 0.3 }).lathe([[0, -0.3], [0.085, -0.297], [0.105, -0.262]], 14);
+        });
+      }));
+      // La coulée blanche tombe dans la poche, les étincelles volent.
+      const mid: Vec3 = [lerp(lip[0], ladle[0], 0.7), lip[1] - 0.055, lerp(lip[2], ladle[2], 0.7)];
+      hot(b, '#fff3cf'); pipe(b, [out(0.31, 0.045), [lip[0], lip[1] + 0.012, lip[2]], mid, [ladle[0], lip[1] - 0.2, ladle[2]], [ladle[0], ladle[1] + 0.13, ladle[2]]], [0.03, 0.033, 0.03, 0.025, 0.028], 7);
+      sparks(b, [ladle[0], ladle[1] + 0.13, ladle[2]], 13, 0.22); sparks(b, [out(0.36, -0.04)[0], out(0.36, -0.04)[1], out(0.36, -0.04)[2]], 9, 0.26, [0.6, 0.5, 0.6]);
+      // La poche sur son chariot, ses rails, les lingotières pleines.
+      for (const q of [-1, 1]) b.move(0, 0, ladle[2] + q * 0.05, () => { b.use(STEELS[2], { glow: 1, vary: 0.02, snow: 0.3 }).move(0.375, y0, 0, () => b.box(0.49, 0.018, 0.014, { bevel: 0 })); });
+      b.move(ladle[0], 0, ladle[2], () => {
+        iron(b); b.move(0, y0 + 0.036, 0, () => b.box(0.17, 0.026, 0.12, { bevel: 0 }));
+        for (const x of [-0.06, 0.06]) for (const q of [-1, 1]) b.move(x, y0 + 0.036, q * 0.052, () => { metal(b, '#6d8583'); puck(b, 0.03, 0.014, 9); });
+        b.use('#59483f', { vary: 0.02, snow: 0.1 }).lathe([[0.066, ladle[1] - 0.015], [0.092, ladle[1] + 0.12], [0.098, ladle[1] + 0.122], [0.098, ladle[1] + 0.136], [0.08, ladle[1] + 0.136], [0.078, ladle[1] + 0.11]], 14);
+        hot(b, '#ffe39a'); b.lathe([[0.081, ladle[1] + 0.118], [0, ladle[1] + 0.124]], 14);
+      });
+      for (let k = 0; k < 4; k++) b.move(0.215 + k * 0.105, y0, 0.4, () => { b.use('#4a4542', { vary: 0.04, snow: 0.2 }).box(0.078, 0.07, 0.062, { bevel: 0, taper: 0.86 }); hot(b, ['#ffd98a', SPARK, MOLTEN, EMBER][k]); b.move(0, 0.0705, 0, () => b.box(0.046, 0.004, 0.034, { bevel: 0 })); });
+      // La roue à aubes, au flanc : elle entraîne les cylindres du laminoir.
+      b.move(-0.625, 0.27, -0.2, () => b.turn(Math.PI / 2, () => wheel(b, 0.26, 0.12, { rim: () => iron(b), spoke: () => b.use(COPPER, { vary: 0.03, snow: 0.3 }), slats: 10, slat: (k) => (k % 2 ? cream(b, 0) : team(b, 0)), n: 14, spokes: 4 })));
+      const [mx, mz] = [-0.41, 0.13];
+      for (const s of [-1, 1]) { iron(b); b.move(mx + s * 0.105, y0, mz, () => { b.box(0.036, 0.27, 0.1, { bevel: 0, taperZ: 0.7, taper: 1 }); b.move(0, 0.265, 0, () => b.box(0.05, 0.026, 0.085, { bevel: 0 })); metal(b, BRASS); b.move(0, 0.29, 0, () => b.lathe([[0.012, 0], [0.012, 0.04], [0.03, 0.042], [0.03, 0.052], [0, 0.054]], 7)); }); }
+      for (const [y, r] of [[y0 + 0.062, 0.04], [y0 + 0.185, 0.04]]) b.move(mx, y, mz, () => b.turn(Math.PI / 2, () => { b.use(STEELS[2], { glow: 1, vary: 0.02, snow: 0.1 }); puck(b, r, 0.2, 12); }));
+      b.use('#4a4542', { vary: 0.02, snow: 0.2 }).tube([[-0.6, y0 + 0.185, mz], [mx - 0.1, y0 + 0.185, mz]], 0.014, 6);
+      girder(b, mx, y0 + 0.092, 0.265, 0.33, () => hot(b, FLAME));
+      for (const z of [0.23, 0.32, 0.41]) { b.use(STEELS[1], { glow: 1, vary: 0.02, snow: 0.2 }); b.move(mx, y0 + 0.076, z, () => b.turn(Math.PI / 2, () => puck(b, 0.016, 0.11, 7))); iron(b); both((s) => b.move(mx + s * 0.05, y0, z, () => b.box(0.014, 0.08, 0.014, { bevel: 0 }))); }
+      const cold = (k: number) => (): void => void b.use(STEELS[k % 3], { glow: 1, vary: 0.05, snow: 0.5 });
+      [[-0.572, 0, 0], [-0.505, 0, 1], [-0.538, 1, 2]].forEach(([x, r, k]) => girder(b, x, y0 + r * 0.068, 0.3 + (k % 2) * 0.012, 0.27, cold(k)));
+      [[-0.315, 0, 0], [-0.26, 0, 1], [-0.315, 1, 2], [-0.26, 1, 3], [-0.288, 2, 4]].forEach(([x, r, k]) => girder(b, x, y0 + r * 0.052, 0.3 - (k % 3) * 0.01, 0.28, cold(k + 1), true));
+    },
+    decor: (b) => {
+      // Le café des lamineurs chauffe sur la dernière lingotière.
+      b.move(0.53, y0 + 0.074, 0.4, () => { metal(b, '#7fb0c4'); b.lathe([[0.024, 0], [0.028, 0.012], [0.02, 0.04], [0.008, 0.046], [0, 0.055]], 8); b.tube([[0.02, 0.014, 0.006], [0.045, 0.04, 0.012]], [0.007, 0.004], 4); iron(b); b.tube([[-0.02, 0.036, 0], [-0.014, 0.066, 0], [0.014, 0.066, 0], [0.02, 0.036, 0]], 0.003, 3); });
+      for (let k = 0; k < 9; k++) b.use(k % 3 ? '#4a372a' : '#5b4533', { vary: 0.1, snow: 0.3 }).move(0.49 + (k % 3) * 0.02 - 0.02, y0 + Math.floor(k / 3) * 0.04, -0.12 + (k % 3) * 0.05 - 0.05, () => b.box(0.1, 0.038, 0.045, { bevel: 0 }));
+      gaslight(b, 0.09, 0.6, 0.3);
+      rush(b, 0.68, 0.04, 0.9); rush(b, 0.6, -0.42, 1, 2); rush(b, -0.42, -0.58, 1, 2); rush(b, 0.08, -0.65, 0.9);
+      pads(b, -0.24, 0.6, 3, '#f7d774');
+    },
+  };
+})();
+
+/** Les couleurs du plastique, et le vert des algues. */
+const PLASTIC = ['#ffc93c', '#ff8a70', '#5fb9e6', '#8fd67a', '#fff4de'] as const;
+const ALGAE = ['#79c43c', '#5aa832', '#a5e05a'] as const;
+const pastel = (b: Builder, color: string, snow = 0.5): void => void b.use(color, { vary: 0.01, snow });
+/** Le canard du marais, en plastique, le bec vers +x : le premier objet qui sort du moule. */
+function toyduck(b: Builder, x: number, y: number, z: number, yaw: number, color = '', s = 1): void {
+  b.move(x, y, z, () => b.turn(yaw, () => b.size(s, s, s, () => {
+    const paint = (): void => void (color ? b.use(color, { glow: 1, vary: 0, snow: 0.2 }) : tinted(b, 0.2));
+    paint(); b.move(0, 0.03, 0, () => b.ball(0.068, 0.044, 0.05, { detail: 1 }));
+    paint(); b.tube([[-0.045, 0.045, 0], [-0.085, 0.085, 0]], [0.026, 0.005], 5);
+    paint(); b.move(0.034, 0.092, 0, () => b.ball(0.04, 0.038, 0.037, { detail: 1 }));
+    b.use('#ff7f3f', { snow: 0 }).move(0.078, 0.086, 0, () => b.box(0.034, 0.014, 0.034, { bevel: 0, middle: true }));
+    b.use('#2a2a30', { snow: 0 }); both((q) => b.move(0.058, 0.104, q * 0.027, () => b.box(0.01, 0.014, 0.01, { bevel: 0, middle: true })));
+  })));
+}
+/** Une colonne de raffinerie : ses viroles, ses galeries blanches, sa calotte. */
+function column(b: Builder, r: number, y0: number, y1: number, color: string, decks: readonly number[]): void {
+  const n = r > 0.08 ? 15 : 12;
+  white(b); b.lathe([[r * 1.7, y0 - 0.01], [r * 1.6, y0 + 0.03], [r * 1.12, y0 + 0.05]], 12);
+  pastel(b, color); b.lathe([[r * 1.1, y0 + 0.03], [r, y0 + 0.09], [r, y1 - r * 0.6], [r * 0.86, y1 - r * 0.2], [r * 0.5, y1 + r * 0.12], [0, y1 + r * 0.2]], n);
+  for (const y of decks) {
+    white(b); b.lathe([[r, y - 0.03], [r + 0.05, y - 0.008], [r + 0.055, y], [r, y + 0.002]], 12);
+    metal(b, CHROME); b.tube(seq(10).map((u) => polar(u, r + 0.049, y + 0.07)), 0.006, 3);
+    white(b); for (let k = 0; k < 5; k++) b.tube([polar(k / 5, r + 0.049, y), polar(k / 5, r + 0.049, y + 0.07)], 0.005, 3);
+  }
+}
+/** Atome : la raffinerie d'algues. Le vert monte dans sa spirale de verre, les colonnes et la sphère flottent sur leurs bouées, des canards de plastique descendent à l'eau. */
+const algaeRefinery: Craft = (() => {
+  const [y0, zf] = [0.15, -0.035];
+  const [ax, az] = [-0.42, -0.3];
+  const [sx, sy, sz, sr] = [0.44, 0.52, -0.22, 0.205];
+  const [px, pz] = [-0.43, 0.2];
+  return {
+    seed: 4168,
+    base: (b) => {
+      basin(b, 5, shore(0.72, 1), 8);
+      b.move(-0.02, 0, -0.13, () => floatbox(b, 0.5, 0.56, y0, '#bfe6e2', { r: 0.12, deck: TERRAZZO, stripe: () => pastel(b, MUSTARD) }));
+      b.move(0.37, 0, 0.315, () => floatbox(b, 0.47, 0.32, y0 - 0.02, PINK, { r: 0.1, deck: TERRAZZO }));
+      // Chaque colonne a sa bouée.
+      b.move(ax, 0, az, () => { donut(b, 0.15, 0.055, 0.05, 16, 5, (i) => (i % 4 < 2 ? white(b) : pastel(b, '#f39a8d')), 1); pastel(b, MINT); b.lathe([[0.17, 0.09], [0.15, 0.125], [0, 0.126]], 14); });
+      for (const [x, z, c] of [[-0.13, -0.53, LEMON], [0.13, -0.53, PINK]] as const) b.move(x, 0, z, () => { donut(b, 0.095, 0.042, 0.045, 12, 5, () => pastel(b, c)); white(b); b.lathe([[0.1, 0.08], [0.09, 0.105], [0, 0.106]], 12); });
+      b.move(sx, 0, sz, () => { donut(b, 0.17, 0.055, 0.05, 16, 5, (i) => (i % 4 < 2 ? white(b) : pastel(b, SEA))); pastel(b, LEMON); b.lathe([[0.19, 0.09], [0.17, 0.12], [0, 0.121]], 14); });
+      bridge(b, [-0.11, 0.142, 0.13], [-0.11, 0.055, 0.67], 0.18, { tones: DECKS[5], beam: () => white(b), step: 0.055 });
+    },
+    walls: (b) => {
+      // La salle des commandes : une boîte ronde, un ruban de verre.
+      b.move(-0.03, 0, zf - 0.14, () => {
+        const plan = oblong(0.42, 0.28, 0.09, 3);
+        pastel(b, LEMON, 0.3); loft(b, plan, [[0.01, y0], [0.01, y0 + 0.03], [0, y0 + 0.035], [0, 0.43]], false);
+        white(b); loft(b, plan, [[0.001, 0.34], [0.01, 0.345], [0.01, 0.42], [0, 0.43]], false);
+        walls(b, 0.42, 0.28, (len, side) => {
+          const n = side % 2 ? 1 : 3;
+          for (let k = 0; k < n; k++) b.use(k === 1 ? LAMP : GLASS, { glow: k === 1 ? 2 : 1, vary: 0.03, snow: 0 }).face(box((len - 0.17) / n - 0.01, 0.055, ((k + 0.5) / n - 0.5) * (len - 0.17), 0.355).map(([p, q]): Vec3 => [p, q, 0.012]));
+        });
+      });
+      b.move(ax, 0, az, () => { column(b, 0.088, 0.125, 1.42, SHELLAC, [0.62, 1.06]); for (const y of [0.3, 0.8]) { pastel(b, '#f39a8d'); b.lathe([[0.089, y], [0.093, y + 0.003], [0.093, y + 0.087], [0.089, y + 0.09]], 16); } });
+      b.move(-0.13, 0, -0.53, () => column(b, 0.066, 0.105, 1.1, MINT, [0.72]));
+      b.move(0.13, 0, -0.53, () => column(b, 0.056, 0.105, 0.84, '#f39a8d', [0.56]));
+      // La grande sphère sur ses béquilles.
+      b.move(sx, 0, sz, () => {
+        white(b); for (let k = 0; k < 7; k++) { const u = (k + 0.5) / 7; b.tube([polar(u, 0.19, 0.11), polar(u, sr * 0.97, sy - 0.03)], 0.013, 5); }
+        b.move(0, sy, 0, () => { pastel(b, PINK, 0.7); b.ball(sr, sr, sr, { detail: 2 }); });
+      });
+    },
+    roof: (b) => {
+      // Un chapeau rayé sur la salle, les colliers en dents de scie des colonnes, la ceinture de la sphère.
+      b.move(-0.03, 0, zf - 0.14, () => {
+        const lid = pans(0.52, 0.16, 0.45, 0.56, 0, 0.38, 0.1);
+        lid.forEach((s, q) => { const n = q % 2 ? 4 : 5; for (let i = 0; i < n; i++) { striped(b)(i + q); b.face([s(i / n, 0), s((i + 1) / n, 0), s((i + 1) / n, 1), s(i / n, 1)]); } });
+        white(b); loft(b, oblong(0.52, 0.38, 0.004), [[-0.02, 0.425], [0, 0.43], [0, 0.45], [-0.004, 0.452]], false);
+        b.use(SHELLAC, { vary: 0, snow: 0.7 }).move(0, 0.545, 0, () => b.box(0.17, 0.03, 0.11, { bevel: 0.01 }));
+        b.move(0.05, 0.575, 0, () => { white(b); b.tube([[0, 0, 0], [0, 0.17, 0]], 0.007, 5); b.move(0, 0.2, 0, () => starburst(b, 0.062, 6)); });
+      });
+      for (const [x, z, r, y, n] of [[ax, az, 0.093, 1.2, 9], [-0.13, -0.53, 0.071, 0.94, 7], [0.13, -0.53, 0.061, 0.7, 7]] as const) b.move(x, 0, z, () => { tinted(b, 0.2); b.lathe([[r - 0.004, y], [r + 0.004, y + 0.002], [r + 0.004, y + 0.075], [r - 0.004, y + 0.078]], 16); for (let k = 0; k < n; k++) { tinted(b, 0.2); b.face([polar(k / n, r + 0.004, y + 0.004), polar((k + 0.5) / n, r + 0.004, y - 0.055), polar((k + 1) / n, r + 0.004, y + 0.004)]); } });
+      b.move(sx, sy, sz, () => {
+        const f = (u: number, v: number): Vec3 => { const a = v * 0.62 - 0.34; return polar(u, (sr + 0.013) * Math.cos(a), (sr + 0.013) * Math.sin(a)); };
+        for (let k = 0; k < 20; k++) for (let j = 0; j < 3; j++) { const [u0, u1, v0, v1] = [k / 20, (k + 1) / 20, j / 3, (j + 1) / 3]; striped(b)(k); b.face([f(u0, v0), f(u1, v0), f(u1, v1), f(u0, v1)]); if (!j) { striped(b)(k); b.face([f(u0, 0), f((k + 0.5) / 20, -0.32), f(u1, 0)]); } }
+        white(b); b.lathe([[0.06, sr - 0.014], [0.064, sr + 0.012], [0, sr + 0.016]], 12);
+        metal(b, CHROME); b.tube(seq(10).map((u) => polar(u, 0.075, sr + 0.05)), 0.006, 3); for (let k = 0; k < 5; k++) b.tube([polar(k / 5, 0.07, sr - 0.02), polar(k / 5, 0.075, sr + 0.05)], 0.005, 3);
+      });
+      // Le feu rouge du plus haut mât.
+      b.move(ax, 1.435, az, () => { white(b); b.lathe([[0.03, 0], [0.024, 0.02], [0, 0.022]], 10); b.use('#ff6a4a', { glow: 2, vary: 0, snow: 0 }).move(0, 0.034, 0, () => b.ball(0.022, 0.026, 0.022, { detail: 0 })); });
+    },
+    trade: (b) => {
+      b.move(-0.075, y0, zf + 0.004, () => roundDoor(b, 0.105, { frame: SHELLAC, sill: SHELLAC, metal: CHROME, step: 0.08 }));
+      // La cuve d'algues, sa spirale de verre où le vert monte au soleil.
+      b.move(px, 0, pz, () => {
+        donut(b, 0.17, 0.045, 0.055, 18, 5, (i) => (i % 6 < 3 ? white(b) : pastel(b, LEMON)));
+        b.use(ALGAE[1], { glow: 1, vary: 0.02, snow: 0 }).lathe([[0.15, 0.07], [0, 0.072]], 16);
+        for (let k = 0; k < 7; k++) b.use(k % 2 ? ALGAE[2] : ALGAE[0], { glow: 1, vary: 0.04, snow: 0 }).move(Math.cos(k * 2.4) * 0.1, 0.074, Math.sin(k * 2.4) * 0.1, () => b.lathe([[0.034 - k * 0.002, 0], [0, 0.003]], 7, { smooth: false }));
+        white(b); b.lathe([[0.03, 0.05], [0.022, 0.1], [0.022, 0.72], [0.05, 0.735], [0.05, 0.76], [0, 0.775]], 10);
+        const turns = 3.5;
+        const coil = seq(32).map((f): Vec3 => polar(f * turns, lerp(0.115, 0.085, f), lerp(0.13, 0.7, f)));
+        b.use(ALGAE[0], { glow: 3, vary: 0.05, snow: 0.05 }); pipe(b, coil, 0.032, 5);
+        metal(b, CHROME); for (let k = 0; k < 4; k++) b.tube([polar(k / 4 + 0.06, 0.15, 0.08), polar(k / 4 + 0.06, 0.118, 0.72)], 0.006, 3);
+      });
+      // Les tuyaux : au ciel d'une colonne à l'autre, sur l'eau de flotteur en flotteur.
+      pastel(b, MUSTARD); pipe(b, [[ax, 1.3, az - 0.07], [ax, 1.32, az - 0.13], [ax + 0.05, 1.3, az - 0.19], [-0.2, 1.12, -0.52], [-0.16, 1.13, -0.53], [-0.13, 1.09, -0.53]], 0.022, 5);
+      pastel(b, SEA); pipe(b, [[-0.13, 0.98, -0.47], [-0.06, 0.96, -0.43], [0.06, 0.92, -0.47], [0.13, 0.9, -0.52], [0.13, 0.83, -0.53]], 0.02, 5);
+      pastel(b, MUSTARD); pipe(b, [[0.13, 0.6, -0.47], [0.17, 0.62, -0.4], [0.28, 0.76, -0.32], [0.38, 0.79, -0.25], [0.43, 0.77, -0.22], [0.44, 0.72, -0.22]], 0.02, 5);
+      b.use('#f39a8d', { vary: 0.01, snow: 0.2 }); pipe(b, [[-0.27, 0.075, 0.26], [-0.18, 0.05, 0.33], [-0.05, 0.045, 0.36], [0.08, 0.05, 0.34], [0.16, 0.09, 0.33]], 0.021, 5);
+      for (const [x, z] of [[-0.215, 0.305], [0.02, 0.355]]) b.move(x, LEVEL + 0.006, z, () => donut(b, 0.034, 0.014, 0.002, 9, 5, () => white(b)));
+      pastel(b, SEA); pipe(b, [[sx + 0.02, 0.34, sz + 0.03], [sx + 0.03, 0.24, sz + 0.12], [0.5, 0.2, 0.0], [0.51, 0.2, 0.12], [0.51, 0.22, 0.2]], 0.022, 5);
+      // Le mouleur : la trémie de granulés, la machine, la glissière à canards.
+      const py = y0 - 0.02;
+      b.move(0.5, py, 0.25, () => {
+        pastel(b, MINT); loft(b, oblong(0.17, 0.15, 0.04, 2), [[0, 0], [0.004, 0.015], [0.004, 0.15], [-0.01, 0.165]]);
+        white(b); loft(b, oblong(0.17, 0.15, 0.04, 2), [[0.004, 0.105], [0.011, 0.11], [0.011, 0.128], [0.004, 0.133]], false);
+        metal(b, CHROME); b.lathe([[0.03, 0.16], [0.034, 0.185], [0.095, 0.265], [0.098, 0.275], [0.088, 0.275]], 14);
+        for (let k = 0; k < 10; k++) b.use(PLASTIC[k % 5], { vary: 0.02, snow: 0.1, glow: 1 }).move(Math.cos(k * 2.4) * 0.02 * Math.sqrt(k), 0.285 - k * 0.0018, Math.sin(k * 2.4) * 0.02 * Math.sqrt(k), () => b.ball(0.021, 0.019, 0.021, { detail: 0 }));
+        b.use(DARK, { vary: 0, snow: 0 }).move(-0.0895, 0.03, 0, () => b.turn(-Math.PI / 2, () => b.face(box(0.1, 0.065).map(([p, q]): Vec3 => [p, q, 0.001]))));
+      });
+      const slide = bend([[0.41, py + 0.035], [0.3, py + 0.028], [0.2, py + 0.02], [0.11, py - 0.01], [0.045, LEVEL + 0.012]]);
+      const chute: Spot = (u, v) => { const [x, y] = slide(1 - v); return [x, y, 0.25 + (1 - v) ** 2 * 0.26 + (0.5 - u) * 0.1]; };
+      cloth(b, (u, v) => chute(1 - u, v), 1, 8, () => pastel(b, POOL), 0.012);
+      for (const u of [0, 1]) { white(b); b.tube(seq(8).map((v) => { const p = chute(u, v); return [p[0], p[1] + 0.012, p[2]] as Vec3; }), 0.011, 5); }
+      for (const [v, c] of [[0.82, 0], [0.4, 1]] as const) { const p = chute(0.5, v); toyduck(b, p[0], p[1] + 0.004, p[2], Math.PI + 0.35, PLASTIC[c], 0.78); }
+      // Trois bacs de granulés, une couleur chacun.
+      for (let k = 0; k < 3; k++) b.move(0.3 + k * 0.115, py, 0.415, () => {
+        white(b); loft(b, oblong(0.098, 0.09, 0.018), [[-0.008, 0], [0, 0.05], [-0.008, 0.05], [-0.012, 0.035]], false);
+        b.use(PLASTIC[k], { vary: 0.02, snow: 0.2, glow: 1 }); loft(b, oblong(0.082, 0.074, 0.018), [[0, 0.036], [-0.02, 0.052]]);
+        for (let j = 0; j < 3; j++) b.use(PLASTIC[k], { vary: 0.07, snow: 0.2, glow: 1 }).move(Math.cos(j * 2.4) * 0.011 * Math.sqrt(j + 1), 0.056, Math.sin(j * 2.4) * 0.011 * Math.sqrt(j + 1), () => b.ball(0.017, 0.015, 0.017, { detail: 0 }));
+      });
+    },
+    decor: (b) => {
+      // La flottille prend le large ; un canard du pays la regarde passer.
+      toyduck(b, 0.075, LEVEL, 0.595, 2.8, PLASTIC[0], 0.95); toyduck(b, 0.21, LEVEL, 0.585, 3.05, '', 0.85); toyduck(b, 0.335, LEVEL, 0.55, 3.4, PLASTIC[2], 0.85);
+      duck(b, -0.27, 0.53, 0.3, true, 0.85);
+      for (const [k, r] of [0.04, 0.032, 0.024, 0.014].entries()) b.move(0.208, y0 - 0.008 + k * 0.021, 0.405, () => donut(b, r, 0.0125, 0, 9, 4, () => b.use(PLASTIC[[2, 0, 1, 3][k]], { glow: 1, vary: 0, snow: 0.3 })));
+      rush(b, 0.67, 0.08, 0.9); rush(b, -0.66, -0.06, 0.9, 2); rush(b, 0.42, -0.55, 1, 2); rush(b, -0.42, -0.57, 0.95);
+      pads(b, -0.4, 0.52, 2, '#f7a8b8');
+    },
+  };
+})();
+
+/** Les eaux du cristal : le cœur, le corps, la pointe. */
+const DEW = ['#6fd3d6', '#a9ebe6', '#f2fffd'] as const;
+const LILAC = ['#9d88e6', '#c7b8f6', '#f6f1ff'] as const;
+const ROSE = ['#ef8db4', '#f9bfd5', '#fff2f6'] as const;
+const HONEYED = ['#f0a848', '#f9d08a', '#fff4d8'] as const;
+/** Un prisme taillé à `n` pans, le pied en y = 0 : le cœur luit en bas, la pointe est claire ; `cut` lui donne une table au lieu d'une pointe. */
+function prism(b: Builder, n: number, r: number, h: number, [low, mid, high]: readonly [string, string, string], o: { spin?: number; tip?: number; skew?: number; cut?: boolean; edges?: boolean } = {}): void {
+  const { spin = 0.3, tip = Math.min(0.42, (r * 1.7) / h), skew = 0.4, cut = false, edges = false } = o;
+  const at = (k: number, q: number, y: number): Vec3 => { const a = spin + ((k % n) / n) * TAU; return [Math.sin(a) * q, y, Math.cos(a) * q]; };
+  // Les pans ne s'arrêtent pas tous à la même hauteur : c'est ce qui fait le cristal.
+  const crownAt = (k: number): number => h * (1 - tip * (cut ? 1 : 1 + 0.35 * Math.sin((k % n) * 2.1 + spin)));
+  const apex: Vec3 = [skew * r * 0.6, h, -skew * r * 0.4];
+  const waist = h * 0.36;
+  for (let k = 0; k < n; k++) {
+    const shine = [0.15, 0.75, 0.35, 1, 0.55, 0.05, 0.85, 0.45][(k * 3 + n) % 8];
+    b.use(mix(low, mid, shine * 0.7), { glow: 3, vary: 0.03, snow: 0.05 }).face([at(k, r * 0.86, -0.05), at(k + 1, r * 0.86, -0.05), at(k + 1, r, waist), at(k, r, waist)]);
+    b.use(mix(mid, high, shine), { glow: 1, vary: 0.02, snow: 0.15 }).face([at(k, r, waist), at(k + 1, r, waist), at(k + 1, r * 0.95, crownAt(k + 1)), at(k, r * 0.95, crownAt(k))]);
+    b.use(mix(mid, high, 0.35 + 0.65 * (1 - shine)), { glow: 1, vary: 0.02, snow: 0.3 });
+    if (cut) b.face([at(k, r * 0.95, crownAt(k)), at(k + 1, r * 0.95, crownAt(k + 1)), at(k + 1, r * 0.56, h), at(k, r * 0.56, h)]);
+    else b.face([at(k, r * 0.95, crownAt(k)), at(k + 1, r * 0.95, crownAt(k + 1)), apex]);
+    if (edges) { b.use('#ffffff', { glow: 1, vary: 0, snow: 0.1 }); b.tube([at(k, r, waist * 0.6), at(k, r * 0.95, crownAt(k)), cut ? at(k, r * 0.56, h) : apex], [0.002, 0.0055, 0.003], 3); }
+  }
+  if (cut) b.use(high, { glow: 1, vary: 0, snow: 0.3 }).face(Array.from({ length: n }, (_, k) => at(k, r * 0.56, h)));
+}
+/** Étoiles : la cristallerie. Les feuilles boivent la rosée et la versent au cœur du nénuphar, où poussent de grands prismes. */
+const dewPrisms: Craft = (() => {
+  const [cz, y0] = [-0.24, 0.07];
+  type Shard = readonly [sides: number, r: number, h: number, x: number, z: number, roll: number, pitch: number, tones: typeof DEW | typeof LILAC | typeof ROSE | typeof HONEYED];
+  const heart: readonly Shard[] = [
+    [8, 0.125, 1.3, 0.0, -0.33, 0.03, -0.03, DEW], [5, 0.098, 1.02, -0.14, -0.31, 0.25, -0.02, DEW], [4, 0.095, 0.92, 0.15, -0.31, -0.28, -0.02, DEW],
+    [5, 0.07, 0.72, -0.07, -0.24, 0.12, 0.16, LILAC], [8, 0.064, 0.6, 0.09, -0.23, -0.14, 0.2, ROSE],
+    [4, 0.066, 0.66, -0.24, -0.36, 0.55, -0.12, LILAC], [5, 0.062, 0.58, 0.25, -0.37, -0.58, -0.14, DEW], [5, 0.075, 0.74, 0.05, -0.46, -0.08, -0.38, DEW], [4, 0.055, 0.5, -0.14, -0.47, 0.25, -0.55, ROSE],
+  ];
+  const beds: ReadonlyArray<readonly [number, number, readonly Shard[]]> = [
+    [-0.47, 0.13, [[5, 0.062, 0.5, 0, 0, 0.05, -0.02, LILAC], [4, 0.05, 0.36, -0.06, 0.02, 0.38, 0.05, LILAC], [8, 0.043, 0.3, 0.06, 0.03, -0.35, 0.15, DEW], [5, 0.034, 0.2, 0.01, 0.07, 0.0, 0.5, LILAC]]],
+    [0.47, 0.11, [[4, 0.062, 0.44, 0, 0, -0.06, -0.02, ROSE], [5, 0.048, 0.33, 0.06, 0.02, -0.38, 0.05, ROSE], [8, 0.042, 0.27, -0.06, 0.03, 0.36, 0.15, HONEYED], [4, 0.034, 0.19, 0, 0.07, 0.1, 0.5, ROSE]]],
+  ];
+  const grow = (b: Builder, list: readonly Shard[], y: number, edges: number): void => list.forEach(([n, r, h, x, z, roll, pitch, tones], k) => b.move(x, y, z, () => b.roll(roll, () => b.pitch(pitch, () => prism(b, n, r, h, tones, { spin: 0.3 + k * 0.7, skew: k % 2 ? 0.5 : -0.4, edges: k < edges })))));
+  return {
+    seed: 4170,
+    base: (b) => {
+      basin(b, 6, shore(0.72, 2), 8);
+      b.move(0, 0, -0.17, () => lily(b, 0.49, y0, { n: 26, veins: 0, notch: 0.55 }));
+      tinted(b, 0.5); b.move(0, 0, -0.17, () => b.lathe([[0.425, y0 + 0.004], [0.41, y0 + 0.01], [0.385, y0 + 0.008]], 26));
+      beds.forEach(([x, z], k) => b.move(x, 0, z, () => lily(b, 0.2, 0.06, { n: 18, veins: 6, rim: 0.035, notch: k ? 0.3 : 0.7, tone: CELADON[1 + k] })));
+      for (const s of [-1, 1]) b.move(s * 0.29, 0, 0.45, () => lily(b, 0.165, 0.055, { n: 16, veins: 5, rim: 0.028, notch: s > 0 ? 0.1 : 0.9, tone: CELADON[s > 0 ? 0 : 1] }));
+      for (const [z, r, y] of [[0.4, 0.085, 0.076], [0.545, 0.075, 0.066], [0.665, 0.055, 0.052]]) b.move(0, y, z, () => { b.use(CELADON[1], { vary: 0.02, snow: 0.8 }).lathe([[r * 0.7, -0.05], [r, -0.01], [r, 0], [0, 0.002]], 14); b.use(GOLD, { glow: 1, vary: 0, snow: 0.3 }).lathe([[r, -0.008], [r * 1.05, 0], [r * 0.97, 0.006]], 14); });
+    },
+    walls: (b) => {
+      // La graine de porcelaine, la porte dedans ; les prismes lui percent l'épaule.
+      b.move(0, y0, cz, () => {
+        ceramic(b); b.lathe([[0.2, 0], [0.215, 0.07], [0.205, 0.16], [0.16, 0.25], [0.09, 0.3], [0, 0.31]], 20);
+        b.use(GOLD, { glow: 1, vary: 0, snow: 0.3 }).lathe([[0.2, 0.006], [0.222, 0.012], [0.21, 0.026]], 20);
+      });
+      grow(b, heart, y0, 3);
+      beds.forEach(([x, z, list]) => b.move(x, 0, z, () => grow(b, list, 0.06, 1)));
+    },
+    roof: (b) => {
+      // Les pétales s'ouvrent autour, trempés dans la couleur du joueur.
+      b.move(0, y0, -0.27, () => corolla(b, 8, 0.115, bend([[0.23, 0.0], [0.33, 0.035], [0.4, 0.13], [0.425, 0.25], [0.415, 0.34]]), { spin: 0.5 / 8, nu: 4, nv: 5, tip: '#ee94aa', under: '#ffe1d2', thick: 0.013, skip: [0, 7], dipped: 3 }));
+      // Deux feuilles-coupes boivent la rosée, chacune au-dessus de son semis.
+      for (const [s, h, r] of [[-1, 0.92, 0.175], [1, 0.78, 0.16]] as const) {
+        const [x, z] = s < 0 ? [-0.47, 0.13] : [0.47, 0.11];
+        b.use('#7fb98f', { vary: 0.03, snow: 0.3 }); pipe(b, [[s * 0.63, -0.25, -0.12], [s * 0.655, h * 0.4, -0.13], [s * 0.64, h * 0.75, -0.1], [s * 0.6, h * 0.96, -0.03], [s * 0.54, h, 0.04]], [0.026, 0.021, 0.018, 0.015, 0.012], 6);
+        b.move(s * 0.53, h + 0.01, 0.045, () => b.pitch(0.34, () => b.roll(s * 0.16, () => { parasolLeaf(b, r, 0.018, 12); b.move(0, 0.012, 0.03, () => pearl(b, 0.026)); })));
+        lit(b, AQUA, 3); b.tube([[x + s * 0.02, h - 0.085, z + 0.065], [x + s * 0.01, h - 0.2, z + 0.06], [x, 0.42, z + 0.03]], [0.006, 0.0085, 0.011], 5);
+        for (const f of [0.35, 0.7]) b.move(x + s * 0.012, lerp(0.42, h - 0.1, f), z + 0.05, () => b.ball(0.016, 0.022, 0.016, { detail: 0 }));
+      }
+    },
+    trade: (b) => {
+      b.move(0, y0 + 0.002, cz + 0.205, () => roundDoor(b, 0.105, { frame: CERAMIC, sill: HONEY, step: 0.08, leaf: () => { b.use(GOLD, { glow: 1, vary: 0, snow: 0 }); plate(b, disc(0.1, 0.14), 0.006); lit(b, AQUA, 3); b.face(disc(0.084, 0.05).map(([x, y]): Vec3 => [x, y + 0.016, 0.009])); } }));
+      // L'eau nourricière déborde du nénuphar.
+      for (const u of [0.17, 0.83, 0.38, 0.64]) b.move(0, 0, -0.17, () => fall(b, u, 0.07, [0.48, y0 + 0.04], [0.54, LEVEL], 2));
+      // À droite, la table du tailleur : des prismes à table, prêts à partir.
+      b.move(0.29, 0.055, 0.45, () => {
+        honey(b); b.lathe([[0.112, 0], [0.118, 0.028], [0, 0.03]], 16);
+        for (const [x, z, n, r, h, tones] of [[-0.055, -0.03, 8, 0.036, 0.15, DEW], [0.03, -0.055, 5, 0.034, 0.18, ROSE], [0.07, 0.02, 4, 0.034, 0.12, HONEYED], [-0.01, 0.045, 8, 0.03, 0.09, LILAC]] as const) b.move(x, 0.03, z, () => prism(b, n, r, h, tones, { cut: true, tip: 0.2, skew: 0 }));
+      });
+      // À gauche, la caisse de miel où ils voyagent debout, comme des cierges.
+      b.move(-0.29, 0.055, 0.45, () => b.turn(0.25, () => {
+        honey(b); loft(b, oblong(0.2, 0.14, 0.02), [[0, 0], [0.004, 0.07], [-0.008, 0.07], [-0.01, 0.045]], false); b.use('#8b5d3f', { snow: 0 }); loft(b, oblong(0.2, 0.14, 0.02), [[-0.01, 0.045], [-0.012, 0.046]]);
+        tinted(b, 0.3); loft(b, oblong(0.2, 0.14, 0.02), [[0.0022, 0.028], [0.007, 0.03], [0.008, 0.048], [0.0035, 0.05]], false);
+        for (let k = 0; k < 8; k++) b.move(((k % 4) - 1.5) * 0.044, 0.05, k < 4 ? -0.028 : 0.028, () => prism(b, [8, 5, 4][k % 3], 0.02, 0.085 + (k % 3) * 0.018, [DEW, ROSE, LILAC, HONEYED][(k * 3) % 4], { spin: k }));
+      }));
+    },
+    decor: (b) => {
+      // Une libellule aux ailes de cristal s'est posée sur la caisse.
+      b.move(-0.23, 0.225, 0.485, () => b.turn(-0.7, () => {
+        b.use('#3f9fae', { glow: 1, vary: 0, snow: 0 }).tube([[0.035, 0.004, 0], [0, 0, 0], [-0.08, 0.02, 0]], [0.011, 0.009, 0.003], 5);
+        both((q) => { for (const x of [0.012, -0.008]) b.use('#eafffb', { glow: 1, vary: 0.02, snow: 0 }).blade([x, 0.008, 0], [x * 8, 0.25, q], 0.075, 0.024, [0, 1, 0]); });
+      }));
+      for (const [x, z, a] of [[0.11, 0.6, 0.9], [-0.12, 0.64, 2.5]]) carp(b, x, z, a, 1, '#ffb27a');
+      bellflower(b, 0.6, 0.34, 0.3, [-0.03, 0.05], 0.65);
+      rush(b, 0.46, -0.52, 1, 2); rush(b, -0.5, -0.48, 0.9); rush(b, -0.68, 0.3, 0.75); pads(b, -0.5, 0.4, 2, BLUSHED); pads(b, 0.06, -0.67, 2);
+    },
+  };
+})();
+
 /** Le marais aux époques 2 à 6. */
 export const MARSH_AGES = landed('marsh', {
   'make:hearth@2': reedHall,
@@ -4919,4 +5503,9 @@ export const MARSH_AGES = landed('marsh', {
   'make:lore@4': hydroAcademy,
   'make:lore@5': marineLab,
   'make:lore@6': rainCircle,
+  'make:factory@2': reedKiln,
+  'make:factory@3': flaxLoom,
+  'make:factory@4': pearConverter,
+  'make:factory@5': algaeRefinery,
+  'make:factory@6': dewPrisms,
 });

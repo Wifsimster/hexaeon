@@ -654,6 +654,9 @@ impl World {
 
     /// A-t-il ce qu'il faut avoir bâti avant ?
     pub fn knows(&self, player: u8, make: Make) -> Result<(), No> {
+        if self.age(player) < make.since() {
+            return Err(No::Later(make.since()));
+        }
         let has = |need| self.buildings.iter().any(|b| b.owner == player && b.make == need && b.done());
         match make.plan().needs {
             Some(need) if !has(need) => Err(No::Needs(need)),

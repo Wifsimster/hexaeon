@@ -110,6 +110,7 @@ fn doing(play: &Play, u: &Unit) -> (Gear, Option<Vec2>) {
         Task::Gather(cell, Good::Food) => (Gear::Usual, Some(Target::Node(cell))),
         // On dépèce à la hache.
         Task::Hunt(id) => (Gear::Axe, Some(Target::Beast(id))),
+        Task::Gather(cell, Good::Oil) => (Gear::Hoe, Some(Target::Node(cell))),
         Task::Gather(cell, _) => (Gear::Pick, Some(Target::Node(cell))),
         Task::Build(site) | Task::Mend(site) => (Gear::Hammer, Some(Target::Building(site))),
         Task::Work(shop) => {

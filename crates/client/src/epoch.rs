@@ -101,7 +101,8 @@ fn frieze(
     let mine = session.play.as_ref().filter(|_| open.open && !paused.0).and_then(|play| Some((play, hearth(play)?)));
     let state = mine.map(|(play, b)| {
         let have = play.world.stock[usize::from(play.me)];
-        let short = play.world.next_age(b).map(|to| b.ascent(to)).map(|cost| [0, 1, 2, 3, 4, 5, 6, 7].map(|g| have[g] < cost[g]));
+        let short =
+            play.world.next_age(b).map(|to| b.ascent(to)).map(|cost| Good::ALL.map(|g| have[g as usize] < cost[g as usize]));
         let mind = play.world.mind(play.me);
         let finds: Vec<String> = Lesson::all().map(|l| mind::hold(play, l, lang)).collect();
         format!(
@@ -109,7 +110,7 @@ fn frieze(
             (b.age, look.age, studio.prints),
             b.rise.map(|r| r.to),
             play.world.peers(play.me),
-            (&mind.creeds, mind.offer.is_empty())
+            (&mind.creeds, mind.offer.is_empty(), first(play, b))
         )
     });
     if *last == state {
@@ -175,6 +176,7 @@ fn card(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: La
                 p.spawn(studio.photo(Shot::House(make, b.ground, age), usize::from(play.me), 38.0, light));
             }
         });
+        staple(p, (look, studio), lang, (play, b), age);
         finds(p, (look, studio), lang, play, age);
         // Ce qu'elle vaut, face à l'âge de pierre.
         let words = [T::Walls, T::Labor, T::Arms, T::Lodging];
@@ -200,6 +202,20 @@ fn card(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: La
         } else if next {
             passage(p, (look, studio), lang, (play, b), age);
         }
+    });
+}
+
+/// La matière de cette époque, et d'où elle sort.
+fn staple(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: Lang, (play, b): (&Play, &Building), age: u8) {
+    let Some(good) = Good::staple(age) else { return };
+    let light = if age > b.age + 1 { 0.5 } else { 1.0 };
+    let plant = about::make(Make::Factory, b.ground, age);
+    let hint = Hint { makes: Make::Factory.recipe(b.ground, age), ..Hint::new(plant.name, plant.hint) };
+    p.spawn((row(5.0), Hovered::default(), hint)).with_children(|p| {
+        p.spawn(studio.photo(Shot::House(Make::Factory, b.ground, age), usize::from(play.me), 40.0, light));
+        p.spawn(look.icon(Icon::Next, 12.0, SOFT));
+        p.spawn(studio.photo(Shot::Good(good), 0, 28.0, light));
+        p.spawn(look.strong(lang.get(about::good(good)), 14.0, if light < 1.0 { SOFT } else { INK }));
     });
 }
 
@@ -257,6 +273,20 @@ fn tradition(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lan
     }
 }
 
+/// Le bâtiment qui manque pour réunir ce que demande l'époque suivante : la maison du savoir, puis la manufacture.
+fn first(play: &Play, b: &Building) -> Option<Make> {
+    let world = &play.world;
+    let short = matches!(world.may_rise(b), Err(Wait::Poor | Wait::Peers(..)));
+    let has = |make: Make| world.buildings.iter().any(|b| b.owner == play.me && b.make == make);
+    let none = |good: Good| world.stock[usize::from(play.me)][good as usize] == 0;
+    match () {
+        () if !short => None,
+        () if !known(play, Good::Lore) => Some(Make::Lore),
+        () if !has(Make::Factory) && Good::staple(b.age).is_some_and(none) => Some(Make::Factory),
+        () => None,
+    }
+}
+
 /// Ce qu'il faut pour entrer dans l'époque suivante, et le bouton pour le faire.
 fn passage(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: Lang, (play, b): (&Play, &Building), age: u8) {
     let world = &play.world;
@@ -272,10 +302,8 @@ fn passage(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang:
     let wait = world.may_rise(b).err();
     let tone = if wait.is_none() { look.main() } else { look.quiet().still() };
     let node = Node { width: percent(100), min_height: px(36), padding: UiRect::axes(px(6), px(5)), ..default() };
-    // Sans maison du savoir, c'est elle qu'il faut d'abord.
-    let lost = matches!(wait, Some(Wait::Poor | Wait::Peers(..))) && !known(play, Good::Lore);
-    if lost {
-        let name = lang.get(about::make(Make::Lore, b.ground, b.age).name).to_lowercase();
+    if let Some(make) = first(play, b) {
+        let name = lang.get(about::make(make, b.ground, b.age).name).to_lowercase();
         p.spawn(look.text(&lang.with(T::NeedsFirst, name), 14.0, WARN));
         return;
     }

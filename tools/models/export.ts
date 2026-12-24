@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { ARMS } from './ages/arms.ts';
 import { COAST_AGES } from './ages/coast.ts';
 import { CRAFTS } from './ages/crafts.ts';
+import { MANUFACTURE } from './ages/factory.ts';
 import { FOREST_AGES } from './ages/forest.ts';
 import { LORE } from './ages/lore.ts';
 import { MARKETS } from './ages/markets.ts';
@@ -21,6 +22,7 @@ import { HIGH_FINDS } from './finds/high.ts';
 import { LAST_FINDS } from './finds/last.ts';
 import { FOLK } from './folk.ts';
 import { FOODS } from './foods.ts';
+import { GOODS } from './goods.ts';
 import { COAST } from './lands/coast.ts';
 import { FOREST } from './lands/forest.ts';
 import { MARSH } from './lands/marsh.ts';
@@ -54,6 +56,7 @@ const all = Object.entries({
   ...EXTRA,
   ...FOLK,
   ...RESOURCES,
+  ...GOODS,
   ...BUILDINGS,
   ...TRADE,
   ...WILDS,
@@ -69,6 +72,7 @@ const all = Object.entries({
   ...EPOCHS,
   ...ARMS,
   ...CRAFTS,
+  ...MANUFACTURE,
   ...STORES,
   ...MARKETS,
   ...LORE,

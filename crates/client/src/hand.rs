@@ -435,6 +435,14 @@ fn order(play: &Play, picked: &Picked, at: Vec2, on: Option<Target>, after: bool
     })
 }
 
+/// Ce que l'on demande de récolter à ses colons, et qui attend son époque.
+fn early(play: &Play, picked: &Picked) -> Option<Good> {
+    let Some(Target::Node(cell)) = picked.over else { return None };
+    let good = play.world.land.good(cell as usize)?;
+    let settler = |id: &u32| play.unit(*id).is_some_and(|u| u.kind == Kind::Settler);
+    (good.age() > play.world.age(play.me) && picked.units.iter().any(settler)).then_some(good)
+}
+
 /// Les touches deviennent des demandes.
 fn listen(
     keys: Keys,
@@ -921,6 +929,8 @@ fn touch(
     } else if right {
         if matches!(picked.mode, Mode::Aim(_) | Mode::Repair | Mode::Rally | Mode::Route) {
             picked.mode = Mode::None;
+        } else if let Some(good) = early(play, picked) {
+            herald.refuse(about::no(No::Later(good.age()), settings.lang));
         } else if let Some(at) = ground
             && let Some((command, ink)) = order(play, picked, at, picked.over, shift)
         {

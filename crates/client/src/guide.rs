@@ -55,7 +55,7 @@ enum Step {
     Free,
 }
 
-const STEPS: [(Step, T); 20] = [
+const STEPS: [(Step, T); 22] = [
     (Step::Gather(Good::Wood), T::StepWood),
     (Step::Train(Kind::Settler, 7), T::StepSettler),
     (Step::Scout, T::StepScout),
@@ -73,6 +73,8 @@ const STEPS: [(Step, T); 20] = [
     (Step::Build(Make::Lore), T::StepLore),
     (Step::Study, T::StepStudy),
     (Step::Rise, T::StepAge),
+    (Step::Build(Make::Factory), T::StepBricks),
+    (Step::Fill(Make::Factory), T::StepKiln),
     (Step::Attack, T::StepAttack),
     (Step::Winter, T::StepWinter),
     (Step::Free, T::StepFree),
@@ -120,6 +122,11 @@ fn mine_hearth(play: &Play) -> Option<&Building> {
     owned(play).find(|b| b.make == Make::Hearth)
 }
 
+/// Le foyer change d'époque.
+fn rising(play: &Play) -> bool {
+    mine_hearth(play).is_some_and(|b| b.rise.is_some())
+}
+
 /// Ceux que l'on a, et ceux que l'on forme.
 fn people(play: &Play, kind: Kind) -> usize {
     let coming = owned(play).flat_map(|b| &b.queue).filter(|k| **k == kind).count();
@@ -158,7 +165,7 @@ impl Step {
                 let mind = play.world.mind(play.me);
                 owned(play).any(|b| b.study.is_some()) || Lesson::all().any(|l| mind.knows(l))
             }
-            Self::Rise => mine_hearth(play).is_some_and(|b| b.age > 0 || b.rise.is_some()),
+            Self::Rise => play.world.age(play.me) > 0,
             Self::Attack => mine(play).any(|u| u.kind.soldier() && matches!(u.task, Task::March(_) | Task::Attack(_))),
             Self::Winter => play.world.tick >= FAIR || self.due(play) && ready(play),
             Self::Free => true,
@@ -170,6 +177,7 @@ impl Step {
         match self {
             Self::Winter => play.world.tick + NOTICE >= FAIR,
             Self::Hunt => prey(play).is_some(),
+            Self::Build(make) | Self::Fill(make) => play.world.age(play.me) >= make.since(),
             _ => true,
         }
     }
@@ -397,12 +405,14 @@ fn card(
         (None, Step::Build(make), Some(play)) => {
             lang.with(text, lang.get(about::make(make, play.home(), play.world.age(play.me)).name).to_lowercase())
         }
+        (None, Step::Rise, Some(play)) if rising(play) => lang.get(T::StepRising).into(),
         _ => lang.get(text).into(),
     };
     // Ce qu'il manque pour le payer, et combien on en a déjà formé.
     let lacks = play.map_or(vec![], |play| {
         let cost: Stock = match step {
             Step::Build(make) => make.price(play.home(), play.world.age(play.me)),
+            Step::Rise if rising(play) => Make::Factory.price(play.home(), 1),
             Step::Rise => mine_hearth(play).map_or([0; GOODS], |b| b.ascent(1)),
             Step::Train(kind, _) => kind.trade().cost,
             Step::Winter => season::reserves(play),

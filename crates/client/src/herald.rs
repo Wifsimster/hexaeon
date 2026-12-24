@@ -133,7 +133,18 @@ impl Herald {
                     self.say(photo(b), text, GOOD, Some(at(b.x, b.z)));
                 }
             }
-            Event::Epoch(who) if *who == me => sound.play(Noise::Epoch),
+            Event::Epoch(who) if *who == me => {
+                sound.play(Noise::Epoch);
+                // Ce avec quoi l'on bâtit désormais, et d'où cela sort.
+                let age = world.age(me);
+                if let Some(good) = Good::staple(age) {
+                    let plant = world.buildings.iter().find(|b| b.owner == me && b.make == Make::Factory);
+                    let name = lang.get(about::make(Make::Factory, play.home(), age).name);
+                    let text = lang.with(T::NewStaple, lang.get(about::good(good)).to_lowercase());
+                    let sign = Sign::Photo(Shot::House(Make::Factory, play.home(), age), usize::from(me));
+                    self.say(sign, format!("{text} · {name}"), GOOD, plant.map(|b| at(b.x, b.z)));
+                }
+            }
             // On ne le voit pas forcément, mais cela se sait.
             Event::Epoch(who) => {
                 let sign =

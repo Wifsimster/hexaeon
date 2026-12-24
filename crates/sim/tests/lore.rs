@@ -2,6 +2,7 @@
 
 use sim::ages::{AGES, craft};
 use sim::lore::{CHOICE, EACH};
+use sim::works::GOODS;
 use sim::{
     Bot, Command, Creed, Event, Gift, Good, Kind, Lesson, Level, Make, MapSize, Order, Save, Setup, Snag, Target, Task, World,
 };
@@ -29,7 +30,7 @@ fn raise(world: &mut World, make: Make) -> u32 {
     let spots = (3..14).flat_map(|r| (0..24).map(move |a| sim::math::around(hx, hz, a, r * 1024)));
     let (x, z) = spots.into_iter().find(|&(x, z)| world.fits(0, make, x, z).is_ok()).expect("une place");
     let units = world.units.iter().filter(|u| u.owner == 0 && u.kind == Kind::Settler).map(|u| u.id).collect();
-    world.stock[0] = [5000; 8];
+    world.stock[0] = [5000; GOODS];
     world.step(&order(Command::Build { units, make, x, z, turn: 0, after: false }));
     let b = world.buildings.last_mut().unwrap();
     assert_eq!(b.make, make);
@@ -42,7 +43,7 @@ fn school() -> (World, u32) {
     let mut world = world();
     raise(&mut world, Make::Workshop);
     let house = raise(&mut world, Make::Lore);
-    world.stock[0] = [5000; 8];
+    world.stock[0] = [5000; GOODS];
     (world, house)
 }
 
@@ -53,7 +54,7 @@ fn ascend(world: &mut World) -> Vec<Event> {
         let id = raise(world, Make::Hut);
         assert_eq!(world.building(id).unwrap().age, age);
     }
-    world.stock[0] = [5000; 8];
+    world.stock[0] = [5000; GOODS];
     let hearth = world.buildings[0].id;
     world.step(&order(Command::Rise { building: hearth }));
     let seen = run(world, 1500);
@@ -120,7 +121,7 @@ fn the_epoch_opens_what_can_be_learned() {
     world.step(&order(Command::Study { building: house, lesson: later }));
     assert!(world.building(house).unwrap().study.is_none());
     ascend(&mut world);
-    world.stock[0] = [5000; 8];
+    world.stock[0] = [5000; GOODS];
     // Ce que l'on n'a pas appris à temps reste à portée.
     assert!(world.may_learn(0, later).is_ok() && world.may_learn(0, Lesson::new(0, 4)).is_ok());
     world.stock[0][Good::Lore as usize] = 0;
@@ -193,7 +194,7 @@ fn it_all_comes_back_from_a_save() {
     world.step(&order(Command::Study { building: house, lesson: Lesson::new(0, 0) }));
     run(&mut world, 600);
     ascend(&mut world);
-    world.stock[0] = [5000; 8];
+    world.stock[0] = [5000; GOODS];
     world.step(&order(Command::Study { building: house, lesson: Lesson::new(1, EACH - 1) }));
     run(&mut world, 77);
     let text = serde_json::to_string(&world.save()).unwrap();
