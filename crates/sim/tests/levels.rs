@@ -2,7 +2,7 @@
 
 use sim::grid::HEX;
 use sim::math::length;
-use sim::{Bot, Level, MapSize, Setup, Unit, World};
+use sim::{Bot, Level, Make, MapSize, Setup, Unit, World};
 
 const STEPS: [(Level, Level); 2] = [(Level::Normal, Level::Easy), (Level::Hard, Level::Normal)];
 
@@ -76,6 +76,23 @@ fn a_beginner_holds_against_the_easy_ones() {
         }
     }
     assert!(fallen.len() < 2, "{fallen:?}");
+}
+
+/// Chacun trouve son voisin en l'ayant cherché, et le plus fort bien avant les autres. Où que revienne la brume.
+#[test]
+fn every_level_finds_its_neighbour() {
+    let found = |level: Level, seed: String| {
+        let mut world = World::new(&Setup::new(seed, MapSize::Small, 2));
+        world.bots = vec![Bot::new(0, level)];
+        while world.recalls(0).iter().all(|b| b.make != Make::Hearth) && world.tick < 20 * 1200 {
+            world.step(&[]);
+        }
+        world.tick / 20
+    };
+    let mean = |level: Level| (0..6).map(|k| found(level, format!("VOISIN{k}"))).sum::<u32>() / 6;
+    let [easy, normal, hard] = [Level::Easy, Level::Normal, Level::Hard].map(mean);
+    println!("en facile {easy} s, en normal {normal} s, en difficile {hard} s");
+    assert!(hard > 15 && hard < normal && normal < easy && easy < 15 * 60, "{hard}, {normal}, {easy}");
 }
 
 /// Pour mesurer après un réglage, sur des îles qui n'y ont pas servi :

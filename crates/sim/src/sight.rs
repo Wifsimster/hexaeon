@@ -167,6 +167,12 @@ impl World {
         &self.sight.memory[usize::from(player)]
     }
 
+    /// Les bâtiments des autres, pour ce qu'il en sait. Ceux d'un vaincu ne comptent plus : tout le monde l'a appris.
+    pub(crate) fn rumored(&self, player: u8) -> impl Iterator<Item = &Building> {
+        let all = if self.rules.fog == Fog::Clear { &self.buildings[..] } else { self.recalls(player) };
+        all.iter().filter(move |b| b.owner != player && !self.out[usize::from(b.owner)])
+    }
+
     pub fn recall(&self, player: u8, id: u32) -> Option<&Building> {
         let all = self.recalls(player);
         all.binary_search_by_key(&id, |b| b.id).ok().map(|k| &all[k])

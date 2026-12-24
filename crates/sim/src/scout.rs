@@ -41,7 +41,7 @@ impl World {
     }
 
     /// Là où aller voir : pas loin d'ici, pas loin de chez soi, et pas là où va déjà un autre.
-    fn unknown(&self, k: usize) -> Option<Place> {
+    pub(crate) fn unknown(&self, k: usize) -> Option<Place> {
         let (grid, u) = (self.land.grid(), &self.units[k]);
         let here = self.land.cell(u.x, u.z)?;
         // Contre un mur, on part de la case d'à côté.
@@ -55,6 +55,8 @@ impl World {
         let armed = self.recalls(u.owner).iter().filter(|b| b.done());
         let armed: Vec<_> = armed.filter_map(|b| Some((b.x, b.z, b.guard()?.range + WIDE))).collect();
         let known = |cell: usize| self.fresh(u.owner, cell);
+        // Là où la brume revient, rester près de chez soi, c'est redécouvrir sans fin les mêmes prés : on file droit devant.
+        let near = if self.sight.unseen.is_empty() { 10 } else { 0 };
         let price = |cell: usize| {
             let (x, z) = grid.center(cell);
             if known(cell) || road[cell] >= FAR || armed.iter().any(|(ax, az, far)| length(x - ax, z - az) < *far) {
@@ -62,7 +64,7 @@ impl World {
             }
             let crumbs = grid.near(cell).filter(|&c| known(c)).count() as i32;
             let crowd: i32 = others.iter().map(|&o| (APART - grid.distance(cell, o)).max(0)).sum();
-            Some((road[cell] + 10 * grid.distance(cell, home) + crumbs * CRUMB + crowd * CROWD, cell))
+            Some((road[cell] + near * grid.distance(cell, home) + crumbs * CRUMB + crowd * CROWD, cell))
         };
         let (_, cell) = (0..grid.len()).filter_map(price).min()?;
         let (x, z) = grid.center(cell);

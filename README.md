@@ -202,6 +202,11 @@ Rien ne s'annonce par un logo : la marée, l'éruption, le printemps, l'alarme o
 Jusqu'à trois adversaires, et trois niveaux : on choisit celui de chacun. En facile, ils nous laissent un quart d'heure,
 préviennent, viennent chacun leur tour, et jamais plus forts que nous.
 
+![Un éclaireur bleu sort du brouillard et découvre notre village](docs/eclaireur.webp)
+
+Ils ne trichent pas : ils partent en éclaireurs, ne récoltent que ce qu'ils ont vu, et ne peuvent pas attaquer un village
+qu'ils n'ont pas trouvé. Abattre leur éclaireur à temps, c'est gagner quelques minutes.
+
 ## Installer
 
 Ouvrir `Hexaeon.msi` : pas de question, pas de mot de passe, le jeu se lance. Il n'est pas signé, et Windows peut demander

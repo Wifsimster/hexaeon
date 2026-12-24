@@ -4,7 +4,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::grid::HEX;
-use crate::mapgen::Fog;
 use crate::math::length;
 use crate::works::{Kind, Make};
 use crate::world::{Building, Command, Rally, Target, Task, Unit, Walk, World};
@@ -54,6 +53,17 @@ pub(crate) fn power(u: &Unit) -> i32 {
     weight * (full + u.hp) / (2 * full)
 }
 
+/// Son armée. Un éclaireur n'en est plus tant qu'il court l'île.
+pub(crate) fn troops(w: &World, me: u8) -> impl Iterator<Item = &Unit> {
+    w.units.iter().filter(move |u| u.owner == me && u.kind.soldier() && !matches!(u.task, Task::Scout(_)))
+}
+
+/// Le foyer adverse le plus proche, parmi ceux qu'il a trouvés.
+pub(crate) fn nearest(w: &World, me: u8, home: (i32, i32)) -> Option<&Building> {
+    let hearths = w.rumored(me).filter(|b| b.make == Make::Hearth);
+    hearths.min_by_key(|b| (length(b.x - home.0, b.z - home.1), b.id))
+}
+
 fn total<'a>(units: impl IntoIterator<Item = &'a Unit>) -> i32 {
     units.into_iter().map(power).sum()
 }
@@ -74,7 +84,7 @@ fn walls<'a>(all: impl Iterator<Item = &'a Building>, x: i32, z: i32) -> i32 {
 }
 
 /// Le point à cette distance du premier, vers le second.
-fn toward(a: (i32, i32), b: (i32, i32), far: i32) -> (i32, i32) {
+pub(crate) fn toward(a: (i32, i32), b: (i32, i32), far: i32) -> (i32, i32) {
     let whole = i64::from(length(b.0 - a.0, b.1 - a.1).max(1));
     let at = |a: i32, b: i32| a + (i64::from(b - a) * i64::from(far) / whole) as i32;
     (at(a.0, b.0), at(a.1, b.1))
@@ -100,16 +110,14 @@ impl Chief {
     pub(crate) fn lead(&mut self, w: &World, me: u8, peace: u32) -> Vec<Command> {
         let mut orders = Vec::new();
         let mine: Vec<&Building> = w.buildings.iter().filter(|b| b.owner == me).collect();
-        let rivals = || w.buildings.iter().filter(|b| b.owner != me && b.make == Make::Hearth);
         let Some(home) = mine.iter().find(|b| b.make == Make::Hearth).map(|b| (b.x, b.z)) else { return orders };
-        let Some(rival) = rivals().min_by_key(|b| (length(b.x - home.0, b.z - home.1), b.id)) else { return orders };
         // Une Merveille s'éveille ailleurs : c'est elle qu'il faut abattre, sans attendre d'être sûr de soi.
         let omen = w.omen(me);
-        let rival = omen.unwrap_or(rival);
-        if omen.is_some_and(|b| self.aim.is_some_and(|aim| aim != b.id)) {
-            (self.aim, self.charge, self.since) = (Some(rival.id), false, w.tick);
+        let rival = omen.or_else(|| nearest(w, me, home));
+        if let Some(b) = omen.filter(|b| self.aim.is_some_and(|aim| aim != b.id)) {
+            (self.aim, self.charge, self.since) = (Some(b.id), false, w.tick);
         }
-        let army: Vec<&Unit> = w.units.iter().filter(|u| u.owner == me && u.kind.soldier()).collect();
+        let army: Vec<&Unit> = troops(w, me).collect();
         let seen = |u: &&Unit| u.owner != me && u.kind.soldier() && w.sees(me, u.x, u.z);
         let foes: Vec<&Unit> = w.units.iter().filter(seen).collect();
         let from = |(x, z): (i32, i32), u: &Unit| length(u.x - x, u.z - z);
@@ -120,7 +128,7 @@ impl Chief {
 
         // Au village : tous ensemble sur qui le menace, et pas plus qu'il n'en faut.
         let near = |u: &Unit| mine.iter().map(|b| from((b.x, b.z), u)).min().unwrap_or(i32::MAX);
-        let post = toward(home, (rival.x, rival.z), POST);
+        let post = toward(home, rival.map_or(w.middle(), |b| (b.x, b.z)), POST);
         let threat = foes.iter().map(|u| (near(u), u.id, (u.x, u.z))).min().filter(|(far, ..)| *far < ALARM);
         if let Some((.., at)) = threat {
             let theirs = total(foes.iter().copied().filter(|u| from(at, u) < FRAY));
@@ -149,6 +157,8 @@ impl Chief {
         }
 
         let Some(aim) = aim else {
+            // Personne à attaquer tant que ses éclaireurs n'ont trouvé personne.
+            let Some(rival) = rival else { return orders };
             // À force d'attendre, on y va moins sûr de soi.
             let peace = if omen.is_some() { 0 } else { peace };
             let Some(waited) = w.tick.checked_sub(peace.max(self.since)) else { return orders };
@@ -186,8 +196,7 @@ impl Chief {
         let near = |u: &&Unit| length(u.x - front.x, u.z - front.z) < FRAY;
         let ours = total(squad.iter().copied().filter(near));
         let theirs = total(foes.iter().copied().filter(near));
-        let known = if w.rules.fog == Fog::Clear { &w.buildings } else { w.recalls(me) };
-        let theirs = if theirs > 0 { theirs + walls(known.iter().filter(|b| b.owner != me), front.x, front.z) } else { 0 };
+        let theirs = if theirs > 0 { theirs + walls(w.rumored(me), front.x, front.z) } else { 0 };
         // Chaque retraite rend plus hardi : sans cela, deux armées égales se craindraient sans fin.
         let nerve = self.tries + if aim.make == Make::Wonder { NERVE } else { 0 };
         if theirs * 10 > ours * (11 + 3 * nerve) {
@@ -206,7 +215,7 @@ impl Chief {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mapgen::{MapSize, Rules, Setup};
+    use crate::mapgen::{Fog, MapSize, Rules, Setup};
 
     /// L'heure où l'on a le droit d'attaquer.
     const NOON: u32 = 10_000;

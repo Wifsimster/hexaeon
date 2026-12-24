@@ -6,6 +6,7 @@
 //! `cargo run --release -p sim --example duels -- savoir [parties] [niveau]` : qui étudie contre qui n'étudie pas.
 //! `cargo run --release -p sim --example duels -- traditions [parties]` : ce que l'on fait d'ordinaire entre deux époques.
 //! `cargo run --release -p sim --example duels -- tenir [parties] [niveau]` : ce que tient un village sans armée.
+//! `cargo run --release -p sim --example duels -- éclaireurs [parties] [niveau]` : quand on trouve les autres.
 //! `cargo run --release -p sim --example duels -- époques [parties] [niveau]` : quand on y entre, si personne n'attaque.
 
 use std::collections::BTreeMap;
@@ -15,7 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use sim::grid::HEX;
 use sim::lore::CREEDS;
 use sim::math::length;
-use sim::{AGES, Biome, Bot, Creed, Event, Good, Kind, Lesson, Level, MapSize, Setup, Unit, World};
+use sim::{AGES, Biome, Bot, Creed, Event, Good, Kind, Lesson, Level, Make, MapSize, Setup, Unit, World};
 
 /// Au bout de quarante minutes, personne n'a gagné.
 const LONG: u32 = 48_000;
@@ -250,6 +251,52 @@ fn hold(games: u32, level: Level) {
     }
 }
 
+/// À quelle minute les éclaireurs trouvent le premier foyer, puis tous, selon la taille de l'île et le nombre de joueurs.
+fn find(games: u32, level: Level) {
+    for (size, players) in MapSize::ALL.into_iter().flat_map(|size| [2, 4].map(|n| (size, n))) {
+        let next = AtomicU32::new(0);
+        let all = Mutex::new([Vec::<u32>::new(), Vec::new()]);
+        std::thread::scope(|s| {
+            for _ in 0..threads() {
+                s.spawn(|| {
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        if k >= games {
+                            return;
+                        }
+                        let mut world = World::new(&Setup::new(format!("VOIR{k}"), size, players));
+                        world.bots = (0..players).map(|p| Bot::new(p, level)).collect();
+                        let mut when = vec![[u32::MAX; 2]; usize::from(players)];
+                        while world.tick < LONG && world.winner().is_none() && when.iter().any(|w| w[1] == u32::MAX) {
+                            world.step(&[]);
+                            for (p, when) in when.iter_mut().enumerate() {
+                                let known = world.recalls(p as u8).iter().filter(|b| b.make == Make::Hearth).count();
+                                let lost = (0..usize::from(players)).filter(|&o| o != p && world.out[o]).count();
+                                for (when, wanted) in when.iter_mut().zip([1, usize::from(players) - 1 - lost]) {
+                                    if *when == u32::MAX && known >= wanted {
+                                        *when = world.tick;
+                                    }
+                                }
+                            }
+                        }
+                        let mut all = all.lock().unwrap();
+                        when.iter().for_each(|w| all.iter_mut().zip(w).for_each(|(all, w)| all.push(*w)));
+                    }
+                });
+            }
+        });
+        let [first, last] = all.into_inner().unwrap().map(|mut all| {
+            all.sort_unstable();
+            let part = |k: usize| match all[(all.len() - 1) * k / 10] {
+                u32::MAX => "jamais".into(),
+                tick => format!("{:.1}", tick as f32 / 1200.0),
+            };
+            [1, 5, 9, 10].map(part).join(" / ")
+        });
+        println!("{size:?}, {players} joueurs : le premier à {first} min ; tous à {last} min");
+    }
+}
+
 fn main() {
     let said = |k: usize| std::env::args().nth(k);
     let level = |k: usize| [Level::Easy, Level::Hard].into_iter().find(|l| said(k).is_some_and(|s| s == format!("{l:?}")));
@@ -259,6 +306,7 @@ fn main() {
         Some("savoir") => return versus(games, level(3).unwrap_or(Level::Normal), |bot| bot.studies = false),
         Some("traditions") => return deeds(games),
         Some("tenir") => return hold(games, level(3).unwrap_or(Level::Normal)),
+        Some("éclaireurs") => return find(games, level(3).unwrap_or(Level::Normal)),
         Some("époques") => return epochs(games, level(3).unwrap_or(Level::Normal)),
         _ => {}
     }

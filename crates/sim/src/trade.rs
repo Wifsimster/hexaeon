@@ -396,7 +396,7 @@ impl World {
         others.any(|b| b.route.is_some_and(|r| r.to == Target::Post(post)))
     }
 
-    /// Le comptoir qui vend ce qui manque le plus à ce joueur, sans être trop loin. On ne change pas pour si peu.
+    /// De ceux qu'il connaît, le comptoir qui vend ce qui manque le plus à ce joueur, sans être trop loin. On ne change pas pour si peu.
     pub(crate) fn best(&self, market: &Building) -> Option<Route> {
         let keep = self.larder(market.owner);
         let cost = |(k, post): (u32, &Post)| {
@@ -406,7 +406,8 @@ impl World {
             let here = market.route.is_some_and(|r| r.to == Target::Post(k));
             (lack + far + if self.served(market, k) { 50 } else { 0 } - if here { 30 } else { 0 }, k)
         };
-        (0..).zip(&self.posts).map(cost).min().map(|(_, k)| Route::to(Target::Post(k)))
+        let known = |(_, post): &(u32, &Post)| self.explored(market.owner, post.x, post.z);
+        (0..).zip(&self.posts).filter(known).map(cost).min().map(|(_, k)| Route::to(Target::Post(k)))
     }
 
     /// Ce que ce joueur a de cette matière, en centièmes de ce qu'il lui faut pour être tranquille et changer d'époque,
