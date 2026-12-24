@@ -36,6 +36,11 @@ fn dyed(c: [u8; 4], tint: u32) -> [u8; 4] {
 }
 
 impl Model {
+    /// La hauteur de son point le plus bas.
+    pub fn low(&self) -> f32 {
+        self.pos.iter().map(|p| p[1]).fold(f32::MAX, f32::min)
+    }
+
     /// Ajoute une pièce. `dye` fixe la première teinte ; sans elle, c'est l'étiquette de l'instance qui la donne.
     pub fn add(&mut self, part: &Model, at: Transform, dye: Option<u32>) {
         let first = self.pos.len() as u32;

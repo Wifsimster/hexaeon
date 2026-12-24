@@ -71,6 +71,10 @@ Ce qui manque s'achète aux comptoirs.
 Un atelier désert, une fonderie sans minerai, un marché sans caravane : une bulle au-dessus du toit montre ce qui manque. Un clic y
 envoie le colon libre le plus proche. Un champ l'hiver ou un atelier dont la réserve est pleine se reposent : on ne t'en dit rien.
 
+![Des colons sans travail : ils font signe, puis se retrouvent à deux pour bavarder](docs/colons.webp)
+
+Un colon sans travail te fait signe, puis s'assoit, flâne ou bavarde avec un autre en attendant que tu lui trouves une place.
+
 ### Les bons voisins
 
 ![Une hutte que l'on approche d'un champ : le champ se cercle de vert, et l'on lit ce que l'on y gagne](docs/voisins.webp)
