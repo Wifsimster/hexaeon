@@ -215,19 +215,25 @@ impl Plugin for FirePlugin {
 mod tests {
     use super::*;
     use crate::look::library::Library;
+    use crate::town::shape;
+    use sim::terrain::Biome;
+    use sim::works::Make;
 
     #[test]
-    fn fire_takes_on_the_roofs_and_spreads_out() {
+    fn fire_takes_on_every_roof_and_spreads_out() {
         let library = Library::default();
-        for name in ["make:hut.meadow", "make:hearth.forest", "make:barracks.mountain", "make:field.meadow"] {
-            let model = library.model(name);
-            let high = model.faces().flatten().map(|p| p.y).fold(0.0, f32::max);
-            let all = roofs(model, high, BLAZE.len(), 7);
-            assert_eq!(all, roofs(model, high, BLAZE.len(), 7), "{name}");
-            assert_eq!(all.len(), BLAZE.len(), "{name}");
-            for (k, p) in all.iter().enumerate() {
-                assert!(p.y > high * 0.3 && p.y < high, "{name} : {p}, haut de {high}");
-                assert!(all[..k].iter().all(|q| q.distance(*p) > 0.05), "{name}");
+        for (make, ground) in Make::ALL.into_iter().flat_map(|m| Biome::ALL.map(|g| (m, g))) {
+            for age in make.since()..6 {
+                let name = shape(make, ground, age, 0);
+                let model = library.model(&name);
+                let high = model.faces().flatten().map(|p| p.y).fold(0.0, f32::max);
+                let all = roofs(model, high, BLAZE.len(), 7);
+                assert_eq!(all, roofs(model, high, BLAZE.len(), 7), "{name}");
+                assert_eq!(all.len(), BLAZE.len(), "{name}");
+                for (k, p) in all.iter().enumerate() {
+                    assert!(p.y > high * 0.3 && p.y < high, "{name} : {p}, haut de {high}");
+                    assert!(all[..k].iter().all(|q| q.distance(*p) > 0.05), "{name}");
+                }
             }
         }
     }
