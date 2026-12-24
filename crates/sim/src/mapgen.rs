@@ -4,9 +4,10 @@ use crate::grid::{Grid, STEP_X};
 use crate::math::{HASH, Rng, cos, fbm, hash_int, hash_text, length};
 use crate::temper::{Temper, strand};
 use crate::terrain::{Biome, Deposit, FAR, MOUNTAIN, Terrain, Water};
+use crate::trade::outposts;
 
 /// À augmenter dès que la même graine donnerait une autre île.
-pub const GENERATOR: u32 = 3;
+pub const GENERATOR: u32 = 4;
 pub const SEED_MAX: usize = 16;
 pub const HOME_RADIUS: i32 = 3;
 const ATTEMPTS: i32 = 400;
@@ -173,6 +174,8 @@ pub struct GameMap {
     pub terrain: Terrain,
     pub setup: Setup,
     pub starts: Vec<usize>,
+    /// Où se tiennent les comptoirs.
+    pub posts: Vec<usize>,
     pub attempt: i32,
     pub temper: Temper,
 }
@@ -681,12 +684,13 @@ fn try_map(setup: &Setup, attempt: i32) -> Option<GameMap> {
     let mut terrain = work.terrain;
     let temper = Temper::draw(&format!("{name}:temper"), !terrain.craters.is_empty());
     if temper == Temper::Tides {
-        strand(&mut terrain, &starts, setup.size.spits(), &mut rng)?;
+        strand(&mut terrain, &starts, setup.size.spits(), work.rng)?;
     }
+    let posts = outposts(&mut terrain, &starts, &work.fields, gap, setup.size, work.rng)?;
     for &s in &starts {
         terrain.blocked[s] = true;
     }
-    Some(GameMap { terrain, setup: setup.clone(), starts, attempt, temper })
+    Some(GameMap { terrain, setup: setup.clone(), starts, posts, attempt, temper })
 }
 
 fn pairs(n: usize) -> impl Iterator<Item = (usize, usize)> {
@@ -771,7 +775,7 @@ impl GameMap {
 
     pub fn hash(&self) -> u32 {
         let t = &self.terrain;
-        let mut h = self.starts.iter().fold(HASH, |h, &s| hash_int(h, s as i32));
+        let mut h = self.starts.iter().chain(&self.posts).fold(HASH, |h, &s| hash_int(h, s as i32));
         h = t.level.iter().fold(h, |h, &l| hash_int(h, i32::from(l)));
         h = t.water.iter().fold(h, |h, &w| hash_int(h, w as i32));
         h = t.forest.iter().fold(h, |h, &f| hash_int(h, i32::from(f)));

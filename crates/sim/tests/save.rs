@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use sim::{Bot, GameMap, Level, MapSize, Rules, Save, Setup, World};
+use sim::{Bot, GameMap, Kind, Level, MapSize, Rules, Save, Setup, World};
 
 fn played(ticks: u32) -> World {
     let setup = Setup { rules: Rules { fast: true, ..Rules::default() }, ..Setup::new("BRAISE", MapSize::Medium, 3) };
@@ -30,6 +30,9 @@ fn a_saved_game_comes_back_as_it_was() {
     let mut back = again(&world);
     assert_eq!((back.tick, back.hash()), (world.tick, world.hash()));
     assert!(fights(&world), "personne ne se bat");
+    // Les routes, les prix et les caravanes en chemin aussi.
+    assert!(back.posts == world.posts && back.buildings == world.buildings && back.units == world.units);
+    assert!(world.units.iter().any(|u| u.kind == Kind::Caravan && u.goal.is_some()), "personne ne commerce");
     assert!(back.tales == world.tales && !world.tales[0].marks.is_empty());
     assert!(world.land.left.contains(&0) && world.trails.worn.iter().any(|w| *w > 0));
     let t = &back.land.terrain;

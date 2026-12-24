@@ -9,6 +9,7 @@ use crate::land::UNIT_RADIUS;
 use crate::mapgen::{Fog, GameMap, HOME_RADIUS};
 use crate::math::{Rng, around, hash_int, hash_text, length};
 use crate::terrain::{Deposit, FAR, MOUNTAIN, Terrain, Water};
+use crate::trade::{POST_RADIUS, Post};
 use crate::works::Make;
 use crate::world::{Building, Event, Target, World};
 
@@ -470,6 +471,10 @@ impl World {
         let quiet = |(x, z): (i32, i32)| self.trails.at(x, z) < TRODDEN;
         let yard = |b: &Building| if wild && b.make == Make::Hearth { HOME_YARD } else { YARD[usize::from(wild)] };
         let apart = |b: &Building| length(x - b.x, z - b.z) - b.make.plan().radius > yard(b);
-        bare && self.buildings.iter().all(apart) && quiet((x, z)) && (0..6).all(|k| quiet(around(x, z, k * 4, HEX * 6 / 10)))
+        let stall = |p: &Post| length(x - p.x, z - p.z) - POST_RADIUS > YARD[usize::from(wild)];
+        bare && self.buildings.iter().all(apart)
+            && self.posts.iter().all(stall)
+            && quiet((x, z))
+            && (0..6).all(|k| quiet(around(x, z, k * 4, HEX * 6 / 10)))
     }
 }

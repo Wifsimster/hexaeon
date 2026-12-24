@@ -26,6 +26,7 @@ use crate::options::Options;
 use crate::palette::*;
 use crate::relief::{HIGH, Relief, place};
 use crate::settings::Settings;
+use crate::trade::{self, Roads};
 use crate::ui::{INK, Look, OverUi};
 
 /// Son côté en pixels, petite puis grande.
@@ -257,7 +258,7 @@ fn resize(on: On<Activate>, buttons: Query<(), With<Resize>>, mut settings: ResM
 #[allow(clippy::too_many_arguments)]
 fn draw(
     time: Res<Time<Real>>,
-    (session, isle, herald, settings, veil): (Res<Session>, Res<Isle>, Res<Herald>, Res<Settings>, Res<Veil>),
+    (session, isle, herald, settings, veil, roads): (Res<Session>, Res<Isle>, Res<Herald>, Res<Settings>, Res<Veil>, Res<Roads>),
     mut sheet: ResMut<Sheet>,
     mut images: ResMut<Assets<Image>>,
     window: Query<&Window, With<PrimaryWindow>>,
@@ -295,6 +296,13 @@ fn draw(
     // Le large, hors de l'île, suit ce que l'on sait du reste.
     let sea = [play.open(), world.rules.fog != Fog::Full || play.open()].map(|yes| f32::from(u8::from(yes)));
     shroud(sheet, data, &veil, sea.into());
+    for leg in roads.all.iter().flat_map(|r| r.path.windows(2)) {
+        sheet.line(data, sheet.spot(leg[0]), sheet.spot(leg[1]), 0xfff1c9);
+    }
+    for (_, post) in trade::posts(play) {
+        sheet.dab(data, spot(post.x, post.z), 4.2 * k, 0x1b2531);
+        sheet.dab(data, spot(post.x, post.z), 3.2 * k, 0xffd98a);
+    }
     for b in play.buildings() {
         let r = (2.0 + b.make.plan().radius as f32 / 800.0) * k * if b.make == Make::Hearth { 1.35 } else { 1.0 };
         sheet.dab(data, spot(b.x, b.z), r + 1.0, 0x1b2531);

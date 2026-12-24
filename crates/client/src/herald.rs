@@ -1,7 +1,7 @@
 //! Le héraut : ce qui arrive loin des yeux, et pourquoi un ordre n'est pas suivi.
 
 use bevy::prelude::*;
-use sim::{Building, Event};
+use sim::{Building, Event, Good, Kind};
 
 use crate::about::{self, Sign};
 use crate::game::{Play, Session};
@@ -117,6 +117,29 @@ impl Herald {
             Event::Out(who) if *who != me => {
                 let name = session.name(*who, lang);
                 self.say(Icon::Flag, lang.with(T::Defeated, name), INK, None);
+            }
+            Event::Traded { unit, .. } => {
+                if let Some(u) = world.unit(*unit).filter(|u| u.owner == me) {
+                    sound.play_at(Noise::Coin, at(u.x, u.z));
+                }
+            }
+            Event::Offer { from, to } => {
+                let Some((from, to)) = world.building(*from).zip(world.building(*to)).filter(|(_, b)| b.owner == me) else {
+                    return;
+                };
+                let text = if world.open(to) { T::Agreed } else { T::Offered };
+                sound.play(Noise::Ready);
+                self.say(photo(from), lang.with(text, session.name(from.owner, lang)), GOOD, Some(at(to.x, to.z)));
+            }
+            Event::Looted { from, to, x, z, load } => {
+                let caravan = Sign::Photo(Shot::Folk(Kind::Caravan), usize::from(*from));
+                if *from == me {
+                    self.say(caravan, lang.get(T::Robbed).into(), BAD, Some(at(*x, *z)));
+                } else if *to == Some(me) {
+                    let got = Good::ALL.into_iter().filter(|g| load[*g as usize] > 0);
+                    let got: Vec<String> = got.map(|g| format!("+{} {}", load[g as usize], lang.get(about::good(g)))).collect();
+                    self.say(caravan, lang.with(T::Loot, got.join(", ")), GOOD, Some(at(*x, *z)));
+                }
             }
             _ => {}
         }

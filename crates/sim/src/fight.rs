@@ -4,7 +4,8 @@ use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
 use crate::math::length;
 use crate::walk::Goal;
-use crate::world::{Arrow, Event, Target, Task, World};
+use crate::works::Kind;
+use crate::world::{Arrow, Event, Target, Task, Unit, World};
 
 /// On regarde autour de soi tous les combien de pas.
 const LOOK: u32 = 8;
@@ -23,13 +24,18 @@ impl World {
         self.locate(on).map(|(_, x, z, r)| length(x - u.x, z - u.z) - r - UNIT_RADIUS)
     }
 
+    /// Celui que l'on attaque de soi-même : on laisse passer les caravanes de qui commerce avec nous.
+    fn hostile(&self, me: u8, v: &Unit) -> bool {
+        v.owner != me && v.hp > 0 && !(v.kind == Kind::Caravan && self.pact(me, v.owner))
+    }
+
     /// L'ennemi qui presse le plus : d'abord ceux qui se battent, puis les autres, puis les murs.
     fn look(&self, k: usize) -> Option<Target> {
         let u = &self.units[k];
         let trade = u.kind.trade();
         let sight = if u.task == Task::Hold { trade.range } else { trade.sight };
         let seen = |x: i32, z: i32, r: i32| length(x - u.x, z - u.z) - r - UNIT_RADIUS;
-        let foes = self.units.iter().filter(|v| v.owner != u.owner && v.hp > 0);
+        let foes = self.units.iter().filter(|v| self.hostile(u.owner, v));
         let foes = foes.map(|v| (!v.kind.soldier() as u8, seen(v.x, v.z, UNIT_RADIUS), Target::Unit(v.id)));
         let raids = matches!(u.task, Task::March(_) | Task::Patrol(..));
         let walls = self.buildings.iter().filter(|b| raids && b.owner != u.owner && b.hp > 0);
@@ -156,7 +162,11 @@ impl World {
                 if u.foe.is_none() && ready && u.kind.soldier() {
                     u.foe = by;
                 }
-                self.note(owner, |tale| tale.lost += i32::from(gone));
+                if u.kind != Kind::Caravan {
+                    self.note(owner, |tale| tale.lost += i32::from(gone));
+                } else if gone {
+                    self.loot(k, by);
+                }
             }
             Target::Building(id) => {
                 if let Some(b) = self.building_mut(id) {
@@ -166,7 +176,7 @@ impl World {
                     self.note(owner, |tale| tale.ruined += i32::from(gone));
                 }
             }
-            Target::Node(_) => {}
+            Target::Node(_) | Target::Post(_) => {}
         }
         self.events.push(Event::Hurt { owner, on, x, z });
     }
@@ -184,7 +194,7 @@ impl World {
             b.cool = b.cool.saturating_sub(1);
             let Some(guard) = b.make.guard().filter(|_| b.cool == 0 && b.done() && b.hp > 0) else { continue };
             let b = &self.buildings[i];
-            let foes = self.units.iter().filter(|u| u.owner != b.owner && u.hp > 0);
+            let foes = self.units.iter().filter(|u| self.hostile(b.owner, u));
             let near = foes.map(|u| (length(u.x - b.x, u.z - b.z), !u.kind.soldier(), u.id));
             let Some((.., id)) = near.filter(|(d, ..)| *d <= guard.range).min_by_key(|(d, calm, id)| (*calm, *d, *id)) else {
                 continue;

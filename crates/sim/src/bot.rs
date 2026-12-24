@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use crate::grid::{HEX, STEP_X};
 use crate::mapgen::Level;
 use crate::math::{HASH, around, hash_int, length};
-use crate::season::{FAIR, LOGS, MEAL};
 use crate::temper::Temper;
 use crate::terrain::Biome;
-use crate::works::{GOODS, Good, Kind, LOAD, Make, Stock};
+use crate::trade::Route;
+use crate::works::{GOODS, Good, Kind, Make, Stock};
 use crate::world::{Building, Command, Target, Task, Unit, Walk, World};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -24,6 +24,13 @@ pub struct Bot {
     /// se feraient tuer un par un.
     squad: Vec<u32>,
     strong: usize,
+    /// Il tient des marchés. Sans cela, on mesure ce que vaut le commerce.
+    #[serde(default = "yes")]
+    pub trades: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Ce que vaut chaque niveau.
@@ -41,7 +48,7 @@ struct Skill {
 }
 
 /// Ce qu'il bâtit, dans l'ordre : quoi, combien en tout, et à partir de combien d'habitants.
-const WISHES: [(Make, usize, usize); 17] = [
+const WISHES: [(Make, usize, usize); 19] = [
     (Make::Store, 1, 8),
     (Make::Field, 1, 9),
     (Make::Camp, 1, 10),
@@ -51,6 +58,7 @@ const WISHES: [(Make, usize, usize); 17] = [
     (Make::Smelter, 1, 16),
     (Make::Field, 3, 17),
     (Make::Barracks, 1, 18),
+    (Make::Market, 1, 20),
     (Make::Store, 2, 20),
     (Make::Tower, 2, 24),
     (Make::Field, 5, 26),
@@ -58,6 +66,7 @@ const WISHES: [(Make, usize, usize); 17] = [
     (Make::Smelter, 2, 32),
     (Make::Field, 7, 34),
     (Make::Camp, 2, 36),
+    (Make::Market, 2, 37),
     (Make::Tower, 3, 38),
 ];
 
@@ -67,14 +76,14 @@ const REACH: i32 = 26 * HEX;
 /// Une récolte à cette distance de tout dépôt en mérite un, tant que l'on n'en a pas déjà trop.
 const REMOTE: i32 = 11 * HEX;
 const STORES: usize = 6;
-/// Il remplit sa réserve d'hiver à partir de ce moment, et la veut complète un peu avant la neige.
-const PUT_BY: (u32, u32) = (3000, 400);
-/// Du champ au dépôt et retour, à peu près.
-const ERRAND: i32 = 80;
+/// Jusqu'où l'on va piller une caravane, combien y vont, et une minute sur combien.
+const AMBUSH: i32 = 24 * HEX;
+const GANG: (usize, usize) = (3, 5);
+const MOOD: u32 = 3;
 
 impl Bot {
     pub fn new(player: u8, level: Level) -> Self {
-        Self { player, level, wave: 0, raid: None, squad: Vec::new(), strong: 0 }
+        Self { player, level, wave: 0, raid: None, squad: Vec::new(), strong: 0, trades: true }
     }
 
     fn skill(&self) -> Skill {
@@ -91,7 +100,7 @@ impl Bot {
         if !beat.is_multiple_of(skill.every) || w.out[self.player as usize] {
             return vec![];
         }
-        let mut turn = Turn::new(self.player, w);
+        let mut turn = Turn::new(self.player, w, self.trades);
         if turn.hearth.is_none() {
             return vec![];
         }
@@ -100,6 +109,7 @@ impl Bot {
         turn.mend();
         turn.flee();
         turn.employ();
+        turn.trade(self.raid.and_then(|id| w.building(id)).map(|b| b.owner));
         turn.arm(&skill);
         let mut orders = turn.orders;
         orders.extend(self.command_army(w, &skill));
@@ -133,7 +143,7 @@ impl Bot {
             self.raid = None;
             let wanted = (skill.wave.0 + skill.wave.1 * self.wave).min(skill.army * 4 / 5);
             if w.tick < skill.peace || army.len() < wanted {
-                return None;
+                return self.ambush(w, &army, home).or_else(|| stray(&army, &mine, home));
             }
             let rivals = w.buildings.iter().filter(|b| b.owner != me && b.make == Make::Hearth);
             let target = rivals.min_by_key(|b| (length(b.x - home.x, b.z - home.z), b.id))?;
@@ -160,28 +170,31 @@ impl Bot {
         }
         Some(Command::Use { units: there, on: Target::Building(hearth.id), after: false })
     }
+
+    /// De temps en temps, quelques soldats sans emploi vont piller la caravane d'un autre qui passe à portée de vue.
+    fn ambush(&self, w: &World, army: &[&Unit], home: &Building) -> Option<Command> {
+        let mood = hash_int(hash_int(HASH, (w.tick / 1200) as i32), i32::from(self.player));
+        if !self.trades || !mood.is_multiple_of(MOOD) || army.iter().any(|u| matches!(u.task, Task::Attack(_))) {
+            return None;
+        }
+        let near = |u: &Unit| length(u.x - home.x, u.z - home.z);
+        let prey = w.units.iter().filter(|u| {
+            let theirs = u.owner != self.player && u.kind == Kind::Caravan && u.hp > 0;
+            theirs && near(u) < AMBUSH && w.sees(self.player, u.x, u.z) && !w.pact(self.player, u.owner)
+        });
+        let prey = prey.min_by_key(|u| (near(u), u.id))?;
+        let mut gang: Vec<&&Unit> = army.iter().filter(|u| u.idle()).collect();
+        gang.sort_by_key(|u| (length(u.x - prey.x, u.z - prey.z), u.id));
+        let units: Vec<u32> = gang.iter().take(GANG.1).map(|u| u.id).collect();
+        (units.len() >= GANG.0).then_some(Command::Use { units, on: Target::Unit(prey.id), after: false })
+    }
 }
 
-/// Ce que l'on garde pour vivre : une demi-minute de repas, et de quoi passer l'hiver quand il approche.
-fn store_up(me: u8, w: &World, buildings: &[&Building]) -> Stock {
-    let year = w.year();
-    let people = w.units.iter().filter(|u| u.owner == me).count() as i32;
-    let winter = if year.winter() { year.left } else { year.long - FAIR } as i32;
-    // Ce que rapportent d'ici là les champs, tant qu'ils ne gèlent pas.
-    let fields = buildings.iter().filter(|b| b.done() && b.make == Make::Field);
-    let grown = fields.map(|b| {
-        let time = b.form().recipe.as_ref().map_or(1, |r| i32::from(r.time));
-        w.staff(b.id) as i32 * LOAD * (winter - w.sleep(b.ground) as i32) / (time + ERRAND)
-    });
-    let (food, wood) = (people * winter / MEAL as i32 - grown.sum::<i32>(), w.fires(me) * LOGS * winter / MEAL as i32);
-    // De loin, l'hiver ne presse pas ; pendant, ce qu'il reste à passer suffit.
-    let (from, full) = PUT_BY;
-    let near = if year.winter() { from - full } else { from.saturating_sub(year.left.max(full)) } as i32;
-    let part = |n: i32| n.max(0) * near / (from - full) as i32;
-    let mut keep = [0; GOODS];
-    keep[Good::Food as usize] = part(food).max(people * 3);
-    keep[Good::Wood as usize] = part(wood);
-    keep
+/// Ceux qui se sont éloignés sans y avoir rien à faire rentrent.
+fn stray(army: &[&Unit], mine: &[&Building], home: &Building) -> Option<Command> {
+    let far = |u: &&&Unit| mine.iter().all(|b| length(b.x - u.x, b.z - u.z) > 2 * ALARM);
+    let units: Vec<u32> = army.iter().filter(|u| u.idle()).filter(far).map(|u| u.id).collect();
+    (!units.is_empty()).then_some(Command::Move { units, x: home.x, z: home.z, how: Walk::Go, after: false })
 }
 
 /// Un coup d'œil sur la partie, et les ordres qui en sortent.
@@ -195,22 +208,24 @@ struct Turn<'a> {
     buildings: Vec<&'a Building>,
     hearth: Option<&'a Building>,
     orders: Vec<Command>,
+    trades: bool,
 }
 
 impl<'a> Turn<'a> {
-    fn new(me: u8, w: &'a World) -> Self {
+    fn new(me: u8, w: &'a World, trades: bool) -> Self {
         let buildings: Vec<&Building> = w.buildings.iter().filter(|b| b.owner == me).collect();
-        let keep = store_up(me, w, &buildings);
+        let keep = w.larder(me);
         let stock = std::array::from_fn(|g| w.stock[me as usize][g] - keep[g]);
         Self {
             me,
             w,
             stock,
             keep,
-            settlers: w.units.iter().filter(|u| u.owner == me && !u.kind.soldier()).collect(),
+            settlers: w.units.iter().filter(|u| u.owner == me && u.kind == Kind::Settler).collect(),
             hearth: buildings.iter().copied().find(|b| b.make == Make::Hearth),
             buildings,
             orders: Vec::new(),
+            trades,
         }
     }
 
@@ -233,7 +248,7 @@ impl<'a> Turn<'a> {
     }
 
     fn queued(&self) -> usize {
-        self.buildings.iter().map(|b| b.queue.len()).sum()
+        self.buildings.iter().filter(|b| b.make != Make::Market).map(|b| b.queue.len()).sum()
     }
 
     /// Des bras, tant que l'on peut les loger.
@@ -276,8 +291,15 @@ impl<'a> Turn<'a> {
         let size = self.settlers.len() + if rich { 12 } else { 0 };
         // Là où l'hiver arrête les champs, il en faut plus aux beaux jours.
         let short = self.hearth.is_some_and(|b| b.ground.freezes());
-        let most = |make: Make, n: usize| if make == Make::Field && short { n + n / 2 } else { n };
-        let wish = WISHES.iter().find(|(make, n, from)| size >= *from && self.count(*make) < most(*make, *n));
+        let most = |make: Make, n: usize| match make {
+            Make::Field if short => n + n / 2,
+            Make::Market if !self.trades => 0,
+            _ => n,
+        };
+        // Beaucoup trop d'une chose et pas des autres : même un petit village a de quoi remplir une caravane.
+        let heavy = [Good::Food, Good::Wood, Good::Stone, Good::Ore].iter().any(|&g| self.have(g) > 500);
+        let ready = |make: Make, from: usize| size >= from || heavy && make == Make::Market && self.count(make) == 0;
+        let wish = WISHES.iter().find(|(make, n, from)| ready(*make, *from) && self.count(*make) < most(*make, *n));
         if let Some((make, ..)) = wish {
             let need = make.plan().needs;
             // Ce qu'il faut avoir d'abord, si on l'a perdu.
@@ -305,11 +327,11 @@ impl<'a> Turn<'a> {
         }
     }
 
-    /// La mer monte, ou le volcan gronde : on ne reste pas dessous.
+    /// La mer monte, ou le volcan gronde : on ne reste pas dessous. Les caravanes, elles, tentent leur chance.
     fn flee(&mut self) {
         let Some(hearth) = self.hearth else { return };
         let peril = self.w.perils();
-        let caught = self.w.units.iter().filter(|u| u.owner == self.me && peril(u.x, u.z));
+        let caught = self.w.units.iter().filter(|u| u.owner == self.me && u.kind != Kind::Caravan && peril(u.x, u.z));
         let units: Vec<u32> = caught.map(|u| u.id).collect();
         if !units.is_empty() {
             self.orders.push(Command::Move { units, x: hearth.x, z: hearth.z, how: Walk::Go, after: false });
@@ -438,7 +460,7 @@ impl<'a> Turn<'a> {
         let forge = self.count(Make::Workshop) > 0;
         // Là où l'on bâtit en pierre, elle prend la place du bois.
         let (wood, stone) = if self.hearth.is_some_and(|b| b.ground.stony()) { (22, 25) } else { (36, 11) };
-        let shares: [i32; GOODS] = if forge { [38, wood, stone + 2, 13, 0, 0] } else { [38, wood, stone - 2, 0, 0, 0] };
+        let shares: [i32; GOODS] = if forge { [38, wood, stone + 2, 13, 0, 0, 0] } else { [38, wood, stone - 2, 0, 0, 0, 0] };
         let stock: Stock = std::array::from_fn(|g| self.w.stock[self.me as usize][g] - self.keep[g]);
         // Trop de l'un et plus rien de l'autre : quelqu'un change de métier.
         // L'hiver, les baies ne donnent rien.
@@ -466,6 +488,25 @@ impl<'a> Turn<'a> {
             if let Some((g, cell)) = found {
                 hands[g] += 1;
                 self.orders.push(Command::Use { units: vec![u.id], on: Target::Node(cell as u32), after: false });
+            }
+        }
+    }
+
+    /// Deux caravanes par marché. À qui propose une route, on dit oui, sauf à celui que l'on attaque.
+    fn trade(&mut self, prey: Option<u8>) {
+        let markets: Vec<&Building> =
+            self.buildings.iter().copied().filter(|b| b.make == Make::Market && b.done() && b.hp > 0).collect();
+        for market in markets {
+            let offer = self.w.offers(market).find(|b| Some(b.owner) != prey).map(|b| Route::to(Target::Building(b.id)));
+            let now = market.route.map(|r| r.to);
+            let route = offer.or_else(|| self.w.best(market));
+            if route.map(|r| r.to) != now {
+                self.orders.push(Command::Route { market: market.id, route });
+            }
+            let cost = Kind::Caravan.trade().cost;
+            if self.w.hires(market) && self.stock.iter().zip(&cost).all(|(have, need)| have >= need) {
+                self.spend(&cost);
+                self.orders.push(Command::Train { building: market.id, kind: Kind::Caravan });
             }
         }
     }

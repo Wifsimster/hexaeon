@@ -2,21 +2,30 @@
 //!
 //! `hexaeon --vitrine "hut0 forge person:warrior:1:14:axe" [--loin 9] [--tourne 40] [--ecart 2.6] [--teinte 0] [--photo nom]`
 //! enregistre `captures/nom.png` puis se ferme. `person:métier:allure:pose:outil` assemble quelqu'un.
+//!
+//! `--ile BRAISE` choisit l'île, `--saute 330` avance de tant de secondes : l'hiver commence à la trois centième.
+//!
+//! `convoy1` à `convoy6` sont montés et marchent sur place ; `--geste route|virage|quai|arret|chute|tour` dit ce qu'ils font, et
+//! `--film 90` enregistre autant d'images de suite, `captures/nom-000.png` et les suivantes, à trente par seconde.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::time::TimeUpdateStrategy;
 use sim::terrain::{Deposit, Water};
-use sim::{Fog, GameMap, Good, Kind};
+use sim::{Biome, Fog, GameMap, Good, Kind};
 
+use crate::convoy::{self, Convoy, Gait, Rigs};
 use crate::eye::Eye;
 use crate::folk::{Gear, SKINS, person};
 use crate::game::{Isle, Session};
 use crate::look::Paints;
 use crate::look::library::{Library, Model, SIZE, piece};
 use crate::palette::TEAMS;
+use crate::puff::Puff;
 use crate::relief::place;
+use crate::script::{FILM, snap};
 use crate::settings::option;
 use crate::units::DETAIL;
 
@@ -31,8 +40,8 @@ fn number(name: &str, usual: f32) -> f32 {
 fn clearing(map: &GameMap) -> Vec2 {
     let land = &map.terrain;
     let (home, reach) = (map.starts[0], 5);
-    let bare =
-        |i: usize| land.level[i] == 2 && land.water[i] == Water::Land && !land.forest[i] && land.deposit[i] == Deposit::None;
+    let flat = |i: usize| land.level[i] == 2 && land.water[i] == Water::Land && land.biome[i] == Biome::Meadow;
+    let bare = |i: usize| flat(i) && !land.forest[i] && land.deposit[i] == Deposit::None;
     let rough = |i: usize| land.grid.within(i, reach).into_iter().filter(|&j| !bare(j)).count();
     let around = land.grid.within(home, 40).into_iter().filter(|&i| land.grid.distance(i, home) > 8 && bare(i));
     let (x, z) = land.grid.center(around.min_by_key(|&i| rough(i)).unwrap_or(home));
@@ -59,6 +68,7 @@ fn someone(library: &Library, what: &str, light: bool) -> Model {
         Some("ore") => Gear::Load(Good::Ore),
         Some("tools") => Gear::Load(Good::Tools),
         Some("metal") => Gear::Load(Good::Metal),
+        Some("coin") => Gear::Load(Good::Coin),
         _ => Gear::Usual,
     };
     person(library, kind, look, pose, light, gear)
@@ -68,25 +78,30 @@ fn someone(library: &Library, what: &str, light: bool) -> Model {
 fn show(
     mut commands: Commands,
     names: Res<Vitrine>,
-    isle: Res<Isle>,
+    mut isle: ResMut<Isle>,
     mut session: ResMut<Session>,
     (library, paints): (Res<Library>, Res<Paints>),
-    mut meshes: ResMut<Assets<Mesh>>,
+    (mut meshes, mut rigs): (ResMut<Assets<Mesh>>, ResMut<Rigs>),
     mut eye: ResMut<Eye>,
     mut quit: MessageWriter<AppExit>,
     (mut frames, mut middle): (Local<u32>, Local<Option<Vec2>>),
     mut panels: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
 ) {
+    if let Some(seed) = option("--ile").filter(|seed| isle.wanted.seed != *seed) {
+        isle.wanted.seed = seed;
+    }
     let (Some(map), Some(relief)) = (isle.ready(), &isle.relief) else { return };
     *frames += 1;
     let middle = *middle.get_or_insert_with(|| clearing(map));
     let light = number("--loin", 9.0) > DETAIL;
+    let film = number("--film", 0.0) as u32;
     match *frames {
         1 => {
             let mut map = GameMap::clone(map);
             map.setup.rules.fog = Fog::Clear;
             session.solo(Arc::new(map));
         }
+        2 => session.play.iter_mut().for_each(|play| play.skip(number("--saute", 0.0))),
         3 => {
             let names: Vec<&str> = names.0.split_whitespace().collect();
             let gap = number("--ecart", 2.6);
@@ -96,13 +111,18 @@ fn show(
             for (k, name) in names.iter().enumerate() {
                 let (i, j) = ((k % across) as f32, (k / across) as f32);
                 let at = middle + (vec2(i, j) - vec2(across as f32 - 1.0, 0.0) / 2.0) * gap;
+                let spot = Transform::from_xyz(at.x, relief.height(at), at.y).with_rotation(Quat::from_rotation_y(turn));
+                if let Some(age) = name.strip_prefix("convoy").and_then(|age| age.parse::<usize>().ok()) {
+                    let (kit, gait) = ((&*library, &mut *meshes, &*paints), Gait::new(age - 1, k as u32));
+                    convoy::spawn(&mut commands, kit, &mut rigs, (gait, light), team, spot);
+                    continue;
+                }
                 let (model, size) =
                     if name.starts_with("person") { (someone(&library, name, light), 1.0) } else { (library.copy(name), SIZE) };
                 let mesh = model.mesh();
                 info!("{name} : {} triangles", mesh.indices().map_or(0, |i| i.len() / 3));
                 let look = piece(&paints, meshes.add(mesh), team, SKINS[k % SKINS.len()]);
-                let spot = Transform::from_xyz(at.x, relief.height(at), at.y);
-                commands.spawn((look, spot.with_rotation(Quat::from_rotation_y(turn)).with_scale(Vec3::splat(size))));
+                commands.spawn((look, spot.with_scale(Vec3::splat(size))));
             }
         }
         4..60 => {
@@ -110,20 +130,54 @@ fn show(
             (eye.at, eye.to, eye.far, eye.to_far) = (middle, middle, far, far);
             panels.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
         }
-        90 => {
-            std::fs::create_dir_all("captures").ok();
+        89 => commands.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / FILM))),
+        n if n >= 90 && n < 90 + film.max(1) => {
             let name = option("--photo").unwrap_or("vitrine".into());
-            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("captures/{name}.png")));
+            snap(&mut commands, &if film > 0 { format!("{name}-{:03}", n - 90) } else { name });
         }
-        150 => {
+        n if n == 150 + film => {
             quit.write(AppExit::Success);
         }
         _ => {}
     }
 }
 
+/// Les convois marchent sur place : arrêtés, lancés, dans un virage, à quai, ou tout cela à la suite en huit secondes.
+fn tread(
+    (time, beat): (Res<Time<Real>>, Res<TimeUpdateStrategy>),
+    mut all: Query<&mut Convoy>,
+    mut puffs: Query<&mut Transform, With<Puff>>,
+    mut spent: Local<f32>,
+) {
+    let dt = time.delta_secs().min(0.1);
+    // Le compte part avec la première image du film.
+    if matches!(*beat, TimeUpdateStrategy::ManualDuration(_)) {
+        *spent += dt;
+    }
+    let what = option("--geste").unwrap_or("route".into());
+    let now = match what.as_str() {
+        "tour" => ["arret", "route", "route", "virage", "route", "arret", "quai", "quai"][*spent as usize % 8],
+        other => other,
+    };
+    let (speed, gap) = match now {
+        "route" => (1.72, 0.0),
+        "virage" => (1.72, 0.6),
+        _ => (0.0, 0.0),
+    };
+    for mut convoy in &mut all {
+        if now != "chute" || *spent < 0.5 {
+            convoy.gait.go(dt, if now == "chute" { 1.72 * dt } else { speed * dt }, gap, now == "quai");
+        } else if convoy.gait.wreck == 0.0 {
+            convoy.gait.wreck = 0.001;
+        }
+    }
+    // C'est le sol qui défile : il emporte ce que l'on a soulevé.
+    let back = Quat::from_rotation_y(number("--tourne", 0.0).to_radians()) * Vec3::NEG_Z;
+    puffs.iter_mut().for_each(|mut at| at.translation += back * speed * dt);
+}
+
 impl Plugin for Vitrine {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Self(self.0.clone())).add_systems(Update, show);
+        app.insert_resource(Self(self.0.clone())).add_systems(Update, (show, tread));
     }
 }

@@ -12,6 +12,8 @@ pub enum Sign {
     Icon(Icon),
     Photo(Shot, usize),
     Good(Good),
+    /// Un comptoir, selon sa forme.
+    Stall(usize),
 }
 
 impl From<Icon> for Sign {
@@ -32,6 +34,7 @@ pub fn kind(kind: Kind) -> About {
         Kind::Settler => (T::Settler, T::SettlerHint, 'V'),
         Kind::Hunter => (T::Hunter, T::HunterHint, 'H'),
         Kind::Warrior => (T::Warrior, T::WarriorHint, 'G'),
+        Kind::Caravan => (T::Caravan, T::CaravanHint, 'C'),
     };
     About { name, hint, letter }
 }
@@ -48,6 +51,7 @@ pub fn letter(make: Make) -> char {
         Make::Camp => 'K',
         Make::Barracks => 'B',
         Make::Tower => 'G',
+        Make::Market => 'M',
     }
 }
 
@@ -76,6 +80,7 @@ pub fn make(make: Make, ground: Biome) -> About {
         Make::Camp => (T::Camp, T::CampHint),
         Make::Barracks => (T::Barracks, T::BarracksHint),
         Make::Tower => (T::Tower, T::TowerHint),
+        Make::Market => (T::Market, T::MarketHint),
     };
     About { name, hint, letter: letter(make) }
 }
@@ -100,6 +105,7 @@ pub fn good(good: Good) -> T {
         Good::Ore => T::Ore,
         Good::Tools => T::Tools,
         Good::Metal => T::Metal,
+        Good::Coin => T::Coin,
     }
 }
 

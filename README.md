@@ -50,6 +50,16 @@ Cinq minutes de belle saison, deux d'hiver. Chacun mange toute l'année ; l'hive
 brûle du bois. Le marais, la montagne, le volcan et la côte nourrissent même sous la neige. Quand on manque, on travaille deux fois
 moins vite et le village cesse de grandir, mais personne n'en meurt.
 
+## Ce qui manque s'achète
+
+![Un marché dans la prairie, un comptoir sur la plage, et deux caravanes entre les deux](docs/commerce.jpg)
+
+Un marché envoie ses caravanes vers les comptoirs de l'île : elles vendent ce que l'on a de trop, rapportent ce qui manque ou de la
+monnaie, et recommencent toutes seules. Plus c'est loin, mieux ça paie ; ce que l'on vend souvent baisse un peu. Deux joueurs peuvent
+ouvrir une route entre leurs marchés. Une caravane ne se bat pas : qui l'abat prend la moitié de son chargement.
+
+![Le même trajet aux six époques : traîneau et renne, char à bœuf, chariot et chevaux, locomotive routière, camion, porteur volant](docs/convois.webp)
+
 ## Chaque île a son caractère
 
 Une règle tirée de la graine change la partie, la même pour tout le monde. Une carte la présente au départ, avec le nom de l'île, et
@@ -90,6 +100,7 @@ réglages la font revenir.
 | donner un ordre | clic droit : aller, récolter, bâtir, réparer ou attaquer selon ce que l'on vise ; Maj pour enchaîner |
 | bâtir | B, puis la lettre du bâtiment ; molette ou T pour tourner, clic pour poser, Maj pour en poser plusieurs |
 | réparer | choisir le bâtiment abîmé, puis R ; ou R d'abord, puis le bâtiment |
+| commercer | choisir un marché, puis clic droit sur un comptoir ou sur le marché d'un autre joueur |
 | commander | A attaquer, M déplacer, P patrouiller, H tenir, S arrêter, Y point de ralliement |
 | retrouver ses gens | F1 un colon sans travail, F3 tous, F2 l'armée, F4 tout le monde |
 | former un groupe | Ctrl + chiffre, puis le chiffre ; deux fois pour y aller |

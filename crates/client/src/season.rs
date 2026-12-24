@@ -132,7 +132,7 @@ pub fn rate(n: i32, lang: Lang) -> String {
 pub fn reserves(play: &Play) -> Stock {
     let world = &play.world;
     let meals = |ticks: u32| (ticks / MEAL) as i32;
-    let eaters = world.units.iter().filter(|u| u.owner == play.me).count() as i32;
+    let eaters = world.eaters(play.me);
     let mut all = Stock::default();
     all[Good::Food as usize] = eaters * meals(world.sleep(play.home()));
     all[Good::Wood as usize] = world.fires(play.me) * LOGS * meals(world.year().long - FAIR);

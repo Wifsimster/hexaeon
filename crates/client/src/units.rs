@@ -49,6 +49,25 @@ impl Casts {
     }
 }
 
+/// Ce qu'il reste à tourner d'un angle à l'autre, par le plus court.
+pub fn to_turn(from: f32, to: f32) -> f32 {
+    (to - from + PI).rem_euclid(TAU) - PI
+}
+
+/// Ce qu'il reste de vie à cette unité, si l'on veut le savoir.
+pub fn health_bar(marks: &mut Marks, (camera, settings, play): (&Transform, &Settings, &Play), u: &Unit, chosen: bool, at: Vec3) {
+    let part = u.hp as f32 / u.kind.trade().hp as f32;
+    let bar = match settings.bars {
+        Bars::Always => true,
+        Bars::Hurt => part < 1.0,
+        Bars::Picked => chosen,
+    };
+    if bar || chosen {
+        let ink = if u.owner == play.me { health(part) } else { Ink::Team(u.owner) };
+        marks.bar(camera, at, (0.5, 0.06), part, ink);
+    }
+}
+
 /// Là où une unité est vue, entre deux pas de simulation.
 pub fn seen(play: &Play, u: &Unit) -> Vec2 {
     let (x0, z0) = play.was(u.id).unwrap_or((u.x, u.z));
@@ -66,6 +85,7 @@ pub fn spot(play: &Play, on: Target) -> Option<Vec2> {
             let (x, z) = world.land.grid().center(cell as usize);
             Some(place(&world.map, x, z))
         }
+        Target::Post(k) => world.posts.get(k as usize).map(|p| place(&world.map, p.x, p.z)),
     }
 }
 
@@ -142,8 +162,7 @@ fn show(
             _ => None,
         };
         if let Some(want) = want {
-            let gap = (want - body.turn + PI).rem_euclid(TAU) - PI;
-            body.turn += gap * (1.0 - (-14.0 * dt).exp());
+            body.turn += to_turn(body.turn, want) * (1.0 - (-14.0 * dt).exp());
         }
         if moving {
             body.walked += gone;
@@ -171,18 +190,9 @@ fn show(
         if chosen {
             marks.ring(relief, to, 0.385, Ink::White);
         }
-        let part = u.hp as f32 / u.kind.trade().hp as f32;
-        let bar = match settings.bars {
-            Bars::Always => true,
-            Bars::Hurt => part < 1.0,
-            Bars::Picked => chosen,
-        };
-        if bar || chosen {
-            let ink = if u.owner == play.me { health(part) } else { Ink::Team(u.owner) };
-            marks.bar(camera, vec3(to.x, y + 1.02, to.y), (0.5, 0.06), part, ink);
-        }
+        health_bar(&mut marks, (camera, &settings, play), u, chosen, vec3(to.x, y + 1.02, to.y));
     }
-    for u in play.units().filter(|u| !known.contains(&u.id)) {
+    for u in play.units().filter(|u| u.kind != Kind::Caravan && !known.contains(&u.id)) {
         let to = seen(play, u);
         let cast = (u.kind, u.id as usize % LOOKS, 0, light, Gear::Usual);
         let skin = SKINS[(u.id as usize * 7 + 1) % SKINS.len()];
@@ -195,7 +205,7 @@ fn show(
     }
     for event in &play.events {
         let Event::Died(u) = event else { continue };
-        if u.owner != play.me && !play.sees(u.x, u.z) {
+        if u.kind == Kind::Caravan || u.owner != play.me && !play.sees(u.x, u.z) {
             continue;
         }
         let to = place(&play.world.map, u.x, u.z);

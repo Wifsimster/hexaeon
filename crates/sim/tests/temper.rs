@@ -157,7 +157,8 @@ fn a_forest_grows_back() {
     let mut world = world(Temper::Calm, Fog::Clear);
     let t = &world.land.terrain;
     let deep = |i: usize| t.forest[i] && t.grid.within(i, 3).into_iter().filter(|&j| t.forest[j]).count() >= 12;
-    let far = |i: usize| world.map.starts.iter().all(|&s| t.grid.distance(s, i) > 8);
+    let clear = |all: &[usize], i: usize, least: i32| all.iter().all(|&s| t.grid.distance(s, i) > least);
+    let far = |i: usize| clear(&world.map.starts, i, 8) && clear(&world.map.posts, i, 4);
     let mut cells: Vec<usize> = Vec::new();
     for i in (0..t.grid.len()).filter(|&i| deep(i) && far(i)) {
         if cells.iter().all(|&c| t.grid.distance(c, i) > 5) {
@@ -235,6 +236,32 @@ fn the_mist_comes_back() {
         assert!(!world.explored(0, foe.x, foe.z) && world.recall(0, foe.id).is_none());
         assert!(world.explored(0, home.0, home.1), "chez soi, on voit toujours");
     }
+}
+
+/// Ni la mer ni la forêt ne prennent un comptoir, et la brume n'efface pas ceux que l'on connaît.
+#[test]
+fn outposts_outlast_everything() {
+    let mut world = world(Temper::Tides, Fog::Clear);
+    let around = |map: &GameMap| map.posts.iter().flat_map(|&c| map.terrain.grid.within(c, 1)).collect::<Vec<usize>>();
+    assert!(around(&world.map).into_iter().all(|c| !world.map.terrain.low[c]));
+    wait(&mut world, TIDE - 1);
+    assert!(world.tide().unwrap().high);
+    let from = (0..2).map(|p| world.land.terrain.flow_to(&[world.map.door(p).unwrap()]));
+    let near = |flow: &[i32], c: usize| world.land.grid().near(c).any(|j| flow[j] < FAR);
+    assert!(from.into_iter().all(|flow| world.map.posts.iter().all(|&c| near(&flow, c))), "à marée haute, la route tient");
+
+    let mut world = self::world(Temper::Wild, Fog::Clear);
+    wait(&mut world, 6000);
+    assert!(around(&world.map).into_iter().all(|c| !world.land.terrain.forest[c]));
+
+    let mut world = self::world(Temper::Mist, Fog::Full);
+    let spy = world.units.iter().position(|u| u.owner == 0 && u.kind == Kind::Hunter).unwrap();
+    let (home, post) = ((world.units[spy].x, world.units[spy].z), (world.posts[1].x, world.posts[1].z));
+    (world.units[spy].x, world.units[spy].z) = (post.0 + 3000, post.1);
+    wait(&mut world, 6);
+    (world.units[spy].x, world.units[spy].z, world.units[spy].goal) = (home.0, home.1, None);
+    wait(&mut world, 2400);
+    assert!(world.explored(0, post.0, post.1) && !world.explored(0, post.0 + 5000, post.1));
 }
 
 /// Le volcan prévient, ses bombes tombent où il l'a dit, jamais sur un foyer, et ses cendres nourrissent les champs.

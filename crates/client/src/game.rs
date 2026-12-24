@@ -202,7 +202,7 @@ impl Play {
         match on {
             Target::Unit(id) => self.unit(id).map(|u| u.owner),
             Target::Building(id) => self.building(id).map(|b| b.owner),
-            Target::Node(_) => None,
+            Target::Node(_) | Target::Post(_) => None,
         }
     }
 

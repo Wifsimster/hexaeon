@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::works::Kind;
 use crate::world::{Event, World};
 
 /// Entre deux relevés, en pas de simulation : vingt secondes.
@@ -19,6 +20,8 @@ pub struct Tale {
     pub lost: i32,
     pub built: i32,
     pub ruined: i32,
+    /// Les pièces que les caravanes ont gagnées.
+    pub traded: i32,
     /// Le moment où l'on a perdu.
     pub fell: Option<u32>,
     pub marks: Vec<Mark>,
@@ -54,7 +57,7 @@ impl World {
             return;
         }
         for (p, tale) in self.tales.iter_mut().enumerate() {
-            let mine = || self.units.iter().filter(|u| usize::from(u.owner) == p);
+            let mine = || self.units.iter().filter(|u| usize::from(u.owner) == p && u.kind != Kind::Caravan);
             let (people, soldiers) = (mine().count() as i32, mine().filter(|u| u.kind.soldier()).count() as i32);
             tale.marks.push(Mark { tick: self.tick, people, soldiers, gathered: tale.gathered });
         }

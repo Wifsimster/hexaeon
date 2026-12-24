@@ -12,6 +12,7 @@ use crate::sight::Sight;
 use crate::tale::Tale;
 use crate::temper::Sapling;
 use crate::terrain::Biome;
+use crate::trade::{Post, Route};
 use crate::trails::Trails;
 use crate::walk::{Goal, slots};
 use crate::works::{ENOUGH, ENOUGH_MAX, Form, GOODS, Good, Kind, Make, POP_MAX, QUEUE_MAX, START, Stock};
@@ -23,6 +24,8 @@ pub enum Target {
     Building(u32),
     /// Une case de forêt ou de gisement.
     Node(u32),
+    /// Un comptoir. Il n'est à personne, et l'on ne peut rien lui faire.
+    Post(u32),
 }
 
 /// Comment on s'y rend.
@@ -88,6 +91,11 @@ pub enum Command {
         buildings: Vec<u32>,
         to: Rally,
     },
+    /// Où ce marché envoie ses caravanes. `None` : nulle part.
+    Route {
+        market: u32,
+        route: Option<Route>,
+    },
     /// Jusqu'où remplir la réserve de ce que l'on fabrique.
     Enough {
         good: Good,
@@ -132,6 +140,8 @@ pub enum Task {
     /// Porter au dépôt ce que l'on a dans les bras.
     Haul,
     Attack(Target),
+    /// Commercer pour ce marché. `true` : en route vers l'autre bout.
+    Trade(u32, bool),
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -191,6 +201,9 @@ pub struct Building {
     pub made: u16,
     pub rally: Option<Rally>,
     pub cool: u16,
+    /// Où vont ses caravanes, pour un marché.
+    #[serde(default)]
+    pub route: Option<Route>,
 }
 
 impl Building {
@@ -220,6 +233,11 @@ impl Building {
     /// Jusqu'où l'on voit d'ici. Un chantier n'a pas encore d'étage.
     pub fn view(&self) -> i32 {
         if self.done() { self.make.view() } else { 4000 }
+    }
+
+    /// Peut-on dire où vont ceux qui en sortent ? Une caravane, elle, a déjà sa route.
+    pub fn rallies(&self) -> bool {
+        self.make != Make::Market && !self.make.plan().trains.is_empty()
     }
 
     /// Où en est celui que l'on forme, en millièmes.
@@ -259,6 +277,24 @@ pub enum Event {
         z: i32,
     },
     Out(u8),
+    /// Une caravane vient de vendre.
+    Traded {
+        unit: u32,
+        coin: i32,
+    },
+    /// Un marché propose une route à celui d'un autre, ou accepte la sienne.
+    Offer {
+        from: u32,
+        to: u32,
+    },
+    /// Une caravane est tombée, et ce que son pilleur en a pris.
+    Looted {
+        from: u8,
+        to: Option<u8>,
+        x: i32,
+        z: i32,
+        load: Stock,
+    },
     /// Un bois a repoussé dans cette case.
     Grown(u32),
     /// Une bombe du volcan touche le sol.
@@ -282,6 +318,7 @@ pub struct World {
     pub units: Vec<Unit>,
     pub buildings: Vec<Building>,
     pub arrows: Vec<Arrow>,
+    pub posts: Vec<Post>,
     pub stock: Vec<Stock>,
     /// La réserve à partir de laquelle les ateliers de chacun s'arrêtent.
     pub enough: Vec<Stock>,
@@ -325,8 +362,13 @@ impl World {
             Wealth::Normal => v,
             Wealth::High => v * 5 / 2,
         });
+        let post = |c: &usize| Post::new(map.terrain.grid.center(*c), map.terrain.biome[*c]);
+        let posts: Vec<Post> = map.posts.iter().map(post).collect();
+        let mut land = Land::new(&map.terrain, &map.starts);
+        land.settle(&posts);
         Self {
-            land: Land::new(&map.terrain, &map.starts),
+            land,
+            posts,
             trails: Trails::new(&map.terrain.grid),
             saplings: Vec::new(),
             sight: Sight::new(map.terrain.grid.len(), players, rules.fog, map.temper),
@@ -392,6 +434,7 @@ impl World {
         self.bury();
         self.tell();
         self.trails.regrow(self.tick);
+        self.haggle();
         self.tick += 1;
         self.watch();
     }
@@ -417,6 +460,13 @@ impl World {
             if let Some(r) = b.rally {
                 add(&[r.x, r.z]);
             }
+            if let Some(r) = b.route {
+                add(&r.to.digits());
+                add(&[r.sell, r.buy].map(|g| g.map_or(-1, |g| g as i32)));
+            }
+        }
+        for post in &self.posts {
+            add(&post.rates);
         }
         for a in &self.arrows {
             add(&a.on.digits());
@@ -454,7 +504,7 @@ impl World {
         match target {
             Target::Unit(id) => self.unit(id).filter(|u| u.hp > 0).map(|u| (u.owner, u.x, u.z, UNIT_RADIUS)),
             Target::Building(id) => self.building(id).filter(|b| b.hp > 0).map(|b| (b.owner, b.x, b.z, b.make.plan().radius)),
-            Target::Node(_) => None,
+            Target::Node(_) | Target::Post(_) => None,
         }
     }
 
@@ -462,10 +512,10 @@ impl World {
     pub fn people(&self, player: u8) -> (usize, usize, usize) {
         let (mut coming, mut room) = (0, 0);
         for b in self.buildings.iter().filter(|b| b.owner == player && b.done()) {
-            coming += usize::from(b.made > 0);
+            coming += usize::from(b.made > 0 && b.make != Make::Market);
             room += b.make.plan().room;
         }
-        let here = self.units.iter().filter(|u| u.owner == player).count();
+        let here = self.units.iter().filter(|u| u.owner == player && u.kind != Kind::Caravan).count();
         (here, coming, room.min(POP_MAX).min(usize::from(self.rules.pop)))
     }
 
@@ -542,6 +592,7 @@ impl World {
             made: 0,
             rally: None,
             cool: 0,
+            route: None,
         });
         self.land.add(id, make, x, z);
         self.events.push(Event::Placed(id));
@@ -558,10 +609,15 @@ impl World {
         let after = (b.built + pace).min(whole);
         b.hp += (standing(after) - standing(b.built)) as i32;
         b.built = after;
-        let owner = b.owner;
+        let (owner, make) = (b.owner, b.make);
         if after == whole {
             self.note(owner, |tale| tale.built += 1);
             self.events.push(Event::Built(id));
+            if make == Make::Market
+                && let Ok(i) = self.buildings.binary_search_by_key(&id, |b| b.id)
+            {
+                self.inaugurate(i);
+            }
         }
     }
 
@@ -632,7 +688,7 @@ impl World {
             Command::Use { units, on, after } => self.employ(self.owned(p, units), *on, *after),
             Command::Build { units, make, x, z, turn, after } => {
                 let mut units = self.owned(p, units);
-                units.retain(|&k| !self.units[k].kind.soldier());
+                units.retain(|&k| self.units[k].kind == Kind::Settler);
                 let can = Make::BUILDABLE.contains(make) && self.on_map(*x, *z) && self.can_place(p, *make, *x, *z).is_ok();
                 if units.is_empty() || !can || !self.pay(p, &make.form(self.land.ground(*x, *z)).cost) {
                     return;
@@ -645,8 +701,10 @@ impl World {
             Command::Train { building, kind } => {
                 let cost = kind.trade().cost;
                 let rich = self.affords(p, &cost);
+                // Un marché ne fait marcher que deux caravanes.
+                let free = *kind != Kind::Caravan || self.building(*building).is_some_and(|b| self.hires(b));
                 let Some(b) = self.mine(p, *building) else { return };
-                if rich && b.done() && b.make.plan().trains.contains(kind) && b.queue.len() < QUEUE_MAX {
+                if rich && free && b.done() && b.make.plan().trains.contains(kind) && b.queue.len() < QUEUE_MAX {
                     b.queue.push(*kind);
                     self.pay(p, &cost);
                 }
@@ -665,11 +723,12 @@ impl World {
                     return;
                 }
                 for id in buildings.iter().take(GROUP_MAX) {
-                    if let Some(b) = self.mine(p, *id).filter(|b| !b.make.plan().trains.is_empty()) {
+                    if let Some(b) = self.mine(p, *id).filter(|b| b.rallies()) {
                         b.rally = Some(*to);
                     }
                 }
             }
+            Command::Route { market, route } => self.route(p, *market, *route),
             Command::Enough { good, most } => {
                 if good.crafted() {
                     self.enough[p as usize][*good as usize] = (*most).clamp(0, ENOUGH_MAX);
@@ -697,7 +756,8 @@ impl World {
     /// Confie une tâche à quelqu'un, tout de suite ou après ce qu'il a déjà à faire.
     pub(crate) fn give(&mut self, k: usize, task: Task, after: bool) {
         let u = &mut self.units[k];
-        if after && u.task != Task::Idle {
+        // Une route n'a pas de fin : ce qui viendrait après elle se fait tout de suite.
+        if after && !matches!(u.task, Task::Idle | Task::Trade(..)) {
             if u.next.len() < NEXT_MAX {
                 u.next.push(task);
             }
@@ -707,6 +767,10 @@ impl World {
         u.habit = match (task, u.task) {
             // L'hiver, on reste attendu à son champ, quoi que l'on fasse d'ici là.
             (Task::Build(_) | Task::Mend(_) | Task::Haul, Task::Gather(..)) if matches!(u.habit, Some(Task::Work(_))) => u.habit,
+            // Une caravane reprend toujours sa route, sauf si on l'arrête.
+            (Task::Trade(..), _) => None,
+            (_, was @ Task::Trade(..)) => Some(was),
+            _ if u.kind == Kind::Caravan => u.habit,
             // On quitte sa récolte pour un chantier ou le dépôt : on y reviendra.
             (Task::Build(_) | Task::Mend(_) | Task::Haul, was @ (Task::Gather(..) | Task::Work(_))) => Some(was),
             (Task::Build(_) | Task::Mend(_) | Task::Haul, _) => u.habit,
@@ -795,6 +859,7 @@ impl Target {
             Self::Unit(id) => [1, id as i32],
             Self::Building(id) => [2, id as i32],
             Self::Node(cell) => [3, cell as i32],
+            Self::Post(k) => [4, k as i32],
         }
     }
 }
@@ -819,6 +884,7 @@ impl Task {
             Self::Haul => [8, 0, 0, 0],
             Self::Attack(on) => [9, on.digits()[0], on.digits()[1], 0],
             Self::Mend(id) => [10, id as i32, 0, 0],
+            Self::Trade(market, away) => [11, market as i32, i32::from(away), 0],
         }
     }
 }

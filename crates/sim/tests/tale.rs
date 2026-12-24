@@ -1,6 +1,6 @@
 //! Le bilan dit ce qui s'est vraiment passé.
 
-use sim::{Bot, Level, MapSize, Rules, Save, Setup, World};
+use sim::{Bot, Kind, Level, MapSize, Rules, Save, Setup, World};
 
 /// Ceux avec qui chacun commence.
 const FIRST: i32 = 8;
@@ -17,7 +17,7 @@ fn the_tale_matches_the_world() {
             continue;
         }
         for (p, tale) in world.tales.iter().enumerate().filter(|(p, _)| !world.out[*p]) {
-            let people = world.units.iter().filter(|u| usize::from(u.owner) == p).count() as i32;
+            let people = world.units.iter().filter(|u| usize::from(u.owner) == p && u.kind != Kind::Caravan).count() as i32;
             assert_eq!(FIRST + tale.settlers + tale.soldiers - tale.lost, people, "au pas {}", world.tick);
             // Le foyer, on naît avec.
             let up = world.buildings.iter().filter(|b| usize::from(b.owner) == p && b.done()).count() as i32;
@@ -27,6 +27,7 @@ fn the_tale_matches_the_world() {
     let end = world.tick - 1;
     let (won, lost) = (&world.tales[0], &world.tales[1]);
     assert_eq!((won.fell, lost.fell), (None, Some(end)));
+    assert!(won.traded > 0, "personne n'a rien vendu");
     assert!(won.gathered > 0 && lost.lost > 0 && lost.ruined > 0);
     // La courbe va du premier au dernier instant, et ne bouge plus ensuite.
     for tale in &world.tales {

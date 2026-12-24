@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::grid::{Grid, HEX, STEP_X};
 use crate::math::{around, length};
 use crate::terrain::{Biome, Deposit, FAR, MOUNTAIN, SHUT, Terrain, Water};
+use crate::trade::{POST_RADIUS, Post, ground_id};
 use crate::works::{BERRY_CELL, Good, Make, PEAT_CELL, ROCK_CELL, WOOD_CELL};
 use crate::world::Building;
 
@@ -236,9 +237,19 @@ impl Land {
     }
 
     pub fn add(&mut self, id: u32, make: Make, x: i32, z: i32) {
-        let disc = Disc { id, x, z, r: make.plan().radius };
-        self.all.insert(id, disc);
-        if make.solid() {
+        self.lay(Disc { id, x, z, r: make.plan().radius }, make.solid());
+    }
+
+    /// Les comptoirs sont là depuis toujours.
+    pub(crate) fn settle(&mut self, posts: &[Post]) {
+        for (k, post) in (0..).zip(posts) {
+            self.lay(Disc { id: ground_id(k), x: post.x, z: post.z, r: POST_RADIUS }, true);
+        }
+    }
+
+    fn lay(&mut self, disc: Disc, solid: bool) {
+        self.all.insert(disc.id, disc);
+        if solid {
             for cell in self.touched(disc) {
                 self.discs[cell].push(disc);
             }

@@ -180,6 +180,11 @@ impl Library {
         self.packed(name).unpack()
     }
 
+    /// Les noms de tous les modèles, dans le désordre.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.models.keys().map(String::as_str)
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.models.contains_key(name)
     }

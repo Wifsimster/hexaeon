@@ -39,6 +39,9 @@ pub struct Save {
     tales: Vec<Tale>,
     #[serde(default)]
     homes: Vec<Home>,
+    /// Les prix de chaque comptoir.
+    #[serde(default)]
+    rates: Vec<Stock>,
     #[serde(default)]
     saplings: Vec<Sapling>,
     /// Depuis quand chacun a quitté des yeux chaque case, quand la brume revient.
@@ -66,6 +69,7 @@ impl World {
             memory: self.sight.memory.clone(),
             tales: self.tales.clone(),
             homes: self.homes.clone(),
+            rates: self.posts.iter().map(|p| p.rates).collect(),
             saplings: self.saplings.clone(),
             unseen: self.sight.unseen.clone(),
         }
@@ -99,6 +103,9 @@ impl World {
         // Ni celles d'avant la faim.
         if save.homes.len() == world.homes.len() {
             world.homes = save.homes;
+        }
+        for (post, rates) in world.posts.iter_mut().zip(save.rates) {
+            post.rates = rates;
         }
         // Ce que l'on voit se retrouve d'un coup d'œil ; ce que l'on sait reste ce que l'on savait.
         world.look_around();

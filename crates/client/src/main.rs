@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about;
+mod convoy;
 mod eye;
 mod folk;
 mod game;
@@ -18,6 +19,7 @@ mod minimap;
 mod options;
 mod palette;
 mod pose;
+mod puff;
 mod relief;
 mod saves;
 mod script;
@@ -30,6 +32,7 @@ mod temper;
 mod text;
 mod theme;
 mod town;
+mod trade;
 mod ui;
 mod units;
 mod vitrine;
@@ -72,10 +75,12 @@ fn main() {
             guide::GuidePlugin,
             tale::TalePlugin,
             town::TownPlugin,
+            trade::TradePlugin,
             herald::HeraldPlugin,
             talk::TalkPlugin,
             season::SeasonPlugin,
             temper::TemperPlugin,
+            (convoy::ConvoyPlugin, puff::PuffPlugin),
         ),
     ));
     if let Some(names) = settings::option("--vitrine") {
