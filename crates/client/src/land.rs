@@ -126,7 +126,7 @@ fn grove(library: &Library, land: Biome, variant: u32, detail: usize) -> Model {
         Biome::Marsh => stand(2, (0.42, 0.66), (0.85, 1.2), 0.05),
         Biome::Mountain => stand(3, (0.45, 0.78), (0.6, 1.08), 0.0),
         Biome::Volcano => stand(2, (0.35, 0.75), (0.85, 1.3), 0.08),
-        Biome::Coast => stand(2, (0.35, 0.7), (0.62, 0.95), 0.3),
+        Biome::Coast => stand(2, (0.35, 0.7), (0.62, 0.95), 0.04),
     };
     let mut all = Model::default();
     for k in 0..count {
@@ -134,19 +134,21 @@ fn grove(library: &Library, land: Biome, variant: u32, detail: usize) -> Model {
         let a = (k as f32 + dice(s) * 0.7) / count as f32 * TAU;
         let far = far.0 + dice(s + 1) * (far.1 - far.0);
         let size = SIZE * (size.0 + dice(s + 2) * (size.1 - size.0));
-        let mut foot = at(a.sin() * far, -0.04, a.cos() * far, dice(s + 3) * TAU, size);
-        // Le vent du large les couche tous du même côté, chacun plus ou moins.
+        // Au bord de mer, le vent du large les a couchés tous du même côté : leur modèle penche déjà.
+        let turn = if land == Biome::Coast { (dice(s + 3) - 0.5) * 0.7 } else { dice(s + 3) * TAU };
+        let mut foot = at(a.sin() * far, -0.04, a.cos() * far, turn, size);
         foot.rotation = Quat::from_rotation_z(-lean * (0.5 + 0.7 * dice(s + 7))) * foot.rotation;
         let h = (dice(s + 4) * 0.55 + dice(variant * 5) * 0.45).clamp(0.0, 1.0);
         let (name, forms, colors) = match land {
-            Biome::Meadow if h > 0.46 => ("birch", 2, BIRCHES),
+            Biome::Meadow if h > 0.46 => ("birch", 3, BIRCHES),
             Biome::Meadow => ("oak", 3, OAKS),
             Biome::Forest if h > 0.56 => ("pine", 2, DEEP_PINES),
             Biome::Forest => ("oak", 3, DEEP_OAKS),
-            Biome::Marsh => ("willow", 2, WILLOWS),
-            Biome::Mountain => ("pine", 2, PINES),
+            Biome::Marsh => ("willow", 3, WILLOWS),
+            Biome::Mountain if h > 0.68 => ("gnarled", 3, PINES),
+            Biome::Mountain => ("pine", 3, PINES),
             Biome::Volcano => ("snag", 3, [0xff_ffff; 3]),
-            Biome::Coast => ("pine", 2, SHORE_PINES),
+            Biome::Coast => ("parasol", 3, SHORE_PINES),
         };
         let form = (dice(s + 6) * forms as f32) as usize;
         let color = Some(colors[(dice(s + 5) * 3.0) as usize]);
@@ -158,7 +160,11 @@ fn grove(library: &Library, land: Biome, variant: u32, detail: usize) -> Model {
             all.add(library.model(&format!("{name}{form}{light}")), foot, color);
         } else {
             let far = match name {
+                // Celui-là étale ses branches en plateaux.
+                "pine" if form == 2 => "speckGnarled",
+                "gnarled" => "speckGnarled",
                 "pine" => "speckPine",
+                "parasol" => "speckParasol",
                 "willow" => "speckWillow",
                 "snag" => "speckSnag",
                 _ => ["speckOak0", "speckOak1"][form % 2],
@@ -168,6 +174,143 @@ fn grove(library: &Library, land: Biome, variant: u32, detail: usize) -> Model {
     }
     all
 }
+
+/// Une plante ou une pierre : son modèle et ses formes, la part des cases où on la trouve, et sa taille.
+struct Sprig {
+    name: &'static str,
+    forms: u32,
+    share: f32,
+    size: f32,
+    /// Elle tient l'hiver, et s'ôte pour bâtir. Les autres disparaissent sous la neige.
+    stays: bool,
+}
+
+/// Une petite plante, puis ce qui est plus gros.
+const fn herb(name: &'static str, forms: u32, share: f32, size: f32) -> Sprig {
+    Sprig { name, forms, share, size, stays: false }
+}
+const fn bulk(name: &'static str, forms: u32, share: f32, size: f32) -> Sprig {
+    Sprig { name, forms, share, size, stays: true }
+}
+
+/// Ce qui pousse à découvert.
+fn field(land: Biome) -> &'static [Sprig] {
+    match land {
+        Biome::Meadow => {
+            &const {
+                [
+                    herb("flowers", 6, 0.3, 1.0),
+                    herb("grass", 3, 0.17, 1.0),
+                    herb("clover", 0, 0.07, 1.0),
+                    herb("thistle", 0, 0.02, 1.0),
+                    bulk("rock", 3, 0.02, 0.5),
+                    bulk("hedge", 0, 0.012, 1.0),
+                    bulk("sapling", 2, 0.006, 1.0),
+                ]
+            }
+        }
+        Biome::Forest => {
+            &const {
+                [
+                    herb("fern", 0, 0.3, 1.2),
+                    herb("foxglove", 0, 0.08, 1.0),
+                    herb("mushrooms", 0, 0.05, 1.0),
+                    herb("grass", 3, 0.05, 0.9),
+                    bulk("bramble", 0, 0.03, 1.0),
+                    bulk("sapling", 2, 0.04, 1.0),
+                    bulk("rock", 3, 0.03, 0.55),
+                    bulk("log", 2, 0.02, 1.1),
+                ]
+            }
+        }
+        Biome::Marsh => {
+            &const {
+                [
+                    herb("bogflower", 0, 0.16, 1.1),
+                    herb("reeds", 0, 0.14, 1.0),
+                    herb("cottongrass", 0, 0.15, 1.0),
+                    herb("iris", 0, 0.08, 1.0),
+                    herb("marigold", 0, 0.06, 1.0),
+                    herb("horsetail", 0, 0.05, 1.0),
+                ]
+            }
+        }
+        Biome::Mountain => {
+            &const {
+                [
+                    herb("heather", 0, 0.2, 1.15),
+                    herb("alpine", 0, 0.12, 1.0),
+                    herb("gentian", 0, 0.06, 1.0),
+                    herb("edelweiss", 0, 0.03, 1.0),
+                    bulk("scree", 0, 0.12, 1.0),
+                    bulk("rock", 3, 0.05, 0.7),
+                    bulk("juniper", 0, 0.04, 1.0),
+                    bulk("cairn", 0, 0.01, 1.0),
+                ]
+            }
+        }
+        Biome::Volcano => {
+            &const {
+                [
+                    bulk("cinder", 2, 0.26, 1.1),
+                    herb("emberfern", 0, 0.05, 1.1),
+                    herb("ashlily", 0, 0.05, 1.0),
+                    bulk("charred", 0, 0.03, 1.0),
+                    bulk("obsidian", 2, 0.03, 1.1),
+                    herb("succulent", 0, 0.02, 1.0),
+                    bulk("sulphur", 0, 0.01, 1.0),
+                ]
+            }
+        }
+        Biome::Coast => {
+            &const {
+                [
+                    herb("dunegrass", 2, 0.16, 1.0),
+                    herb("seapink", 0, 0.1, 1.0),
+                    herb("seaholly", 0, 0.07, 1.0),
+                    herb("grass", 3, 0.05, 0.9),
+                    bulk("rock", 3, 0.04, 0.5),
+                    bulk("tamarisk", 0, 0.035, 1.1),
+                ]
+            }
+        }
+    }
+}
+
+/// Et sous les arbres.
+fn shade(land: Biome) -> &'static [Sprig] {
+    match land {
+        Biome::Meadow => &const { [herb("fern", 0, 0.2, 1.1), herb("grass", 3, 0.08, 0.9), bulk("moss", 0, 0.02, 1.0)] },
+        Biome::Forest => {
+            &const {
+                [
+                    herb("fern", 0, 0.42, 1.25),
+                    herb("mushrooms", 0, 0.1, 1.0),
+                    bulk("moss", 0, 0.03, 1.0),
+                    bulk("log", 2, 0.02, 1.1),
+                    bulk("bramble", 0, 0.02, 1.0),
+                ]
+            }
+        }
+        Biome::Marsh => &const { [herb("horsetail", 0, 0.16, 1.0), herb("bogflower", 0, 0.12, 1.1), bulk("moss", 0, 0.03, 1.0)] },
+        Biome::Mountain => &const { [herb("heather", 0, 0.2, 1.1), herb("alpine", 0, 0.1, 1.0), bulk("juniper", 0, 0.04, 1.0)] },
+        Biome::Volcano => {
+            &const { [bulk("cinder", 2, 0.16, 1.1), herb("emberfern", 0, 0.12, 1.1), herb("firecap", 0, 0.06, 1.0)] }
+        }
+        Biome::Coast => &const { [herb("dunegrass", 2, 0.14, 0.9), herb("seapink", 0, 0.08, 1.0)] },
+    }
+}
+
+/// La plage, du haut vers la mer : le sable sec, puis la laisse de mer.
+const DUNE: [Sprig; 4] = [
+    herb("dunegrass", 2, 0.3, 1.0),
+    herb("seaholly", 0, 0.06, 1.0),
+    bulk("driftwood", 2, 0.035, 1.1),
+    herb("shells", 0, 0.05, 1.0),
+];
+const TIDE: [Sprig; 3] = [herb("seaweed", 0, 0.14, 1.0), herb("shells", 0, 0.1, 1.1), bulk("driftwood", 2, 0.02, 1.0)];
+/// La vase au bord des mares.
+const MUD: [Sprig; 3] = [herb("reeds", 0, 0.32, 1.2), herb("iris", 0, 0.18, 1.1), herb("marigold", 0, 0.14, 1.0)];
 
 /// Le même maillage, noirci : la roche d'un volcan.
 fn charred(mut mesh: Mesh) -> Mesh {
@@ -286,11 +429,21 @@ impl Gardener<'_, '_, '_> {
             let p = p + vec2(dice(s) - 0.5, dice(s + 1) - 0.5) * 2.1;
             let (coast, turn, size) = (self.relief.coast(p), dice(s + 2) * TAU, 0.7 + dice(s + 3) * 0.5);
             if coast < -0.3 && dice(s + 4) < 0.55 {
-                self.float("lilypads", p, turn, size);
+                // Une mare sur trois se couvre de lentilles d'eau.
+                let weed = i.is_multiple_of(3) && k % 2 == 1;
+                self.float(if weed { "duckweed" } else { "lilypads" }, p, turn, size);
+            } else if coast < -0.2 && k == 0 && dice(s + 4) > 0.8 {
+                self.wade(["sunken0", "sunken1"][i % 2], p, turn, SIZE * size);
             } else if (-0.3..0.35).contains(&coast) {
                 self.small("reeds", p, turn, size + 0.35, 0xff_ffff);
             }
         }
+    }
+
+    /// Dans l'eau : ces modèles ont leur ligne d'eau à zéro.
+    fn wade(&mut self, name: &str, p: Vec2, turn: f32, size: f32) {
+        let mesh = self.library.mesh(name, self.meshes);
+        self.commands.spawn((Grown, piece(self.paints, mesh, 0xff_ffff, 0xff_ffff), at(p.x, 0.0, p.y, turn, size)));
     }
 
     /// Posé sur l'eau.
@@ -317,8 +470,8 @@ impl Gardener<'_, '_, '_> {
             (Water::Ocean, _) => {
                 let coast = self.relief.coast(p);
                 if (-3.0..-0.9).contains(&coast) && h > 0.94 {
-                    let name = format!("seaRock{}", (h * 1000.0) as u32 % 2);
-                    self.put(&name, p, -0.35, turn, SIZE * (0.8 + dice(seed + 4) * 0.8), 0xff_ffff);
+                    let name = ["seaRock0", "seaRock1"][(h * 1000.0) as usize % 2];
+                    self.wade(name, p, turn, SIZE * (0.8 + dice(seed + 4) * 0.8));
                 }
             }
             (Water::River, _) => {
@@ -339,95 +492,42 @@ impl Gardener<'_, '_, '_> {
                     }
                 }
             }
-            (_, 1) if land == Biome::Marsh => {
-                if h < 0.5 {
-                    self.small("reeds", aside, turn, 1.2, 0xff_ffff);
-                }
-            }
+            (_, 1) if land == Biome::Marsh => self.sow(&MUD, h, (p, aside), turn, 0xff_ffff),
             (_, 1) => {
-                if h > 0.86 {
-                    self.small("shells", aside, turn, 1.1, 0xff_ffff);
-                }
+                let beach = if self.relief.coast(aside) > 1.0 { &DUNE[..] } else { &TIDE };
+                self.sow(beach, h, (p, aside), turn, 0xff_ffff);
             }
             _ if self.relief.way(p)[1] > 0.3 => {}
-            _ => self.ground(land, t.forest[i], (i, h), (p, aside), turn),
+            _ if t.forest[i] => self.sow(shade(land), h, (p, aside), turn, 0x4f8a40),
+            _ => self.sow(field(land), h, (p, aside), turn, 0x5f9c4a),
         }
     }
 
-    /// Les petites choses d'une région. `h` : le tirage de cette case.
-    fn ground(&mut self, land: Biome, wooded: bool, (i, h): (usize, f32), (p, aside): (Vec2, Vec2), turn: f32) {
-        let other = p - (aside - p);
-        // Les fleurs, la bruyère et les éboulis vont par nappes.
-        let drift = (p / 7.0).floor();
-        let kind = seed_at(drift) % 6;
-        let patch = value(p / 5.5, 57);
-        match land {
-            Biome::Forest => {
-                if h < 0.62 {
-                    self.small("fern", aside, turn, 1.1 + h, if wooded { 0x4f8a40 } else { 0x5f9c4a });
-                    if h < 0.3 {
-                        self.small("fern", other, turn * 2.0, 1.5 - h, 0x558f42);
-                    }
-                } else if h > 0.84 {
-                    self.small("mushrooms", aside, turn, 1.0, 0xff_ffff);
-                } else if h > 0.8 && !wooded {
-                    self.lump(&format!("rock{}", i % 3), aside, turn, 0.55);
+    /// Ce qui pousse sur cette case, s'il y pousse quelque chose. `h` : son tirage. `fern` : la teinte des fougères.
+    fn sow(&mut self, all: &[Sprig], mut h: f32, (p, aside): (Vec2, Vec2), turn: f32, fern: u32) {
+        for (k, s) in (0..).zip(all) {
+            // Chaque espèce va par nappes, et une même forme aussi.
+            let share = s.share * 2.0 * value(p / 5.5, 57 + k);
+            if h >= share {
+                h -= share;
+                continue;
+            }
+            let form =
+                |p: Vec2| if s.stays { seed_at(p) } else { seed_at((p / 7.0).floor()) + u32::from(dice(seed_at(p)) > 0.75) };
+            // L'oyat, lui, plie sous le vent du large.
+            let turn = if s.name == "dunegrass" { turn * 0.15 } else { turn };
+            let other = p - (aside - p);
+            let twin = !s.stays && h < share * 0.4;
+            for (p, turn) in [(aside, turn), (other, turn * 2.0)].into_iter().take(1 + usize::from(twin)) {
+                let size = s.size * (0.85 + dice(seed_at(p) + 1) * 0.35);
+                let name = if s.forms == 0 { s.name.into() } else { format!("{}{}", s.name, form(p) % s.forms) };
+                if s.stays {
+                    self.lump(&name, p, turn, size);
+                } else {
+                    self.small(&name, p, turn, size, if s.name == "fern" { fern } else { 0xff_ffff });
                 }
             }
-            _ if wooded => {
-                let name = match land {
-                    Biome::Marsh => "bogflower",
-                    Biome::Mountain => "heather",
-                    Biome::Volcano => ["cinder0", "cinder1"][i % 2],
-                    _ => "fern",
-                };
-                if h < 0.3 {
-                    self.small(name, aside, turn, 1.0 + h, 0x5f9c4a);
-                }
-            }
-            Biome::Meadow => {
-                if h > 0.52 {
-                    self.small(&format!("flowers{kind}"), aside, turn, 0.9 + h * 0.3, 0xff_ffff);
-                    if h > 0.76 {
-                        self.small(&format!("flowers{}", (kind + 2) % 6), other, turn * 2.0, 1.0, 0xff_ffff);
-                    }
-                } else if h > 0.49 {
-                    self.lump(&format!("rock{}", i % 3), aside, turn, 0.5);
-                }
-            }
-            Biome::Marsh => {
-                if h < 0.34 * (0.4 + patch) {
-                    self.small("bogflower", aside, turn, 0.9 + h, 0xff_ffff);
-                } else if h > 0.72 {
-                    self.small("reeds", aside, turn, 0.5 + h * 0.7, 0xff_ffff);
-                }
-            }
-            Biome::Mountain => {
-                if patch > 0.56 && h < 0.5 {
-                    self.small("heather", aside, turn, 0.9 + h * 0.6, 0xff_ffff);
-                    if h < 0.2 {
-                        self.small("heather", other, turn * 2.0, 1.1, 0xff_ffff);
-                    }
-                } else if h > 0.8 {
-                    self.lump("scree", aside, turn, 0.8 + (h - 0.8) * 3.0);
-                } else if h > 0.74 {
-                    self.lump(&format!("rock{}", i % 3), aside, turn, 0.7);
-                }
-            }
-            Biome::Volcano => {
-                if h < 0.36 {
-                    self.lump(["cinder0", "cinder1"][i % 2], aside, turn, 0.8 + h * 2.0);
-                } else if h > 0.9 && patch > 0.4 {
-                    self.small("ashlily", aside, turn, 1.0, 0xff_ffff);
-                }
-            }
-            Biome::Coast => {
-                if h > 0.86 {
-                    self.small(&format!("flowers{}", [1, 4][i % 2]), aside, turn, 0.9, 0xff_ffff);
-                } else if h > 0.8 {
-                    self.lump(&format!("rock{}", i % 3), aside, turn, 0.5);
-                }
-            }
+            return;
         }
     }
 
@@ -911,5 +1011,24 @@ impl Plugin for LandPlugin {
         app.init_resource::<Crops>()
             .add_systems(Startup, prepare)
             .add_systems(Update, ((raise, settle, plant, harvest, sprout, tend).chain(), topple));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Chaque plante du semis existe dans toutes ses formes, et une case n'en promet jamais plus qu'une.
+    #[test]
+    fn every_sprig_has_a_model() {
+        let library = Library::default();
+        let lands = Biome::ALL.iter().flat_map(|&b| [field(b), shade(b)]);
+        for all in lands.chain([&DUNE[..], &TIDE, &MUD]) {
+            for s in all {
+                let names = (0..s.forms.max(1)).map(|k| if s.forms == 0 { s.name.into() } else { format!("{}{k}", s.name) });
+                names.for_each(|name| assert!(library.has(&name), "{name} n'existe pas"));
+            }
+            assert!(all.iter().map(|s| s.share).sum::<f32>() < 0.7);
+        }
     }
 }

@@ -38,6 +38,14 @@ macro_rules! film {
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
     Note {
+        id: 15,
+        fix: false,
+        title: T::NoteNature,
+        text: T::NoteNatureText,
+        shot: Shot::Beast(Species::Deer),
+        film: film!("nature"),
+    },
+    Note {
         id: 14,
         fix: false,
         title: T::NoteSchool,
@@ -85,14 +93,6 @@ pub static NOTES: [Note; 8] = [
         text: T::NoteFireText,
         shot: Shot::House(Make::Hearth, Biome::Meadow, 0),
         film: film!("feu"),
-    },
-    Note {
-        id: 7,
-        fix: false,
-        title: T::NoteRenew,
-        text: T::NoteRenewText,
-        shot: Shot::House(Make::Hearth, Biome::Meadow, 2),
-        film: film!("transformer"),
     },
 ];
 

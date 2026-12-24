@@ -34,7 +34,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **4. Seul** : sauvegarde et vitesses faites
   - [x] l'adversaire part en éclaireur au lieu de tout savoir
   - [x] tutoriel : une partie d'école, toujours la même île, des gestes à la première victoire
-- [ ] **4 bis. La finition des modèles** : la faune et la flore, en profondeur
+- [x] **4 bis. La finition des modèles** : la faune et la flore, en profondeur
 - [ ] **4 ter. Le militaire** : plus de choix, avec des bâtiments dédiés et atypiques à chaque époque, des unités qui tiennent du terrain et de l'époque ; le savoir et la forge améliorent les unités et les bâtiments
 - [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
 - [ ] **6. Finitions** : sons, équilibre, vitesse
@@ -220,6 +220,12 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - L'ordinateur économise pour elle, y envoie ses bâtisseurs, et attaque celle des autres avant tout le reste. En facile, il n'en bâtit pas, et n'envoie pas toute son armée sur la nôtre.
   - Six Merveilles, une par terrain, avec deux étapes de chantier et un cœur qui tourne de plus en plus vite.
   - Les parties durent plus longtemps : champs et fours sont réglés de nouveau. En difficile (200 parties par paire), prairie 46 %, forêt 41, marais 57, montagne 47, volcan 57 ; en normale (60 par paire), 45, 60, 50, 52 et 41. La forêt aime les longues parties, le volcan les courtes.
+
+## 4 bis. La finition des modèles : ce qui a été fait
+
+- [x] **La flore** (`feat/nature`) : cent treize modèles de plantes, d'arbres et de pierres, refaits ou nouveaux, chacun chez lui. `land.rs` tient une table par terrain, à découvert et sous les arbres, avec la part de chaque espèce ; elles poussent par nappes. La plage a son sable sec et sa laisse de mer, les mares leurs iris et leurs lentilles d'eau.
+- [x] **La faune** : les dix-neuf bêtes refaites, du bouquetin au papillon (robes, bois, crinières, faons tachetés). Les grandes broutent enfin le museau dans l'herbe, un essai le vérifie.
+- Au plus lourd, le marais passe d'environ 320 à 240 images par seconde ; ailleurs, la différence se perd dans la mesure.
 
 ## 3 bis. Ce que les joueurs en disent
 

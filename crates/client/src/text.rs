@@ -515,6 +515,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteNature: "Every land has its own plants and animals", "Chaque terrain a sa flore et ses bêtes", "Cada terreno tiene su flora y su fauna";
+    NoteNatureText: "Reeds, irises and willows in the marsh, heather and gentians on the mountain, umbrella pines and dune grass by the sea, ember ferns on the volcano. All the animals have been remade, down to the fawn that follows its mother.", "Des roseaux, des iris et des saules au marais, de la bruyère et des gentianes en montagne, des pins parasols et de l'oyat au bord de la mer, des fougères de braise au volcan. Toutes les bêtes ont été refaites, jusqu'au faon qui suit sa mère.", "Juncos, lirios y sauces en el pantano, brezo y gencianas en la montaña, pinos piñoneros y barrón junto al mar, helechos de brasa en el volcán. Todos los animales se han rehecho, hasta el cervatillo que sigue a su madre.";
     NoteSchool: "Learn to play in ten minutes", "Apprendre à jouer en dix minutes", "Aprende a jugar en diez minutos";
     NoteSchoolText: "A first game that takes you by the hand, from the mouse to victory: the gestures, the village, winter, then the attack. Find it on the home page.", "Une première partie qui te prend par la main, de la souris à la victoire : les gestes, le village, l'hiver, puis l'attaque. Elle t'attend à l'accueil.", "Una primera partida que te lleva de la mano, del ratón a la victoria: los gestos, la aldea, el invierno y luego el ataque. Te espera en la página de inicio.";
     NoteScouts: "Your opponents scout the island", "Tes adversaires partent en éclaireurs", "Tus rivales exploran la isla";
@@ -529,8 +531,6 @@ texts! {
     NoteLackText: "A bubble above the roof shows what is missing: a settler, ore, a caravan… One click on it sends the nearest free settler to work.", "Une bulle au-dessus du toit montre ce qui manque : un colon, du minerai, une caravane… Un clic dessus y envoie travailler le colon libre le plus proche.", "Una burbuja sobre el tejado muestra lo que falta: un colono, mineral, una caravana… Un clic envía a trabajar al colono libre más cercano.";
     NoteFire: "Real fires", "Du vrai feu", "Fuego de verdad";
     NoteFireText: "Flames catch on the roofs, spread as the building weakens, and send up smoke and embers. The fire in front of your hearth burns through every age.", "Les flammes prennent sur les toits, gagnent à mesure que le bâtiment faiblit, et lâchent fumée et braises. Le feu devant ton foyer brûle à toutes les époques.", "Las llamas prenden en los tejados, crecen a medida que el edificio se debilita y sueltan humo y brasas. El fuego delante de tu hogar arde en todas las edades.";
-    NoteRenew: "Convert everything in one click", "Tout transformer d'un clic", "Transformar todo con un clic";
-    NoteRenewText: "Once your hearth has changed age, one button and the whole village follows, two buildings at a time. Your fighters take the name of their age too: archers, knights, riflemen…", "Quand ton foyer change d'époque, un bouton et tout le village suit, deux bâtiments à la fois. Tes combattants prennent aussi le nom de leur époque : archers, chevaliers, tirailleurs…", "Cuando tu hogar cambia de edad, un botón y toda la aldea lo sigue, de dos en dos edificios. Tus combatientes también toman el nombre de su edad: arqueros, caballeros, tiradores…";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";
