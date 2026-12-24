@@ -106,6 +106,8 @@ pub struct Settings {
     pub relay: String,
     /// Le jeu dit quoi faire, une chose à la fois. Il s'arrête de lui-même quand tout est fait.
     pub guide: bool,
+    /// On a gagné la partie d'école : le menu n'y pousse plus.
+    pub learned: bool,
     /// La dernière nouveauté que l'on a vue : voir `news`.
     pub news: u16,
     /// La petite carte dans sa grande taille.
@@ -170,6 +172,7 @@ impl Default for Settings {
             updates: true,
             relay: String::new(),
             guide: true,
+            learned: false,
             news: 0,
             map_large: false,
             bars: Bars::default(),

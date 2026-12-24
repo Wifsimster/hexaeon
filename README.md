@@ -221,8 +221,13 @@ il ne reste plus un foyer en face, ou quand sa Merveille s'éveille.
 
 ![La fiche d'un atelier dont la réserve est pleine](docs/atelier.jpg)
 
-La première partie dit quoi faire, une chose à la fois, et montre où. Elle se tait quand on sait jouer, ou d'un clic sur la croix ; les
-réglages la font revenir.
+**Apprendre à jouer**, à l'accueil, ouvre une partie d'école : une île calme et un voisin qui ne fait rien. En une dizaine de minutes,
+on passe des gestes de la souris au village, à l'hiver, puis à sa première victoire.
+
+![L'école : choisir ses colons, couper du bois, puis abattre le foyer d'en face](docs/ecole.webp)
+
+Dans les autres parties, les « premiers pas » disent quoi faire, une chose à la fois, et montrent où. Ils se taisent quand on sait jouer,
+ou d'un clic sur la croix ; les réglages les font revenir.
 
 ![Premiers pas : une flèche montre le foyer, où former un colon](docs/premiers-pas.jpg)
 

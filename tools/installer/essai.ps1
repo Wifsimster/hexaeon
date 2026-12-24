@@ -29,7 +29,7 @@ Assert ($target -eq $game) "le raccourci ouvre $target"
 # Une minute de jeu, avec des réglages à part.
 New-Item -ItemType Directory -Force "$Folder/Hexaeon" | Out-Null
 $here = (Resolve-Path $Folder).Path
-'{"name":"Essai","updates":false}' | Set-Content "$here/Hexaeon/settings.json"
+'{"name":"Essai","updates":false,"learned":true}' | Set-Content "$here/Hexaeon/settings.json"
 $appdata = $env:APPDATA
 $env:APPDATA = $here
 $script = 'attend 4; photo menu; clique 15,46; attend 2; tape Entree; attend 6; photo jeu'

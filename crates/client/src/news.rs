@@ -38,6 +38,14 @@ macro_rules! film {
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
     Note {
+        id: 14,
+        fix: false,
+        title: T::NoteSchool,
+        text: T::NoteSchoolText,
+        shot: Shot::House(Make::Lore, Biome::Meadow, 0),
+        film: film!("ecole"),
+    },
+    Note {
         id: 13,
         fix: false,
         title: T::NoteScouts,
@@ -85,14 +93,6 @@ pub static NOTES: [Note; 8] = [
         text: T::NoteRenewText,
         shot: Shot::House(Make::Hearth, Biome::Meadow, 2),
         film: film!("transformer"),
-    },
-    Note {
-        id: 6,
-        fix: false,
-        title: T::NoteWonder,
-        text: T::NoteWonderText,
-        shot: Shot::House(Make::Wonder, Biome::Meadow, 5),
-        film: film!("merveille"),
     },
 ];
 

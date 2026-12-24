@@ -13,6 +13,7 @@ use sim::{
     Beast, Biome, Bot, Building, Command, Event, Fog, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World,
 };
 
+use crate::guide::teaches;
 use crate::relief::Relief;
 use crate::saves::{About, Desk, Kept, Shelf, now};
 use crate::settings::{Settings, VERSION};
@@ -108,6 +109,11 @@ impl Play {
         let mut world = World::on(map, rules);
         if !online {
             world.bots = (u8::from(!demo())..world.out.len() as u8).map(|p| Bot::new(p, rules.levels.of(p))).collect();
+        }
+        if !online && teaches(&world.map.setup) {
+            // Le voisin de l'école ne fait rien, et n'a pas de chasseurs : on va le voir sans risque.
+            world.bots.retain(|bot| bot.player == me);
+            world.units.retain(|u| u.owner == me || !u.kind.soldier());
         }
         let net = online.then(|| Net { turns: VecDeque::new(), next: 0 });
         Self::with(world, me, net)

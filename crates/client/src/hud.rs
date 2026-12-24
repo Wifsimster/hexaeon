@@ -17,14 +17,14 @@ use sim::{AGES, Building, Command, Fog, Gift, Good, Kind, Lesson, Make, No, Soil
 use crate::about::{self, Sign};
 use crate::epoch::{Frieze, Unroll, hearth};
 use crate::game::{Isle, Play, Session, Status};
-use crate::guide::Guide;
+use crate::guide::{Guide, teaches};
 use crate::hand::{Ask, CLICK, Do, Face, Hand, Mode, Picked, vacant};
 use crate::herald::{Herald, Notice};
 use crate::icons::Icon;
 use crate::keys::{Action, Keymap, Keys};
 use crate::lack;
 use crate::look::studio::{Order, Shot, Studio, Token};
-use crate::menu::{Fresher, update_chip};
+use crate::menu::{Fresher, Menu, Page, update_chip};
 use crate::mind;
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
@@ -81,6 +81,8 @@ enum Act {
     /// Revoir le bilan.
     Tale,
     Again,
+    /// Sorti de l'école, préparer une vraie partie.
+    Next,
     Visit(Vec2),
 }
 
@@ -200,6 +202,7 @@ fn act(
     mut eye: ResMut<crate::eye::Eye>,
     (mut paused, mut options, mut watching): (ResMut<Paused>, ResMut<Options>, ResMut<Watching>),
     (mut shelf, picked): (ResMut<Shelf>, Res<Picked>),
+    (mut menu, mut isle, settings): (ResMut<Menu>, ResMut<Isle>, Res<Settings>),
 ) {
     if let Ok(what) = does.get(on.entity) {
         asks.write(Ask(*what));
@@ -230,6 +233,7 @@ fn act(
             let map = play.world.map.clone();
             session.solo(map);
         }
+        Act::Next => menu.go(Page::Solo, (&mut session, &shelf), &mut isle, &settings),
         Act::Visit(at) => eye.go(at),
     }
 }
@@ -1773,11 +1777,12 @@ fn overlay(
                 let (title, hint, sign) =
                     if won { (T::Victory, T::VictoryHint, Token::Crown) } else { (T::Defeat, T::DefeatHint, Token::Cold) };
                 // Une Merveille s'est éveillée : c'est elle que l'on montre.
+                let learned = won && teaches(&play.world.map.setup);
                 let crown = play.world.crowned().filter(|_| !play.world.out[usize::from(play.me)]);
                 let hint = match crown {
                     Some(_) if won => lang.get(T::VictoryWonder).into(),
                     Some(who) => lang.with(T::DefeatWonder, session.name(who, lang)),
-                    None => lang.get(hint).to_string(),
+                    None => lang.get(if learned { T::SchoolDone } else { hint }).to_string(),
                 };
                 p.spawn((row(20.0), Pickable::IGNORE)).with_children(|p| {
                     if let Some(who) = crown {
@@ -1800,7 +1805,8 @@ fn overlay(
                 show.curve(p, &mut curve, &mut images);
                 p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
                     if !play.online() {
-                        choice(p, true, T::Again, Act::Again);
+                        let (text, act) = if learned { (T::SchoolNext, Act::Next) } else { (T::Again, Act::Again) };
+                        choice(p, true, text, act);
                     }
                     choice(p, play.online(), T::Watch, Act::Watch);
                     choice(p, false, T::Leave, Act::Leave);

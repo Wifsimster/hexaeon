@@ -1,4 +1,5 @@
-//! Les premiers pas : une chose à faire à la fois, puis plus rien.
+//! Les premiers pas : une chose à faire à la fois, puis plus rien. Et l'école : une première partie, toujours la même, qui
+//! part de plus loin et va jusqu'à la victoire.
 //!
 //! Chaque étape se lit dans le monde. Ce que l'on a déjà fait de soi-même se saute donc, et une partie reprise retombe au bon
 //! endroit.
@@ -9,7 +10,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use sim::season::{FAIR, NOTICE};
 use sim::works::GOODS;
-use sim::{Beast, Building, Fog, Good, Kind, Lesson, Make, Species, Stock, Task, Unit, Walk};
+use sim::{Beast, Building, Fog, Good, Kind, Lesson, Level, Make, MapSize, Rules, Setup, Species, Stock, Task, Unit, Wealth};
 
 use crate::about::{self, Sign};
 use crate::eye::{Eye, Lens};
@@ -33,6 +34,11 @@ use crate::wild;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Step {
+    /// Que l'on ait promené la vue, puis tourné la molette.
+    Look,
+    Zoom,
+    /// Avoir choisi autant de colons à la fois.
+    Pick(usize),
     /// Que quelqu'un en récolte.
     Gather(Good),
     /// En avoir autant, ceux que l'on forme compris.
@@ -53,6 +59,8 @@ enum Step {
     Winter,
     /// À la personne de jouer.
     Free,
+    /// Que le foyer adverse tombe.
+    Win,
 }
 
 const STEPS: [(Step, T); 22] = [
@@ -79,17 +87,61 @@ const STEPS: [(Step, T); 22] = [
     (Step::Winter, T::StepWinter),
     (Step::Free, T::StepFree),
 ];
+/// Celles de l'école : les gestes d'abord, et l'attaque sans attendre l'époque suivante.
+const LESSON: [(Step, T); 20] = [
+    (Step::Look, T::StepLook),
+    (Step::Zoom, T::StepZoom),
+    (Step::Pick(1), T::StepPick),
+    (Step::Pick(3), T::StepBox),
+    (Step::Gather(Good::Wood), T::StepChop),
+    (Step::Train(Kind::Settler, 7), T::StepSettler),
+    // Ici, le gibier est en vue dès le début.
+    (Step::Hunt, T::StepHunt),
+    (Step::Scout, T::StepScout),
+    (Step::Build(Make::Hut), T::StepHut),
+    (Step::Build(Make::Field), T::StepField),
+    (Step::Fill(Make::Field), T::StepStaff),
+    (Step::Build(Make::Workshop), T::StepWorkshop),
+    (Step::Gather(Good::Stone), T::StepStone),
+    (Step::Build(Make::Smelter), T::StepSmelter),
+    (Step::Gather(Good::Ore), T::StepOre),
+    (Step::Build(Make::Barracks), T::StepBarracks),
+    (Step::Train(Kind::Warrior, 3), T::StepWarriors),
+    (Step::Attack, T::StepAttack),
+    (Step::Winter, T::StepWinter),
+    (Step::Win, T::StepWin),
+];
 /// Le temps de voir que c'est fait, et celui de lire le mot de la fin.
 const CHEER: f32 = 1.5;
-/// La place de l'étape de l'hiver.
-const WINTER: usize = STEPS.len() - 2;
 const FAREWELL: f32 = 12.0;
+/// Le chemin de la vue, en cases, et le tour de molette qui montrent que l'on a compris.
+const STROLL: f32 = 8.0;
+const TURN: f32 = 0.25;
 /// En centièmes de l'île : assez pour ne plus avoir à dire comment on la découvre.
 const SEEN: usize = 40;
+
+/// L'école : une île calme, un pré où tout est à portée, et derrière le bois un voisin qui ne fait rien.
+pub fn school() -> Setup {
+    let rules = Rules { wealth: Wealth::High, fast: true, levels: Level::Easy.into(), ..Rules::default() };
+    Setup { rules, ..Setup::new("ECOLE47", MapSize::Small, 2) }
+}
+
+pub fn teaches(setup: &Setup) -> bool {
+    *setup == school()
+}
 
 #[derive(Resource, Default)]
 pub struct Guide {
     game: u32,
+    /// On est à l'école.
+    school: bool,
+    /// La partie d'école où l'on a fermé la carte.
+    hidden: u32,
+    /// Ce que l'on a déjà fait des mains : le monde n'en garde pas trace.
+    way: f32,
+    zoom: f32,
+    picked: usize,
+    eye: Option<(Vec2, f32)>,
     at: usize,
     /// Où reprendre, une fois l'hiver préparé.
     back: usize,
@@ -127,6 +179,11 @@ fn rising(play: &Play) -> bool {
     mine_hearth(play).is_some_and(|b| b.rise.is_some())
 }
 
+/// Le foyer adverse que l'on a trouvé, s'il tient encore, pour ce que l'on en sait.
+fn rival(play: &Play) -> Option<&Building> {
+    play.buildings().find(|b| b.owner != play.me && b.make == Make::Hearth)
+}
+
 /// Ceux que l'on a, et ceux que l'on forme.
 fn people(play: &Play, kind: Kind) -> usize {
     let coming = owned(play).flat_map(|b| &b.queue).filter(|k| **k == kind).count();
@@ -148,6 +205,8 @@ fn ready(play: &Play) -> bool {
 impl Step {
     fn done(self, play: &Play) -> bool {
         match self {
+            // Qui a déjà donné un ordre connaît les gestes.
+            Self::Look | Self::Zoom | Self::Pick(_) => mine(play).any(|u| u.task != Task::Idle),
             Self::Gather(good) => {
                 let on = |t: &Task| matches!(t, Task::Gather(_, g) if *g == good);
                 mine(play).any(|u| on(&u.task) || u.habit.as_ref().is_some_and(on))
@@ -169,6 +228,7 @@ impl Step {
             Self::Attack => mine(play).any(|u| u.kind.soldier() && matches!(u.task, Task::March(_) | Task::Attack(_))),
             Self::Winter => play.world.tick >= FAIR || self.due(play) && ready(play),
             Self::Free => true,
+            Self::Win => play.over(),
         }
     }
 
@@ -185,6 +245,8 @@ impl Step {
     fn sign(self, play: &Play) -> Sign {
         let photo = |shot: Shot| Sign::Photo(shot, usize::from(play.me));
         match self {
+            Self::Look | Self::Zoom => photo(Shot::House(Make::Hearth, play.home(), play.world.age(play.me))),
+            Self::Pick(_) => photo(Shot::Folk(Kind::Settler)),
             Self::Gather(good) => Sign::Good(good),
             Self::Train(kind, _) => photo(Shot::Folk(kind)),
             Self::Build(make) | Self::Fill(make) => photo(Shot::House(make, play.home(), play.world.age(play.me))),
@@ -195,6 +257,7 @@ impl Step {
             Self::Attack => photo(Shot::Order(Order::Attack)),
             Self::Winter => Token::Long.into(),
             Self::Free => Token::Eon.into(),
+            Self::Win => Token::Crown.into(),
         }
     }
 
@@ -202,12 +265,13 @@ impl Step {
     fn keys(self, map: &Keymap, settings: &Settings) -> Vec<String> {
         let label = |a: Action| map.label(a, settings.lang);
         match self {
+            Self::Look => [Action::CameraUp, Action::CameraLeft, Action::CameraDown, Action::CameraRight].map(label).into(),
             Self::Train(kind, _) => vec![about::kind(kind, 0).letter.into()],
             Self::Build(make) => vec![label(Action::Build), about::letter(make).into()],
             Self::Scout => vec![label(Action::Army), label(Action::Explore)],
             Self::Hunt => vec![label(Action::Hunt)],
-            Self::Attack => vec![label(Action::Army), label(Action::Attack)],
-            Self::Gather(_) | Self::Fill(_) | Self::Study | Self::Rise | Self::Winter | Self::Free => vec![],
+            Self::Attack => vec![label(Action::Army)],
+            _ => vec![],
         }
     }
 
@@ -236,27 +300,61 @@ impl Step {
                 let b = prey(play)?;
                 Some(Spot { at: place(&world.map, b.x, b.z), far: wild::girth(b) + 0.35, tall: 1.4 })
             }
-            Self::Scout | Self::Build(_) | Self::Attack | Self::Winter | Self::Free => None,
+            Self::Attack | Self::Win => rival(play).map(house),
+            Self::Look | Self::Zoom | Self::Pick(_) | Self::Scout | Self::Build(_) | Self::Winter | Self::Free => None,
         }
     }
 }
 
 impl Guide {
+    fn steps(&self) -> &'static [(Step, T)] {
+        if self.school { &LESSON } else { &STEPS }
+    }
+
+    /// La place de l'étape de l'hiver, l'avant-dernière.
+    fn winter(&self) -> usize {
+        self.steps().len() - 2
+    }
+
     fn step(&self) -> (Step, T) {
-        STEPS[self.at]
+        self.steps()[self.at]
     }
 
-    /// La matière qu'il faudrait, mais que l'on n'a vue nulle part : il faut d'abord explorer.
-    fn missing(&self) -> Option<Good> {
-        if let (Step::Gather(good), None, None) = (self.step().0, self.spot, self.won) { Some(good) } else { None }
+    /// Ce que l'on demande est encore dans la brume : il faut d'abord explorer.
+    fn lost(&self) -> bool {
+        let far = matches!(self.step().0, Step::Gather(_) | Step::Hunt | Step::Attack | Step::Win);
+        far && self.spot.is_none() && self.won.is_none()
     }
 
-    /// Le bouton qu'il faudrait presser maintenant.
+    /// Fait de ses mains, ou lu dans le monde.
+    fn done(&self, step: Step, play: &Play) -> bool {
+        let hands = match step {
+            Step::Look => self.way >= STROLL,
+            Step::Zoom => self.zoom >= TURN,
+            Step::Pick(n) => self.picked >= n,
+            _ => false,
+        };
+        hands || step.done(play)
+    }
+
+    /// Regarde les mains. La vue qui arrive sur l'île ne compte pas.
+    fn watch(&mut self, play: &Play, eye: &Eye, picked: &Picked) {
+        let now = eye.playing.then_some((eye.to, eye.to_far));
+        if let (Some((at, far)), Some((to, to_far))) = (self.eye, now) {
+            self.way += at.distance(to);
+            self.zoom += (to_far / far).ln().abs();
+        }
+        self.eye = now;
+        let settlers = mine(play).filter(|u| u.kind == Kind::Settler && picked.units.contains(&u.id)).count();
+        self.picked = self.picked.max(settlers);
+    }
+
     /// Montre-t-on déjà quelque chose à cet endroit ?
     pub fn shows(&self, at: Vec2) -> bool {
         self.spot.is_some_and(|spot| spot.at.distance(at) < 0.1)
     }
 
+    /// Le bouton qu'il faudrait presser maintenant.
     pub fn lure(&self, play: &Play, picked: &Picked) -> Option<Do> {
         if self.game == 0 || self.won.is_some() {
             return None;
@@ -266,7 +364,7 @@ impl Guide {
         let army = |what: Do| Some(if face.is_none() { Do::Army } else { what });
         match (self.step().0, picked.mode) {
             (Step::Scout, Mode::None) => army(Do::Explore),
-            (Step::Gather(_), Mode::None) if self.missing().is_some() => {
+            (_, Mode::None) if self.lost() => {
                 let out = mine(play).any(|u| matches!(u.task, Task::Scout(_)));
                 army(Do::Explore).filter(|_| !out)
             }
@@ -277,7 +375,8 @@ impl Guide {
             (Step::Fill(make), Mode::None) if face == Some(Face::House(make)) => Some(Do::Staff(None)),
             (Step::Study, Mode::None) => mind::first(play, picked),
             (Step::Rise, Mode::None) => Some(Do::Ascend),
-            (Step::Attack, Mode::None) => army(Do::Aim(Walk::March)),
+            // Le reste se fait d'un clic droit, là où la flèche le montre.
+            (Step::Attack, Mode::None) if face.is_none() => Some(Do::Army),
             _ => None,
         }
     }
@@ -286,32 +385,47 @@ impl Guide {
 fn follow(
     time: Res<Time<Real>>,
     session: Res<Session>,
+    (eye, picked): (Res<Eye>, Res<Picked>),
     mut settings: ResMut<Settings>,
     mut guide: ResMut<Guide>,
     mut sound: Sound,
 ) {
-    let Some(play) = session.play.as_ref().filter(|play| settings.guide && !play.over()) else {
+    let school = |play: &Play| !play.online() && teaches(&play.world.map.setup);
+    if !settings.learned && session.play.as_ref().is_some_and(|play| school(play) && play.world.winner() == Some(play.me)) {
+        settings.learned = true;
+    }
+    let (fresh, hidden) = (guide.game != session.games, guide.hidden == session.games);
+    let shown = |play: &&Play| !play.over() && if school(play) { !hidden } else { settings.guide };
+    let Some(play) = session.play.as_ref().filter(shown) else {
         if guide.game != 0 {
-            *guide = Guide::default();
+            *guide = Guide { hidden: guide.hidden, ..default() };
         }
         return;
     };
     let guide = &mut *guide;
-    // Ce que l'on a déjà fait de soi-même ne s'explique plus.
-    let wanted = |k: usize| STEPS[k].0.due(play) && !STEPS[k].0.done(play);
-    let ahead = |at: usize| (at..STEPS.len() - 1).find(|k| wanted(*k)).unwrap_or(STEPS.len() - 1);
-    if guide.game != session.games {
-        *guide = Guide { game: session.games, at: ahead(0), ..default() };
+    if fresh {
+        *guide = Guide { game: session.games, school: school(play), ..default() };
     }
-    if guide.at < WINTER && guide.won.is_none() && wanted(WINTER) {
-        *guide = Guide { at: WINTER, back: guide.at, look: 0.0, spot: None, ..*guide };
+    guide.watch(play, &eye, &picked);
+    // Ce que l'on a déjà fait de soi-même ne s'explique plus.
+    let (last, winter) = (guide.steps().len() - 1, guide.winter());
+    let wanted = |guide: &Guide, k: usize| guide.steps()[k].0.due(play) && !guide.done(guide.steps()[k].0, play);
+    let ahead = |guide: &Guide, at: usize| (at..last).find(|k| wanted(guide, *k)).unwrap_or(last);
+    if fresh {
+        // Une partie reprise reprend après le dernier bâtiment demandé : inutile de reparler de ce qui l'a précédé.
+        let built = |(step, _): &(Step, T)| matches!(step, Step::Build(_)) && step.done(play);
+        guide.at = ahead(guide, guide.steps().iter().rposition(built).map_or(0, |k| k + 1));
+    }
+    if guide.at < winter && guide.won.is_none() && wanted(guide, winter) {
+        *guide = Guide { at: winter, back: guide.at, look: 0.0, spot: None, ..*guide };
     }
     let (step, _) = guide.step();
+    let done = guide.done(step, play);
     let dt = time.delta_secs();
     match &mut guide.won {
         // L'hiver est là avant que l'on soit prêt : on passe à la suite, sans fêter.
-        None if step == Step::Winter && step.done(play) && !ready(play) => guide.won = Some(CHEER),
-        None if step.done(play) => {
+        None if step == Step::Winter && done && !ready(play) => guide.won = Some(CHEER),
+        None if done => {
             guide.won = Some(0.0);
             if step != Step::Free {
                 sound.play(Noise::Ready);
@@ -324,7 +438,7 @@ fn follow(
                 settings.guide = false;
             } else if step != Step::Free && *age > CHEER {
                 let from = if step == Step::Winter { guide.back } else { guide.at };
-                *guide = Guide { at: ahead(from), look: 0.0, won: None, spot: None, ..*guide };
+                *guide = Guide { at: ahead(guide, from), look: 0.0, won: None, spot: None, ..*guide };
             }
         }
     }
@@ -360,8 +474,11 @@ fn point(
     };
     match guide.step().0 {
         // D'abord des gens, ensuite ce qu'ils récoltent.
-        step if step == Step::Scout || guide.missing().is_some() => {
-            ring(&Kind::soldier);
+        step if step == Step::Scout || guide.lost() => _ = ring(&Kind::soldier),
+        Step::Pick(_) => {
+            for u in mine(play).filter(|u| u.kind == Kind::Settler && !picked.units.contains(&u.id)) {
+                marks.ring(relief, seen(play, u), 0.4 * breath, Ink::Warn);
+            }
         }
         Step::Gather(_) | Step::Fill(_) if ring(&|k| k == Kind::Settler) => {}
         Step::Hunt if ring(&|k| k == Kind::Hunter) => {}
@@ -385,9 +502,10 @@ enum Act {
     Hide,
 }
 
-fn act(on: On<Activate>, acts: Query<&Act>, mut eye: ResMut<Eye>, mut settings: ResMut<Settings>) {
+fn act(on: On<Activate>, acts: Query<&Act>, mut eye: ResMut<Eye>, mut settings: ResMut<Settings>, mut guide: ResMut<Guide>) {
     match acts.get(on.entity) {
         Ok(Act::Visit(at)) => eye.go(*at),
+        Ok(Act::Hide) if guide.school => guide.hidden = guide.game,
         Ok(Act::Hide) => settings.guide = false,
         Err(_) => {}
     }
@@ -398,20 +516,22 @@ fn card(
     mut commands: Commands,
     (look, studio, settings, map): (Res<Look>, Res<Studio>, Res<Settings>, Res<Keymap>),
     session: Res<Session>,
-    guide: Res<Guide>,
+    (guide, eye): (Res<Guide>, Res<Eye>),
     old: Query<Entity, With<Card>>,
     mut last: Local<Option<String>>,
 ) {
     let play = session.play.as_ref().filter(|_| guide.game != 0);
     let ((step, text), lang) = (guide.step(), settings.lang);
-    let missing = guide.missing();
-    let text = match (missing, step, play) {
-        (Some(good), ..) => lang.with(T::StepSeek, lang.get(about::good(good)).to_lowercase()),
+    let lost = guide.lost();
+    let text = match (step, play) {
+        (Step::Gather(good), _) if lost => lang.with(T::StepSeek, lang.get(about::good(good)).to_lowercase()),
+        (Step::Hunt, _) if lost => lang.with(T::StepSeek, lang.get(about::good(Good::Food)).to_lowercase()),
+        _ if lost => lang.get(T::StepFind).into(),
         // Le même bâtiment n'a pas le même nom partout.
-        (None, Step::Build(make), Some(play)) => {
+        (Step::Build(make), Some(play)) => {
             lang.with(text, lang.get(about::make(make, play.home(), play.world.age(play.me)).name).to_lowercase())
         }
-        (None, Step::Rise, Some(play)) if rising(play) => lang.get(T::StepRising).into(),
+        (Step::Rise, Some(play)) if rising(play) => lang.get(T::StepRising).into(),
         _ => lang.get(text).into(),
     };
     // Ce qu'il manque pour le payer, et combien on en a déjà formé.
@@ -431,10 +551,15 @@ fn card(
         Step::Train(kind, n) if kind.soldier() => Some(format!("{} / {n}", people(play, kind).min(n))),
         _ => None,
     });
-    let keys = missing.map_or(step, |_| Step::Scout).keys(&map, &settings);
+    // Ce que l'on montre, et par quelles touches : explorer d'abord, s'il le faut.
+    let how = if lost { Step::Scout } else { step };
+    let keys = how.keys(&map, &settings);
     let won = guide.won.is_some() && step != Step::Free;
-    let state =
-        play.map(|_| format!("{}{won}{text}{:?}{:?}{lacks:?}{count:?}{keys:?}", guide.at, (look.age, studio.prints), guide.spot));
+    // Hors de l'écran : le bouton qui y mène s'allume.
+    let far = guide.spot.is_some_and(|spot| spot.at.distance(eye.to) > eye.to_far * 0.6);
+    let state = play.map(|_| {
+        format!("{}{won}{text}{:?}{:?}{lacks:?}{count:?}{keys:?}{far}", guide.at, (look.age, studio.prints), guide.spot)
+    });
     if *last == state {
         return;
     }
@@ -452,8 +577,7 @@ fn card(
     };
     commands.spawn((Card, look.panel(node))).with_children(|p| {
         let frame = Node { width: px(58), height: px(58), justify_content: JustifyContent::Center, flex_shrink: 0.0, ..row(0.0) };
-        let sign = missing.map_or(step, |_| Step::Scout).sign(play);
-        p.spawn((frame, Pickable::IGNORE)).with_children(|p| match sign {
+        p.spawn((frame, Pickable::IGNORE)).with_children(|p| match how.sign(play) {
             _ if won => {
                 p.spawn(look.icon(Icon::Check, 40.0, GOOD));
             }
@@ -462,14 +586,14 @@ fn card(
         let body = Node { flex_grow: 1.0, flex_basis: px(0), ..column(5.0) };
         p.spawn((body, Pickable::IGNORE)).with_children(|p| {
             p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
-                p.spawn(look.strong(lang.get(T::FirstSteps), 14.0, look.accent()));
-                if guide.at < WINTER {
-                    p.spawn(look.text(&format!("{} / {WINTER}", guide.at + 1), 14.0, SOFT));
+                p.spawn(look.strong(lang.get(if guide.school { T::School } else { T::FirstSteps }), 14.0, look.accent()));
+                if guide.at < guide.winter() {
+                    p.spawn(look.text(&format!("{} / {}", guide.at + 1, guide.winter()), 14.0, SOFT));
                 }
                 p.spawn((Node { flex_grow: 1.0, ..default() }, Pickable::IGNORE));
                 let small = Node { width: px(28), height: px(26), ..default() };
                 if let Some(Spot { at, .. }) = guide.spot.filter(|_| !won) {
-                    p.spawn(look.button(small.clone(), look.quiet(), Act::Visit(at))).with_children(|p| {
+                    p.spawn(look.button(small.clone(), look.choice(far), Act::Visit(at))).with_children(|p| {
                         p.spawn(look.icon(Icon::All, 15.0, INK));
                     });
                 }
@@ -521,23 +645,42 @@ mod tests {
     use std::sync::Arc;
 
     use sim::bot::Bot;
-    use sim::{GameMap, Level, MapSize, Setup};
+    use sim::{Biome, GameMap, Temper};
 
     use super::*;
 
-    /// L'ordinateur joue pour nous : aucune étape n'est déjà faite au départ, et toutes finissent par l'être.
-    #[test]
-    fn every_step_gets_done() {
-        let setup = Setup::new("MARMOTTE", MapSize::Small, 2);
-        let mut play = Play::new(Arc::new(GameMap::generate(&setup)), 0, false);
+    /// L'ordinateur joue pour nous : aucune étape n'est déjà faite au départ, et toutes finissent par l'être. Rend le temps
+    /// qu'il a fallu, en secondes.
+    fn all_done(setup: &Setup, steps: &[(Step, T)]) -> u32 {
+        let mut play = Play::new(Arc::new(GameMap::generate(setup)), 0, false);
         play.world.bots = vec![Bot::new(0, Level::Normal)];
-        let steps = &STEPS[..STEPS.len() - 1];
         assert!(steps.iter().all(|(step, _)| !step.done(&play)));
         let mut left: Vec<Step> = steps.iter().map(|(step, _)| *step).collect();
-        for _ in 0..600 {
+        for _ in 0..1000 {
             play.skip(1.5);
             left.retain(|step| !step.done(&play));
+            if left.is_empty() {
+                break;
+            }
         }
         assert_eq!(left, []);
+        play.seconds()
+    }
+
+    #[test]
+    fn every_step_gets_done() {
+        all_done(&Setup::new("MARMOTTE", MapSize::Small, 2), &STEPS[..STEPS.len() - 1]);
+    }
+
+    #[test]
+    fn the_lesson_ends_with_a_victory() {
+        let setup = school();
+        let map = GameMap::generate(&setup);
+        assert!(setup.valid() && teaches(&setup));
+        assert_eq!((map.home(0), map.temper), (Biome::Meadow, Temper::Calm));
+        // Le voisin ne fait rien : c'est à nous d'aller le voir.
+        assert!(Play::new(Arc::new(map), 0, false).world.bots.is_empty());
+        let time = all_done(&setup, &LESSON);
+        assert!(time < 20 * 60, "{time} s");
     }
 }
