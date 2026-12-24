@@ -515,6 +515,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteSchool: "Learn to play in ten minutes", "Apprendre à jouer en dix minutes", "Aprende a jugar en diez minutos";
+    NoteSchoolText: "A first game that takes you by the hand, from the mouse to victory: the gestures, the village, winter, then the attack. Find it on the home page.", "Une première partie qui te prend par la main, de la souris à la victoire : les gestes, le village, l'hiver, puis l'attaque. Elle t'attend à l'accueil.", "Una primera partida que te lleva de la mano, del ratón a la victoria: los gestos, la aldea, el invierno y luego el ataque. Te espera en la página de inicio.";
     NoteScouts: "Your opponents scout the island", "Tes adversaires partent en éclaireurs", "Tus rivales exploran la isla";
     NoteScoutsText: "They no longer know where you are: they must find you first, and gather only what they have seen. Shoot their scouts before they reach you and you buy yourself time.", "Ils ne savent plus où tu es : il leur faut d'abord te trouver, et ils ne récoltent que ce qu'ils ont vu. Abats leurs éclaireurs avant qu'ils n'arrivent chez toi, et tu gagnes du temps.", "Ya no saben dónde estás: primero tienen que encontrarte, y solo recogen lo que han visto. Abate a sus exploradores antes de que lleguen y ganarás tiempo.";
     NoteIdle: "Settlers show they are free", "Les colons sans travail le montrent", "Los colonos libres se hacen notar";
@@ -529,8 +531,6 @@ texts! {
     NoteFireText: "Flames catch on the roofs, spread as the building weakens, and send up smoke and embers. The fire in front of your hearth burns through every age.", "Les flammes prennent sur les toits, gagnent à mesure que le bâtiment faiblit, et lâchent fumée et braises. Le feu devant ton foyer brûle à toutes les époques.", "Las llamas prenden en los tejados, crecen a medida que el edificio se debilita y sueltan humo y brasas. El fuego delante de tu hogar arde en todas las edades.";
     NoteRenew: "Convert everything in one click", "Tout transformer d'un clic", "Transformar todo con un clic";
     NoteRenewText: "Once your hearth has changed age, one button and the whole village follows, two buildings at a time. Your fighters take the name of their age too: archers, knights, riflemen…", "Quand ton foyer change d'époque, un bouton et tout le village suit, deux bâtiments à la fois. Tes combattants prennent aussi le nom de leur époque : archers, chevaliers, tirailleurs…", "Cuando tu hogar cambia de edad, un botón y toda la aldea lo sigue, de dos en dos edificios. Tus combatientes también toman el nombre de su edad: arqueros, caballeros, tiradores…";
-    NoteWonder: "The Wonder", "La Merveille", "La Maravilla";
-    NoteWonderText: "Among the stars, build the Wonder of your land and hold it for five minutes while it awakens: the game is yours. Everyone can see it, so guard it well.", "Aux étoiles, bâtis la Merveille de ton terrain et tiens cinq minutes, le temps qu'elle s'éveille : la partie est à toi. Tout le monde la voit, alors garde-la bien.", "En las estrellas, construye la Maravilla de tu tierra y aguanta cinco minutos mientras despierta: la partida es tuya. Todos la ven, así que protégela bien.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";
@@ -552,6 +552,17 @@ texts! {
     MinimapUsual: "Normal", "Normale", "Normal";
     SafeColors: "Colour-blind friendly colours", "Couleurs pour daltoniens", "Colores para daltónicos";
     SafeColorsHint: "Player colours everyone can tell apart", "Des couleurs que tout le monde distingue", "Colores que todos distinguen";
+    School: "Learn to play", "Apprendre à jouer", "Aprender a jugar";
+    SchoolHint: "Ten minutes, one village, a first victory", "Dix minutes, un village, une première victoire", "Diez minutos, una aldea, una primera victoria";
+    SchoolDone: "You know the essentials. “First steps” will tell you the rest in your next game.", "Tu sais l'essentiel. « Premiers pas » te dira la suite dans ta prochaine partie.", "Ya sabes lo esencial. «Primeros pasos» te contará el resto en tu próxima partida.";
+    SchoolNext: "Play a game", "Jouer une partie", "Jugar una partida";
+    StepLook: "Look around the island: push the mouse against an edge of the screen, or use these keys.", "Promène-toi sur l'île : pousse la souris contre un bord de l'écran, ou sers-toi de ces touches.", "Pasea por la isla: lleva el ratón a un borde de la pantalla o usa estas teclas.";
+    StepZoom: "Roll the mouse wheel to move closer or farther away.", "Tourne la molette pour t'approcher ou t'éloigner.", "Gira la rueda del ratón para acercarte o alejarte.";
+    StepPick: "Click one of your settlers.", "Clique sur un de tes colons.", "Haz clic en uno de tus colonos.";
+    StepBox: "Now several at once: hold the left button and drag a box around them.", "Plusieurs à la fois, maintenant : tiens le bouton gauche et trace un cadre autour d'eux.", "Ahora varios a la vez: mantén el botón izquierdo y arrastra un recuadro a su alrededor.";
+    StepChop: "Right-click a tree. They cut it and bring the wood home on their own.", "Fais un clic droit sur un arbre. Ils le coupent et rapportent le bois tout seuls.", "Haz clic derecho en un árbol. Lo talan y traen la madera ellos solos.";
+    StepFind: "The rival hearth hides in the fog. Send your hunters exploring to find it.", "Le foyer adverse se cache dans la brume. Fais explorer tes chasseurs pour le trouver.", "El hogar rival se esconde en la niebla. Manda a tus cazadores a explorar para encontrarlo.";
+    StepWin: "Bring down the rival hearth and the island is yours. Train more warriors if you need to.", "Abats le foyer adverse, et l'île est à toi. Forme d'autres guerriers s'il le faut.", "Derriba el hogar rival y la isla será tuya. Entrena más guerreros si hace falta.";
     FirstSteps: "First steps", "Premiers pas", "Primeros pasos";
     FirstStepsHint: "Tells you what to do, one thing at a time", "Dit quoi faire, une chose à la fois", "Te dice qué hacer, paso a paso";
     StepWood: "Drag around your settlers, then right-click a tree.", "Glisse autour de tes colons, puis fais un clic droit sur un arbre.", "Arrastra alrededor de tus colonos y haz clic derecho en un árbol.";
@@ -574,7 +585,7 @@ texts! {
     StepRising: "Your hearth is changing age. Meanwhile, set aside what a brickworks takes.", "Ton foyer change d'âge. En attendant, mets de côté de quoi bâtir une briqueterie.", "Tu hogar cambia de edad. Mientras tanto, reserva lo necesario para una ladrillera.";
     StepBricks: "Build a brickworks. In this age, whatever you build takes bricks.", "Bâtis une briqueterie. À cette époque, tout ce que l'on bâtit demande des briques.", "Construye una ladrillera. En esta edad, todo lo que se construye necesita ladrillos.";
     StepKiln: "Right-click it with three settlers. The bricks then let you convert your old buildings.", "Fais un clic droit dessus avec trois colons. Leurs briques te serviront à transformer tes vieux bâtiments.", "Haz clic derecho ahí con tres colonos. Sus ladrillos servirán para transformar tus edificios viejos.";
-    StepAttack: "Select your army and send it out to attack. The rival hearth hides in the fog.", "Choisis ton armée et envoie-la attaquer. Le foyer adverse se cache dans la brume.", "Elige tu ejército y envíalo a atacar. El hogar rival se esconde en la niebla.";
+    StepAttack: "Select your army, go and see the rival village, and right-click its hearth.", "Choisis ton armée, va voir le village adverse, et fais un clic droit sur son foyer.", "Elige tu ejército, ve a ver la aldea rival y haz clic derecho en su hogar.";
     StepWinter: "Winter is near. Meadows and forests will stop feeding you, and every home will burn wood. Stock up now.", "L'hiver approche. Prairies et forêts ne nourriront plus, et chaque logement brûlera du bois. Fais des réserves.", "Se acerca el invierno. Praderas y bosques dejarán de dar comida y cada vivienda quemará madera. Guarda reservas.";
     StepFree: "Your turn now. Bring down the rival hearth and the island is yours.", "À toi de jouer. Abats le foyer adverse, et l'île est à toi.", "Ahora te toca a ti. Derriba el hogar rival y la isla será tuya.";
     StepLacks: "Needs", "Il faut", "Hacen falta";

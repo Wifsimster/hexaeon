@@ -9,9 +9,10 @@ use bevy::ui_widgets::Activate;
 use net::update::{Update as Fresh, Updates, browse, relaunch, update};
 use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, WORDS_MAX, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
-use sim::{Fog, Homes, Kind, Level, Make, MapSize, Rules, Setup, Wealth};
+use sim::{Biome, Fog, Homes, Kind, Level, Make, MapSize, Rules, Setup, Wealth};
 
 use crate::game::{Isle, Session, Status, new_seed};
+use crate::guide::school;
 use crate::icons::Icon;
 use crate::look::studio::{Shot, Studio, Token};
 use crate::news::{self, NOTES, Reel};
@@ -58,6 +59,8 @@ pub struct Menu {
     /// La nouveauté que l'on regarde, et la dernière que l'on connaissait.
     note: usize,
     known: Option<u16>,
+    /// On entre à l'école dès que son île est prête.
+    learn: bool,
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
@@ -66,6 +69,8 @@ enum Act {
     Resume(usize),
     Erase(usize),
     Go(Page),
+    /// Apprendre à jouer.
+    Learn,
     /// Regarder cette nouveauté.
     Note(usize),
     Options,
@@ -140,12 +145,13 @@ impl Menu {
 
     /// Change de page. À l'accueil, on voit l'île de la partie que l'on continuerait. Une nouvelle partie se prépare sur une
     /// autre.
-    fn go(&mut self, page: Page, (session, shelf): (&mut Session, &Shelf), isle: &mut Isle, settings: &Settings) {
+    pub fn go(&mut self, page: Page, (session, shelf): (&mut Session, &Shelf), isle: &mut Isle, settings: &Settings) {
         session.leave();
         self.page = page;
         self.sure = None;
+        self.learn = false;
         let last = shelf.last().map(|(_, a)| &a.setup);
-        let known = last.is_some_and(|last| last.seed == isle.wanted.seed);
+        let known = last.is_some_and(|last| last.seed == isle.wanted.seed) || school().same_island(&isle.wanted);
         let setup = settings.setup(if known { new_seed() } else { isle.wanted.seed.clone() });
         isle.wanted = match (page, last) {
             (Page::Home | Page::Saves | Page::News, Some(last)) => last.clone(),
@@ -198,6 +204,7 @@ fn act(
             (menu.note, menu.known) = (0, None);
             menu.go(page, (&mut session, &shelf), &mut isle, &settings);
         }
+        Act::Learn => (menu.learn, isle.wanted) = (true, school()),
         Act::Note(k) => menu.note = k,
         Act::Options => options.0 = true,
         Act::Quit => {
@@ -248,6 +255,17 @@ fn act(
             }
         }
         Act::Start => session.tell(ToRelay::Start),
+    }
+}
+
+/// La rentrée : l'île de l'école se dessine le temps d'y aller.
+fn enrol(mut menu: ResMut<Menu>, mut session: ResMut<Session>, isle: Res<Isle>) {
+    if !menu.learn {
+        return;
+    }
+    if let Some(map) = isle.chosen() {
+        menu.learn = false;
+        session.solo(map);
     }
 }
 
@@ -392,7 +410,7 @@ impl Draw<'_> {
     }
 
     /// Une carte du menu principal.
-    fn wide(&self, p: &mut ChildSpawnerCommands, sign: Token, (text, hint): (T, T), act: Act) {
+    fn wide(&self, p: &mut ChildSpawnerCommands, shot: Shot, (text, hint): (T, T), act: Act) {
         let node = Node {
             justify_content: JustifyContent::FlexStart,
             column_gap: px(20),
@@ -400,11 +418,11 @@ impl Draw<'_> {
             ..default()
         };
         let mut card = p.spawn(self.look.button(node, self.look.quiet(), act));
-        if act == Act::Go(Page::Solo) && self.shelf.all.is_empty() {
+        if act == if self.novice() { Act::Learn } else { Act::Go(Page::Solo) } && self.shelf.all.is_empty() {
             card.insert(Lead);
         }
         card.with_children(|p| {
-            p.spawn(self.studio.token(sign, 66.0));
+            p.spawn(self.studio.photo(shot, 0, 66.0, 1.0));
             p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
                 p.spawn(self.look.strong(self.t(text), 27.0, INK));
                 p.spawn(self.look.text(self.t(hint), 17.0, SOFT));
@@ -414,18 +432,18 @@ impl Draw<'_> {
     }
 
     /// Les choix secondaires se partagent une ligne.
-    fn aside(&self, p: &mut ChildSpawnerCommands, sign: Token, text: T, act: Act) {
+    fn aside(&self, p: &mut ChildSpawnerCommands, shot: Shot, text: T, act: Act) {
         let node = Node {
             height: px(56),
             flex_grow: 1.0,
             flex_basis: px(0),
             justify_content: JustifyContent::FlexStart,
-            column_gap: px(14),
-            padding: UiRect::axes(px(24), px(0)),
+            column_gap: px(12),
+            padding: UiRect::axes(px(18), px(0)),
             ..default()
         };
         p.spawn(self.look.button(node, self.look.quiet(), act)).with_children(|p| {
-            p.spawn(self.studio.token(sign, 44.0));
+            p.spawn(self.studio.photo(shot, 0, 44.0, 1.0));
             p.spawn(self.look.strong(self.t(text), 21.0, INK));
         });
     }
@@ -690,16 +708,30 @@ impl Draw<'_> {
         });
     }
 
+    /// Personne n'a encore joué ici.
+    fn novice(&self) -> bool {
+        !self.settings.learned && self.shelf.all.is_empty()
+    }
+
     fn home(&self, p: &mut ChildSpawnerCommands) {
+        let elders = Shot::House(Make::Lore, Biome::Meadow, 0);
         self.kept(p);
-        self.wide(p, Token::Solo, (T::Solo, T::SoloHint), Act::Go(Page::Solo));
-        self.wide(p, Token::Multi, (T::Multi, T::MultiHint), Act::Go(Page::Multi));
-        if !self.shelf.all.is_empty() {
-            p.spawn(row(12.0)).with_children(|p| self.aside(p, Token::Save, T::Saves, Act::Go(Page::Saves)));
+        if self.novice() {
+            self.wide(p, elders, (T::School, T::SchoolHint), Act::Learn);
+        }
+        self.wide(p, Shot::Token(Token::Solo), (T::Solo, T::SoloHint), Act::Go(Page::Solo));
+        self.wide(p, Shot::Token(Token::Multi), (T::Multi, T::MultiHint), Act::Go(Page::Multi));
+        if !self.novice() {
+            p.spawn(row(12.0)).with_children(|p| {
+                if !self.shelf.all.is_empty() {
+                    self.aside(p, Shot::Token(Token::Save), T::Saves, Act::Go(Page::Saves));
+                }
+                self.aside(p, elders, T::School, Act::Learn);
+            });
         }
         p.spawn(row(12.0)).with_children(|p| {
-            self.aside(p, Token::Gear, T::Settings, Act::Options);
-            self.aside(p, Token::Door, T::Quit, Act::Quit);
+            self.aside(p, Shot::Token(Token::Gear), T::Settings, Act::Options);
+            self.aside(p, Shot::Token(Token::Door), T::Quit, Act::Quit);
         });
     }
 
@@ -987,7 +1019,7 @@ impl Plugin for MenuPlugin {
         app.init_resource::<Menu>().add_observer(act).add_observer(refresh).add_systems(Startup, welcome).add_systems(
             Update,
             // Échap qui ferme les réglages ne doit pas aussi faire changer de page.
-            (typing.before(Listened), renew, draw, hide).chain().before(Steered),
+            (typing.before(Listened), renew, enrol, draw, hide).chain().before(Steered),
         );
     }
 }
