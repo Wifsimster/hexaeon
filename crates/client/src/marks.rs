@@ -121,10 +121,10 @@ pub fn health(part: f32) -> Ink {
 }
 
 #[derive(Component)]
-struct Mark;
+pub struct Mark;
 
 #[derive(Resource)]
-struct Stamps {
+pub struct Stamps {
     shapes: HashMap<Shape, Handle<Mesh>>,
     inks: HashMap<(Ink, bool), Handle<StandardMaterial>>,
 }
@@ -187,7 +187,7 @@ fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materia
 
 type Drawn<'a> = (&'a mut Mesh3d, &'a mut MeshMaterial3d<StandardMaterial>, &'a mut Transform, &'a mut Visibility);
 
-fn stamp(mut commands: Commands, mut marks: ResMut<Marks>, stamps: Res<Stamps>, mut old: Query<Drawn, With<Mark>>) {
+pub fn stamp(mut commands: Commands, mut marks: ResMut<Marks>, stamps: Res<Stamps>, mut old: Query<Drawn, With<Mark>>) {
     let mut wanted = std::mem::take(&mut marks.wanted).into_iter();
     for (mut mesh, mut material, mut at, mut seen) in &mut old {
         let Some((shape, ink, light, place)) = wanted.next() else {

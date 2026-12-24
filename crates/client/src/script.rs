@@ -22,12 +22,15 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use bevy::winit::WinitSettings;
+use sim::{Kind, Mood, Task};
 
-use crate::eye::Lens;
-use crate::game::{Isle, Session};
+use crate::eye::{Eye, Lens, Posed};
+use crate::game::{Isle, Play, Session};
+use crate::marks::{self, Marks};
 use crate::options::Options;
-use crate::relief::place;
+use crate::relief::{place, smooth};
 use crate::settings::option;
+use crate::units::between;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
@@ -69,6 +72,40 @@ enum Step {
     Give(i32),
     /// Attend ce tour, puis note l'empreinte de la partie.
     Mark(u32),
+    /// Masque l'interface, pour filmer l'île seule.
+    Bare,
+    /// Prend la caméra en main : d'un regard à l'autre en tant de secondes, pendant que la suite se joue.
+    Dolly(Gaze, Gaze, f32),
+    /// Avance jusqu'à ce que cela arrive, et y place le repère de la caméra.
+    Seek(Scene),
+}
+
+/// Ce que l'on veut filmer et qui ne se commande pas.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Scene {
+    /// Autant de guerriers l'un contre l'autre.
+    Melee(usize),
+    /// Un chasseur aux trousses d'une bête.
+    Hunt,
+    /// Une caravane en route.
+    Caravan,
+    /// Les bombes d'un volcan, sur le point de tomber.
+    Bombs,
+}
+
+/// Un regard : le point visé, à cette distance du repère (le foyer), puis le recul, et l'angle autour et au-dessus, en degrés.
+type Gaze = [f32; 5];
+
+/// Le mouvement de caméra en cours.
+#[derive(Resource, Default)]
+struct Shot {
+    way: Option<(Gaze, Gaze, f32)>,
+    spent: f32,
+    /// Le repère, quand ce n'est pas le foyer.
+    around: Option<Vec2>,
+    /// La personne ou la bête que le repère suit.
+    after: Option<u32>,
+    bare: bool,
 }
 
 fn code(name: &str) -> Option<KeyCode> {
@@ -138,6 +175,19 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "epoque" => Step::Age(rest.parse().ok().filter(|n| (1..=6).contains(n))?),
             "donne" => Step::Give(rest.parse().ok()?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
+            "cache" => Step::Bare,
+            "camera" => {
+                let from = Gaze::try_from(numbers.get(..5)?).ok()?;
+                let to = numbers.get(5..10).and_then(|to| Gaze::try_from(to).ok()).unwrap_or(from);
+                Step::Dolly(from, to, numbers.get(10).copied().unwrap_or(1.0))
+            }
+            "cherche" => Step::Seek(match rest.split_once(' ').unwrap_or((rest, "")) {
+                ("bataille", n) => Scene::Melee(n.parse().ok()?),
+                ("chasse", _) => Scene::Hunt,
+                ("caravane", _) => Scene::Caravan,
+                ("bombes", _) => Scene::Bombs,
+                _ => return None,
+            }),
             _ => return None,
         })
     };
@@ -195,8 +245,94 @@ impl Plugin for ScriptPlugin {
             render.insert_resource(lit).add_systems(Render, watch.in_set(RenderSystems::Cleanup));
         }
         app.insert_resource(Script { left: self.0.clone(), spent: 0.0, begun: false, frames: vec![] })
-            .add_systems(PreUpdate, play.after(InputSystems));
+            .init_resource::<Shot>()
+            .add_systems(PreUpdate, play.after(InputSystems))
+            .add_systems(Update, dolly.after(Posed))
+            .add_systems(PostUpdate, bare.before(marks::stamp));
     }
+}
+
+/// Le foyer du joueur, sur le sol de l'île.
+fn hearth(play: &Play) -> Vec2 {
+    let map = &play.world.map;
+    let (x, z) = map.terrain.grid.center(map.starts[usize::from(play.me)]);
+    place(map, x, z)
+}
+
+/// La caméra de film passe après celle du jeu, qui la suit pour que le détail reste là où l'on regarde.
+fn dolly(
+    time: Res<Time<Real>>,
+    (session, isle): (Res<Session>, Res<Isle>),
+    (mut shot, mut eye): (ResMut<Shot>, ResMut<Eye>),
+    mut camera: Query<&mut Transform, With<Lens>>,
+) {
+    let (Some((from, to, long)), Some(play), Some(relief)) = (shot.way, &session.play, &isle.relief) else { return };
+    let Ok(mut at) = camera.single_mut() else { return };
+    if let Some(now) = shot.after.and_then(|id| whereabouts(play, id)) {
+        shot.around = Some(now);
+    }
+    // Un départ et une arrivée à peine adoucis : les plans se coupent en plein mouvement.
+    let part = smooth(0.0, 1.0, shot.spent / long) * 0.35 + (shot.spent / long).min(1.0) * 0.65;
+    shot.spent += time.delta_secs();
+    let [x, z, far, turn, tilt]: Gaze = std::array::from_fn(|k| from[k].lerp(to[k], part));
+    let on = shot.around.unwrap_or_else(|| hearth(play)) + vec2(x, z);
+    (eye.at, eye.to, eye.far, eye.to_far) = (on, on, far, far);
+    let look = vec3(on.x, relief.floor(on) + 0.6, on.y);
+    let (turn, tilt) = (turn.to_radians(), tilt.to_radians());
+    let back = Quat::from_rotation_y(turn) * vec3(0.0, tilt.sin(), tilt.cos());
+    *at = Transform::from_translation(look + back * far).looking_at(look, Vec3::Y);
+}
+
+fn bare(shot: Res<Shot>, mut marks: ResMut<Marks>, mut panels: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>) {
+    if shot.bare {
+        *marks = Marks::default();
+        panels.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
+    }
+}
+
+/// Où est cette personne ou cette bête, entre deux pas de la simulation.
+fn whereabouts(play: &Play, id: u32) -> Option<Vec2> {
+    let world = &play.world;
+    let now = world.unit(id).map(|u| (u.x, u.z)).or_else(|| world.beast(id).map(|b| (b.x, b.z)))?;
+    Some(between(play, id, now))
+}
+
+/// Où se passe cette scène, et qui suivre.
+fn find(play: &Play, scene: Scene) -> Option<(Vec2, Option<u32>)> {
+    let world = &play.world;
+    match scene {
+        Scene::Melee(many) => fray(play, many).map(|at| (at, None)),
+        Scene::Hunt => world.units.iter().find_map(|u| {
+            let Task::Hunt(id) = u.task else { return None };
+            let prey = world.beast(id).filter(|b| matches!(b.mood, Mood::Flee | Mood::Charge(_)))?;
+            let (at, by) = (place(&world.map, prey.x, prey.z), place(&world.map, u.x, u.z));
+            // Entre les deux, pour les avoir tous deux dans le champ.
+            (at.distance(by) < 5.0).then_some((at.midpoint(by), None))
+        }),
+        Scene::Caravan => {
+            let away = |u: &&sim::Unit| place(&world.map, u.x, u.z).distance(hearth(play)) > 9.0;
+            let one = world.units.iter().filter(|u| u.kind == Kind::Caravan && u.owner == play.me).find(away)?;
+            Some((whereabouts(play, one.id)?, Some(one.id)))
+        }
+        Scene::Bombs => {
+            let soon = world.bombs().into_iter().filter(|b| b.land < world.tick + 20).min_by_key(|b| b.land)?;
+            Some((place(&world.map, soon.x, soon.z), None))
+        }
+    }
+}
+
+/// Le milieu de la plus grosse mêlée, si au moins tant de guerriers y sont, des deux camps.
+fn fray(play: &Play, many: usize) -> Option<Vec2> {
+    let world = &play.world;
+    let all: Vec<_> = world.units.iter().filter(|u| u.kind.soldier()).map(|u| (u.owner, place(&world.map, u.x, u.z))).collect();
+    let near = |at: Vec2| all.iter().filter(move |(_, p)| p.distance(at) < 4.0);
+    let crowd = |owner: u8, at: Vec2| {
+        let foes = near(at).filter(|(o, _)| *o != owner).count();
+        Some(near(at).count()).filter(|n| *n >= many && foes >= many / 3)
+    };
+    let (_, at) = all.iter().filter_map(|&(owner, at)| Some((crowd(owner, at)?, at))).max_by_key(|(n, _)| *n)?;
+    let (sum, n) = near(at).fold((Vec2::ZERO, 0.0), |(sum, n), (_, p)| (sum + *p, n + 1.0));
+    Some(sum / n)
 }
 
 fn letter(c: char, window: Entity) -> KeyboardInput {
@@ -223,12 +359,13 @@ fn play(
     ),
     (mut typed, mut pointer, mut wheel): (MessageWriter<KeyboardInput>, MessageWriter<WindowEvent>, MessageWriter<MouseWheel>),
     mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
-    (lit, costs, mut isle, mut session, mut options): (
+    (lit, costs, mut isle, mut session, mut options, mut shot): (
         Res<Lit>,
         Res<DiagnosticsStore>,
         ResMut<Isle>,
         ResMut<Session>,
         ResMut<Options>,
+        ResMut<Shot>,
     ),
     camera: Query<(&Camera, &GlobalTransform), With<Lens>>,
     photos: Query<(), With<Screenshot>>,
@@ -491,6 +628,23 @@ fn play(
             }
             world.is_some_and(|w| w.tick >= tick)
         }
+        Step::Bare => {
+            shot.bare = true;
+            true
+        }
+        Step::Dolly(from, to, long) => {
+            (shot.way, shot.spent) = (Some((from, to, long)), 0.0);
+            true
+        }
+        Step::Seek(scene) => session.play.as_mut().is_none_or(|play| {
+            play.skip(1.0);
+            let found = find(play, scene);
+            if let Some((at, who)) = found {
+                info!("{scene:?} à {} s, à {:?} du foyer", play.seconds(), at - hearth(play));
+                (shot.around, shot.after) = (Some(at), who);
+            }
+            found.is_some() || play.over()
+        }),
     };
     if let Some(input) = press {
         pointer.write(WindowEvent::MouseButtonInput(input));
@@ -514,6 +668,11 @@ mod tests {
         assert_eq!(s[3], Step::Hold(KeyCode::ArrowUp, 1.5));
         assert_eq!(s[4], Step::Letter('1', true));
         assert_eq!(s[6], Step::Film("quai".into(), 2.5));
+        let s = parse("cache; camera 0,0,12,0,40; camera 0,0,12,0,40,2,1,9,30,35,4").unwrap();
+        assert_eq!(s[1], Step::Dolly([0.0, 0.0, 12.0, 0.0, 40.0], [0.0, 0.0, 12.0, 0.0, 40.0], 1.0));
+        assert_eq!(s[2], Step::Dolly([0.0, 0.0, 12.0, 0.0, 40.0], [2.0, 1.0, 9.0, 30.0, 35.0], 4.0));
+        assert!(parse("camera 1,2").is_err() && parse("cherche or").is_err());
+        assert_eq!(parse("cherche bataille 20; cherche chasse").unwrap()[0], Step::Seek(Scene::Melee(20)));
         assert!(parse("danse").unwrap_err().contains("danse") && parse("clique 3").is_err());
     }
 }
