@@ -37,6 +37,15 @@ armes et logements y gagnent à chaque fois. L'interface s'habille avec.
 La frise s'ouvre d'un clic sur le nom de l'époque, en haut à gauche. Le minerai de l'île s'épuise ? À partir de l'âge industriel, tous
 les comptoirs vendent du métal.
 
+### Des gens de leur temps
+
+![Colons, chasseurs et guerriers, de l'âge de pierre aux étoiles](docs/gens.jpg)
+
+Personne n'est à former de nouveau. Transforme ta caserne, et tous tes guerriers changent d'armes où qu'ils soient ; le camp équipe les
+chasseurs, le foyer les colons. Du javelot au rayon, on tire de plus en plus vite.
+
+![Six fois le même village et ses habitants, d'une époque à l'autre](docs/habitants.webp)
+
 ### Une époque, une matière
 
 ![Les cinq manufactures et ce qui en sort : des briques, de l'étoffe, de l'acier, du plastique et des prismes](docs/manufactures.jpg)

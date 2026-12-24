@@ -1,6 +1,10 @@
 //! Les gens, assemblés comme dans Petit Peuple : un buste, des membres, une grosse tête, une coiffe, un outil. Vus d'en
 //! haut, on les reconnaît à leur forme : le colon est rond, le chasseur pointu, le guerrier large derrière son bouclier.
+//!
+//! Chacun garde son visage et sa carrure d'une époque à l'autre ; sa tenue, sa coiffe, ses outils et ses armes changent. Au
+//! bronze, ce sont `garb:warrior0@2`, `hat:warrior0@2`, `blade0@2`… : voir `tools/models/folk/`.
 
+use std::borrow::Cow;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use bevy::prelude::*;
@@ -370,6 +374,73 @@ const SLASH: [Stance; 3] = [
         ..GUARD
     },
 ];
+/// L'arc : on se met de profil, on tire la corde à la joue, on lâche. L'arc est dans la main gauche.
+const DRAW: [Stance; 3] = [
+    Stance {
+        trunk: vec3(-0.5, 0.04, 0.0),
+        head: vec3(0.45, 0.0, 0.0),
+        legs: vec2(-0.2, 0.22),
+        right: vec3(-0.03, 0.13, 0.2),
+        left: vec3(0.17, 0.12, 0.2),
+        tip: vec3(0.35, 0.85, 0.1),
+        edge: vec3(0.5, -0.1, 0.85),
+        ..Stance::REST
+    },
+    Stance {
+        trunk: vec3(-0.95, -0.06, 0.05),
+        head: vec3(0.9, 0.02, 0.0),
+        legs: vec2(-0.34, 0.34),
+        right: vec3(-0.08, 0.22, 0.17),
+        left: vec3(0.3, 0.22, 0.16),
+        tip: vec3(-0.12, 1.0, 0.06),
+        edge: vec3(0.81, 0.06, 0.58),
+        ..Stance::REST
+    },
+    Stance {
+        trunk: vec3(-1.02, -0.1, 0.05),
+        head: vec3(0.96, 0.0, 0.0),
+        legs: vec2(-0.34, 0.34),
+        right: vec3(-0.24, 0.25, 0.05),
+        left: vec3(0.31, 0.21, 0.17),
+        tip: vec3(-0.05, 1.0, 0.1),
+        edge: vec3(0.85, 0.02, 0.52),
+        ..Stance::REST
+    },
+];
+/// L'arbalète et le fusil : portés en travers, épaulés, et le recul au départ du coup.
+const SHOULDERED: Stance = Stance {
+    trunk: vec3(-0.12, 0.04, 0.0),
+    head: vec3(0.12, 0.0, 0.0),
+    legs: vec2(-0.12, 0.16),
+    right: vec3(-0.14, 0.05, 0.17),
+    left: vec3(0.07, 0.15, 0.2),
+    tip: vec3(-0.45, 0.8, 0.3),
+    edge: vec3(0.72, 0.5, 0.4),
+    ..Stance::REST
+};
+const AIM: [Stance; 3] = [
+    SHOULDERED,
+    Stance {
+        trunk: vec3(-0.42, 0.06, 0.0),
+        head: vec3(0.4, 0.06, -0.08),
+        legs: vec2(-0.36, 0.38),
+        right: vec3(-0.09, 0.15, 0.17),
+        left: vec3(0.12, 0.165, 0.24),
+        tip: vec3(0.0, 1.0, -0.02),
+        edge: vec3(0.41, 0.02, 0.91),
+        ..SHOULDERED
+    },
+    Stance {
+        trunk: vec3(-0.46, -0.1, 0.0),
+        head: vec3(0.42, 0.1, -0.08),
+        legs: vec2(-0.38, 0.4),
+        right: vec3(-0.1, 0.17, 0.12),
+        left: vec3(0.11, 0.2, 0.2),
+        tip: vec3(-0.05, 1.0, -0.25),
+        edge: vec3(0.42, 0.24, 0.88),
+        ..SHOULDERED
+    },
+];
 const GUARD: Stance = Stance {
     trunk: vec3(-0.14, 0.05, 0.0),
     head: vec3(0.14, 0.0, 0.0),
@@ -394,6 +465,13 @@ fn aim(tip: Vec3, edge: Vec3) -> Quat {
     let y = tip.normalize();
     let x = y.cross(edge).normalize();
     Quat::from_mat3(&Mat3::from_cols(x, y, x.cross(y)))
+}
+
+/// Tourne une arme de tir : son z, le canon, vers `edge`, et son y au mieux vers `tip`.
+fn level(tip: Vec3, edge: Vec3) -> Quat {
+    let z = edge.normalize();
+    let x = tip.cross(z).normalize();
+    Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z))
 }
 
 /// Un bras parti de l'épaule, qui se tend ou se ramasse pour que la main soit là où il faut.
@@ -468,23 +546,86 @@ fn stride(turn: f32, hold: Stance, busy: [bool; 2], heavy: bool) -> Stance {
     }
 }
 
+/// Quelqu'un à dessiner : son métier, l'époque de son équipement, son allure, et ce qu'il a en main.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Role {
+    pub kind: Kind,
+    pub age: u8,
+    pub look: usize,
+    pub gear: Gear,
+}
+
+impl Role {
+    pub fn new(kind: Kind, age: u8, look: usize) -> Self {
+        Self { kind, age, look, gear: Gear::Usual }
+    }
+
+    /// Une pièce de cette époque : `name`, puis son numéro si elle a deux formes.
+    fn piece(self, name: &str) -> String {
+        format!("{name}@{}", self.age + 1)
+    }
+
+    fn trade(self) -> &'static str {
+        ["settler", "hunter", "warrior"][self.kind as usize]
+    }
+
+    /// Une pièce de son métier à l'âge de pierre, ou celle de son époque.
+    fn part(self, first: &'static str, what: &str) -> Cow<'static, str> {
+        if self.age == 0 { first.into() } else { self.piece(&format!("{what}:{}", self.trade())).into() }
+    }
+
+    /// Sa tenue, sa coiffe et ce qu'il a dans le dos. Il y a deux tenues et deux coiffes par époque, qui se croisent.
+    fn dress(self, who: &'static Someone) -> [Cow<'static, str>; 3] {
+        if self.age == 0 {
+            return [who.garb.into(), who.face[0].into(), who.back.into()];
+        }
+        let (trade, k) = (self.trade(), self.look % LOOKS);
+        let back = if self.kind == Kind::Settler { "".into() } else { self.part("", "back") };
+        [
+            self.piece(&format!("garb:{trade}{}", k % 2)).into(),
+            self.piece(&format!("hat:{trade}{}", k.div_ceil(2) % 2)).into(),
+            back,
+        ]
+    }
+
+    /// Ce qu'il a en main pour ce qu'il fait.
+    fn tool(self) -> Cow<'static, str> {
+        let k = self.look % LOOKS;
+        let (first, later) = match (self.gear, self.kind) {
+            (Gear::Axe, _) => ("stone:axe", "axe"),
+            (Gear::Pick, _) => ("stone:pick", "pick"),
+            (Gear::Hoe, _) => ("stone:hoe", "hoe"),
+            (Gear::Hammer, _) => ("stone:hammer", "hammer"),
+            (Gear::Usual, Kind::Warrior) => (ARMS[k], ["blade0", "blade1"][k % 2]),
+            (Gear::Usual, Kind::Hunter) => ("spear", "shot"),
+            _ => return "".into(),
+        };
+        if self.age == 0 { first.into() } else { self.piece(later).into() }
+    }
+
+    fn shield(self) -> String {
+        let k = self.look % LOOKS;
+        if self.age == 0 { format!("shield{k}") } else { self.piece(&format!("shield{}", k.div_ceil(2) % 2)) }
+    }
+}
+
+/// Ce que lance un tireur ou une tour de cette époque.
+pub fn dart(age: u8) -> Cow<'static, str> {
+    if age == 0 { "spear".into() } else { format!("dart@{}", age + 1).into() }
+}
+
 /// Une personne au moment `pose` de sa marche ou de son geste. La tunique prend la couleur du joueur, la peau celle de
 /// l'instance.
-pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bool, gear: Gear) -> Model {
+pub fn person(library: &Library, role: Role, pose: usize, light: bool) -> Model {
+    let Role { kind, age, look, gear } = role;
     let who = &CAST[kind as usize][look % LOOKS];
     let load = if let Gear::Load(good) = gear { Some(good) } else { None };
     let fights = gear == Gear::Usual && kind == Kind::Warrior;
-    let throws = gear == Gear::Usual && kind == Kind::Hunter;
+    let shoots = gear == Gear::Usual && kind == Kind::Hunter;
+    // On lance un javelot, puis on bande un arc, puis on épaule.
+    let (throws, bends, aims) = (shoots && age == 0, shoots && age == 1, shoots && age > 1);
     let gathers = gear == Gear::Usual && kind == Kind::Settler;
-    let tool = match gear {
-        Gear::Axe => "stone:axe",
-        Gear::Pick => "stone:pick",
-        Gear::Hoe => "stone:hoe",
-        Gear::Hammer => "stone:hammer",
-        Gear::Usual if fights => ARMS[look % LOOKS],
-        Gear::Usual if throws => "spear",
-        _ => "",
-    };
+    let mut tool = role.tool();
 
     // Comment on se tient quand on ne fait rien.
     let hold = match load {
@@ -504,6 +645,10 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
         },
         None if fights => GUARD,
         None if throws => Stance { right: vec3(-0.215, 0.09, 0.08), tip: vec3(-0.12, 1.0, 0.04), ..Stance::REST },
+        None if bends => {
+            Stance { left: vec3(0.215, 0.07, 0.11), tip: vec3(0.1, 0.95, 0.12), edge: vec3(0.85, 0.0, 0.5), ..Stance::REST }
+        }
+        None if aims => SHOULDERED,
         None if gathers => Stance { left: vec3(0.17, 0.05, 0.09), ..Stance::REST },
         None => Stance { right: vec3(-0.19, 0.05, 0.08), ..Stance::REST },
     };
@@ -517,13 +662,16 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
             } else if fights {
                 hold.tip = vec3(-0.4, 0.75, 0.5);
             }
-            let busy = [!gathers, fights || gathers || load.is_some_and(hugged)];
+            let busy = [!gathers && !bends, fights || gathers || bends || aims || load.is_some_and(hugged)];
             stride((p - 1) as f32 / WALK as f32 * TAU, hold, busy, load.is_some())
         }
         p => {
             let f = ((p - 1 - WALK) as f32 / WORK as f32).min(1.0);
             // La lance est partie avec le coup ; on en reprend une dans son dos.
             thrown = throws && (0.55..0.95).contains(&f);
+            if bends && (0.1..0.56).contains(&f) {
+                tool = role.piece("shot:drawn").into();
+            }
             let moves = match gear {
                 Gear::Axe => CHOP,
                 Gear::Pick => DIG,
@@ -536,6 +684,8 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
                 }
                 Gear::Usual if fights => SLASH,
                 Gear::Usual if throws => HURL,
+                Gear::Usual if bends => DRAW,
+                Gear::Usual if aims => AIM,
                 Gear::Usual => PLUCK,
             };
             gesture(moves, f)
@@ -553,43 +703,50 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
     let stand = vec3(stance.trunk.z * -0.3, hip, -0.09 * stance.trunk.y);
     let body = Transform::from_scale(Vec3::splat(who.tall)) * at(stand);
     let trunk = body * Transform::from_rotation(turned(stance.trunk));
-    put(who.garb, trunk * girth, None);
-    let leg = ["leg", "leg:fur", "leg:bronze"][kind as usize];
+    let [garb, hat, back] = role.dress(who);
+    put(&garb, trunk * girth, None);
+    let leg = role.part(["leg", "leg:fur", "leg:bronze"][kind as usize], "leg");
     for (side, angle, lift) in [(-1.0, stance.legs.x, stance.lift.x), (1.0, stance.legs.y, stance.lift.y)] {
         let joint = at(vec3(side * 0.066 * who.wide, lift, 0.0)).with_rotation(Quat::from_rotation_x(-angle));
-        put(leg, body * joint * girth, None);
+        put(&leg, body * joint * girth, None);
     }
 
     let shoulder = vec3(0.125 * who.wide, SHOULDER, 0.0);
     let right = arm(shoulder * vec3(-1.0, 1.0, 1.0), stance.right, who.wide.sqrt());
     let left = arm(shoulder, stance.left, who.wide.sqrt());
-    let sleeve = ["arm", "arm:hide", "arm:bronze"][kind as usize];
-    put(sleeve, trunk * right, None);
-    put(sleeve, trunk * left, None);
+    let sleeve = role.part(["arm", "arm:hide", "arm:bronze"][kind as usize], "arm");
+    put(&sleeve, trunk * right, None);
+    put(&sleeve, trunk * left, None);
 
     let head = trunk * at(vec3(0.0, NECK, 0.006)) * Transform::from_rotation(turned(stance.head));
     put("head", head, None);
     put(if light { "dots" } else { "eyes" }, head, None);
     put("mouth:smile", head, None);
-    // De loin, des cils ne se voient pas.
-    who.face.iter().filter(|name| !light || **name != "lashes").for_each(|name| put(name, head, None));
-    who.hair.iter().for_each(|name| put(name, head, Some(who.hue)));
+    put(&hat, head, None);
+    // De loin, des cils ne se voient pas, et plus personne ne se peint les joues après le bronze.
+    let worn = |name: &&&str| (!light || **name != "lashes") && (age < 2 || **name != "paint");
+    who.face[1..].iter().filter(worn).for_each(|name| put(name, head, None));
+    // Les coiffes d'après couvrent tout le crâne : seules la nuque et les tempes dépassent.
+    let grown = |name: &'static str| if age > 0 && matches!(name, "hair0" | "fringe") { "mane" } else { name };
+    who.hair.iter().for_each(|name| put(grown(name), head, Some(who.hue)));
 
     let (right, left) = (right.transform_point(HAND), left.transform_point(HAND));
     if !tool.is_empty() && !thrown {
-        put(tool, trunk * at(right).with_rotation(aim(stance.tip, stance.edge)), None);
+        let (hand, turn) = match () {
+            () if bends => (left, level(stance.tip, stance.edge)),
+            () if aims => (right, level(stance.tip, stance.edge)),
+            () => (right, aim(stance.tip, stance.edge)),
+        };
+        put(&tool, trunk * at(hand).with_rotation(turn), None);
     }
     if fights {
-        put(
-            &format!("shield{}", look % LOOKS),
-            trunk * at(left).with_rotation(aim(vec3(0.0, 1.0, -0.3), vec3(0.42, 0.3, 0.8))),
-            None,
-        );
+        put(&role.shield(), trunk * at(left).with_rotation(aim(vec3(0.0, 1.0, -0.3), vec3(0.42, 0.3, 0.8))), None);
     }
     if gathers {
         // Le panier pend droit, même quand on se penche.
         let level = Quat::from_rotation_x(-stance.trunk.y);
-        put("tool:basket", trunk * at(left).with_rotation(level).with_scale(Vec3::splat(1.15)), None);
+        let basket = if age == 0 { "tool:basket".into() } else { role.piece("basket") };
+        put(&basket, trunk * at(left).with_rotation(level).with_scale(Vec3::splat(1.15)), None);
     }
     match load {
         Some(good) => {
@@ -603,15 +760,16 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
                 put(name, trunk * at(vec3(-0.3, 0.145, -0.1)).with_rotation(tilt).with_scale(Vec3::splat(1.15)), None);
             }
         }
-        None if who.back == "cape" => {
+        // Une cape vole ; ce qui la remplace à l'âge industriel est sanglé.
+        None if kind == Kind::Warrior && age < 3 => {
             let flown = 0.1 + stance.trunk.y.max(0.0) * 0.7 + stance.legs.x.abs() * 0.22;
             put(
-                "cape",
+                &back,
                 trunk * at(vec3(0.0, 0.2, -0.135)).with_rotation(Quat::from_rotation_x(flown.min(FRAC_PI_2))) * girth,
                 None,
             );
         }
-        None if !who.back.is_empty() => put(who.back, trunk * at(vec3(0.0, 0.12, -0.165)), None),
+        None if !back.is_empty() => put(&back, trunk * at(vec3(0.0, 0.12, -0.165)), None),
         None => {}
     }
     all
@@ -619,6 +777,8 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
 
 #[cfg(test)]
 mod tests {
+    use sim::AGES;
+
     use super::*;
 
     /// Six cents personnes à l'écran : chacune doit rester légère.
@@ -630,12 +790,15 @@ mod tests {
         let loads = Good::ALL.into_iter().filter(|g| *g != Good::Coin).map(Gear::Load);
         let all = [Gear::Usual, Gear::Axe, Gear::Pick, Gear::Hoe, Gear::Hammer].into_iter().chain(loads);
         let folk = [Kind::Settler, Kind::Hunter, Kind::Warrior];
-        for (gear, kind, look) in all.flat_map(|g| folk.into_iter().flat_map(move |k| (0..LOOKS).map(move |l| (g, k, l)))) {
+        let folk = folk.into_iter().flat_map(|k| (0..AGES as u8).flat_map(move |a| (0..LOOKS).map(move |l| Role::new(k, a, l))));
+        for role in all.flat_map(|gear| folk.clone().map(move |role| Role { gear, ..role })) {
             // Au repos, rien ne manque : ni l'arme lancée, ni ce qu'on porte.
             for (light, most) in [(false, 9000), (true, 2600)] {
-                let count = weigh(person(&library, kind, look, 0, light, gear));
-                assert!(count <= most, "{kind:?} {look} {gear:?} : {count} triangles");
+                let count = weigh(person(&library, role, 0, light));
+                assert!(count <= most, "{role:?} : {count} triangles");
             }
         }
+        assert!((0..AGES as u8).all(|age| library.has(&dart(age))));
+        assert!(library.has("shot:drawn@2"));
     }
 }

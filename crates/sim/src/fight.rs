@@ -1,6 +1,6 @@
 //! Le combat : repérer, poursuivre, frapper.
 
-use crate::ages::arms;
+use crate::ages::{AGES, arms};
 use crate::fauna::Beast;
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
@@ -17,8 +17,8 @@ const AIM: u32 = 6;
 const TRIES: u8 = 5;
 /// Au-delà de cette allonge, on tire au lieu de frapper.
 const THROWN: i32 = 1000;
-/// Le chemin d'un trait en un pas.
-const FLIGHT: i32 = 700;
+/// Le chemin d'un trait en un pas, par époque : du javelot au rayon.
+const FLIGHT: [i32; AGES] = [700, 700, 900, 1800, 2200, 2800];
 
 impl World {
     /// Ce qui sépare le bord de cette unité du bord de sa cible.
@@ -156,18 +156,19 @@ impl World {
         if let Target::Beast(_) = on {
             damage += u.damage() * self.gift(u.owner, Gift::Hunt) / 100;
         }
-        let raze = self.more(u.owner, arm(u.kind), trade.raze * arms(u.age) / 100);
+        let (raze, age) = (self.more(u.owner, arm(u.kind), trade.raze * arms(u.age) / 100), u.age);
         if trade.range > THROWN {
-            self.loose(from, on, by, damage, raze);
+            self.loose((from, age), on, by, damage, raze);
         } else {
             self.hurt(on, Some(by), damage, raze);
         }
     }
 
-    fn loose(&mut self, from: (i32, i32), on: Target, by: Target, damage: i32, raze: i32) {
+    fn loose(&mut self, (from, age): ((i32, i32), u8), on: Target, by: Target, damage: i32, raze: i32) {
         let Some((_, x, z, _)) = self.locate(on) else { return };
-        let land = self.tick + 1 + (length(x - from.0, z - from.1) / FLIGHT) as u32;
-        self.arrows.push(Arrow { from, on, by, damage, raze, start: self.tick, land });
+        let land = self.tick + 1 + (length(x - from.0, z - from.1) / FLIGHT[usize::from(age)]) as u32;
+        self.arrows.push(Arrow { from, on, by, damage, raze, start: self.tick, land, age });
+        self.events.push(Event::Loosed { age, x: from.0, z: from.1 });
     }
 
     /// `by` : `None` quand le coup ne vient de personne.
@@ -243,7 +244,7 @@ impl World {
             let Some((.., id)) = near.filter(|(d, ..)| *d <= guard.range).min_by_key(|(d, calm, id)| (*calm, *d, *id)) else {
                 continue;
             };
-            let (from, by) = ((b.x, b.z), Target::Building(b.id));
+            let (from, by) = (((b.x, b.z), b.age), Target::Building(b.id));
             self.buildings[i].cool = guard.rest;
             self.loose(from, Target::Unit(id), by, self.more(self.buildings[i].owner, Gift::Watch, guard.damage), 0);
         }

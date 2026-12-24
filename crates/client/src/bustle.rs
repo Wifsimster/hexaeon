@@ -135,7 +135,8 @@ impl Ear {
         for b in play.world.buildings.iter().filter(trains) {
             let craft = match b.make {
                 Make::Barracks => Craft::Spar,
-                Make::Camp => Craft::Bow,
+                // Après les arcs, on s'exerce sans tirer.
+                Make::Camp if b.age < 2 => Craft::Bow,
                 _ => continue,
             };
             let (p, turn) = (place(&play.world.map, b.x, b.z), (now / DRILL + b.id as f32 * 0.37).fract());

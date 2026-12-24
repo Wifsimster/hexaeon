@@ -6,9 +6,10 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use sim::grid::HEX;
-use sim::{Biome, Building, Event, Make, Target};
+use sim::{AGES, Biome, Building, Event, Make, Target};
 
 use crate::eye::{Eye, Lens, Posed};
+use crate::folk::dart;
 use crate::game::{Isle, Play, Session};
 use crate::hand::{Hand, Mode, Picked, facing};
 use crate::land::Flame;
@@ -175,8 +176,9 @@ struct Preview(Make, Biome, u8);
 #[derive(Component)]
 struct RallyFlag;
 
+/// Un trait, et l'époque de l'arme.
 #[derive(Component)]
-struct Shaft;
+struct Shaft(u8);
 
 fn stand(relief: &Relief, play: &Play, (x, z): (i32, i32), turn: u8) -> Transform {
     upright(relief, place(&play.world.map, x, z), facing(turn))
@@ -525,27 +527,36 @@ fn rally(
     }
 }
 
+/// La bosse que fait un trait en vol, par époque : un javelot se lance en l'air, un rayon va tout droit.
+const ARC: [f32; AGES] = [0.5, 0.42, 0.15, 0.02, 0.01, 0.0];
+
 /// Les traits en vol, du bras ou de la tour jusqu'à leur cible.
 #[allow(clippy::too_many_arguments)]
 fn fly(
     mut commands: Commands,
     session: Res<Session>,
-    (isle, paints): (Res<Isle>, Res<Paints>),
+    (isle, paints, puffs): (Res<Isle>, Res<Paints>, Res<Puffs>),
     mut library: ResMut<Library>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut shafts: Query<(&mut Transform, &mut Visibility), With<Shaft>>,
+    mut shafts: Query<(&Shaft, &mut Transform, &mut Visibility)>,
     mut ends: Local<HashMap<Target, Vec2>>,
+    mut last: Local<u32>,
 ) {
-    let mut flying: Vec<Transform> = Vec::new();
+    let mut flying: [Vec<Transform>; AGES] = default();
     if let (Some(play), Some(relief)) = (&session.play, &isle.relief) {
         let world = &play.world;
+        // Une autre partie commence plus tôt.
+        *last = (*last).min(world.tick);
         for a in &world.arrows {
             // La cible peut tomber avant que le trait n'arrive : il finit là où elle était.
             if let Some(at) = spot(play, a.on) {
                 ends.insert(a.on, at);
             }
             let Some(&to) = ends.get(&a.on) else { continue };
-            let from = place(&world.map, a.from.0, a.from.1);
+            let (from, age) = (place(&world.map, a.from.0, a.from.1), usize::from(a.age));
+            // Une arme d'épaule tire du bout de son canon.
+            let muzzle = if age < 2 { 0.0 } else { 0.45_f32.min(from.distance(to) / 2.0) };
+            let from = from + (to - from).normalize_or_zero() * muzzle;
             let high = match a.by {
                 Target::Building(id) => world.building(id).map_or(1.5, |b| tall(b.make, b.ground, b.age) * 0.75),
                 _ => 0.6,
@@ -558,7 +569,7 @@ fn fly(
             let point = |t: f32| {
                 let p = from.lerp(to, t);
                 let y = (relief.floor(from) + high).lerp(relief.floor(to) + deep, t);
-                vec3(p.x, y + from.distance(to) * 0.5 * t * (1.0 - t), p.y)
+                vec3(p.x, y + from.distance(to) * ARC[age] * t * (1.0 - t), p.y)
             };
             let long = (a.land - a.start).max(1) as f32;
             let t = ((world.tick.saturating_sub(a.start) as f32 - 1.0 + play.part) / long).clamp(0.0, 1.0);
@@ -567,26 +578,34 @@ fn fly(
                 continue;
             }
             let way = point(t + 0.02) - point(t - 0.02);
+            // La poudre fume, la carabine à peine.
+            if a.start >= *last && matches!(age, 3 | 4) {
+                let (push, size) = (way.normalize_or_zero() * 0.7 + Vec3::Y * 0.25, if age == 3 { 0.26 } else { 0.13 });
+                puffs.one(&mut commands, Fluff::White, point(0.0), push, (size, size * 2.6));
+            }
             let turn = Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y));
-            flying.push(Transform::from_translation(point(t)).with_rotation(turn).with_scale(Vec3::splat(SIZE * 0.8)));
+            let at = Transform::from_translation(point(t)).with_rotation(turn);
+            flying[age].push(at.with_scale(Vec3::splat(SIZE * 0.8)));
         }
+        *last = world.tick;
         if world.arrows.is_empty() {
             ends.clear();
         }
     }
-    let mut left = flying.into_iter();
-    for (mut at, mut seen) in &mut shafts {
-        if let Some(place) = left.next() {
+    let mut left = flying.map(Vec::into_iter);
+    for (Shaft(age), mut at, mut seen) in &mut shafts {
+        if let Some(place) = left[usize::from(*age)].next() {
             *at = place;
             seen.set_if_neq(Visibility::Inherited);
         } else {
             seen.set_if_neq(Visibility::Hidden);
         }
     }
-    for place in left {
-        let name = if library.has("javelin") { "javelin" } else { "spear" };
-        let look = piece(&paints, library.mesh(name, &mut meshes), WHITE, WHITE);
-        commands.spawn((Shaft, look, place, NotShadowCaster));
+    for (age, places) in (0..).zip(left) {
+        for place in places {
+            let look = piece(&paints, library.mesh(&dart(age), &mut meshes), WHITE, WHITE);
+            commands.spawn((Shaft(age), look, place, NotShadowCaster));
+        }
     }
 }
 
@@ -601,8 +620,6 @@ impl Plugin for TownPlugin {
 
 #[cfg(test)]
 mod tests {
-    use sim::AGES;
-
     use super::*;
 
     #[test]

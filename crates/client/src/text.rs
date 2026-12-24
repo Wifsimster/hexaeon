@@ -655,6 +655,8 @@ texts! {
     NewAge: "A new age begins", "Un nouvel âge commence", "Comienza una nueva edad";
     NewWares: "Every outpost now sells: {}", "Tous les comptoirs vendent maintenant : {}", "Todos los puestos ya venden: {}";
     TheyRise: "{} enters a new age", "{} entre dans un nouvel âge", "{} entra en una nueva edad";
+    OutfitHint: "Brings it to the age of your hearth. All those it trains take up the dress and tools of that age, wherever they are.", "Il passe à l'âge de ton foyer. Tous ceux que l'on y forme prennent la tenue et les outils de cet âge, où qu'ils soient.", "Pasa a la edad de tu hogar. Todos los que se forman allí toman la ropa y las herramientas de esa edad, estén donde estén.";
+    Outfitted: "new gear for {}", "équipement neuf pour {}", "equipo nuevo para {}";
     Renewed: "{}: converted", "{} : transformé", "{}: transformado";
     // Les découvertes, les traditions, et ce qu'elles donnent.
     FindHint: "Studied where knowledge is kept. Once learned, it is yours for good.", "S'étudie là où l'on garde le savoir. Une fois apprise, elle est à toi pour toujours.", "Se estudia donde se guarda el saber. Una vez aprendido, es tuyo para siempre.";

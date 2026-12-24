@@ -135,6 +135,29 @@ fn what_a_newer_barracks_trains_is_stronger() {
 }
 
 #[test]
+fn a_renewed_camp_outfits_every_hunter() {
+    let (mut world, houses) = village();
+    let camp = houses[4];
+    world.stock[0] = [5000; GOODS];
+    world.step(&order(Command::Train { building: camp, kind: Kind::Hunter }));
+    let seen = run(&mut world, usize::from(Kind::Hunter.trade().time) + 2);
+    let id = seen.iter().find_map(|e| if let Event::Trained(id) = e { Some(*id) } else { None }).expect("déjà formé");
+    let k = world.units.iter().position(|u| u.id == id).unwrap();
+    // Blessé de moitié, il le reste.
+    world.units[k].hp /= 2;
+    let was = world.units[k].hp;
+    world.buildings[0].age = 1;
+    world.step(&order(Command::Rise { building: camp }));
+    let seen = run(&mut world, 400);
+    let hunters = world.units.iter().filter(|u| u.owner == 0 && u.kind == Kind::Hunter).count() as u32;
+    assert!(seen.contains(&Event::Outfitted { house: camp, kind: Kind::Hunter, count: hunters }), "{hunters}");
+    let u = world.unit(id).unwrap();
+    assert_eq!((u.age, u.hp), (1, was * arms(1) / 100));
+    // Ceux que l'on forme ailleurs gardent leur tenue.
+    assert!(world.units.iter().filter(|u| u.kind == Kind::Settler).all(|u| u.age == 0));
+}
+
+#[test]
 fn elders_study_and_bring_it_home() {
     let (mut world, _) = village();
     let lore = raise(&mut world, Make::Lore);

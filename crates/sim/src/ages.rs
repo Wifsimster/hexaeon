@@ -323,10 +323,28 @@ impl World {
             b.hp = (i64::from(b.hp) * i64::from(b.full()) / i64::from(was)).max(1) as i32;
             let (id, owner, make) = (b.id, b.owner, b.make);
             self.events.push(Event::Risen(id));
+            self.outfit(id, owner, make, rise.to);
             if make == Make::Hearth {
                 self.events.push(Event::Epoch(owner));
                 self.modernize(rise.to);
                 self.remember(owner);
+            }
+        }
+    }
+
+    /// Tous ceux que l'on forme dans un tel bâtiment prennent la tenue et les armes de son époque, où qu'ils soient.
+    fn outfit(&mut self, house: u32, owner: u8, make: Make, age: u8) {
+        for &kind in make.plan().trains {
+            let mut count = 0;
+            for u in self.units.iter_mut().filter(|u| u.owner == owner && u.kind == kind && u.age < age && u.hp > 0) {
+                // Un blessé le reste d'autant.
+                let was = u.full();
+                u.age = age;
+                u.hp = (u.hp * u.full() / was).max(1);
+                count += 1;
+            }
+            if count > 0 {
+                self.events.push(Event::Outfitted { house, kind, count });
             }
         }
     }

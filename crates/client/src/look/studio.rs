@@ -20,7 +20,7 @@ use sim::{AGES, Biome, Creed, Good, Kind, Lesson, Make, Species};
 use super::library::{Library, Model, SIZE, tag};
 use super::{Grade, Paints, sunlight, textures};
 use crate::beasts::{Gait, beast};
-use crate::folk::{Gear, SKINS, person};
+use crate::folk::{Role, SKINS, person};
 use crate::game::{Play, Session};
 use crate::palette::TEAMS;
 use crate::trade::{self, STALLS};
@@ -254,7 +254,7 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
             model.trim(-SOIL);
             (model, SIZE, TURN)
         }
-        Shot::Folk(kind) => (person(library, kind, 0, 0, false, Gear::Usual), 1.0, TURN),
+        Shot::Folk(kind) => (person(library, Role::new(kind, age as u8, 0), 0, false), 1.0, TURN),
         Shot::Beast(species) => (beast(library, wild::who(species), 0, Gait::Rest, 0, false), 1.0, TURN),
         Shot::Order(order) => match order.shape() {
             Ok(name) => (library.copy(name), SIZE, TURN),
@@ -262,7 +262,7 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
             Err(all) => {
                 let mut model = Model::default();
                 for (k, (x, z)) in [(0.0, 0.2), (-0.3, -0.12), (0.3, -0.16)].into_iter().enumerate() {
-                    let someone = person(library, all[k], k, 0, false, Gear::Usual);
+                    let someone = person(library, Role::new(all[k], age as u8, k), 0, false);
                     model.add(&someone, Transform::from_xyz(x, 0.0, z), None);
                 }
                 (model, 1.0, 0.3)
@@ -271,9 +271,10 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
         // Une hache et un marteau croisés, face à l'appareil.
         Shot::Good(Good::Tools) => {
             let mut model = Model::default();
-            for (name, lean, near) in [("stone:axe", -0.72, 0.0), ("stone:hammer", 0.72, 0.06)] {
+            for (name, lean, near) in [("axe", -0.72, 0.0), ("hammer", 0.72, 0.06)] {
                 let turn = Quat::from_rotation_z(lean);
-                model.add(library.model(name), Transform::from_rotation(turn).with_translation(vec3(0.0, 0.0, near)), None);
+                let name = if age == 0 { format!("stone:{name}") } else { format!("{name}@{}", age + 1) };
+                model.add(library.model(&name), Transform::from_rotation(turn).with_translation(vec3(0.0, 0.0, near)), None);
             }
             (model, SIZE, 0.25)
         }

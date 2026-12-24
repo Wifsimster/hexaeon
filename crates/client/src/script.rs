@@ -605,6 +605,10 @@ fn play(
                     (b.age, b.rise) = (age - 1, None);
                     b.hp = if b.done() { b.full() } else { b.hp };
                 }
+                for u in play.world.units.iter_mut().filter(|u| u.owner == play.me && u.hp > 0) {
+                    u.age = age - 1;
+                    u.hp = u.full();
+                }
                 // Sans savoir, l'ordinateur qui joue pour nous en reste là.
                 play.world.stock[usize::from(play.me)][sim::Good::Lore as usize] = 0;
             }
