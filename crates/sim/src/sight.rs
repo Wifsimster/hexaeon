@@ -4,6 +4,7 @@
 
 use crate::grid::{Grid, HALF_X, STEP_X, STEP_Z};
 use crate::land::No;
+use crate::lore::Gift;
 use crate::mapgen::Fog;
 use crate::temper::{FADE, Temper};
 use crate::terrain::Water;
@@ -88,12 +89,13 @@ impl World {
             return;
         }
         let grid = self.land.grid();
+        let eyes: Vec<i32> = self.gifts.iter().map(|g| 100 + g[Gift::Sight as usize]).collect();
         let Sight { now, ever, memory, .. } = &mut self.sight;
         now.fill(0);
         let folk = self.units.iter().map(|u| (u.owner, (u.x, u.z), u.kind.trade().view));
         let houses = self.buildings.iter().map(|b| (b.owner, (b.x, b.z), b.view()));
         for (owner, at, r) in folk.chain(houses) {
-            disc(grid, at, r, |cell| now[cell] |= 1 << owner);
+            disc(grid, at, r * eyes[usize::from(owner)] / 100, |cell| now[cell] |= 1 << owner);
         }
         ever.iter_mut().zip(&*now).for_each(|(ever, now)| *ever |= now);
         for (p, memory) in memory.iter_mut().enumerate() {
@@ -102,7 +104,9 @@ impl World {
             memory.retain(|b| !clear(b));
             let seen = self.buildings.iter().filter(|b| b.owner != p && clear(b));
             // De loin, on ne sait rien de ce qui s'y prépare.
-            memory.extend(seen.map(|b| Building { queue: Vec::new(), made: 0, rally: None, route: None, ..b.clone() }));
+            let hidden =
+                |b: &Building| Building { queue: Vec::new(), made: 0, rally: None, route: None, study: None, ..b.clone() };
+            memory.extend(seen.map(hidden));
             memory.sort_unstable_by_key(|b| b.id);
         }
     }

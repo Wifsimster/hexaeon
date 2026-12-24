@@ -19,6 +19,7 @@ mod land;
 mod look;
 mod marks;
 mod menu;
+mod mind;
 mod minimap;
 mod options;
 mod palette;
@@ -86,7 +87,7 @@ fn main() {
             season::SeasonPlugin,
             bustle::BustlePlugin,
             temper::TemperPlugin,
-            (convoy::ConvoyPlugin, puff::PuffPlugin, epoch::EpochPlugin),
+            (convoy::ConvoyPlugin, puff::PuffPlugin, epoch::EpochPlugin, mind::MindPlugin),
         ),
     ));
     if let Some(names) = settings::option("--vitrine") {

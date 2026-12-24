@@ -10,10 +10,15 @@ import { MOUNTAIN_AGES } from './ages/mountain.ts';
 import { STORES } from './ages/stores.ts';
 import { VOLCANO_AGES } from './ages/volcano.ts';
 import { BUILDINGS } from './buildings.ts';
+import { CREEDS } from './creeds.ts';
 import { DWELLINGS } from './dwellings.ts';
 import { EPOCHS } from './epochs.ts';
 import { EXTRA } from './extra.ts';
 import { FAUNA } from './fauna.ts';
+import { FIRST_FINDS } from './finds/first.ts';
+import { GREEN_FINDS } from './finds/green.ts';
+import { HIGH_FINDS } from './finds/high.ts';
+import { LAST_FINDS } from './finds/last.ts';
 import { FOLK } from './folk.ts';
 import { FOODS } from './foods.ts';
 import { COAST } from './lands/coast.ts';
@@ -33,7 +38,8 @@ import { WILDS } from './wilds.ts';
 /**
  * Range tous les modèles dans le fichier que le jeu embarque : `node tools/models/export.ts [--list] [--out fichier]`.
  * `lib/` vient de Petit Peuple (commit 9bfc2e9), sans autre changement que les `.ts` des imports.
- * Chaque modèle y est deux fois : tel quel, puis allégé pour être vu de loin (`nom~`).
+ * Chaque modèle y est deux fois : tel quel, puis allégé pour être vu de loin (`nom~`). Les découvertes et les traditions
+ * ne se voient que dans le studio, toujours de près : elles n'y sont qu'une fois.
  */
 
 const parts: Buffer[] = [];
@@ -76,6 +82,8 @@ for (const [name, make] of all) {
   put(name, make());
   if (!name.startsWith('speck')) put(`${name}~`, sketch(make));
 }
+const shown = Object.entries({ ...FIRST_FINDS, ...LAST_FINDS, ...GREEN_FINDS, ...HIGH_FINDS, ...CREEDS });
+for (const [name, make] of shown) put(name, make());
 for (const [name, make] of Object.entries(CONVOYS)) {
   for (const [piece, mesh] of make().pieces()) put(`${name}/${piece}`, mesh);
   for (const [piece, mesh] of sketched(make).pieces()) put(`${name}~/${piece}`, mesh);
@@ -83,4 +91,4 @@ for (const [name, make] of Object.entries(CONVOYS)) {
 const file = Buffer.concat(parts);
 const out = process.argv.indexOf('--out');
 writeFileSync(out > 0 ? process.argv[out + 1] : new URL('../../crates/client/models.bin', import.meta.url), file);
-console.log(`${all.length} modèles, ${(file.length / 1e6).toFixed(1)} Mo`);
+console.log(`${all.length + shown.length} modèles, ${(file.length / 1e6).toFixed(1)} Mo`);

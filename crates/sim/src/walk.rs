@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
+use crate::lore::Gift;
 use crate::math::{HASH, hash_int, length};
 use crate::terrain::{Biome, FAR, Water};
 use crate::trails::FULL;
@@ -87,6 +88,8 @@ impl World {
         for k in 0..self.units.len() {
             let u = &self.units[k];
             let (Some(mut goal), x, z, trade) = (u.goal, u.x, u.z, u.kind.trade()) else { continue };
+            let full = if u.kind.soldier() { self.more(u.owner, Gift::March, trade.speed) } else { trade.speed };
+            let slow = self.gift(u.owner, Gift::Trail) == 0;
             let Some(at) = self.land.cell(x, z) else { continue };
             if goal.done(x, z) {
                 self.units[k].goal = None;
@@ -110,11 +113,11 @@ impl World {
             }
             let t = &self.land.terrain;
             let speed = match (t.water[at], t.forest[at]) {
-                (Water::Ford, _) => trade.speed * 5 / 9,
-                (_, true) => trade.speed * 5 / 8,
+                (Water::Ford, _) => full * 5 / 9,
+                (_, true) if slow => full * 5 / 8,
                 // La vase colle aux pieds.
-                _ if t.biome[at] == Biome::Marsh => trade.speed * 5 / 6,
-                _ => trade.speed,
+                _ if slow && t.biome[at] == Biome::Marsh => full * 5 / 6,
+                _ => full,
             };
             // Sur un sentier bien tassé, on va un quart plus vite. Dans la vase il tient lieu de passerelle.
             let ease = if t.water[at] == Water::Land && t.biome[at] == Biome::Marsh { 2 } else { 4 };

@@ -6,6 +6,7 @@ use crate::ages::sorted;
 use crate::fauna::Beast;
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
+use crate::lore::{Creed, Gift};
 use crate::math::{around, length};
 use crate::terrain::{Deposit, FAR};
 use crate::walk::Goal;
@@ -28,6 +29,8 @@ const NEARBY: i32 = 16 * HEX;
 /// Un ouvrier rend un point sur tant à un bâtiment abîmé, tous les dix pas.
 const MEND: i32 = 80;
 const STROKE: u16 = 20;
+/// De combien la cendre fait lever les champs plus vite, en centièmes.
+const ASHES: i32 = 50;
 
 #[derive(PartialEq, Eq)]
 pub(crate) enum Step {
@@ -127,13 +130,25 @@ impl World {
         let step = self.approach_building(k, depot);
         if step == Step::There {
             let u = &mut self.units[k];
-            let (owner, load) = (u.owner, std::mem::take(&mut u.load));
+            let (owner, task, load) = (u.owner, u.task, std::mem::take(&mut u.load));
             // Un dépôt mieux rangé perd moins de ce que l'on y porte. Le savoir, lui, ne se range pas.
             let kept = self.building(depot).map_or(100, |b| sorted(b.age));
             let load: Stock = std::array::from_fn(|g| if g == Good::Lore as usize { load[g] } else { load[g] * kept / 100 });
             self.earn(owner, &load);
             self.bring(owner, &load);
             self.note(owner, |tale| tale.gathered += load.iter().sum::<i32>());
+            for (good, n) in Good::ALL.into_iter().zip(load).filter(|(_, n)| *n > 0) {
+                let creed = match (good, task) {
+                    (Good::Wood, _) => Creed::Wood,
+                    (Good::Stone | Good::Ore, _) => Creed::Stone,
+                    (Good::Tools | Good::Metal, _) => Creed::Forge,
+                    (Good::Lore, _) => Creed::Lore,
+                    (Good::Food, Task::Work(_)) => Creed::Field,
+                    (Good::Food, Task::Hunt(_)) => Creed::Hunt,
+                    _ => continue,
+                };
+                self.credit(owner, creed, n);
+            }
         }
         step
     }
@@ -144,7 +159,7 @@ impl World {
         let there = self.land.good(cell as usize) == Some(good);
         // L'hiver, plus une baie : on rapporte ce que l'on tient, puis on fait autre chose.
         let bare = good == Good::Food && self.winter();
-        if held >= LOAD || bare && held > 0 {
+        if held >= LOAD + self.gift(u.owner, Gift::Load) || bare && held > 0 {
             if self.deliver(k) == Step::Lost {
                 self.abandon(k);
             }
@@ -182,7 +197,12 @@ impl World {
             Step::Walking => {}
             Step::Lost => self.abandon(k),
             Step::There => {
-                let pace = self.pace(self.units[k].owner);
+                let gift = match good {
+                    Good::Wood => Gift::Wood,
+                    Good::Stone | Good::Ore => Gift::Rock,
+                    _ => Gift::Field,
+                };
+                let pace = self.haste(self.units[k].owner, gift);
                 let u = &mut self.units[k];
                 u.busy = true;
                 u.wait += pace;
@@ -280,10 +300,14 @@ impl World {
             // On attend à la porte la fin des travaux.
             Step::There if !open => {}
             Step::There => {
-                // La cendre fait lever les champs une fois et demie plus vite.
-                let ashes = make == Make::Field && self.ashes(x, z);
-                let pace = self.pace(self.units[k].owner);
-                let pace = if ashes { pace * 3 / 2 } else { pace };
+                let owner = self.units[k].owner;
+                let gift = match make {
+                    Make::Field => Gift::Field,
+                    Make::Lore => Gift::Study,
+                    _ => Gift::Craft,
+                };
+                let ashes = if make == Make::Field && self.ashes(x, z) { ASHES } else { 0 };
+                let pace = self.hasten(owner, self.pace(owner), self.gift(owner, gift) + ashes);
                 let u = &mut self.units[k];
                 u.busy = true;
                 u.wait += pace;
@@ -325,7 +349,7 @@ impl World {
             Step::Walking => {}
             Step::Lost => self.abandon(k),
             Step::There => {
-                let pace = self.pace(owner);
+                let pace = self.haste(owner, Gift::Build);
                 let u = &mut self.units[k];
                 u.wait = (u.wait + pace).min(STROKE);
                 u.busy = true;
@@ -468,8 +492,9 @@ impl World {
                     continue;
                 }
             }
+            let pace = self.hasten(b.owner, self.pace, self.gift(b.owner, Gift::Drill));
             let b = &mut self.buildings[i];
-            b.made += self.pace;
+            b.made += pace;
             if b.made >= b.drill(kind) {
                 b.made = 0;
                 b.queue.remove(0);
@@ -502,6 +527,7 @@ impl World {
         if kind == Kind::Caravan {
             return self.begin(k, Task::Trade(market, false));
         }
+        self.credit(owner, Creed::Kin, 1);
         self.note(owner, |tale| *(if kind.soldier() { &mut tale.soldiers } else { &mut tale.settlers }) += 1);
         let Some(to) = rally else { return };
         let on = to.on.filter(|on| match on {

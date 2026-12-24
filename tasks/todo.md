@@ -110,7 +110,7 @@ Quatre livraisons, chacune jouable seule.
 
 - [x] **Le commerce.** Un marché envoie des caravanes vendre ce que l'on a de trop et acheter ce qui manque. Tout marche sans rien régler : une route s'ouvre d'elle-même vers le comptoir le plus proche, et la première caravane est comprise dans le prix.
   - Le **marché** (touche M) demande un dépôt, coûte une centaine de matières selon le terrain, et fait aller deux caravanes au plus. Sa carte montre la route, le prochain échange, et deux choix facultatifs : quoi vendre, quoi rapporter.
-  - La **monnaie** est une septième matière, qui paraît dans la barre avec le premier marché. Son visage change avec l'époque (`coin1` à `coin6`). Elle paiera découvertes et mercenaires à l'étape 3.
+  - La **monnaie** est une septième matière, qui paraît dans la barre avec le premier marché. Son visage change avec l'époque (`coin1` à `coin6`). Elle paie les découvertes ; elle paiera les mercenaires.
   - Les **comptoirs** : 3 sur une petite île, 4 ou 5 sur une moyenne, 7 ou 8 sur une grande, à la même distance de tous à peu de chose près. Chacun vend ce que son terrain a de trop et achète le reste. Rien ne les détruit. Bâtir un marché révèle où ils sont.
   - Une **route** s'ouvre d'un clic droit, marché choisi ; ou depuis la carte du comptoir ; ou avec Y. Vers le marché d'un autre joueur, il faut que les deux la demandent : l'un reçoit les marchandises, l'autre la monnaie, et leurs soldats épargnent ces caravanes.
   - Une **caravane** (90 points de vie, ne se bat pas, ne loge ni ne mange au village) emporte 40 unités, ou 15 outils ou métaux, et en rapporte jusqu'à 120 ou 40. Ses passages tracent le sentier. L'abattre rapporte la moitié de son chargement.
@@ -156,7 +156,18 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - Un fichier par terrain : `ages/forest.ts`, `marsh.ts`, `mountain.ts`, `volcano.ts`, `coast.ts`.
   - Vus en jeu sur chaque terrain, à chaque époque : pas de voisins qui se touchent, et les caravanes s'arrêtent au bord des marchés.
   - `models.bin` passe de 25 à 49 Mo. Un modèle ne se déplie que si l'on s'en sert : seul le téléchargement s'alourdit.
-- [ ] Les découvertes, et les traditions : le peuple se souvient de sa façon de jouer.
+- [x] **Les découvertes et les traditions** (`feat/decouvertes`). Tout est dans `lore.rs`, côté simulation, et `mind.rs`, côté écran.
+  - Une **découverte** s'étudie dans la maison du savoir, une à la fois par maison, contre du savoir, des pièces et une matière. Les travaux d'étude avancent seuls, plus vite dans une maison plus récente. Y renoncer rend tout.
+  - Six par époque : cinq que tout le monde connaît, et une que seul le terrain de son foyer apprend. Soixante en tout, trente-six par partie. Aucune n'est obligatoire ; celles d'une époque passée restent ouvertes.
+  - Une découverte donne un seul don, dit en une ligne : « Champs : 15 % plus vite ». Vingt-quatre dons, dont quelques-uns changent la façon de jouer : la forêt et le marais ne ralentissent plus, les champs poussent l'hiver, les blessés guérissent près des maisons.
+  - Une **tradition** se choisit à chaque passage d'époque, une sur trois, parmi quatorze. Les trois sont celles que l'on a le plus méritées depuis le passage d'avant, et la carte dit pourquoi : « 640 bois coupés ». Rien ne presse : le choix attend, replié, tant que l'on veut.
+  - [x] Simulation : `Gift`, `Lesson`, `Creed`, `Mind` ; ordres étudier, renoncer, choisir ; dons appliqués partout ; empreinte, sauvegarde, protocole 10.
+  - [x] L'ordinateur étudie (pas en facile) et choisit ses traditions.
+  - [x] Écran : les découvertes dans la frise et sur la carte de la maison du savoir, l'étude en cours, le choix de la tradition, les annonces.
+  - [x] Modèles : un objet par découverte et par tradition, 74 en tout. `models.bin` : 50 Mo, dont un seul de plus.
+  - [x] Les premiers pas ont une étape de plus : choisir sa première découverte. Le bilan montre les totems de chacun.
+  - [x] Preuves : un essai par don, qui mesure son effet dans une vraie partie ; `duo.py` jusqu'après l'hiver ; tout vu en jeu, dans les trois langues.
+  - Ordinateur contre ordinateur, 60 parties par paire, en normal : prairie 49 %, forêt 54, marais 50, montagne 46, volcan 48 ; à deux points près, comme avant. Qui étudie bat qui n'étudie pas 56 fois sur 100 en normal, 57 en difficile : cela aide sans décider.
 - [ ] De nouvelles matières et recettes, et des soldats qui changent d'allure avec l'époque.
 - [ ] Le terrain dompté ou abîmé, les bons voisinages, la Merveille.
 

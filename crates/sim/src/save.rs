@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::ages::padded;
 use crate::bot::Bot;
 use crate::fauna::Fauna;
+use crate::lore::Mind;
 use crate::mapgen::{GENERATOR, GameMap, Setup};
 use crate::season::Home;
 use crate::tale::Tale;
@@ -43,6 +44,8 @@ pub struct Save {
     tales: Vec<Tale>,
     #[serde(default)]
     homes: Vec<Home>,
+    #[serde(default)]
+    minds: Vec<Mind>,
     /// Les prix de chaque comptoir.
     #[serde(default, with = "padded::all")]
     rates: Vec<Stock>,
@@ -79,6 +82,7 @@ impl World {
             memory: self.sight.memory.clone(),
             tales: self.tales.clone(),
             homes: self.homes.clone(),
+            minds: self.minds.clone(),
             rates: self.posts.iter().map(|p| p.rates).collect(),
             epoch: self.posts.first().map_or(0, |p| p.age),
             saplings: self.saplings.clone(),
@@ -119,6 +123,11 @@ impl World {
         // Ni celles d'avant la faim.
         if save.homes.len() == world.homes.len() {
             world.homes = save.homes;
+        }
+        // Ni celles d'avant les découvertes.
+        if save.minds.len() == world.minds.len() {
+            world.minds = save.minds;
+            (0..world.minds.len()).for_each(|p| world.grasp(p as u8));
         }
         world.posts.iter_mut().for_each(|p| p.age = save.epoch);
         for (post, rates) in world.posts.iter_mut().zip(save.rates) {

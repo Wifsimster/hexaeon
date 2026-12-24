@@ -7,6 +7,7 @@ use crate::about::{self, Sign};
 use crate::game::{Play, Session};
 use crate::icons::Icon;
 use crate::look::studio::{Order, Shot};
+use crate::mind;
 use crate::relief::place;
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
@@ -141,6 +142,22 @@ impl Herald {
                 let text = format!("{text} · {}", lang.get(T::AGES[usize::from(world.age(*who))]));
                 sound.play(Noise::Ready);
                 self.say(sign, text, INK, None);
+            }
+            Event::Learned { player, house, lesson } if *player == me => {
+                let home = play.home();
+                let text = lang.with(T::Learned, lang.get(mind::name(*lesson, home)));
+                let text = format!("{text} · {}", mind::gift(lesson.find(home).gift, lang));
+                sound.play(Noise::Idea);
+                self.say(Sign::Photo(Shot::Lesson(*lesson), 0), text, GOOD, world.building(*house).map(|b| at(b.x, b.z)));
+            }
+            Event::Followed(who, creed) => {
+                let (sign, name) = (Sign::Photo(Shot::Creed(*creed), 0), lang.get(mind::creed(*creed)));
+                if *who == me {
+                    sound.play(Noise::Idea);
+                    self.say(sign, lang.with(T::CreedKept, name), GOOD, None);
+                } else {
+                    self.say(sign, format!("{} · {name}", session.name(*who, lang)), INK, None);
+                }
             }
             Event::Wares(good) => {
                 let name = lang.get(about::good(*good)).to_lowercase();

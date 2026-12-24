@@ -1,8 +1,9 @@
-//! Le studio : une photo de chaque bâtiment, de chaque métier, de chaque matière et de chaque ordre, prise sur les vrais
-//! modèles.
+//! Le studio : une photo de chaque bâtiment, de chaque métier, de chaque matière, de chaque ordre et de chaque découverte,
+//! prise sur les vrais modèles.
 //!
 //! Dans un coin que l'œil du jeu ne voit pas, les modèles attendent en rang devant un fond vide. On les prend dans les
-//! couleurs de chaque joueur, puis le studio ferme : ensuite, ce ne sont plus que des images.
+//! couleurs de chaque joueur, puis le studio ferme : ensuite, ce ne sont plus que des images. Ce qui n'est à personne
+//! n'est tiré qu'une fois.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -13,7 +14,8 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
-use sim::{AGES, Biome, Good, Kind, Make, Species};
+use sim::lore::{CREEDS, LESSONS};
+use sim::{AGES, Biome, Creed, Good, Kind, Lesson, Make, Species};
 
 use super::library::{Library, Model, SIZE, tag};
 use super::{Grade, Paints, sunlight, textures};
@@ -32,13 +34,20 @@ const ACROSS: usize = 18;
 const EACH: usize = Biome::ALL.len() + AGES;
 const HOUSES: usize = Make::ALL.len() * EACH;
 const PEOPLE: usize = HOUSES + Kind::ALL.len();
-const GOODS: usize = PEOPLE + Good::ALL.len();
-const ORDERS: usize = GOODS + Order::ALL.len();
-const BEASTS: usize = ORDERS + Species::ALL.len();
-const FACES: usize = BEASTS + STALLS;
+/// Ceux qui portent les couleurs d'un joueur. Les autres attendent la rangée suivante.
+const OWNED: usize = PEOPLE + Order::ALL.len();
+const COMMON: usize = OWNED.next_multiple_of(ACROSS);
+const GOODS: usize = COMMON + Good::ALL.len();
+const BEASTS: usize = GOODS + Species::ALL.len();
+const POSTS: usize = BEASTS + STALLS;
+const FINDS: usize = POSTS + LESSONS;
+const FACES: usize = FINDS + CREEDS;
 const DOWN: usize = FACES.div_ceil(ACROSS);
-/// Une pellicule : tout le monde, dans les couleurs d'un joueur.
+/// Une pellicule : tout le monde, dans les couleurs d'un joueur. On ne garde en entier que la première.
 const FILM: (usize, usize) = (ACROSS * CELL, DOWN * CELL);
+/// Ce que l'on garde des suivantes, en rangées.
+const TEAM: usize = COMMON / ACROSS;
+const SHEET: usize = DOWN + TEAM * (TEAMS.len() - 1);
 /// La photo est encore nette jusqu'à seize fois plus petite.
 const LEVELS: u32 = 5;
 
@@ -49,7 +58,7 @@ const FILL: f32 = 0.95;
 /// L'appareil regarde un peu de haut, et chacun lui montre deux côtés.
 const PITCH: f32 = 0.5;
 const TURN: f32 = 0.62;
-const AWAY: f32 = 68.0;
+const AWAY: f32 = 76.0;
 /// Sous l'île : en altitude, les toits se couvrent de neige.
 const PLACE: Vec3 = Vec3::new(0.0, -100.0, 0.0);
 /// Ce que l'on garde du sol sous un bâtiment, en tuiles. Le reste de ses fondations est fait pour les pentes.
@@ -64,7 +73,7 @@ const NEXT: u32 = 8;
 
 #[derive(Resource)]
 pub struct Studio {
-    /// Les pellicules de tous les joueurs, l'une sous l'autre.
+    /// Les pellicules de tous les joueurs, l'une sous l'autre, et ce qui n'est à personne dans la première.
     sheet: Handle<Image>,
     /// Les couleurs des joueurs, et le moment que l'on photographie.
     dyes: Option<([u32; 4], Scene)>,
@@ -84,7 +93,7 @@ impl FromWorld for Studio {
     }
 }
 
-/// L'époque de l'interface, et le terrain de chez soi. À l'âge de pierre, il ne compte pas : on les photographie tous.
+/// L'époque de l'interface, et le terrain de chez soi.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 struct Scene {
     age: usize,
@@ -102,6 +111,9 @@ pub enum Shot {
     Beast(Species),
     /// Un comptoir, selon sa forme.
     Stall(usize),
+    /// Une découverte, telle qu'on la fait chez soi.
+    Lesson(Lesson),
+    Creed(Creed),
 }
 
 /// Un ordre, par ce que l'on prend en main pour le donner.
@@ -171,10 +183,17 @@ fn shots(now: Scene) -> impl Iterator<Item = Shot> {
     });
     houses
         .chain(Kind::ALL.map(Shot::Folk))
-        .chain(Good::ALL.map(Shot::Good))
         .chain(Order::ALL.map(Shot::Order))
+        .chain(Good::ALL.map(Shot::Good))
         .chain(Species::ALL.map(Shot::Beast))
         .chain((0..STALLS).map(Shot::Stall))
+        .chain(Lesson::all().map(Shot::Lesson))
+        .chain(Creed::ALL.map(Shot::Creed))
+}
+
+/// La case du énième. Entre ceux d'un joueur et les autres, une rangée peut rester inachevée.
+fn slot(k: usize) -> usize {
+    if k < OWNED { k } else { k - OWNED + COMMON }
 }
 
 fn rank(shot: Shot, now: Scene) -> usize {
@@ -182,10 +201,12 @@ fn rank(shot: Shot, now: Scene) -> usize {
         Shot::House(make, ground, age) if usize::from(age) == now.age => make as usize * EACH + ground as usize,
         Shot::House(make, _, age) => make as usize * EACH + Biome::ALL.len() + usize::from(age),
         Shot::Folk(kind) => HOUSES + kind as usize,
-        Shot::Good(good) => PEOPLE + good as usize,
-        Shot::Order(order) => GOODS + order as usize,
-        Shot::Beast(species) => ORDERS + species as usize,
+        Shot::Order(order) => PEOPLE + order as usize,
+        Shot::Good(good) => COMMON + good as usize,
+        Shot::Beast(species) => GOODS + species as usize,
         Shot::Stall(k) => BEASTS + k,
+        Shot::Lesson(lesson) => POSTS + lesson.index(),
+        Shot::Creed(creed) => FINDS + creed as usize,
     }
 }
 
@@ -193,7 +214,8 @@ impl Studio {
     /// Sa photo dans les couleurs de ce joueur. `light` : 1 pour la montrer telle quelle.
     pub fn photo(&self, shot: Shot, team: usize, size: f32, light: f32) -> impl Bundle + use<> {
         let k = rank(shot, self.shown);
-        let at = vec2((k % ACROSS) as f32, (team * DOWN + k / ACROSS) as f32) * CELL as f32;
+        let above = if team == 0 || k >= COMMON { 0 } else { DOWN + (team - 1) * TEAM };
+        let at = vec2((k % ACROSS) as f32, (above + k / ACROSS) as f32) * CELL as f32;
         let rect = Some(Rect::from_corners(at, at + CELL as f32));
         let color = Color::srgb(light, light, light);
         (
@@ -221,8 +243,10 @@ struct Prop;
 struct Sitter(u32);
 
 /// Qui pose, à quelle taille, et de combien il se tourne.
-fn dressed(library: &Library, shot: Shot, age: usize) -> (Model, f32, f32) {
+fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model, f32, f32) {
     match shot {
+        Shot::Lesson(lesson) => (library.copy(&format!("find:{}", lesson.find(home).key)), SIZE, TURN),
+        Shot::Creed(creed) => (library.copy(&format!("creed:{}", creed.key())), SIZE, TURN),
         Shot::Folk(Kind::Caravan) => (convoy::whole(library, age), SIZE, TURN),
         Shot::Good(Good::Coin) => (library.copy(&trade::coin(age)), SIZE, TURN),
         Shot::Stall(k) => {
@@ -284,7 +308,7 @@ fn open(
     old: Query<Entity, With<Prop>>,
 ) {
     let dyes = [0, 1, 2, 3].map(|k| TEAMS[k]);
-    let home = session.play.as_ref().filter(|_| look.age > 0).map_or(Biome::Meadow, Play::home);
+    let home = session.play.as_ref().map_or(Biome::Meadow, Play::home);
     let now = Scene { age: look.age, home };
     if studio.dyes == Some((dyes, now)) {
         return;
@@ -298,26 +322,25 @@ fn open(
     let eye = Transform::from_translation(PLACE + way * AWAY).looking_at(PLACE, Vec3::Y);
     let (right, up) = (*eye.right(), *eye.up());
     for (k, shot) in shots(now).enumerate() {
-        let (model, size, turn) = dressed(&library, shot, look.age);
+        let (model, size, turn) = dressed(&library, shot, now);
         let turn = Quat::from_rotation_y(turn);
         // Ce qu'il occupe vu d'ici, pour qu'il remplisse sa case sans en sortir.
         let seen = model.points().map(|p| turn * p * size).map(|p| vec2(p.dot(right), p.dot(up)));
         let (low, high) = seen.fold((Vec2::MAX, Vec2::MIN), |(low, high), p| (low.min(p), high.max(p)));
         let scale = ROOM * FILL / (high - low).max_element();
-        let (i, j) = ((k % ACROSS) as f32, (k / ACROSS) as f32);
+        let (i, j) = ((slot(k) % ACROSS) as f32, (slot(k) / ACROSS) as f32);
         let spot = vec2(i + 0.5 - ACROSS as f32 / 2.0, DOWN as f32 / 2.0 - j - 0.5) * ROOM - (low + high) / 2.0 * scale;
         let at = PLACE + right * spot.x + up * spot.y + way * (i + j) * STEP;
         let skin = SKINS[k % SKINS.len()];
-        // Un comptoir n'est à personne : sa bannière garde la même couleur sur toutes les pellicules.
-        let free = matches!(shot, Shot::Stall(_));
-        let dye = if free { trade::CREAM } else { dyes[0] };
+        // Un comptoir n'est à personne, sa bannière non plus.
+        let dye = if let Shot::Stall(_) = shot { trade::CREAM } else { dyes[0] };
         let mut sitter = commands.spawn((
             Prop,
             (Mesh3d(meshes.add(model.mesh())), MeshMaterial3d(paints.still.clone()), tag(dye, skin)),
             Transform::from_translation(at).with_rotation(turn).with_scale(Vec3::splat(size * scale)),
             layer.clone(),
         ));
-        if !free {
+        if k < OWNED {
             sitter.insert(Sitter(skin));
         }
     }
@@ -357,7 +380,7 @@ fn whole(film: &[u8]) -> bool {
         let (x, y) = (k % ACROSS * CELL, k / ACROSS * CELL);
         (0..CELL).step_by(4).any(|j| (0..CELL).step_by(4).any(|i| film[((y + j) * FILM.0 + x + i) * 4 + 3] == 255))
     };
-    film.len() == FILM.0 * FILM.1 * 4 && (0..FACES).all(shown)
+    film.len() == FILM.0 * FILM.1 * 4 && (0..OWNED).chain(COMMON..FACES).all(shown)
 }
 
 fn develop(
@@ -380,12 +403,14 @@ fn develop(
         return;
     }
     studio.count = 0;
-    studio.taken.extend_from_slice(&film.data);
-    let next = studio.taken.len() / film.data.len();
+    let line = FILM.0 * CELL * 4;
+    let kept = if studio.taken.is_empty() { DOWN } else { TEAM };
+    studio.taken.extend_from_slice(&film.data[..kept * line]);
+    let next = 1 + (studio.taken.len() / line - DOWN) / TEAM;
     if next == 1 || next == dyes.len() {
         // Les siennes d'abord : on les voit dès l'accueil, sans attendre celles des autres.
         let mut sheet = studio.taken.clone();
-        sheet.resize(film.data.len() * dyes.len(), 0);
+        sheet.resize(SHEET * line, 0);
         images.insert(studio.sheet.id(), printed(sheet)).ok();
         (studio.shown, studio.prints) = (now, studio.prints + 1);
     }
@@ -449,12 +474,23 @@ mod tests {
         let now = Scene { age: 2, home: Biome::Forest };
         // Chez soi à l'époque du moment, le même bâtiment est photographié deux fois : on montre la première.
         let twice = |shot: Shot| matches!(shot, Shot::House(_, Biome::Forest, 2));
-        assert!(shots(now).enumerate().all(|(k, shot)| rank(shot, now) == k || twice(shot)));
-        assert_eq!(shots(now).count(), FACES);
+        assert!(shots(now).enumerate().all(|(k, shot)| rank(shot, now) == slot(k) || twice(shot)));
+        assert_eq!(slot(shots(now).count()), FACES);
         // Aucune carte graphique n'accepte à coup sûr une image plus haute.
-        assert!(FILM.1 * TEAMS.len() <= 8192, "{FILM:?}");
+        const { assert!(SHEET * CELL <= 8192) };
         // La première rangée ne doit pas passer derrière l'appareil.
         assert!(STEP * (ACROSS + DOWN) as f32 + ROOM < AWAY);
+    }
+
+    #[test]
+    fn every_find_has_its_model() {
+        let library = Library::default();
+        for home in Biome::INLAND {
+            let now = Scene { age: 0, home };
+            for shot in Lesson::all().map(Shot::Lesson).chain(Creed::ALL.map(Shot::Creed)) {
+                assert!(dressed(&library, shot, now).0.points().count() > 0, "{shot:?}, {home:?}");
+            }
+        }
     }
 
     #[test]
@@ -462,8 +498,8 @@ mod tests {
         // Deux points orange, deux points vides : à moitié transparent, et toujours orange.
         let four = [[200, 100, 0, 255], [0; 4], [200, 100, 0, 255], [0; 4]].concat();
         assert_eq!(halved(&four, 2), [200, 100, 0, 127]);
-        let sheet = printed(vec![255; FILM.0 * FILM.1 * 4 * TEAMS.len()]);
-        let points: usize = (0..LEVELS).map(|l| (FILM.0 >> l) * ((FILM.1 * TEAMS.len()) >> l)).sum();
+        let sheet = printed(vec![255; FILM.0 * SHEET * CELL * 4]);
+        let points: usize = (0..LEVELS).map(|l| (FILM.0 >> l) * ((SHEET * CELL) >> l)).sum();
         assert_eq!(sheet.data.map(|d| d.len()), Some(points * 4));
         assert!(!sheet.texture_descriptor.usage.contains(TextureUsages::COPY_DST));
     }

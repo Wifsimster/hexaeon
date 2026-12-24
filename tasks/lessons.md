@@ -19,3 +19,5 @@
 - **Un réseau essayé trente secondes n'a pas vu l'hiver.** Quand une règle arrive tard dans la partie, `duo.py` va jusque-là.
 - **Mesurer une partie entière avant de choisir quoi améliorer.** Ordinateur contre ordinateur, les chiffres montrent en une minute ce qu'on ne voit pas en jouant dix minutes.
 - **Un geste se juge image par image.** Filmé et étalé en planche, on voit d'un coup le sabot qui glisse, la fumée en billes ou deux convois qui se traversent ; une photo seule cache tout cela.
+- **On ne supprime une branche qu'une fois la fusion constatée.** `gh pr merge` avait échoué, et la commande d'après a effacé la branche et fermé la PR : enchaîner avec `&&`, lire l'état `MERGED`, puis seulement nettoyer.
+- **Un petit pourcentage se perd dans les entiers.** « Les chasseurs frappent 10 % plus fort » ne changeait rien : 8 points et 10 % donnent encore 8. Arrondir au plus proche, et mesurer l'effet de chaque don dans une vraie partie plutôt que de croire son texte.

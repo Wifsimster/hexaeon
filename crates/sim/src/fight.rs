@@ -4,6 +4,7 @@ use crate::ages::arms;
 use crate::fauna::Beast;
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
+use crate::lore::{Creed, Gift, arm};
 use crate::math::length;
 use crate::walk::Goal;
 use crate::works::Kind;
@@ -151,7 +152,11 @@ impl World {
     fn strike(&mut self, k: usize, on: Target) {
         let u = &self.units[k];
         let (trade, by, from) = (u.kind.trade(), Target::Unit(u.id), (u.x, u.z));
-        let (damage, raze) = (u.damage(), trade.raze * arms(u.age) / 100);
+        let mut damage = self.might(u);
+        if let Target::Beast(_) = on {
+            damage += u.damage() * self.gift(u.owner, Gift::Hunt) / 100;
+        }
+        let raze = self.more(u.owner, arm(u.kind), trade.raze * arms(u.age) / 100);
         if trade.range > THROWN {
             self.loose(from, on, by, damage, raze);
         } else {
@@ -171,12 +176,14 @@ impl World {
             return self.wound(id, by, damage);
         }
         let Some((owner, x, z, _)) = self.locate(on) else { return };
+        let foe = self.strife(owner, by);
         match on {
             Target::Unit(id) => {
                 let Ok(k) = self.units.binary_search_by_key(&id, |u| u.id) else { return };
+                let armor = self.armor(&self.units[k]);
                 let u = &mut self.units[k];
                 let stood = u.hp > 0;
-                u.hp -= (damage - u.kind.trade().armor).max(1);
+                u.hp -= (damage - armor).max(1);
                 let gone = stood && u.hp <= 0;
                 // On rend les coups, sauf en chemin vers ailleurs.
                 let hunted = matches!(u.task, Task::Hunt(_)) && !matches!(by, Some(Target::Beast(_)));
@@ -186,6 +193,10 @@ impl World {
                     u.foe = by;
                 }
                 let scout = matches!(u.task, Task::Scout(_)) && u.hp > 0;
+                if let (true, Some(foe)) = (gone, foe) {
+                    self.credit(foe, Creed::War, 1);
+                }
+                let u = &self.units[k];
                 if u.kind != Kind::Caravan {
                     self.note(owner, |tale| tale.lost += i32::from(gone));
                 } else if gone {
@@ -198,6 +209,10 @@ impl World {
                 }
             }
             Target::Building(id) => {
+                let raze = raze * 100 / (100 + self.gift(owner, Gift::Walls));
+                if foe.is_some() {
+                    self.credit(owner, Creed::Wall, raze);
+                }
                 if let Some(b) = self.building_mut(id) {
                     let stood = b.hp > 0 && b.done();
                     b.hp -= raze;
@@ -230,7 +245,7 @@ impl World {
             };
             let (from, by) = ((b.x, b.z), Target::Building(b.id));
             self.buildings[i].cool = guard.rest;
-            self.loose(from, Target::Unit(id), by, guard.damage, 0);
+            self.loose(from, Target::Unit(id), by, self.more(self.buildings[i].owner, Gift::Watch, guard.damage), 0);
         }
     }
 }

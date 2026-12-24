@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use sim::season::{FAIR, NOTICE};
 use sim::works::GOODS;
-use sim::{Beast, Building, Fog, Good, Kind, Make, Species, Stock, Task, Unit, Walk};
+use sim::{Beast, Building, Fog, Good, Kind, Lesson, Make, Species, Stock, Task, Unit, Walk};
 
 use crate::about::{self, Sign};
 use crate::eye::{Eye, Lens};
@@ -20,6 +20,7 @@ use crate::icons::Icon;
 use crate::keys::{Action, Keymap};
 use crate::look::studio::{Order, Shot, Studio};
 use crate::marks::{Ink, Marks};
+use crate::mind;
 use crate::relief::place;
 use crate::season;
 use crate::settings::Settings;
@@ -43,6 +44,8 @@ enum Step {
     Build(Make),
     /// Que quelqu'un occupe toutes ses places.
     Fill(Make),
+    /// Que l'on étudie sa première découverte.
+    Study,
     /// Que le foyer change d'époque.
     Rise,
     Attack,
@@ -52,7 +55,7 @@ enum Step {
     Free,
 }
 
-const STEPS: [(Step, T); 19] = [
+const STEPS: [(Step, T); 20] = [
     (Step::Gather(Good::Wood), T::StepWood),
     (Step::Train(Kind::Settler, 7), T::StepSettler),
     (Step::Scout, T::StepScout),
@@ -68,6 +71,7 @@ const STEPS: [(Step, T); 19] = [
     (Step::Train(Kind::Warrior, 3), T::StepWarriors),
     (Step::Build(Make::Market), T::StepMarket),
     (Step::Build(Make::Lore), T::StepLore),
+    (Step::Study, T::StepStudy),
     (Step::Rise, T::StepAge),
     (Step::Attack, T::StepAttack),
     (Step::Winter, T::StepWinter),
@@ -150,6 +154,10 @@ impl Step {
             Self::Hunt => mine(play).any(|u| matches!(u.task, Task::Hunt(_))),
             Self::Build(make) => owned(play).any(|b| b.make == make),
             Self::Fill(make) => owned(play).any(|b| b.make == make && play.world.staff(b.id) >= b.form().seats),
+            Self::Study => {
+                let mind = play.world.mind(play.me);
+                owned(play).any(|b| b.study.is_some()) || Lesson::all().any(|l| mind.knows(l))
+            }
             Self::Rise => mine_hearth(play).is_some_and(|b| b.age > 0 || b.rise.is_some()),
             Self::Attack => mine(play).any(|u| u.kind.soldier() && matches!(u.task, Task::March(_) | Task::Attack(_))),
             Self::Winter => play.world.tick >= FAIR || self.due(play) && ready(play),
@@ -174,6 +182,7 @@ impl Step {
             Self::Build(make) | Self::Fill(make) => photo(Shot::House(make, play.home(), play.world.age(play.me))),
             Self::Scout => photo(Shot::Order(Order::Explore)),
             Self::Hunt => photo(Shot::Beast(Species::of(play.home())[0])),
+            Self::Study => photo(Shot::Lesson(Lesson::new(0, 0))),
             Self::Rise => photo(Shot::House(Make::Hearth, play.home(), 1)),
             Self::Attack => photo(Shot::Order(Order::Attack)),
             Self::Winter => Icon::Snow.into(),
@@ -190,7 +199,7 @@ impl Step {
             Self::Scout => vec![label(Action::Army), label(Action::Explore)],
             Self::Hunt => vec![label(Action::Hunt)],
             Self::Attack => vec![label(Action::Army), label(Action::Attack)],
-            Self::Gather(_) | Self::Fill(_) | Self::Rise | Self::Winter | Self::Free => vec![],
+            Self::Gather(_) | Self::Fill(_) | Self::Study | Self::Rise | Self::Winter | Self::Free => vec![],
         }
     }
 
@@ -213,6 +222,7 @@ impl Step {
             }
             Self::Train(kind, _) => owned(play).find(|b| b.done() && b.make.plan().trains.contains(&kind)).map(house),
             Self::Fill(make) => owned(play).find(|b| b.make == make).map(house),
+            Self::Study => owned(play).find(|b| b.make == Make::Lore && b.done()).map(house),
             Self::Rise => Some(house(home)),
             Self::Hunt => {
                 let b = prey(play)?;
@@ -251,6 +261,7 @@ impl Guide {
             (Step::Build(_), Mode::None) => Some(Do::Build),
             (Step::Build(make), Mode::Build) => Some(Do::Place(make)),
             (Step::Train(kind, _), Mode::None) => Some(Do::Train(kind)),
+            (Step::Study, Mode::None) => mind::first(play, picked),
             (Step::Rise, Mode::None) => Some(Do::Ascend),
             (Step::Attack, Mode::None) => army(Do::Aim(Walk::March)),
             _ => None,

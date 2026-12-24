@@ -3,12 +3,15 @@
 //! `cargo run --release -p sim --example duels -- [parties par paire] [niveau, par exemple Hard]
 //! [caractère, par exemple Tides]`
 //! `cargo run --release -p sim --example duels -- commerce [parties]` : avec des marchés contre sans marché.
+//! `cargo run --release -p sim --example duels -- savoir [parties] [niveau]` : qui étudie contre qui n'étudie pas.
+//! `cargo run --release -p sim --example duels -- traditions [parties]` : ce que l'on fait d'ordinaire entre deux époques.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use sim::{Biome, Bot, Good, Kind, Level, MapSize, Setup, World};
+use sim::lore::CREEDS;
+use sim::{AGES, Biome, Bot, Creed, Event, Good, Kind, Lesson, Level, MapSize, Setup, World};
 
 /// Au bout de quarante minutes, personne n'a gagné.
 const LONG: u32 = 48_000;
@@ -21,8 +24,8 @@ struct Score {
     minutes: u32,
 }
 
-/// Celui qui commerce contre celui qui ne commerce pas, une fois de chaque côté de chaque île.
-fn trade(games: u32) {
+/// Celui qui commerce, ou qui étudie, contre celui qui ne le fait pas, une fois de chaque côté de chaque île.
+fn versus(games: u32, level: Level, without: fn(&mut Bot)) {
     let (next, all) = (AtomicU32::new(0), Mutex::new((Score::default(), BTreeMap::<Biome, [u32; 2]>::new(), [0i64; 5])));
     std::thread::scope(|s| {
         for _ in 0..threads() {
@@ -35,8 +38,8 @@ fn trade(games: u32) {
                     let size = MapSize::ALL[k as usize / 2 % 3];
                     let mut world = World::new(&Setup::new(format!("TROC{}", k / 2), size, 2));
                     let trader = (k % 2) as usize;
-                    world.bots = (0..2).map(|p| Bot::new(p, Level::Normal)).collect();
-                    world.bots[1 - trader].trades = false;
+                    world.bots = (0..2).map(|p| Bot::new(p, level)).collect();
+                    without(&mut world.bots[1 - trader]);
                     let mut first = 0;
                     while world.winner().is_none() && world.tick < LONG {
                         world.step(&[]);
@@ -70,7 +73,7 @@ fn trade(games: u32) {
     });
     let (score, homes, sums) = all.into_inner().unwrap();
     let n = i64::from(games);
-    println!("qui commerce : {} gagnées, {} perdues, {} sans fin", score.won, score.lost, score.drawn);
+    println!("{} gagnées, {} perdues, {} sans fin", score.won, score.lost, score.drawn);
     println!(
         "{} % ; première caravane à {} min, partie de {} min",
         (2 * score.won + score.drawn) * 50 / games,
@@ -87,14 +90,74 @@ fn threads() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get() * 2 / 3)
 }
 
+/// Par tradition et par époque que l'on quitte : ce que dépasse un village sur deux, puis un sur cinq.
+fn deeds(games: u32) {
+    let next = AtomicU32::new(0);
+    let all = Mutex::new(vec![vec![Vec::<i32>::new(); AGES - 1]; CREEDS]);
+    // Combien de fois chacune est proposée, puis choisie par l'ordinateur ; et combien de découvertes à chaque passage.
+    let (offers, finds) = (Mutex::new(BTreeMap::<Creed, [u32; 2]>::new()), Mutex::new([[0; 2]; AGES]));
+    std::thread::scope(|s| {
+        for _ in 0..threads() {
+            s.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if k >= games {
+                        return;
+                    }
+                    // Plus on est nombreux, plus la partie va loin.
+                    let kind = k as usize % 3;
+                    let mut world = World::new(&Setup::new(format!("PEUPLE{k}"), MapSize::ALL[kind], kind as u8 + 2));
+                    let level = if k.is_multiple_of(2) { Level::Normal } else { Level::Hard };
+                    world.bots = (0..world.out.len() as u8).map(|p| Bot::new(p, level)).collect();
+                    let mut since = vec![[0; CREEDS]; world.out.len()];
+                    while world.winner().is_none() && world.tick < 2 * LONG {
+                        world.step(&[]);
+                        for event in &world.events {
+                            if let Event::Followed(_, creed) = event {
+                                offers.lock().unwrap().entry(*creed).or_default()[1] += 1;
+                            }
+                            let Event::Epoch(p) = event else { continue };
+                            let (mind, from) = (world.mind(*p), usize::from(world.age(*p)) - 1);
+                            mind.offer.iter().for_each(|(c, _)| offers.lock().unwrap().entry(*c).or_default()[0] += 1);
+                            let mut known = finds.lock().unwrap();
+                            known[from][0] += 1;
+                            known[from][1] += Lesson::all().filter(|l| mind.knows(*l)).count();
+                            for (c, (now, was)) in mind.deeds().iter().zip(&mut since[usize::from(*p)]).enumerate() {
+                                all.lock().unwrap()[c][from].push(now - *was);
+                                *was = *now;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+    let offers = offers.into_inner().unwrap();
+    for (creed, mut ages) in Creed::ALL.into_iter().zip(all.into_inner().unwrap()) {
+        let usual = ages.iter_mut().map(|all| {
+            all.sort_unstable();
+            [5, 8].map(|part| all.get(all.len() * part / 10).copied().unwrap_or(0))
+        });
+        let [offered, kept] = offers.get(&creed).copied().unwrap_or_default();
+        println!("{:<8}{:?} ; proposée {offered} fois, gardée {kept}", format!("{creed:?}"), usual.collect::<Vec<_>>());
+    }
+    for (age, [n, known]) in finds.into_inner().unwrap().into_iter().enumerate().filter(|(_, [n, _])| *n > 0) {
+        println!("époque {} : {n} passages, {:.1} découvertes", age + 1, known as f32 / n as f32);
+    }
+}
+
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("commerce") {
-        return trade(std::env::args().nth(2).and_then(|n| n.parse().ok()).unwrap_or(240));
+    let said = |k: usize| std::env::args().nth(k);
+    let level = |k: usize| [Level::Easy, Level::Hard].into_iter().find(|l| said(k).is_some_and(|s| s == format!("{l:?}")));
+    let games = said(2).and_then(|n| n.parse().ok()).unwrap_or(240);
+    match said(1).as_deref() {
+        Some("commerce") => return versus(games, Level::Normal, |bot| bot.trades = false),
+        Some("savoir") => return versus(games, level(3).unwrap_or(Level::Normal), |bot| bot.studies = false),
+        Some("traditions") => return deeds(games),
+        _ => {}
     }
     let wanted: u32 = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(6);
-    let said = std::env::args().nth(2);
-    let level = [Level::Easy, Level::Hard].into_iter().find(|l| said.as_ref().is_some_and(|s| *s == format!("{l:?}")));
-    let level = level.unwrap_or(Level::Normal);
+    let level = level(2).unwrap_or(Level::Normal);
     let only = std::env::args().nth(3);
     let (next, scores) = (AtomicU32::new(0), Mutex::new(BTreeMap::<(Biome, Biome), Score>::new()));
     let folks = Mutex::new(BTreeMap::<Biome, (i32, [i32; 6])>::new());

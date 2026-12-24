@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::ages::craft;
 use crate::labor::{ARM, Step};
 use crate::land::Spot;
+use crate::lore::{Creed, Gift};
 use crate::mapgen::MapSize;
 use crate::math::{HASH, Rng, hash_int, length};
 use crate::terrain::{Biome, FAR, Terrain, Water};
@@ -100,11 +101,6 @@ pub fn cargo(good: Good) -> i32 {
     CARGO[heavy(good)]
 }
 
-/// Ce que ce marché met dans une caravane, au lieu de tant à l'âge de pierre.
-fn lift(market: &Building, n: i32) -> i32 {
-    n * craft(market.age) / 100
-}
-
 /// Ce que tous les comptoirs finissent par vendre, et depuis quelle époque : sans cela, qui a vidé ses gisements ne
 /// verrait jamais les dernières.
 const IMPORTS: [(Good, u8); 2] = [(Good::Stone, 2), (Good::Metal, 3)];
@@ -186,6 +182,11 @@ impl Unit {
 }
 
 impl World {
+    /// Ce que ce marché met dans une caravane, au lieu de tant à l'âge de pierre.
+    fn lift(&self, market: &Building, n: i32) -> i32 {
+        self.more(market.owner, Gift::Caravan, n * craft(market.age) / 100)
+    }
+
     /// Les caravanes de ce marché.
     pub fn caravans(&self, market: u32) -> usize {
         self.units.iter().filter(|u| u.kind == Kind::Caravan && u.hp > 0 && u.market() == Some(market)).count()
@@ -237,7 +238,7 @@ impl World {
             _ => return None,
         };
         // Un marché plus récent charge davantage.
-        let cargo = |g: Good| lift(market, cargo(g));
+        let cargo = |g: Good| self.lift(market, cargo(g));
         let sold = |g: &Good| g.sells() && post.is_none_or(|p| p.wants(*g)) && spare(*g) >= cargo(*g) / 2;
         let sell = match route.sell {
             Some(good) => Some(good).filter(sold),
@@ -249,6 +250,7 @@ impl World {
             Some(post) => post.pays(g, n, far),
             None => n * WORTH[g as usize] * PACT / 100 * bonus(far) / 1000,
         });
+        let gain = self.more(market.owner, Gift::Price, gain);
         let buy =
             post.and_then(|post| self.shop(market, post, gain + stock[Good::Coin as usize], gain, dues[Good::Coin as usize]));
         let cost = post.zip(buy).map_or(0, |(post, (g, n))| post.asks(g, n));
@@ -268,7 +270,7 @@ impl World {
         let free = market.route?.buy.is_some() || full(good) < 0;
         let purse = if free { purse } else { purse.min((purse - aside).max(won / 2)) };
         let most = purse * 1000 / (WORTH[good as usize] * post.rate(good));
-        Some((good, most.min(lift(market, HOLD[heavy(good)])))).filter(|(_, n)| *n > 0)
+        Some((good, most.min(self.lift(market, HOLD[heavy(good)])))).filter(|(_, n)| *n > 0)
     }
 
     /// Ce que demandera la prochaine époque de ce joueur. Rien tant qu'il n'apprend pas.
@@ -452,6 +454,7 @@ impl World {
                 post.sway(good, -(SWAY * n / cargo(good)).max(1));
             }
         }
+        let won = self.more(owner, Gift::Price, won);
         load[Good::Coin as usize] += won;
         let aside = (self.dues(owner)[Good::Coin as usize] - self.stock[usize::from(owner)][Good::Coin as usize]).max(0);
         if let Some((good, n)) = self.shop(b, &post, load[Good::Coin as usize], won, aside) {
@@ -472,7 +475,7 @@ impl World {
         let mut load = self.units[k].load;
         let purse = std::mem::take(&mut load[Good::Coin as usize]);
         let worth: i32 = load.iter().zip(&WORTH).map(|(n, w)| n * w).sum();
-        let won = worth * PACT / 100 * bonus(far) / 1000;
+        let won = self.more(owner, Gift::Price, worth * PACT / 100 * bonus(far) / 1000);
         self.earn(host, &load);
         self.bring(host, &load);
         self.units[k].load = [0; GOODS];
@@ -482,6 +485,7 @@ impl World {
 
     fn sold(&mut self, k: usize, owner: u8, coin: i32) {
         self.note(owner, |tale| tale.traded += coin);
+        self.credit(owner, Creed::Trade, coin);
         self.events.push(Event::Traded { unit: self.units[k].id, coin });
     }
 
