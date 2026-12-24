@@ -19,6 +19,9 @@ half = "2"
 winit = { version = "0.30.13", default-features = false }
 wgpu-types = { version = "30", default-features = false }
 
+[target."cfg(windows)".dependencies]
+windows-registry = "0.101"
+
 [build-dependencies]
 winresource = "0.1.34"
 

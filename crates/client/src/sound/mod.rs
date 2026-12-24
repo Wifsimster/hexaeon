@@ -4,6 +4,7 @@
 //! `sound.play_at(Noise::Hit, place)` pour ce qui se passe quelque part sur l'île.
 
 mod air;
+mod crafts;
 mod cries;
 mod noises;
 mod synth;
@@ -17,6 +18,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
 
+pub use crafts::Craft;
 pub use cries::asked;
 pub use noises::Noise;
 
@@ -24,32 +26,43 @@ use self::cries::CRIES;
 use crate::eye::Eye;
 use crate::settings::{Settings, option};
 
-/// Un son demandé, partout ou à un endroit du sol, et sa vitesse.
+/// Un son demandé, partout ou à un endroit du sol, sa vitesse et sa force.
 #[derive(Message, Clone, Copy)]
-pub struct Play(Track, Option<Vec2>, f32);
+pub struct Play(Track, Option<Vec2>, f32, f32);
+
+/// Ce que l'on entend sans arrêt en ce moment, et à quelle force : un feu, une ruche, un soufflet.
+#[derive(Resource, Default)]
+pub struct Hum(pub HashMap<Craft, f32>);
 
 #[derive(SystemParam)]
 pub struct Sound<'w>(MessageWriter<'w, Play>);
 
 impl Sound<'_> {
     pub fn play(&mut self, noise: Noise) {
-        self.0.write(Play(Track::Noise(noise), None, 1.0));
+        self.0.write(Play(Track::Noise(noise), None, 1.0, 1.0));
     }
 
     /// Une réplique du salon. Chaque place a sa voix.
     pub fn cry(&mut self, number: u8, seat: usize) {
-        self.0.write(Play(Track::Cry(number), None, [1.0, 1.16, 0.86, 1.07][seat % 4]));
+        self.0.write(Play(Track::Cry(number), None, [1.0, 1.16, 0.86, 1.07][seat % 4], 1.0));
     }
 
     /// Un bruit que l'on entend moins de loin, et plus du tout hors de l'écran.
     pub fn play_at(&mut self, noise: Noise, place: Vec2) {
-        self.0.write(Play(Track::Noise(noise), Some(place), 1.0));
+        self.0.write(Play(Track::Noise(noise), Some(place), 1.0, 1.0));
+    }
+
+    /// Un geste de métier, à cette force. Chaque endroit a sa hauteur : deux bûcherons ne sonnent pas pareil.
+    pub fn work(&mut self, craft: Craft, place: Vec2, loud: f32) {
+        let speed = 0.94 + 0.12 * (place.x * 3.7 + place.y * 5.3).sin().abs();
+        self.0.write(Play(Track::Craft(craft), Some(place), speed, loud));
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Track {
     Noise(Noise),
+    Craft(Craft),
     Cry(u8),
     Sea,
     Wind,
@@ -62,7 +75,7 @@ impl Track {
     fn bus(self) -> Bus {
         match self {
             Self::Noise(noise) => noise.bus(),
-            Self::Cry(_) | Self::Sea | Self::Wind | Self::Frost => Bus::Effects,
+            Self::Craft(_) | Self::Cry(_) | Self::Sea | Self::Wind | Self::Frost => Bus::Effects,
             Self::Song(_) => Bus::Music,
         }
     }
@@ -80,12 +93,14 @@ pub enum Bus {
 /// Un son en cours, et sa force avant les réglages.
 #[derive(Component)]
 struct Voice {
-    bus: Bus,
+    track: Track,
     loud: f32,
 }
 
-/// Au-delà, les bruits se couvrent les uns les autres.
+/// Au-delà, les bruits se couvrent les uns les autres. Les métiers n'en prennent qu'une part : une alarme s'entend
+/// toujours. Ce qui dure ne compte pas.
 const VOICES: usize = 24;
+const CRAFTS: usize = 10;
 /// Deux fois le même bruit en même temps ne sonne pas deux fois mieux.
 const GAP: f32 = 0.055;
 
@@ -111,6 +126,7 @@ struct Hush(f32);
 fn make(track: Track) -> Vec<Vec<u8>> {
     match track {
         Track::Noise(noise) => noise.takes(),
+        Track::Craft(craft) => craft.takes(),
         Track::Cry(n) => CRIES.iter().filter(|c| c.number == n).map(|c| synth::wav(&c.clip().data, 1)).collect(),
         Track::Sea => vec![synth::wav(&air::sea(), 2)],
         Track::Wind => vec![synth::wav(&air::wind(), 2)],
@@ -128,7 +144,8 @@ fn bake() -> Bank {
             let noises = Noise::ALL.map(Track::Noise);
             let cries = CRIES.iter().map(|c| Track::Cry(c.number));
             let air = [Track::Song(0), Track::Sea, Track::Wind, Track::Song(1), Track::Frost];
-            for track in noises.into_iter().chain(air).chain(cries) {
+            let crafts = Craft::ALL.map(Track::Craft);
+            for track in noises.into_iter().chain(air).chain(crafts).chain(cries) {
                 // Plus personne n'écoute : le jeu se ferme.
                 if send.send((track, make(track))).is_err() {
                     return;
@@ -160,7 +177,7 @@ fn gain(settings: &Settings, bus: Bus) -> f32 {
 }
 
 /// Ce qu'il reste d'un bruit à cet endroit, pour cet œil.
-fn nearby(place: Vec2, at: Vec2, far: f32) -> f32 {
+pub fn nearby(place: Vec2, at: Vec2, far: f32) -> f32 {
     let edge = far * 0.75;
     let close = 1.0 - (place.distance(at) / edge - 0.5).clamp(0.0, 1.0);
     // De haut, on entend tout, mais de plus loin.
@@ -172,13 +189,18 @@ fn emit(
     time: Res<Time<Real>>,
     (bank, eye, settings, hush): (Res<Bank>, Res<Eye>, Res<Settings>, Res<Hush>),
     mut asked: MessageReader<Play>,
-    voices: Query<(), With<Voice>>,
+    voices: Query<&Voice, Without<air::Loop>>,
     mut last: Local<HashMap<Track, (f32, usize)>>,
 ) {
     let now = time.elapsed_secs();
+    let craft = |track: Track| matches!(track, Track::Craft(_));
     let mut free = VOICES.saturating_sub(voices.iter().count());
-    for &Play(track, place, speed) in asked.read() {
-        let loud = place.map_or(1.0, |p| nearby(p, eye.at, eye.far));
+    let mut crafts = CRAFTS.saturating_sub(voices.iter().filter(|v| craft(v.track)).count());
+    for &Play(track, place, speed, force) in asked.read() {
+        if craft(track) && crafts == 0 {
+            continue;
+        }
+        let loud = force * place.map_or(1.0, |p| nearby(p, eye.at, eye.far));
         let full = loud * gain(&settings, track.bus()) * hush.0;
         let (when, take) = last.get(&track).copied().unwrap_or((f32::MIN, 0));
         if full < 0.004 || free == 0 || now - when < GAP {
@@ -189,9 +211,10 @@ fn emit(
         let take = (take + 1) % all.len();
         last.insert(track, (now, take));
         free -= 1;
+        crafts -= usize::from(craft(track));
         debug!("{track:?} à {full:.3}");
         let how = PlaybackSettings::DESPAWN.with_volume(Volume::Linear(full)).with_speed(speed);
-        commands.spawn((Voice { bus: track.bus(), loud }, AudioPlayer(all[take].clone()), how));
+        commands.spawn((Voice { track, loud }, AudioPlayer(all[take].clone()), how));
     }
 }
 
@@ -207,7 +230,7 @@ fn mix(
     let step = time.delta_secs() / 0.35;
     hush.0 = (hush.0 + if away { -step } else { step }).clamp(0.0, 1.0);
     for (voice, mut sink) in &mut voices {
-        let loud = voice.loud.max(0.0) * gain(&settings, voice.bus) * hush.0;
+        let loud = voice.loud.max(0.0) * gain(&settings, voice.track.bus()) * hush.0;
         sink.set_volume(Volume::Linear(loud));
     }
 }
@@ -224,6 +247,7 @@ impl Plugin for SoundPlugin {
         app.add_message::<Play>()
             .insert_resource(bake())
             .insert_resource(Hush(1.0))
+            .init_resource::<Hum>()
             .add_observer(click)
             .add_systems(PostUpdate, (stock, air::around, air::conduct, emit, mix).chain());
     }
@@ -271,8 +295,9 @@ mod tests {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/atelier/sons");
         std::fs::create_dir_all(&folder).unwrap();
         let all = Noise::ALL.map(Track::Noise);
+        let all = all.into_iter().chain(Craft::ALL.map(Track::Craft));
         let cries = CRIES.iter().map(|c| Track::Cry(c.number));
-        for track in all.into_iter().chain([Track::Sea, Track::Wind, Track::Frost, Track::Song(0), Track::Song(1)]).chain(cries) {
+        for track in all.chain([Track::Sea, Track::Wind, Track::Frost, Track::Song(0), Track::Song(1)]).chain(cries) {
             for (k, bytes) in make(track).into_iter().enumerate() {
                 let name = format!("{track:?}-{k}").replace(['(', ')'], "-");
                 let data = samples(&bytes);

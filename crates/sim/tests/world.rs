@@ -24,7 +24,7 @@ fn chaos(rng: &mut Rng, world: &World) -> Vec<Order> {
     let after = rng.below(4) == 0;
     let (x, z) = (rng.below(w as usize) as i32, rng.below(h as usize) as i32);
     let id = rng.below(60) as u32;
-    let command = match rng.below(17) {
+    let command = match rng.below(19) {
         0 => Command::Stop { units },
         1 => go(units, i32::MAX, i32::MIN),
         2 => Command::Hold { units },
@@ -42,7 +42,12 @@ fn chaos(rng: &mut Rng, world: &World) -> Vec<Order> {
         }
         13 => Command::Train { building: id, kind: Kind::ALL[rng.below(4)] },
         14 => Command::Untrain { building: id },
-        15 => {
+        15 => Command::Scout { units, after },
+        16 if !world.fauna.beasts.is_empty() => {
+            let prey = &world.fauna.beasts[rng.below(world.fauna.beasts.len())];
+            Command::Use { units, on: Target::Beast(prey.id), after }
+        }
+        17 => {
             let to = [Target::Post(id % 9), Target::Building(id / 2), Target::Unit(id)][rng.below(3)];
             let good = |k: usize| Good::ALL.get(k).copied();
             let route = Route { to, sell: good(rng.below(12)), buy: good(rng.below(12)) };
@@ -86,7 +91,7 @@ fn the_same_game_on_every_machine() {
     assert_eq!(got, REPLAYS);
 }
 
-const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 2218005307), (Fog::Full, 2906618234)];
+const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 1601026590), (Fog::Full, 2960722172)];
 
 #[test]
 fn a_different_order_changes_the_hash() {

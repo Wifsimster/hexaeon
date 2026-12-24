@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
 use sim::terrain::Water;
 use sim::works::QUEUE_MAX;
-use sim::{Biome, Building, Command, Good, Kind, Make, No, Rally, Target, Task, Unit, Walk, World as Sim};
+use sim::{Biome, Building, Command, Fog, Good, Kind, Make, No, Rally, Target, Task, Unit, Walk, World as Sim};
 
 use crate::about;
 use crate::eye::{Eye, Lens, Posed, notches};
@@ -28,7 +28,8 @@ use crate::text::T;
 use crate::town::{radius, tall};
 use crate::trade;
 use crate::ui::OverUi;
-use crate::units::{seen, spot};
+use crate::units::{between, seen, spot};
+use crate::wild;
 
 /// En dessous de ce déplacement, en pixels, c'est un clic et non un cadre.
 pub const CLICK: f32 = 6.0;
@@ -75,6 +76,9 @@ pub enum Do {
     Back,
     Stop,
     Hold,
+    /// Aller voir tout seuls ce que l'on ne connaît pas.
+    Explore,
+    Hunt,
     Train(Kind),
     /// Relever ou baisser la réserve à laquelle les ateliers s'arrêtent.
     Enough(Good, i32),
@@ -243,6 +247,10 @@ impl Picked {
         self.units.iter().filter_map(|id| world.unit(*id)).filter(|u| u.kind == Kind::Settler)
     }
 
+    pub fn soldiers<'a>(&'a self, world: &'a Sim) -> impl Iterator<Item = &'a Unit> {
+        self.units.iter().filter_map(|id| world.unit(*id)).filter(|u| u.kind.soldier())
+    }
+
     /// Ceux qui iront bâtir ou réparer là : les colons choisis, sinon les plus proches.
     fn crew(&self, play: &Play, at: (i32, i32), n: usize) -> Vec<u32> {
         let chosen: Vec<u32> = self.settlers(&play.world).map(|u| u.id).collect();
@@ -267,6 +275,7 @@ impl Picked {
         self.buildings.retain(|id| world.building(*id).is_some());
         let there = |on| match on {
             Target::Node(cell) => world.land.left[cell as usize] > 0,
+            Target::Beast(id) => play.beast(id).is_some(),
             Target::Post(_) => true,
             _ => play.owner(on).is_some(),
         };
@@ -318,6 +327,15 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
     });
     if let Some((_, id)) = near.min_by(|a, b| a.0.total_cmp(&b.0)) {
         return Some(Target::Unit(id));
+    }
+    // Une bête est une boule, un peu plus large qu'elle : elle bouge.
+    let near = play.beasts().filter_map(|b| {
+        let (p, r) = (between(play, b.id, (b.x, b.z)), wild::girth(b));
+        let gap = far(vec3(p.x, relief.floor(p) + r * 0.8, p.y)) - r;
+        (gap < 0.12).then_some((gap, b.id))
+    });
+    if let Some((_, id)) = near.min_by(|a, b| a.0.total_cmp(&b.0)) {
+        return Some(Target::Beast(id));
     }
     // Un bâtiment est un cylindre ; on garde le premier que le rayon traverse.
     let houses = play.buildings().map(|b| (Target::Building(b.id), (b.x, b.z), radius(b.make), tall(b.make, b.ground)));
@@ -392,7 +410,7 @@ fn order(play: &Play, picked: &Picked, at: Vec2, on: Option<Target>, after: bool
     if picked.units.is_empty() {
         let trains = |id: &&u32| play.world.building(**id).is_some_and(Building::rallies);
         let buildings: Vec<u32> = picked.buildings.iter().filter(trains).copied().collect();
-        let on = on.filter(|on| !matches!(on, Target::Unit(_)));
+        let on = on.filter(|on| !matches!(on, Target::Unit(_) | Target::Beast(_)));
         return (!buildings.is_empty()).then_some((Command::Rally { buildings, to: Rally { x, z, on } }, Ink::White));
     }
     let units = picked.units.clone();
@@ -432,6 +450,8 @@ fn listen(
         (Action::Patrol, Do::Aim(Walk::Patrol)),
         (Action::Stop, Do::Stop),
         (Action::Hold, Do::Hold),
+        (Action::Explore, Do::Explore),
+        (Action::Hunt, Do::Hunt),
         (Action::Build, Do::Build),
         (Action::Repair, Do::Repair),
         (Action::Rally, Do::Rally),
@@ -509,6 +529,24 @@ fn obey(
             Do::Back => picked.mode = if matches!(picked.mode, Mode::Place(_)) { Mode::Build } else { Mode::None },
             Do::Stop if !units.is_empty() => orders.push(Command::Stop { units }),
             Do::Hold if !units.is_empty() => orders.push(Command::Hold { units }),
+            // Une île que l'on connaît déjà n'a rien à découvrir. Les colons, eux, restent à leur travail.
+            Do::Explore if world.rules.fog == Fog::Full => {
+                let units: Vec<u32> = picked.soldiers(world).map(|u| u.id).collect();
+                if !units.is_empty() {
+                    orders.push(Command::Scout { units, after: keys.shift() });
+                }
+            }
+            // Chacun la sienne : la plus proche de lui.
+            Do::Hunt => {
+                let hunters = world.units.iter().enumerate().filter(|(_, u)| u.kind == Kind::Hunter && units.contains(&u.id));
+                let prey: Vec<_> = hunters.map(|(k, u)| (u.id, world.next_prey(k, false))).collect();
+                if !prey.is_empty() && prey.iter().all(|p| p.1.is_none()) {
+                    herald.refuse(lang.get(T::NoPrey).into());
+                }
+                orders.extend(prey.into_iter().filter_map(|(id, prey)| {
+                    Some(Command::Use { units: vec![id], on: Target::Beast(prey?), after: keys.shift() })
+                }));
+            }
             Do::Train(kind) => {
                 let schools = picked.schools(world, kind);
                 let Some(school) = schools.iter().find(|b| b.queue.len() < QUEUE_MAX) else { continue };
@@ -959,6 +997,7 @@ fn trace(
                 marks.circle(relief, at, radius(make) + 0.16, ink);
             }
             Target::Node(_) => marks.circle(relief, at, 0.85, ink),
+            Target::Beast(id) => marks.ring(relief, at, play.beast(id).map_or(0.4, wild::girth) + 0.1, Ink::Warn),
             Target::Post(_) => marks.circle(relief, at, trade::radius() + 0.16, ink),
         }
     }
@@ -970,6 +1009,7 @@ fn trace(
             Target::Building(id) => play.building(id).map_or(1.0, |b| radius(b.make) + 0.12),
             Target::Unit(_) => 0.4,
             Target::Node(_) => 0.85,
+            Target::Beast(id) => play.beast(id).map_or(0.4, wild::girth) + 0.1,
             Target::Post(_) => trade::radius() + 0.12,
         };
         marks.circle(relief, at, far, if foe { Ink::Bad } else { Ink::White });
@@ -992,11 +1032,12 @@ fn trace(
             let mut from = seen(play, u);
             for task in std::iter::once(&u.task).chain(&u.next) {
                 let (to, ink) = match task {
-                    Task::Go(p) => (Some(place(&world.map, p.x, p.z)), Ink::Good),
+                    Task::Go(p) | Task::Scout(p) => (Some(place(&world.map, p.x, p.z)), Ink::Good),
                     Task::March(p) | Task::Patrol(p, _) => (Some(place(&world.map, p.x, p.z)), Ink::Bad),
                     Task::Build(id) | Task::Mend(id) | Task::Work(id) => (spot(play, Target::Building(*id)), Ink::White),
                     Task::Gather(cell, _) => (spot(play, Target::Node(*cell)), Ink::White),
                     Task::Attack(on) => (spot(play, *on), Ink::Bad),
+                    Task::Hunt(id) => (play.beast(*id).and_then(|_| spot(play, Target::Beast(*id))), Ink::Warn),
                     _ => (None, Ink::White),
                 };
                 if let Some(to) = to {

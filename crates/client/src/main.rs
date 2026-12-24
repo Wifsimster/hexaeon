@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about;
+mod beasts;
+mod bustle;
 mod convoy;
+mod critters;
 mod eye;
 mod folk;
 mod game;
@@ -37,6 +40,7 @@ mod ui;
 mod units;
 mod vitrine;
 mod volcano;
+mod wild;
 mod window;
 
 use bevy::prelude::*;
@@ -60,7 +64,7 @@ fn main() {
         look::LookPlugin,
         land::LandPlugin,
         eye::EyePlugin,
-        units::UnitsPlugin,
+        (units::UnitsPlugin, wild::WildPlugin, critters::CrittersPlugin),
         ui::UiPlugin,
         menu::MenuPlugin,
         hud::HudPlugin,
@@ -79,6 +83,7 @@ fn main() {
             herald::HeraldPlugin,
             talk::TalkPlugin,
             season::SeasonPlugin,
+            bustle::BustlePlugin,
             temper::TemperPlugin,
             (convoy::ConvoyPlugin, puff::PuffPlugin),
         ),

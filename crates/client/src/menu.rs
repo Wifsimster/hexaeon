@@ -66,7 +66,8 @@ enum Act {
     /// Autant de joueurs, soi compris.
     Count(u8),
     Homes(Homes),
-    Level(Level),
+    /// La difficulté de cet adversaire.
+    Level(u8, Level),
     Wealth(Wealth),
     Fog(Fog),
     Pop(u8),
@@ -94,6 +95,10 @@ struct Screen;
 /// Ce qui défile dans la page, pour la refaire sans perdre sa place.
 #[derive(Component)]
 struct Body;
+
+/// Chaque difficulté, et ce qu'elle change chez l'adversaire.
+const LEVELS: [(T, T); 3] =
+    [(T::LevelEasy, T::LevelEasyHint), (T::LevelNormal, T::LevelNormalHint), (T::LevelHard, T::LevelHardHint)];
 
 pub fn size_name(size: MapSize) -> T {
     [T::Small, T::Medium, T::Large][size as usize]
@@ -186,12 +191,19 @@ fn act(
         Act::Quit => {
             exit.write(AppExit::Success);
         }
-        Act::Size(_) | Act::Count(_) | Act::Homes(_) | Act::Level(_) | Act::Wealth(_) | Act::Fog(_) | Act::Pop(_) | Act::Fast => {
+        Act::Size(_)
+        | Act::Count(_)
+        | Act::Homes(_)
+        | Act::Level(..)
+        | Act::Wealth(_)
+        | Act::Fog(_)
+        | Act::Pop(_)
+        | Act::Fast => {
             match act {
                 Act::Size(size) => settings.size = size,
                 Act::Count(players) => settings.players = players,
                 Act::Homes(homes) => settings.homes = homes,
-                Act::Level(level) => settings.level = level,
+                Act::Level(player, level) => settings.levels.set(player, level),
                 Act::Wealth(wealth) => settings.wealth = wealth,
                 Act::Fog(fog) => settings.fog = fog,
                 Act::Pop(pop) => settings.pop = pop,
@@ -498,18 +510,47 @@ impl Draw<'_> {
         });
     }
 
+    /// Combien d'adversaires, et chacun : le foyer d'où il part, à sa couleur, et à quel point il est fort.
+    fn opponents(&self, p: &mut ChildSpawnerCommands) {
+        let Setup { players, size, rules, .. } = self.isle.wanted;
+        let all: Vec<_> = (2..=size.max_players()).map(|n| ((n - 1).to_string(), n == players, Act::Count(n))).collect();
+        self.rule(p, true, T::Opponents, &borrow(&all));
+        for k in 1..players {
+            let level = rules.levels.of(k);
+            let node = Node {
+                min_height: px(74),
+                padding: UiRect::axes(px(14), px(6)),
+                border_radius: BorderRadius::all(px(10)),
+                flex_shrink: 0.0,
+                ..row(14.0)
+            };
+            p.spawn((node, BackgroundColor(rgb(NIGHT).with_alpha(0.55)))).with_children(|p| {
+                let map = self.isle.ready().filter(|map| usize::from(k) < map.starts.len());
+                p.spawn(Node { width: px(62), height: px(62), flex_shrink: 0.0, ..default() }).with_children(|p| {
+                    if let Some(map) = map {
+                        let home = Shot::House(Make::Hearth, map.home(usize::from(k)));
+                        p.spawn(self.studio.photo(home, usize::from(k), 62.0, 1.0));
+                    }
+                });
+                p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
+                    p.spawn(row(9.0)).with_children(|p| {
+                        p.spawn(dot(TEAMS[usize::from(k)], 13.0));
+                        p.spawn(self.look.strong(&self.lang.with(T::Rival, k + 1), 19.0, INK));
+                    });
+                    p.spawn(self.look.text(self.t(LEVELS[level as usize].1), 15.0, SOFT));
+                });
+                p.spawn(Node { width: px(292), flex_shrink: 0.0, ..row(6.0) }).with_children(|p| {
+                    for l in Level::ALL {
+                        self.look.segment(p, self.t(LEVELS[l as usize].0), l == level, Act::Level(k, l));
+                    }
+                });
+            });
+        }
+    }
+
     fn rules(&self, p: &mut ChildSpawnerCommands, open: bool) {
         let rules = &self.isle.wanted.rules;
         let one = |n: u8, on, act| (n.to_string(), on, act);
-        // Dans un salon, il n'y a que des gens : ni nombre d'adversaires, ni difficulté.
-        if self.session.room.is_none() {
-            let players = self.isle.wanted.players;
-            let all = (2..=self.isle.wanted.size.max_players()).map(|n| one(n - 1, n == players, Act::Count(n)));
-            self.rule(p, open, T::Opponents, &borrow(&all.collect::<Vec<_>>()));
-            let names = [T::LevelEasy, T::LevelNormal, T::LevelHard].map(|t| self.t(t));
-            let all = Level::ALL.map(|l| (names[l as usize], l == rules.level, Act::Level(l)));
-            self.rule(p, open, T::Level, &all);
-        }
         let names = [T::HomesVaried, T::HomesSame].map(|t| self.t(t));
         let homes = self.isle.wanted.homes;
         self.rule(p, open, T::Homes, &Homes::ALL.map(|h| (names[h as usize], h == homes, Act::Homes(h))));
@@ -571,6 +612,15 @@ impl Draw<'_> {
         }
     }
 
+    /// La difficulté de cette partie : une seule quand tous les adversaires ont la même.
+    fn levels(&self, setup: &Setup) -> String {
+        let mut all: Vec<&str> = (1..setup.players).map(|k| self.t(LEVELS[setup.rules.levels.of(k) as usize].0)).collect();
+        if all.iter().all(|name| *name == all[0]) {
+            all.truncate(1);
+        }
+        all.join(", ")
+    }
+
     fn saves(&self, p: &mut ChildSpawnerCommands) {
         self.head(p, T::Saves, Page::Home);
         self.look.scroll(p, (9.0, self.at), Body, |p| {
@@ -600,8 +650,8 @@ impl Draw<'_> {
                                     p.spawn(self.look.text(self.t(T::Wished), 15.0, self.look.accent()));
                                 }
                             });
-                            let level = [T::LevelEasy, T::LevelNormal, T::LevelHard][kept.setup.rules.level as usize];
-                            let more = format!("{} · {}", self.lang.with(T::AtLevel, self.t(level)), self.ago(kept.when));
+                            let level = self.lang.with(T::AtLevel, self.levels(&kept.setup));
+                            let more = format!("{level} · {}", self.ago(kept.when));
                             let sure = self.menu.sure == Some(k);
                             let (text, color) = match (sure, kept.fits()) {
                                 (true, _) => (self.t(T::EraseSure), BAD),
@@ -634,6 +684,7 @@ impl Draw<'_> {
         self.head(p, T::Solo, Page::Home);
         self.look.scroll(p, (9.0, self.at), Body, |p| {
             self.island(p, true);
+            self.opponents(p);
             self.rules(p, true);
         });
         self.main(p, T::Launch, Act::Launch, self.isle.ready().is_some());

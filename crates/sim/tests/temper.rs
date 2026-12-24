@@ -238,6 +238,30 @@ fn the_mist_comes_back() {
     }
 }
 
+/// La mer prend des plages, la brume reprend ce que l'on a vu : un éclaireur ne s'arrête pas pour autant.
+#[test]
+fn scouts_cope_with_the_sea_and_the_mist() {
+    let explore = |temper: Temper, ticks: u32| {
+        let mut world = world(temper, Fog::Full);
+        world.units.retain(|u| u.owner == 0);
+        let units: Vec<u32> = world.units.iter().filter(|u| u.kind == Kind::Hunter).map(|u| u.id).collect();
+        order(&mut world, Command::Scout { units: units.clone(), after: false });
+        let mut charted = false;
+        while world.tick < ticks && !charted {
+            world.buildings.iter_mut().filter(|b| b.owner == 1).for_each(|b| b.cool = u16::MAX);
+            world.step(&[]);
+            charted = world.events.contains(&Event::Charted(0));
+            let busy = units.iter().all(|&id| matches!(world.unit(id).unwrap().task, Task::Scout(_)));
+            assert!(busy || charted, "{temper:?}, pas {} : quelqu'un s'est arrêté", world.tick);
+        }
+        (charted, world.charted(0))
+    };
+    let (charted, known) = explore(Temper::Tides, 16_000);
+    assert!(charted && known > 85, "marées : {charted}, {known} %");
+    let (charted, known) = explore(Temper::Mist, 9000);
+    assert!(!charted && known > 60, "brume : {charted}, {known} %");
+}
+
 /// Ni la mer ni la forêt ne prennent un comptoir, et la brume n'efface pas ceux que l'on connaît.
 #[test]
 fn outposts_outlast_everything() {

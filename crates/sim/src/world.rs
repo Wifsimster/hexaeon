@@ -3,6 +3,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::bot::Bot;
+use crate::fauna::{Fauna, NOBODY};
 use crate::grid::HEX;
 use crate::land::{Land, No, Spot, UNIT_RADIUS};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
@@ -24,6 +25,7 @@ pub enum Target {
     Building(u32),
     /// Une case de forêt ou de gisement.
     Node(u32),
+    Beast(u32),
     /// Un comptoir. Il n'est à personne, et l'on ne peut rien lui faire.
     Post(u32),
 }
@@ -105,6 +107,11 @@ pub enum Command {
     Raze {
         building: u32,
     },
+    /// Découvrir l'île tout seul. Pour ceux qui savent se battre.
+    Scout {
+        units: Vec<u32>,
+        after: bool,
+    },
     GiveUp,
 }
 
@@ -140,6 +147,10 @@ pub enum Task {
     /// Porter au dépôt ce que l'on a dans les bras.
     Haul,
     Attack(Target),
+    /// Aller voir là où personne n'est encore allé.
+    Scout(Place),
+    /// Abattre cette bête, la rapporter, et recommencer.
+    Hunt(u32),
     /// Commercer pour ce marché. `true` : en route vers l'autre bout.
     Trade(u32, bool),
 }
@@ -273,6 +284,7 @@ pub enum Event {
     Hurt {
         owner: u8,
         on: Target,
+        by: Option<Target>,
         x: i32,
         z: i32,
     },
@@ -302,6 +314,11 @@ pub enum Event {
         x: i32,
         z: i32,
     },
+    /// Un éclaireur de ce joueur n'a plus rien à découvrir.
+    Charted(u8),
+    /// Cette bête est touchée, ou à terre.
+    Struck(u32),
+    Downed(u32),
 }
 
 const GROUP_MAX: usize = 400;
@@ -328,6 +345,7 @@ pub struct World {
     pub trails: Trails,
     /// Les jeunes pousses, rangées par case.
     pub saplings: Vec<Sapling>,
+    pub fauna: Fauna,
     pub(crate) sight: Sight,
     /// Les joueurs que tient l'ordinateur. Ils jouent pareil partout.
     pub bots: Vec<Bot>,
@@ -349,6 +367,7 @@ impl World {
         for p in 0..world.out.len() {
             world.settle(p as u8);
         }
+        world.populate();
         world.watch();
         world.events.clear();
         world
@@ -371,6 +390,7 @@ impl World {
             posts,
             trails: Trails::new(&map.terrain.grid),
             saplings: Vec::new(),
+            fauna: Fauna::default(),
             sight: Sight::new(map.terrain.grid.len(), players, rules.fog, map.temper),
             map,
             tick: 0,
@@ -430,6 +450,7 @@ impl World {
         self.shoot();
         self.walk();
         self.spread_out();
+        self.roam();
         self.stir();
         self.bury();
         self.tell();
@@ -481,6 +502,9 @@ impl World {
         for s in &self.saplings {
             add(&[s.cell as i32, s.ripe as i32]);
         }
+        for b in &self.fauna.beasts {
+            add(&b.digits());
+        }
         for pair in self.land.left.chunks(2) {
             add(&[pair.iter().fold(0, |all, w| all << 16 | i32::from(*w))]);
         }
@@ -505,6 +529,7 @@ impl World {
             Target::Unit(id) => self.unit(id).filter(|u| u.hp > 0).map(|u| (u.owner, u.x, u.z, UNIT_RADIUS)),
             Target::Building(id) => self.building(id).filter(|b| b.hp > 0).map(|b| (b.owner, b.x, b.z, b.make.plan().radius)),
             Target::Node(_) | Target::Post(_) => None,
+            Target::Beast(id) => self.beast(id).filter(|b| !b.dead()).map(|b| (NOBODY, b.x, b.z, b.species.nature().radius)),
         }
     }
 
@@ -570,7 +595,7 @@ impl World {
         if self.affords(player, &make.form(self.land.ground(x, z)).cost) { Ok(()) } else { Err(No::Poor) }
     }
 
-    fn new_id(&mut self) -> u32 {
+    pub(crate) fn new_id(&mut self) -> u32 {
         self.next_id += 1;
         self.next_id - 1
     }
@@ -741,6 +766,14 @@ impl World {
                 b.hp = 0;
                 self.earn(p, &refund);
             }
+            Command::Scout { units, after } => {
+                for k in self.owned(p, units) {
+                    let u = &self.units[k];
+                    let Some(cell) = self.land.cell(u.x, u.z).filter(|_| u.kind.soldier()) else { continue };
+                    let here = Place { x: u.x, z: u.z, cell: cell as u32 };
+                    self.give(k, Task::Scout(here), *after);
+                }
+            }
             Command::GiveUp => self.leave(p),
         }
     }
@@ -772,7 +805,7 @@ impl World {
             (_, was @ Task::Trade(..)) => Some(was),
             _ if u.kind == Kind::Caravan => u.habit,
             // On quitte sa récolte pour un chantier ou le dépôt : on y reviendra.
-            (Task::Build(_) | Task::Mend(_) | Task::Haul, was @ (Task::Gather(..) | Task::Work(_))) => Some(was),
+            (Task::Build(_) | Task::Mend(_) | Task::Haul, was @ (Task::Gather(..) | Task::Work(_) | Task::Hunt(_))) => Some(was),
             (Task::Build(_) | Task::Mend(_) | Task::Haul, _) => u.habit,
             _ => None,
         };
@@ -859,7 +892,8 @@ impl Target {
             Self::Unit(id) => [1, id as i32],
             Self::Building(id) => [2, id as i32],
             Self::Node(cell) => [3, cell as i32],
-            Self::Post(k) => [4, k as i32],
+            Self::Beast(id) => [4, id as i32],
+            Self::Post(k) => [5, k as i32],
         }
     }
 }
@@ -884,7 +918,9 @@ impl Task {
             Self::Haul => [8, 0, 0, 0],
             Self::Attack(on) => [9, on.digits()[0], on.digits()[1], 0],
             Self::Mend(id) => [10, id as i32, 0, 0],
-            Self::Trade(market, away) => [11, market as i32, i32::from(away), 0],
+            Self::Scout(p) => [11, p.x, p.z, p.cell as i32],
+            Self::Hunt(id) => [12, id as i32, 0, 0],
+            Self::Trade(market, away) => [13, market as i32, i32::from(away), 0],
         }
     }
 }

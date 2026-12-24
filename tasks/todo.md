@@ -55,7 +55,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 ## De vraies images dans les menus : ce qui a été fait
 
 - Au démarrage, le jeu photographie ses propres modèles, bâtiments et gens, dans les couleurs de chaque joueur, sous la lumière de l'île. Aucune image à fabriquer : un nouveau modèle a sa photo d'office.
-- Elles remplacent les pictogrammes partout où l'on parle d'un bâtiment ou d'un métier : menus pour bâtir et former, ce qui est choisi, file d'attente, nouvelles. Les ordres (attaquer, déplacer…) et les matières gardent leur signe.
+- Elles remplacent les pictogrammes partout où l'on parle d'un bâtiment ou d'un métier : menus pour bâtir et former, ce qui est choisi, file d'attente, nouvelles. Les matières et les ordres (attaquer, déplacer…) ont suivi.
 - À l'étape 3, chaque époque a ses modèles : la planche se refera en changeant d'époque.
 - La langue se choisit dans les réglages, plus à l'accueil.
 
@@ -66,6 +66,20 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] Voir : l'ébauche glisse, pivote et rougit ; la raison du refus est écrite près de la souris ; un trait montre le dépôt le plus proche et dit s'il est loin.
 - [x] Réparer : un bouton avec son prix sur le bâtiment abîmé, trois colons y vont puis reprennent leur travail. R marche sans personne de choisi. Cela coûte la moitié du prix, coup de marteau par coup de marteau. L'ordinateur répare aussi.
 - [x] Les matières sont photographiées sur leurs vrais modèles : barre du haut, prix, recettes et charges.
+
+## Éclaireurs, sons des métiers, adversaires au choix
+
+- [x] « Explorer » pour les chasseurs et les guerriers : chacun prend un bout de l'inconnu, évite les foyers ennemis, revient quand tout est vu. Un pas des premiers pas l'apprend.
+- [x] La caméra suit W A S D, ou Z Q S D : le jeu lit la disposition du clavier, puis se corrige aux touches pressées. Attaquer passe sur A ou Q, arrêter sur X, le dépôt sur E.
+- [x] Le panneau des ordres prend moitié moins de place, et chaque bouton montre un objet modelé, plus un pictogramme.
+- [x] De près, chaque métier s'entend au moment où l'outil touche ; feu, ruche, soufflet et source tournent en boucle. Dix voix au plus, les pas derrière les outils.
+- [x] Un niveau par adversaire, et trois niveaux vraiment différents, prouvés par des duels.
+- [x] **La faune.** Huit bêtes à chasser, chacune sur son terrain, et d'autres qui ne font que vivre là : oiseaux, papillons, grenouilles, crabes, dauphins. Toutes modelées pièce par pièce : elles paissent, lèvent la tête, courent, chargent et tombent.
+  - Prairie : lièvre et aurochs ; forêt : cerf et sanglier ; marais : élan ; montagne : bouquetin ; volcan : lézard de lave ; côte : phoque. Aurochs et sanglier chargent qui les blesse ; les autres détalent, s'essoufflent, et toute la harde avec.
+  - « Chasser » (C) : la bête paisible la plus proche, puis la suivante ; une dangereuse demande un clic droit. Une proie perdue de vue se suit à la trace. Les colons rapportent aussi la viande. L'ordinateur chasse.
+  - Une naissance par harde et par minute, sauf l'hiver ; une harde détruite met des minutes à revenir ; une harde trop près des maisons s'en va. Tout se règle en haut de `fauna.rs`.
+  - Ordinateur contre ordinateur, 240 parties par paire (prairie, forêt, marais, montagne, volcan) : en normal 48, 52, 49, 46 et 51 % ; en difficile 49, 45, 53, 44 et 56 %. Caractère par caractère, 100 par paire : de 43 à 58 %. La caserne de la forêt coûte moins cher et celle du marais un peu plus : la viande avait déplacé l'équilibre.
+  - Sur île moyenne, 60 parties par paire : 53, 52, 47, 45 et 51 % ; sur grande île : 45, 46, 51, 52 et 53 %.
 
 ## Ce que montre une partie jouée d'un œil neuf : le plan
 

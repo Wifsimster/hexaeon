@@ -194,7 +194,7 @@ fn act(
             panel.field = Some(field);
         }
         Act::Bind(action) => panel.waits = Some(action),
-        Act::Usual(action) => panel.note = assign(&mut settings, &map, action, action.usual()),
+        Act::Usual(action) => panel.note = assign(&mut settings, &map, action, map.usual(action)),
     }
 }
 
@@ -496,7 +496,7 @@ impl Draw<'_> {
             p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..default() }).with_children(|p| {
                 p.spawn(look.text(self.t(action.about().1), 18.0, INK));
             });
-            if self.map.get(action) != Some(action.usual()) {
+            if self.map.get(action) != Some(self.map.usual(action)) {
                 p.spawn(look.button(Node { width: px(36), height: px(40), ..default() }, look.quiet(), Act::Usual(action)))
                     .with_children(|p| {
                         p.spawn(look.icon(Icon::Undo, 17.0, SOFT));

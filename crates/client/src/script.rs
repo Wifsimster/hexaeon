@@ -86,6 +86,11 @@ fn code(name: &str) -> Option<KeyCode> {
         "F5" => F5,
         "F6" => F6,
         "F11" => F11,
+        // Celles qui poussent la caméra, sur un clavier QWERTY.
+        "W" => KeyW,
+        "A" => KeyA,
+        "S" => KeyS,
+        "D" => KeyD,
         _ => return None,
     })
 }
@@ -326,6 +331,10 @@ fn play(
                     KeyCode::ArrowDown => Key::ArrowDown,
                     KeyCode::ArrowLeft => Key::ArrowLeft,
                     KeyCode::ArrowRight => Key::ArrowRight,
+                    KeyCode::KeyW => Key::Character("w".into()),
+                    KeyCode::KeyA => Key::Character("a".into()),
+                    KeyCode::KeyS => Key::Character("s".into()),
+                    KeyCode::KeyD => Key::Character("d".into()),
                     _ => Key::Space,
                 };
                 typed.write(KeyboardInput { key_code: k, logical_key, ..letter(' ', screen) });

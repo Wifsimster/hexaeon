@@ -8,7 +8,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use sim::season::{FAIR, NOTICE};
-use sim::{Building, Good, Kind, Make, Stock, Task, Unit, Walk};
+use sim::{Beast, Building, Fog, Good, Kind, Make, Species, Stock, Task, Unit, Walk};
 
 use crate::about::{self, Sign};
 use crate::eye::{Eye, Lens};
@@ -17,7 +17,7 @@ use crate::hand::{Do, Face, Hand, Mode, Picked};
 use crate::hud::{UNDER, draw};
 use crate::icons::Icon;
 use crate::keys::{Action, Keymap};
-use crate::look::studio::{Shot, Studio};
+use crate::look::studio::{Order, Shot, Studio};
 use crate::marks::{Ink, Marks};
 use crate::relief::place;
 use crate::season;
@@ -27,6 +27,7 @@ use crate::text::T;
 use crate::town::{radius, tall};
 use crate::ui::*;
 use crate::units::seen;
+use crate::wild;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Step {
@@ -34,6 +35,10 @@ enum Step {
     Gather(Good),
     /// En avoir autant, ceux que l'on forme compris.
     Train(Kind, usize),
+    /// Que quelqu'un découvre l'île, ou que l'on en connaisse déjà une bonne part.
+    Scout,
+    /// Que quelqu'un rapporte de la viande. On n'en parle que s'il y a du gibier en vue.
+    Hunt,
     Build(Make),
     /// Que quelqu'un occupe toutes ses places.
     Fill(Make),
@@ -44,9 +49,11 @@ enum Step {
     Free,
 }
 
-const STEPS: [(Step, T); 15] = [
+const STEPS: [(Step, T); 17] = [
     (Step::Gather(Good::Wood), T::StepWood),
     (Step::Train(Kind::Settler, 7), T::StepSettler),
+    (Step::Scout, T::StepScout),
+    (Step::Hunt, T::StepHunt),
     (Step::Build(Make::Hut), T::StepHut),
     (Step::Build(Make::Field), T::StepField),
     (Step::Fill(Make::Field), T::StepStaff),
@@ -66,6 +73,8 @@ const CHEER: f32 = 1.5;
 /// La place de l'étape de l'hiver.
 const WINTER: usize = STEPS.len() - 2;
 const FAREWELL: f32 = 12.0;
+/// En centièmes de l'île : assez pour ne plus avoir à dire comment on la découvre.
+const SEEN: usize = 40;
 
 #[derive(Resource, Default)]
 pub struct Guide {
@@ -104,6 +113,12 @@ fn people(play: &Play, kind: Kind) -> usize {
     mine(play).filter(|u| u.kind == kind).count() + coming
 }
 
+/// Une bête paisible que l'on voit, la plus proche d'un des siens qui chasse.
+fn prey(play: &Play) -> Option<&Beast> {
+    let hunters = play.world.units.iter().enumerate().filter(|(_, u)| u.owner == play.me && u.kind == Kind::Hunter);
+    hunters.filter_map(|(k, _)| play.world.next_prey(k, false)).find_map(|id| play.beast(id))
+}
+
 /// De quoi manger et se chauffer tout un hiver.
 fn ready(play: &Play) -> bool {
     let have = &play.world.stock[usize::from(play.me)];
@@ -118,6 +133,12 @@ impl Step {
                 mine(play).any(|u| on(&u.task) || u.habit.as_ref().is_some_and(on))
             }
             Self::Train(kind, n) => people(play, kind) >= n,
+            Self::Scout => {
+                let world = &play.world;
+                let out = mine(play).any(|u| matches!(u.task, Task::Scout(_)));
+                out || world.rules.fog != Fog::Full || world.charted(play.me) >= SEEN
+            }
+            Self::Hunt => mine(play).any(|u| matches!(u.task, Task::Hunt(_))),
             Self::Build(make) => owned(play).any(|b| b.make == make),
             Self::Fill(make) => owned(play).any(|b| b.make == make && play.world.staff(b.id) >= b.form().seats),
             Self::Attack => mine(play).any(|u| u.kind.soldier() && matches!(u.task, Task::March(_) | Task::Attack(_))),
@@ -128,7 +149,11 @@ impl Step {
 
     /// Le moment d'en parler est venu.
     fn due(self, play: &Play) -> bool {
-        self != Self::Winter || play.world.tick + NOTICE >= FAIR
+        match self {
+            Self::Winter => play.world.tick + NOTICE >= FAIR,
+            Self::Hunt => prey(play).is_some(),
+            _ => true,
+        }
     }
 
     fn sign(self, play: &Play) -> Sign {
@@ -137,7 +162,9 @@ impl Step {
             Self::Gather(good) => Sign::Good(good),
             Self::Train(kind, _) => photo(Shot::Folk(kind)),
             Self::Build(make) | Self::Fill(make) => photo(Shot::House(make, play.home())),
-            Self::Attack => Icon::Sword.into(),
+            Self::Scout => photo(Shot::Order(Order::Explore)),
+            Self::Hunt => photo(Shot::Beast(Species::of(play.home())[0])),
+            Self::Attack => photo(Shot::Order(Order::Attack)),
             Self::Winter => Icon::Snow.into(),
             Self::Free => Icon::Eon.into(),
         }
@@ -149,6 +176,8 @@ impl Step {
         match self {
             Self::Train(kind, _) => vec![about::kind(kind).letter.into()],
             Self::Build(make) => vec![label(Action::Build), about::letter(make).into()],
+            Self::Scout => vec![label(Action::Army), label(Action::Explore)],
+            Self::Hunt => vec![label(Action::Hunt)],
             Self::Attack => vec![label(Action::Army), label(Action::Attack)],
             Self::Gather(_) | Self::Fill(_) | Self::Winter | Self::Free => vec![],
         }
@@ -170,7 +199,11 @@ impl Step {
             }
             Self::Train(kind, _) => owned(play).find(|b| b.done() && b.make.plan().trains.contains(&kind)).map(house),
             Self::Fill(make) => owned(play).find(|b| b.make == make).map(house),
-            Self::Build(_) | Self::Attack | Self::Winter | Self::Free => None,
+            Self::Hunt => {
+                let b = prey(play)?;
+                Some(Spot { at: place(&world.map, b.x, b.z), far: wild::girth(b) + 0.35, tall: 1.4 })
+            }
+            Self::Scout | Self::Build(_) | Self::Attack | Self::Winter | Self::Free => None,
         }
     }
 }
@@ -191,11 +224,19 @@ impl Guide {
             return None;
         }
         let face = picked.face(play);
+        // Choisir ses soldats d'abord, leur dire quoi faire ensuite.
+        let army = |what: Do| Some(if face.is_none() { Do::Army } else { what });
         match (self.step().0, picked.mode) {
+            (Step::Scout, Mode::None) => army(Do::Explore),
+            (Step::Gather(_), Mode::None) if self.missing().is_some() => {
+                let out = mine(play).any(|u| matches!(u.task, Task::Scout(_)));
+                army(Do::Explore).filter(|_| !out)
+            }
+            (Step::Hunt, Mode::None) if face == Some(Face::Folk(Kind::Hunter)) => Some(Do::Hunt),
             (Step::Build(_), Mode::None) => Some(Do::Build),
             (Step::Build(make), Mode::Build) => Some(Do::Place(make)),
             (Step::Train(kind, _), Mode::None) => Some(Do::Train(kind)),
-            (Step::Attack, Mode::None) => Some(if face.is_none() { Do::Army } else { Do::Aim(Walk::March) }),
+            (Step::Attack, Mode::None) => army(Do::Aim(Walk::March)),
             _ => None,
         }
     }
@@ -278,10 +319,11 @@ fn point(
     };
     match guide.step().0 {
         // D'abord des gens, ensuite ce qu'ils récoltent.
-        Step::Gather(_) if guide.missing().is_some() => {
+        step if step == Step::Scout || guide.missing().is_some() => {
             ring(&Kind::soldier);
         }
         Step::Gather(_) | Step::Fill(_) if ring(&|k| k == Kind::Settler) => {}
+        Step::Hunt if ring(&|k| k == Kind::Hunter) => {}
         Step::Train(kind, _) if matches!(picked.face(play), Some(Face::House(m)) if m.plan().trains.contains(&kind)) => {}
         _ => {
             if let Some(Spot { at, far, tall }) = guide.spot {
@@ -343,7 +385,7 @@ fn card(
         Step::Train(kind, n) if kind.soldier() => Some(format!("{} / {n}", people(play, kind).min(n))),
         _ => None,
     });
-    let keys = step.keys(&map, &settings);
+    let keys = missing.map_or(step, |_| Step::Scout).keys(&map, &settings);
     let won = guide.won.is_some() && step != Step::Free;
     let state = play.map(|_| format!("{}{won}{text}{}{:?}{lacks:?}{count:?}{keys:?}", guide.at, look.age, guide.spot));
     if *last == state {
@@ -363,7 +405,7 @@ fn card(
     };
     commands.spawn((Card, look.panel(node))).with_children(|p| {
         let frame = Node { width: px(58), height: px(58), justify_content: JustifyContent::Center, flex_shrink: 0.0, ..row(0.0) };
-        let sign = missing.map_or(step.sign(play), |_| Step::Train(Kind::Hunter, 0).sign(play));
+        let sign = missing.map_or(step, |_| Step::Scout).sign(play);
         p.spawn((frame, Pickable::IGNORE)).with_children(|p| match sign {
             _ if won => {
                 p.spawn(look.icon(Icon::Check, 40.0, GOOD));

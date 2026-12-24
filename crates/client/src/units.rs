@@ -70,9 +70,13 @@ pub fn health_bar(marks: &mut Marks, (camera, settings, play): (&Transform, &Set
 
 /// Là où une unité est vue, entre deux pas de simulation.
 pub fn seen(play: &Play, u: &Unit) -> Vec2 {
-    let (x0, z0) = play.was(u.id).unwrap_or((u.x, u.z));
+    between(play, u.id, (u.x, u.z))
+}
+
+pub fn between(play: &Play, id: u32, (x, z): (i32, i32)) -> Vec2 {
+    let (x0, z0) = play.was(id).unwrap_or((x, z));
     let at = |x, z| place(&play.world.map, x, z);
-    at(x0, z0).lerp(at(u.x, u.z), play.part)
+    at(x0, z0).lerp(at(x, z), play.part)
 }
 
 /// L'endroit à l'écran de ce que l'on vise.
@@ -80,6 +84,7 @@ pub fn spot(play: &Play, on: Target) -> Option<Vec2> {
     let world = &play.world;
     match on {
         Target::Unit(id) => world.unit(id).map(|u| seen(play, u)),
+        Target::Beast(id) => world.beast(id).map(|b| between(play, id, (b.x, b.z))),
         Target::Building(id) => play.building(id).or(world.building(id)).map(|b| place(&world.map, b.x, b.z)),
         Target::Node(cell) => {
             let (x, z) = world.land.grid().center(cell as usize);
@@ -103,6 +108,8 @@ fn doing(play: &Play, u: &Unit) -> (Gear, Option<Vec2>) {
         _ if u.foe.is_some() => (Gear::Usual, u.foe),
         Task::Gather(cell, Good::Wood) => (Gear::Axe, Some(Target::Node(cell))),
         Task::Gather(cell, Good::Food) => (Gear::Usual, Some(Target::Node(cell))),
+        // On dépèce à la hache.
+        Task::Hunt(id) => (Gear::Axe, Some(Target::Beast(id))),
         Task::Gather(cell, _) => (Gear::Pick, Some(Target::Node(cell))),
         Task::Build(site) | Task::Mend(site) => (Gear::Hammer, Some(Target::Building(site))),
         Task::Work(shop) => {
@@ -115,7 +122,7 @@ fn doing(play: &Play, u: &Unit) -> (Gear, Option<Vec2>) {
 }
 
 /// Où en est le geste, de 0 à 1.
-fn beat(u: &Unit, now: f32) -> f32 {
+pub fn beat(u: &Unit, now: f32) -> f32 {
     if u.foe.is_some() {
         // Le coup porte quand l'attente recommence, à la sixième image du geste.
         (1.0 + 5.5 / WORK as f32 - f32::from(u.cool) / f32::from(u.kind.trade().rest)).fract()

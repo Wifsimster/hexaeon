@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::{ButtonState, InputSystems};
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 use crate::settings::Settings;
@@ -20,6 +22,8 @@ pub enum Action {
     Stop,
     Hold,
     Patrol,
+    Explore,
+    Hunt,
     Build,
     Repair,
     Rally,
@@ -57,13 +61,61 @@ pub enum Bind {
     Place(KeyCode),
 }
 
+/// Ce qui est écrit sous la main gauche. Les quatre touches de la caméra et celle de l'attaque gardent leur place d'un
+/// clavier à l'autre ; ce qui est écrit dessus change.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Layout {
+    Qwerty,
+    Azerty,
+}
+
+impl Layout {
+    /// Ce que Windows annonce au démarrage. La première lettre tapée corrige.
+    #[cfg(windows)]
+    pub fn of_system() -> Self {
+        let first = windows_registry::CURRENT_USER.open(r"Keyboard Layout\Preload").and_then(|k| k.get_string("1"));
+        first.map_or(Self::Qwerty, |code| Self::named(&code))
+    }
+
+    #[cfg(not(windows))]
+    pub fn of_system() -> Self {
+        Self::Qwerty
+    }
+
+    /// D'après le numéro que Windows donne à une disposition : la langue est à la fin.
+    #[cfg(any(windows, test))]
+    fn named(code: &str) -> Self {
+        let french = ["040c", "080c", "0813"].iter().any(|language| code.to_lowercase().ends_with(language));
+        if french { Self::Azerty } else { Self::Qwerty }
+    }
+
+    /// D'après la lettre que cette touche vient d'écrire. Les autres touches sont les mêmes partout.
+    fn told(place: KeyCode, letter: char) -> Option<Self> {
+        match (place, letter) {
+            (KeyCode::KeyQ, 'a') | (KeyCode::KeyA, 'q') | (KeyCode::KeyW, 'z') | (KeyCode::KeyZ, 'w') => Some(Self::Azerty),
+            (KeyCode::KeyQ, 'q') | (KeyCode::KeyA, 'a') | (KeyCode::KeyW, 'w') | (KeyCode::KeyZ, 'z') => Some(Self::Qwerty),
+            _ => None,
+        }
+    }
+
+    /// Les touches de la caméra, telles qu'on les nomme : haut, gauche, bas, droite.
+    pub fn camera(self) -> [char; 4] {
+        match self {
+            Self::Qwerty => ['w', 'a', 's', 'd'],
+            Self::Azerty => ['z', 'q', 's', 'd'],
+        }
+    }
+}
+
 impl Action {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 31] = [
         Self::Attack,
         Self::Move,
         Self::Stop,
         Self::Hold,
         Self::Patrol,
+        Self::Explore,
+        Self::Hunt,
         Self::Build,
         Self::Repair,
         Self::Rally,
@@ -90,14 +142,18 @@ impl Action {
         Self::Fullscreen,
     ];
 
-    pub fn usual(self) -> Bind {
+    fn usual(self, layout: Layout) -> Bind {
         use Bind::{Letter, Place};
+        let [up, left, down, right] = layout.camera();
         match self {
-            Self::Attack => Letter('a'),
+            // Sur AZERTY le A est au-dessus de la caméra ; sur QWERTY il en fait partie, et c'est le Q qui est là.
+            Self::Attack => Letter(if layout == Layout::Azerty { 'a' } else { 'q' }),
             Self::Move => Letter('m'),
-            Self::Stop => Letter('s'),
+            Self::Stop => Letter('x'),
             Self::Hold => Letter('h'),
             Self::Patrol => Letter('p'),
+            Self::Explore => Letter('e'),
+            Self::Hunt => Letter('c'),
             Self::Build => Letter('b'),
             Self::Repair => Letter('r'),
             Self::Rally => Letter('y'),
@@ -109,10 +165,10 @@ impl Action {
             Self::NextKind => Place(KeyCode::Tab),
             Self::Home => Place(KeyCode::Backspace),
             Self::LastAlert => Place(KeyCode::Space),
-            Self::CameraLeft => Place(KeyCode::ArrowLeft),
-            Self::CameraRight => Place(KeyCode::ArrowRight),
-            Self::CameraUp => Place(KeyCode::ArrowUp),
-            Self::CameraDown => Place(KeyCode::ArrowDown),
+            Self::CameraLeft => Letter(left),
+            Self::CameraRight => Letter(right),
+            Self::CameraUp => Letter(up),
+            Self::CameraDown => Letter(down),
             Self::Follow => Letter('f'),
             Self::Turn => Letter('t'),
             Self::Menu => Place(KeyCode::F10),
@@ -133,6 +189,8 @@ impl Action {
             Self::Stop => (T::KeysUnits, T::Stop),
             Self::Hold => (T::KeysUnits, T::DoHold),
             Self::Patrol => (T::KeysUnits, T::DoPatrol),
+            Self::Explore => (T::KeysUnits, T::Explore),
+            Self::Hunt => (T::KeysUnits, T::Hunt),
             Self::Build => (T::KeysUnits, T::DoBuild),
             Self::Repair => (T::KeysUnits, T::DoRepair),
             Self::Rally => (T::KeysUnits, T::DoRally),
@@ -279,17 +337,24 @@ impl Bind {
 
 /// La touche de chaque action ; aucune quand une autre l'a prise.
 #[derive(Resource, Clone, PartialEq, Debug)]
-pub struct Keymap(Vec<Option<Bind>>);
-
-impl Default for Keymap {
-    fn default() -> Self {
-        Self(Action::ALL.map(|a| Some(a.usual())).to_vec())
-    }
+pub struct Keymap {
+    layout: Layout,
+    all: Vec<Option<Bind>>,
 }
 
 impl Keymap {
+    /// Celles d'origine, sur ce clavier.
+    pub fn new(layout: Layout) -> Self {
+        Self { layout, all: Action::ALL.map(|a| Some(a.usual(layout))).to_vec() }
+    }
+
     pub fn get(&self, action: Action) -> Option<Bind> {
-        self.0[action as usize]
+        self.all[action as usize]
+    }
+
+    /// Celle d'origine.
+    pub fn usual(&self, action: Action) -> Bind {
+        action.usual(self.layout)
     }
 
     /// Ce qui est écrit sur la touche de cette action.
@@ -300,45 +365,51 @@ impl Keymap {
     /// Donne cette touche à cette action. Celle qui l'avait reçoit l'ancienne en échange : la voici.
     pub fn assign(&mut self, action: Action, bind: Bind) -> Option<Action> {
         let other = Action::ALL.into_iter().find(|a| *a != action && self.get(*a) == Some(bind));
-        let old = self.0[action as usize].replace(bind);
+        let old = self.all[action as usize].replace(bind);
         if let Some(other) = other {
-            self.0[other as usize] = old;
+            self.all[other as usize] = old;
         }
         other
     }
 
     /// Seules les touches changées sont retenues, par nom : une action ajoutée plus tard ne dérange pas les autres.
-    pub fn read(saved: &BTreeMap<String, String>) -> Self {
+    pub fn read(saved: &BTreeMap<String, String>, layout: Layout) -> Self {
         let own = |a: Action| saved.get(&a.key()).map(|text| Bind::read(text));
         let mut all: Vec<Option<Bind>> = vec![None; Action::ALL.len()];
         // Celles que la personne a choisies d'abord ; celles d'origine prennent ce qui reste.
         for (chosen, action) in [true, false].into_iter().flat_map(|c| Action::ALL.map(|a| (c, a))) {
             let bind = match own(action) {
                 Some(bind) if chosen => bind,
-                None if !chosen => Some(action.usual()),
+                None if !chosen => Some(action.usual(layout)),
                 _ => continue,
             };
             if bind.is_some() && !all.contains(&bind) {
                 all[action as usize] = bind;
             }
         }
-        Self(all)
+        Self { layout, all }
     }
 
     /// Ce qui diffère des touches d'origine. Les noms inconnus, d'une version plus récente, sont gardés tels quels.
     pub fn save(&self, saved: &mut BTreeMap<String, String>) {
         for action in Action::ALL {
             match self.get(action) {
-                Some(bind) if bind == action.usual() => saved.remove(&action.key()),
+                Some(bind) if bind == self.usual(action) => saved.remove(&action.key()),
                 bind => saved.insert(action.key(), bind.map_or(String::new(), Bind::write)),
             };
         }
     }
 }
 
+/// La dernière lettre que chaque touche a écrite. Une touche peut changer de lettre entre le moment où on l'enfonce et
+/// celui où on la lâche, quand Maj ou la disposition changent : c'est elle que l'on suit, pas sa lettre.
+#[derive(Resource, Default)]
+pub struct Written(HashMap<KeyCode, char>);
+
 /// Ce que les systèmes du jeu consultent.
 #[derive(SystemParam)]
 pub struct Keys<'w> {
+    written: Res<'w, Written>,
     pub map: Res<'w, Keymap>,
     pub places: Res<'w, ButtonInput<KeyCode>>,
     pub letters: Res<'w, ButtonInput<Key>>,
@@ -365,16 +436,23 @@ impl Keys<'_> {
 
     pub fn held(&self, action: Action) -> bool {
         match self.map.get(action) {
-            Some(Bind::Letter(c)) => [c.to_lowercase().to_string(), c.to_uppercase().to_string()]
-                .into_iter()
-                .any(|c| self.letters.pressed(Key::Character(c.into()))),
+            Some(Bind::Letter(c)) => self.places.get_pressed().any(|k| self.written.0.get(k) == Some(&c)),
             Some(Bind::Place(k)) => self.places.pressed(k),
             None => false,
         }
     }
 
-    // La sélection et les ordres s'en serviront.
-    #[allow(dead_code)]
+    /// Vers où l'on pousse la caméra. Les flèches y servent toujours, sauf celle que l'on a donnée à autre chose.
+    pub fn way(&self) -> Vec2 {
+        let on = |action, arrow| {
+            let free = !self.map.all.contains(&Some(Bind::Place(arrow)));
+            f32::from(u8::from(self.held(action) || free && self.places.pressed(arrow)))
+        };
+        let x = on(Action::CameraRight, KeyCode::ArrowRight) - on(Action::CameraLeft, KeyCode::ArrowLeft);
+        let y = on(Action::CameraDown, KeyCode::ArrowDown) - on(Action::CameraUp, KeyCode::ArrowUp);
+        vec2(x, y).clamp_length_max(1.0)
+    }
+
     pub fn shift(&self) -> bool {
         self.places.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
     }
@@ -384,10 +462,22 @@ impl Keys<'_> {
     }
 }
 
-/// Les réglages ont changé : les touches aussi, peut-être.
-fn follow(settings: Res<Settings>, mut map: ResMut<Keymap>) {
-    if settings.is_changed() {
-        map.set_if_neq(Keymap::read(&settings.keys));
+/// Ce que l'on tape dit sur quel clavier on joue, et il peut changer en cours de partie.
+fn learn(mut typed: MessageReader<KeyboardInput>, mut written: ResMut<Written>, mut layout: ResMut<Layout>) {
+    for input in typed.read().filter(|k| k.state == ButtonState::Pressed) {
+        let Key::Character(text) = &input.logical_key else { continue };
+        let Some(letter) = text.chars().flat_map(char::to_lowercase).next() else { continue };
+        written.0.insert(input.key_code, letter);
+        if let Some(told) = Layout::told(input.key_code, letter) {
+            layout.set_if_neq(told);
+        }
+    }
+}
+
+/// Les réglages ou le clavier ont changé : les touches aussi, peut-être.
+fn follow(settings: Res<Settings>, layout: Res<Layout>, mut map: ResMut<Keymap>) {
+    if settings.is_changed() || layout.is_changed() {
+        map.set_if_neq(Keymap::read(&settings.keys, *layout));
     }
 }
 
@@ -395,14 +485,21 @@ pub struct KeysPlugin;
 
 impl Plugin for KeysPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Keymap>().add_systems(First, follow);
+        let layout = Layout::of_system();
+        app.insert_resource(Keymap::new(layout))
+            .insert_resource(layout)
+            .init_resource::<Written>()
+            .add_systems(PreUpdate, (learn, follow).chain().after(InputSystems));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use bevy::input::keyboard::KeyboardFocusLost;
+
     use super::*;
-    use bevy::input::ButtonState;
+
+    const BOTH: [Layout; 2] = [Layout::Qwerty, Layout::Azerty];
 
     fn input(key_code: KeyCode, logical_key: Key) -> KeyboardInput {
         let state = ButtonState::Pressed;
@@ -410,7 +507,7 @@ mod tests {
     }
 
     fn unique(map: &Keymap) -> bool {
-        let all: Vec<Bind> = map.0.iter().flatten().copied().collect();
+        let all: Vec<Bind> = map.all.iter().flatten().copied().collect();
         all.iter().enumerate().all(|(k, b)| !all[..k].contains(b))
     }
 
@@ -419,7 +516,59 @@ mod tests {
         for (k, action) in Action::ALL.into_iter().enumerate() {
             assert_eq!(action as usize, k);
         }
-        assert!(unique(&Keymap::default()));
+        assert!(BOTH.iter().all(|l| unique(&Keymap::new(*l))));
+    }
+
+    #[test]
+    fn the_camera_stays_under_the_left_hand() {
+        let camera = [Action::CameraUp, Action::CameraLeft, Action::CameraDown, Action::CameraRight, Action::Attack];
+        let read = |l| camera.map(|a| Keymap::new(l).label(a, Lang::Fr)).concat();
+        assert_eq!(BOTH.map(read), ["WASDQ", "ZQSDA"]);
+        // Windows annonce la disposition, puis la première touche la confirme ou la corrige.
+        assert_eq!(
+            ["00000409", "0000040C", "0001080c", "", "0000040a"].map(Layout::named).map(|l| l == Layout::Azerty),
+            [false, true, true, false, false]
+        );
+        assert_eq!(Layout::told(KeyCode::KeyQ, 'a'), Some(Layout::Azerty));
+        assert_eq!(Layout::told(KeyCode::KeyA, 'a'), Some(Layout::Qwerty));
+        assert_eq!(Layout::told(KeyCode::KeyD, 'd'), None);
+        // La lettre d'un bâtiment ne pousse jamais la caméra.
+        let letters: Vec<char> = sim::Make::ALL.iter().map(|m| crate::about::letter(*m).to_ascii_lowercase()).collect();
+        assert!(BOTH.iter().flat_map(|l| l.camera()).all(|c| !letters.contains(&c)), "{letters:?}");
+    }
+
+    fn keyboard() -> App {
+        let mut app = App::new();
+        app.insert_resource(Settings::default()).add_message::<KeyboardInput>().add_message::<KeyboardFocusLost>();
+        app.init_resource::<ButtonInput<KeyCode>>().init_resource::<ButtonInput<Key>>().init_resource::<Written>();
+        app.insert_resource(Layout::Qwerty).insert_resource(Keymap::new(Layout::Qwerty));
+        app.add_systems(PreUpdate, (bevy::input::keyboard::keyboard_input_system, learn, follow).chain());
+        app
+    }
+
+    /// Enfonce ou lâche une touche, et dit vers où part la caméra.
+    fn way(app: &mut App, key_code: KeyCode, logical_key: Key, state: ButtonState) -> Vec2 {
+        app.world_mut().write_message(KeyboardInput { state, ..input(key_code, logical_key) });
+        app.update();
+        app.world_mut().run_system_cached(|keys: Keys| keys.way()).unwrap()
+    }
+
+    #[test]
+    fn letters_and_arrows_push_the_camera() {
+        use ButtonState::{Pressed, Released};
+        let (mut app, letter) = (keyboard(), |c: &str| Key::Character(c.into()));
+        assert_eq!(way(&mut app, KeyCode::KeyA, letter("a"), Pressed), Vec2::NEG_X);
+        // Maj change la lettre entre les deux : la touche est bien relâchée.
+        assert_eq!(way(&mut app, KeyCode::KeyA, letter("A"), Released), Vec2::ZERO);
+        assert_eq!(way(&mut app, KeyCode::ArrowUp, Key::ArrowUp, Pressed), Vec2::NEG_Y);
+        assert_eq!(way(&mut app, KeyCode::ArrowUp, Key::ArrowUp, Released), Vec2::ZERO);
+        // Sur un clavier français, la même touche écrit Q et pousse du même côté, dès la première fois.
+        assert_eq!(way(&mut app, KeyCode::KeyA, letter("q"), Pressed), Vec2::NEG_X);
+        assert_eq!(way(&mut app, KeyCode::KeyA, letter("q"), Released), Vec2::ZERO);
+        // Une flèche donnée à autre chose ne sert plus à la caméra.
+        app.world_mut().resource_mut::<Settings>().keys.insert("Stop".into(), "ArrowUp".into());
+        assert_eq!(way(&mut app, KeyCode::ArrowUp, Key::ArrowUp, Pressed), Vec2::ZERO);
+        assert_eq!(way(&mut app, KeyCode::ArrowDown, Key::ArrowDown, Pressed), Vec2::Y);
     }
 
     #[test]
@@ -429,13 +578,15 @@ mod tests {
             assert_eq!(Bind::read(&bind.write()), Some(bind));
             assert!(Lang::ALL.iter().all(|l| !bind.label(*l).is_empty()));
         }
-        assert!(Action::ALL.iter().all(|a| Bind::read(&a.usual().write()) == Some(a.usual())), "{:?}", Action::ALL);
+        for bind in BOTH.into_iter().flat_map(|l| Keymap::new(l).all).flatten() {
+            assert_eq!(Bind::read(&bind.write()), Some(bind));
+        }
         assert_eq!(Bind::read("Danse"), None);
     }
 
     #[test]
     fn a_taken_key_is_swapped() {
-        let mut map = Keymap::default();
+        let mut map = Keymap::new(Layout::Azerty);
         assert_eq!(map.assign(Action::Build, Bind::Letter('w')), None);
         assert_eq!(map.assign(Action::Build, Bind::Letter('p')), Some(Action::Patrol));
         assert_eq!((map.get(Action::Build), map.get(Action::Patrol)), (Some(Bind::Letter('p')), Some(Bind::Letter('w'))));
@@ -445,8 +596,8 @@ mod tests {
 
         let mut saved = BTreeMap::new();
         map.save(&mut saved);
-        assert_eq!((saved.len(), Keymap::read(&saved)), (2, map));
-        Keymap::default().save(&mut saved);
+        assert_eq!((saved.len(), Keymap::read(&saved, Layout::Azerty)), (2, map));
+        Keymap::new(Layout::Qwerty).save(&mut saved);
         assert!(saved.is_empty());
     }
 
@@ -455,7 +606,7 @@ mod tests {
         // Réparer n'existait pas quand cette personne a mis Bâtir sur R ; Voler n'existe pas encore pour nous.
         let saved = [("Build", "r"), ("Fly", "v"), ("Stop", "")].map(|(a, b)| (a.to_string(), b.to_string()));
         let mut saved = BTreeMap::from(saved);
-        let mut map = Keymap::read(&saved);
+        let mut map = Keymap::read(&saved, Layout::Azerty);
         assert_eq!((map.get(Action::Build), map.get(Action::Repair)), (Some(Bind::Letter('r')), None));
         assert_eq!((map.get(Action::Stop), map.get(Action::Attack)), (None, Some(Bind::Letter('a'))));
         assert!(unique(&map));
@@ -464,7 +615,11 @@ mod tests {
         assert_eq!((saved["Fly"].as_str(), saved["Repair"].as_str(), saved.len()), ("v", "b", 4));
         // Deux fois la même touche, écrite à la main : une seule la garde.
         let twice = [("Move", "x"), ("Hold", "x")].map(|(a, b)| (a.to_string(), b.to_string()));
-        assert!(unique(&Keymap::read(&BTreeMap::from(twice))));
+        assert!(unique(&Keymap::read(&BTreeMap::from(twice), Layout::Qwerty)));
+        // Qui avait mis quelque chose sur une touche de la caméra la garde : les flèches restent.
+        let own = BTreeMap::from([("Everyone".to_string(), "s".to_string())]);
+        let map = Keymap::read(&own, Layout::Qwerty);
+        assert_eq!((map.get(Action::Everyone), map.get(Action::CameraDown)), (Some(Bind::Letter('s')), None));
     }
 
     #[test]

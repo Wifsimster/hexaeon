@@ -420,7 +420,8 @@ impl World {
             let near = |x: i32, z: i32, r: i32| length(x - bomb.x, z - bomb.z) < BLAST + r;
             let folk = self.units.iter().filter(|u| u.hp > 0 && near(u.x, u.z, 0)).map(|u| Target::Unit(u.id));
             let walls = self.buildings.iter().filter(|b| b.hp > 0 && near(b.x, b.z, b.make.plan().radius - HEX / 2));
-            let hit: Vec<Target> = folk.chain(walls.map(|b| Target::Building(b.id))).collect();
+            let beasts = self.fauna.beasts.iter().filter(|b| !b.dead() && near(b.x, b.z, 0)).map(|b| Target::Beast(b.id));
+            let hit: Vec<Target> = folk.chain(walls.map(|b| Target::Building(b.id))).chain(beasts).collect();
             for on in hit {
                 self.hurt(on, None, BURN, CRUSH);
             }

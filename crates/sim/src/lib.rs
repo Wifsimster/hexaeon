@@ -1,6 +1,7 @@
 //! La partie, sans image ni réseau. Rien que des entiers : mêmes ordres, même partie, sur tous les ordinateurs.
 
 pub mod bot;
+pub mod fauna;
 mod fight;
 pub mod grid;
 mod labor;
@@ -8,8 +9,10 @@ pub mod land;
 pub mod mapgen;
 pub mod math;
 pub mod save;
+mod scout;
 pub mod season;
 mod sight;
+mod tactics;
 pub mod tale;
 pub mod temper;
 pub mod terrain;
@@ -20,9 +23,10 @@ pub mod works;
 pub mod world;
 
 pub use bot::Bot;
+pub use fauna::{Beast, Mood, Species};
 pub use grid::Grid;
 pub use land::{Land, No, UNIT_RADIUS};
-pub use mapgen::{Fog, GameMap, Homes, Level, MapSize, Rules, Setup, Wealth};
+pub use mapgen::{Fog, GameMap, Homes, Level, Levels, MapSize, Rules, Setup, Wealth};
 pub use save::Save;
 pub use season::{Season, Year};
 pub use tale::{Mark, Tale};

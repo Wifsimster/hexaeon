@@ -1,6 +1,6 @@
 //! Comment chaque chose se présente : son image, son nom, à quoi elle sert et la lettre qui l'appelle.
 
-use sim::{Biome, Good, Kind, Make, No};
+use sim::{Beast, Biome, Good, Kind, Make, No, Species};
 
 use crate::icons::Icon;
 use crate::look::studio::Shot;
@@ -39,12 +39,34 @@ pub fn kind(kind: Kind) -> About {
     About { name, hint, letter }
 }
 
+pub fn beast(species: Species) -> T {
+    match species {
+        Species::Hare => T::Hare,
+        Species::Aurochs => T::Aurochs,
+        Species::Deer => T::Deer,
+        Species::Boar => T::Boar,
+        Species::Moose => T::Moose,
+        Species::Ibex => T::Ibex,
+        Species::Lizard => T::Lizard,
+        Species::Seal => T::Seal,
+    }
+}
+
+/// Ce qu'il faut savoir d'elle avant de l'approcher.
+pub fn manners(b: &Beast) -> T {
+    match (b.dead(), b.species.fierce()) {
+        (true, _) => T::BeastDown,
+        (_, true) => T::BeastFierce,
+        _ => T::BeastShy,
+    }
+}
+
 /// La lettre d'un bâtiment est la même partout.
 pub fn letter(make: Make) -> char {
     match make {
         Make::Hearth => ' ',
         Make::Hut => 'H',
-        Make::Store => 'D',
+        Make::Store => 'E',
         Make::Field => 'C',
         Make::Workshop => 'O',
         Make::Smelter => 'F',

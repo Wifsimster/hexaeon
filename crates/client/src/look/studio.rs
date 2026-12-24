@@ -1,4 +1,5 @@
-//! Le studio : une photo de chaque bâtiment, de chaque métier et de chaque matière, prise sur les vrais modèles.
+//! Le studio : une photo de chaque bâtiment, de chaque métier, de chaque matière et de chaque ordre, prise sur les vrais
+//! modèles.
 //!
 //! Dans un coin que l'œil du jeu ne voit pas, les modèles attendent en rang devant un fond vide. On les prend dans les
 //! couleurs de chaque joueur, puis le studio ferme : ensuite, ce ne sont plus que des images.
@@ -12,25 +13,27 @@ use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
-use sim::{Biome, Good, Kind, Make};
+use sim::{Biome, Good, Kind, Make, Species};
 
 use super::library::{Library, Model, SIZE, tag};
 use super::{Grade, Paints, sunlight, textures};
-use crate::convoy;
+use crate::beasts::{Gait, beast};
 use crate::folk::{Gear, SKINS, person};
 use crate::palette::TEAMS;
-use crate::town;
 use crate::trade::{self, STALLS};
 use crate::ui::Look;
+use crate::{convoy, town, wild};
 
 /// Le côté d'une photo, en points.
 const CELL: usize = 192;
-const ACROSS: usize = 8;
+const ACROSS: usize = 10;
 /// Un bâtiment a une photo par terrain.
 const HOUSES: usize = Make::ALL.len() * Biome::ALL.len();
 const PEOPLE: usize = HOUSES + Kind::ALL.len();
 const GOODS: usize = PEOPLE + Good::ALL.len();
-const FACES: usize = GOODS + STALLS;
+const ORDERS: usize = GOODS + Order::ALL.len();
+const BEASTS: usize = ORDERS + Species::ALL.len();
+const FACES: usize = BEASTS + STALLS;
 const DOWN: usize = FACES.div_ceil(ACROSS);
 /// Une pellicule : tout le monde, dans les couleurs d'un joueur.
 const FILM: (usize, usize) = (ACROSS * CELL, DOWN * CELL);
@@ -83,13 +86,80 @@ pub enum Shot {
     House(Make, Biome),
     Folk(Kind),
     Good(Good),
+    Order(Order),
+    Beast(Species),
+    /// Un comptoir, selon sa forme.
     Stall(usize),
+}
+
+/// Un ordre, par ce que l'on prend en main pour le donner.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Order {
+    Build,
+    Repair,
+    Attack,
+    Move,
+    Patrol,
+    Explore,
+    Hold,
+    Stop,
+    Rally,
+    Raze,
+    Back,
+    /// Ceux qui n'ont rien à faire.
+    Sleep,
+    Everyone,
+    Army,
+}
+
+impl Order {
+    const ALL: [Self; 14] = [
+        Self::Build,
+        Self::Repair,
+        Self::Attack,
+        Self::Move,
+        Self::Patrol,
+        Self::Explore,
+        Self::Hold,
+        Self::Stop,
+        Self::Rally,
+        Self::Raze,
+        Self::Back,
+        Self::Sleep,
+        Self::Everyone,
+        Self::Army,
+    ];
+
+    /// Son objet, ou ceux qu'il rassemble, du premier rang au dernier.
+    fn shape(self) -> Result<&'static str, [Kind; 3]> {
+        Ok(match self {
+            Self::Build => "order:build",
+            Self::Repair => "order:repair",
+            Self::Attack => "order:attack",
+            Self::Move => "order:move",
+            Self::Patrol => "order:patrol",
+            Self::Explore => "order:explore",
+            Self::Hold => "order:hold",
+            Self::Stop => "order:stop",
+            Self::Rally => "order:rally",
+            Self::Raze => "order:raze",
+            Self::Back => "order:back",
+            Self::Sleep => "order:sleep",
+            Self::Everyone => return Err([Kind::Settler, Kind::Hunter, Kind::Warrior]),
+            Self::Army => return Err([Kind::Warrior, Kind::Hunter, Kind::Warrior]),
+        })
+    }
 }
 
 /// Dans l'ordre des photos.
 fn shots() -> impl Iterator<Item = Shot> {
     let houses = Make::ALL.into_iter().flat_map(|make| Biome::ALL.map(|ground| Shot::House(make, ground)));
-    houses.chain(Kind::ALL.map(Shot::Folk)).chain(Good::ALL.map(Shot::Good)).chain((0..STALLS).map(Shot::Stall))
+    houses
+        .chain(Kind::ALL.map(Shot::Folk))
+        .chain(Good::ALL.map(Shot::Good))
+        .chain(Order::ALL.map(Shot::Order))
+        .chain(Species::ALL.map(Shot::Beast))
+        .chain((0..STALLS).map(Shot::Stall))
 }
 
 fn rank(shot: Shot) -> usize {
@@ -97,7 +167,9 @@ fn rank(shot: Shot) -> usize {
         Shot::House(make, ground) => make as usize * Biome::ALL.len() + ground as usize,
         Shot::Folk(kind) => HOUSES + kind as usize,
         Shot::Good(good) => PEOPLE + good as usize,
-        Shot::Stall(k) => GOODS + k,
+        Shot::Order(order) => GOODS + order as usize,
+        Shot::Beast(species) => ORDERS + species as usize,
+        Shot::Stall(k) => BEASTS + k,
     }
 }
 
@@ -143,6 +215,19 @@ fn dressed(library: &Library, shot: Shot, age: usize) -> (Model, f32, f32) {
             (model, SIZE, TURN)
         }
         Shot::Folk(kind) => (person(library, kind, 0, 0, false, Gear::Usual), 1.0, TURN),
+        Shot::Beast(species) => (beast(library, wild::who(species), 0, Gait::Rest, 0, false), 1.0, TURN),
+        Shot::Order(order) => match order.shape() {
+            Ok(name) => (library.copy(name), SIZE, TURN),
+            // Un petit groupe serré, le premier devant.
+            Err(all) => {
+                let mut model = Model::default();
+                for (k, (x, z)) in [(0.0, 0.2), (-0.3, -0.12), (0.3, -0.16)].into_iter().enumerate() {
+                    let someone = person(library, all[k], k, 0, false, Gear::Usual);
+                    model.add(&someone, Transform::from_xyz(x, 0.0, z), None);
+                }
+                (model, 1.0, 0.3)
+            }
+        },
         // Une hache et un marteau croisés, face à l'appareil.
         Shot::Good(Good::Tools) => {
             let mut model = Model::default();

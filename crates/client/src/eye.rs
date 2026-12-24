@@ -10,7 +10,7 @@ use sim::GameMap;
 
 use crate::game::{Isle, Session};
 use crate::hand::{Mode, Picked};
-use crate::keys::{Action, Keys};
+use crate::keys::Keys;
 use crate::look::{self, Grade, Sky};
 use crate::options::Options;
 use crate::relief::place;
@@ -114,9 +114,7 @@ fn drive(
         return;
     }
     let pace = |percent: u16| eye.far * 0.95 * f32::from(percent) / 100.0 * dt;
-    let held = |a: Action| f32::from(u8::from(keys.held(a)));
-    let way = vec2(held(Action::CameraRight) - held(Action::CameraLeft), held(Action::CameraDown) - held(Action::CameraUp));
-    let mut by = way.clamp_length_max(1.0) * pace(settings.pan_keys);
+    let mut by = keys.way() * pace(settings.pan_keys);
     if let Some(at) = window.cursor_position().filter(|_| settings.edges && window.focused) {
         let is = |on: bool| f32::from(u8::from(on));
         let size = window.size();
