@@ -70,7 +70,7 @@ impl Sky {
         let fair = Self::default();
         let sun = SUN.normalize().lerp(LOW.normalize(), w.snow).normalize();
         let by = |summer: Vec4, gold: Vec4, cold: Vec4| summer.lerp(gold, w.autumn).lerp(cold, w.snow);
-        self.sun = sun.extend(0.0);
+        self.sun = sun.extend(self.sun.w);
         self.sun_col = by(fair.sun_col, tone(0xffdca4, 2.6, 0.96), tone(0xffecd8, 2.0, 0.94));
         self.top = by(fair.top, fair.top, tone(0xa6c8fa, 0.8, 0.17));
         self.gnd = by(fair.gnd, tone(0xbdac7c, 0.45, 0.3), tone(0xb4c4dc, 0.5, 0.34));

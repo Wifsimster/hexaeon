@@ -415,9 +415,10 @@ impl World {
     /// La vie reprend : une naissance, un retour, ou un départ vers un coin plus tranquille.
     fn renew(&mut self, k: usize) {
         let Herd { species, x, z, gone } = self.fauna.herds[k].clone();
-        let quiet = |x: i32, z: i32| self.buildings.iter().all(|b| length(b.x - x, b.z - z) > WILD * 2 / 3);
+        let clean = |x: i32, z: i32| self.land.cell(x, z).is_none_or(|c| !self.sooted(c));
+        let quiet = |x: i32, z: i32| clean(x, z) && self.buildings.iter().all(|b| length(b.x - x, b.z - z) > WILD * 2 / 3);
         if !quiet(x, z) {
-            // Trop près des maisons : la harde cherche ailleurs, sur le même sol.
+            // Trop près des maisons, ou de leurs fumées : la harde cherche ailleurs, sur le même sol.
             let ground = self.land.ground(x, z);
             let region = self.land.region(x, z);
             let places = (0..48).map(|n| around(x, z, n + self.luck(k as u32, 4) as i32, WILD * (2 + n / 24) / 2));

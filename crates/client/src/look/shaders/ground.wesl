@@ -61,6 +61,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let loose = (drift - 0.5) * (0.4 + 0.5 * shore);
     let sandy = smoothstep(0.42, 0.58, shape.g + (n1 - 0.5) * 0.42 + loose + (n4 - 0.5) * 0.22);
 
+    let care = care_at(P.xz, (n1 - 0.5) * 1.6 + (n3 - 0.5) * 0.8);
+    let kept = care.x;
+    let soot = care.y;
     var grass = turf(P.xz, soil, shore);
     grass *= 0.9 + 0.16 * n3 + 0.06 * n2;
     grass = mix(grass, grass * vec3(0.72, 0.78, 0.62), smoothstep(0.1, 0.9, shape.a) * 0.8);
@@ -71,14 +74,15 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         let leaf = noise(p * 2.7 + 0.2);
         let fallen = smoothstep(0.34, 0.24, leaf.a) * smoothstep(0.42, 0.6, noise(p * 0.45 + 0.6).r + shape.a * 0.12);
         grass = mix(grass, vec3(0.088, 0.062, 0.03) * (0.8 + 0.5 * n3), bed * 0.62);
-        grass = mix(grass, mix(vec3(0.25, 0.105, 0.03), vec3(0.3, 0.19, 0.05), leaf.r), fallen * soil.w * 0.72);
+        grass = mix(grass, mix(vec3(0.25, 0.105, 0.03), vec3(0.3, 0.19, 0.05), leaf.r), fallen * soil.w * 0.72 * (1.0 - kept));
     }
 
     // Le marais : la boue luit, et l'eau affleure dans les creux.
     let low = noise(p * 0.19 + 0.71).r * 0.6 + n3 * 0.28 + n1 * 0.12;
     let edge = smoothstep(1.3, 0.1, coast);
-    let mud = marsh * smoothstep(0.47, 0.56, low + edge * 0.2);
-    let pool = marsh * smoothstep(0.655, 0.68, low + (n1 - 0.5) * 0.1) * smoothstep(0.3, 0.5, coast) * smoothstep(0.96, 0.985, N.y) * (1.0 - smoothstep(0.1, 0.4, ways.g));
+    // Là où l'on cultive, on l'a drainé.
+    let mud = marsh * smoothstep(0.47, 0.56, low + edge * 0.2 - 0.12 * kept);
+    let pool = (1.0 - 0.9 * kept) * marsh * smoothstep(0.655, 0.68, low + (n1 - 0.5) * 0.1) * smoothstep(0.3, 0.5, coast) * smoothstep(0.96, 0.985, N.y) * (1.0 - smoothstep(0.1, 0.4, ways.g));
     let slime = mix(vec3(0.05, 0.036, 0.021), vec3(0.082, 0.062, 0.034), n3) * (0.9 + 0.2 * n2);
     grass = mix(grass, slime, mud * 0.86);
     grass = mix(grass, vec3(0.012, 0.019, 0.015), pool);
@@ -99,6 +103,25 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         grass = mix(grass, dust, ash);
     }
 
+    if (kept > 0.0) {
+        // Une terre soignée : l'herbe y est drue et fraîche, tondue par bandes, piquée de fleurs.
+        let lush = meadow(P.xz) * vec3(0.78, 1.08, 0.66) + vec3(0.004, 0.012, 0.004);
+        let band = 0.94 + 0.12 * smoothstep(-0.25, 0.25, sin(dot(p, vec2(2.1, 3.3)) + (n1 - 0.5) * 5.0));
+        grass = mix(grass, lush * band * (0.86 + 0.2 * n3), kept * (0.62 - 0.22 * ash - 0.18 * stony));
+        let petal = noise(p * 2.1 + 0.33);
+        let bloom = smoothstep(0.1, 0.06, petal.a) * smoothstep(0.5, 0.62, noise(p * 0.27 + 0.13).g);
+        grass = mix(grass, mix(vec3(0.62, 0.58, 0.5), vec3(0.66, 0.42, 0.06), step(0.5, petal.r)), bloom * kept * (1.0 - snow_at(P.xz)));
+    }
+    if (soot > 0.0) {
+        // Une terre salie : grise et pelée, tachée de suie et d'huile.
+        let bald = smoothstep(0.36, 0.6, n1 * 0.6 + n3 * 0.4 + 0.16 * soot);
+        var grime = mix(vec3(0.098, 0.084, 0.05), vec3(0.075, 0.064, 0.055), bald) * (0.72 + 0.5 * n3);
+        grime = mix(grime, vec3(0.022, 0.02, 0.022), smoothstep(0.6, 0.72, noise(p * 0.24 + 0.61).r * 0.7 + n3 * 0.3) * 0.9);
+        let clinker = noise(p * 1.6 + 0.47);
+        grime = mix(grime, mix(vec3(0.03, 0.028, 0.03), vec3(0.17, 0.15, 0.14), step(0.55, clinker.g)), smoothstep(0.14, 0.1, clinker.a) * bald);
+        grass = mix(grass, grime, soot * 0.88);
+    }
+
     var sand = sky.sand.rgb * (0.86 + 0.2 * n1 + 0.1 * n2);
     sand = mix(sand, slime * 1.25, marsh);
     sand = mix(sand, vec3(0.05, 0.043, 0.044) * (0.8 + 0.4 * n1), ash);
@@ -108,6 +131,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let tide = smoothstep(0.5, 0.75, noise(p * 0.33 + 0.9).r) * smoothstep(2.6, 0.6, coast);
     let pebble = noise(p * 1.05 + 0.4).a;
     sand = mix(sand, mix(vec3(0.26, 0.24, 0.23), vec3(0.5, 0.43, 0.36), n4), tide * smoothstep(0.17, 0.14, pebble));
+    sand = mix(sand, sand * vec3(0.52, 0.49, 0.48), soot * 0.8);
     var c = mix(grass, sand, sandy);
 
     let wear = smoothstep(0.35, 0.75, ways.g + (n1 - 0.5) * 0.5) * 0.75;
@@ -189,7 +213,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // Sur les pentes, des creux bleus ; sur la plaine, de grandes ondes à peine teintées.
     let hollow = mix(smoothstep(0.25, 0.65, n3), 0.45 + 0.75 * (drift - 0.5) + 0.5 * (n1 - 0.5) + 0.2 * (n3 - 0.5), clamp(winter, 0.0, 1.0));
     snow = max(snow, winter) * smoothstep(0.45, 0.75, N.y + (n3 - 0.5) * 0.25);
-    c = mix(c, mix(vec3(0.5, 0.61, 0.8), vec3(0.68, 0.72, 0.78), clamp(hollow, 0.0, 1.0)), snow);
+    c = mix(c, mix(vec3(0.5, 0.61, 0.8), vec3(0.68, 0.72, 0.78), clamp(hollow, 0.0, 1.0)) * mix(vec3(1.0), vec3(0.5, 0.49, 0.5) * (0.7 + 0.6 * n3), soot * 0.75), snow);
 
     // Les cendres d'une éruption : grises, plus épaisses dans les creux, et par-dessus la neige.
     let fell = ash_at(P.xz);

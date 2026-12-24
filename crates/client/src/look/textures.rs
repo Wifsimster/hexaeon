@@ -187,7 +187,7 @@ pub fn trodden(world: &World) -> Vec<u8> {
     worn
 }
 
-/// Par maille de sol : tassé, vu en ce moment, déjà vu, et si plus rien n'est caché.
+/// Par maille de sol : tassé, vu en ce moment, déjà vu, et ce qu'est devenue la terre, sauvage au milieu.
 pub fn veil((w, h): (usize, usize), texels: Vec<u8>) -> Image {
     let mut image = Image::new(
         Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
@@ -202,5 +202,5 @@ pub fn veil((w, h): (usize, usize), texels: Vec<u8>) -> Image {
 
 /// L'île du menu : personne n'y a marché, et rien n'y est caché.
 pub fn unveiled() -> Image {
-    veil((1, 1), vec![0, 255, 255, 255])
+    veil((1, 1), vec![0, 255, 255, 128])
 }

@@ -9,8 +9,9 @@ use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
+use sim::soil::{POOR, RICH};
 use sim::works::{ENOUGH_STEP, Recipe};
-use sim::{AGES, Building, Command, Fog, Gift, Good, Kind, Lesson, Make, No, Species, Stock, Target, Task, Unit, Walk};
+use sim::{AGES, Building, Command, Fog, Gift, Good, Kind, Lesson, Make, No, Soil, Species, Stock, Target, Task, Unit, Walk};
 
 use crate::about::{self, Sign};
 use crate::epoch::{Frieze, Unroll, hearth};
@@ -772,6 +773,14 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
         } else if b.make == Make::Field && play.world.ashes(b.x, b.z) {
             p.spawn(look.text(lang.get(T::AshHere), 15.0, GOOD));
         }
+        // Ce que l'on a fait de la terre alentour.
+        if b.make == Make::Field {
+            match Soil::of(play.world.soil(b.x, b.z)) {
+                Soil::Tended => _ = p.spawn(look.text(&lang.with(T::SoilTended, RICH), 15.0, GOOD)),
+                Soil::Sooted => _ = p.spawn(look.text(&lang.with(T::SoilSooted, POOR), 15.0, WARN)),
+                Soil::Wild => {}
+            }
+        }
         // Tout en bas : ce qui s'écrit ou s'efface au-dessus ne déplace pas ces boutons sous la souris.
         if good.crafted() {
             p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
@@ -849,10 +858,10 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 let b = play.building(id)?;
                 let full = b.recipe().is_some_and(|r| world.full(play.me, r.gives.0));
                 let halt = (world.asleep(b), !b.queue.is_empty() && world.weary(play.me));
-                let ash = b.make == Make::Field && world.ashes(b.x, b.z);
+                let ash = (b.make == Make::Field).then(|| world.earth(b.x, b.z));
                 let study = (b.study.map(|s| s.lesson), b.make == Make::Lore && mind::shelf(play).is_empty());
                 let when = (b.age, world.age(play.me), b.rise.map(|r| r.to), study);
-                format!("{}{}{:?}{}{full}{halt:?}{ash}{when:?}", b.done(), b.paired, b.queue, world.staff(id) == 0)
+                format!("{}{}{:?}{}{full}{halt:?}{ash:?}{when:?}", b.done(), b.paired, b.queue, world.staff(id) == 0)
             }
             Some(Target::Unit(id)) => format!("{:?}", play.unit(id)?.carried().map(|c| c.0)),
             Some(Target::Node(cell)) => {
@@ -1402,7 +1411,14 @@ fn label(
         // Son bon voisin, s'il est là : on voit ce que l'on y gagne.
         let mate = play.world.mate(play.me, (g.make, g.x, g.z)).filter(|_| g.no.is_none());
         let tie = mate.and_then(|b| about::tie(g.make, b.ground, play.world.age(play.me), lang));
-        (g.no.map(|no| (about::no(no, lang), BAD)).or_else(far), goods, tie)
+        // Une fumée salit les champs d'à côté : on le sait avant de bâtir l'un ou l'autre.
+        let smoke = || {
+            let spoilt = play.world.smothers(play.me, (g.make, g.x, g.z));
+            let poor = g.make == Make::Field && play.world.smoky(play.me, g.x, g.z);
+            let text = if poor { Some((T::SmokyHere, POOR)) } else { (spoilt > 0).then_some((T::Smothers, spoilt as i32)) };
+            text.map(|(text, n)| (lang.with(text, n), WARN))
+        };
+        (g.no.map(|no| (about::no(no, lang), BAD)).or_else(smoke).or_else(far), goods, tie)
     });
     let ghost = ghost.filter(|(text, goods, tie)| text.is_some() || !goods.is_empty() || tie.is_some());
     // À droite de la souris, ou à gauche s'il n'y a plus la place.

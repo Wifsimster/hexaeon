@@ -41,6 +41,11 @@ pub struct Veil {
     now: Vec<f32>,
     ever: Vec<f32>,
     worn: Vec<u8>,
+    /// La case sous chaque maille, ce qu'y est la terre en vrai, relue à ce pas, et telle qu'on l'a vue.
+    cells: Vec<Option<usize>>,
+    soil: Vec<f32>,
+    dug: Option<u32>,
+    pub earth: Vec<f32>,
     /// Là où la brume revient, ce qu'elle laisse encore, et le pas où on l'a relu.
     left: Vec<f32>,
     read: u32,
@@ -59,6 +64,26 @@ impl Veil {
         let known = if play.world.rules.fog == Fog::Full { 0.0 } else { 1.0 };
         *self = Self { game, w, h, ..default() };
         (self.aim, self.now, self.ever, self.worn) = (vec![0.0; w * h], vec![0.0; w * h], vec![known; w * h], vec![0; w * h]);
+        self.cells = (0..w * h).map(|k| self.middle(k)).map(|(x, z)| play.world.land.grid().cell_at(x, z)).collect();
+        self.earth = vec![0.0; w * h];
+    }
+
+    /// Ce qu'est devenue la terre, adouci : rien ne laisse deviner les cases.
+    fn dig(&mut self, play: &Play) {
+        let tick = play.world.tick;
+        if self.dug.is_some_and(|was| tick.abs_diff(was) < 20) {
+            return;
+        }
+        self.dug = Some(tick);
+        let (w, h) = (self.w, self.h);
+        let mut all: Vec<f32> = self.cells.iter().map(|c| c.map_or(0.0, |c| play.world.soil_in(c) as f32 / 100.0)).collect();
+        for step in [1, w, 1, w, 1, w] {
+            let was = all.clone();
+            for k in step..w * h - step {
+                all[k] = (was[k - step] + was[k] * 2.0 + was[k + step]) / 4.0;
+            }
+        }
+        self.soil = all;
     }
 
     fn middle(&self, k: usize) -> (i32, i32) {
@@ -152,12 +177,14 @@ impl Veil {
         self.tick = world.tick;
         let (up, down) = (dt / OPENS, dt / SHUTS);
         let trodden = textures::trodden(world);
+        self.dig(play);
         for k in 0..self.now.len() {
             let now = &mut self.now[k];
             *now += (self.aim[k] - *now).clamp(-down, up);
             self.ever[k] = self.ever[k].max(*now);
             if *now > 0.5 {
                 self.worn[k] = trodden[k];
+                self.earth[k] = self.soil[k];
             }
         }
         if world.temper() == Temper::Mist && !open {
@@ -165,9 +192,10 @@ impl Veil {
         }
     }
 
-    fn image(&self, open: bool) -> Image {
+    fn image(&self) -> Image {
         let byte = |v: f32| (v * 255.0) as u8;
-        let texel = |k: usize| [self.worn[k], byte(self.now[k]), byte(self.ever[k]), if open { 255 } else { 0 }];
+        let soil = |k: usize| (128.0 + self.earth[k] * 127.0) as u8;
+        let texel = |k: usize| [self.worn[k], byte(self.now[k]), byte(self.ever[k]), soil(k)];
         textures::veil((self.w, self.h), (0..self.w * self.h).flat_map(texel).collect())
     }
 }
@@ -184,7 +212,7 @@ pub fn lift(
         None if veil.w == 0 => return,
         None => {
             *veil = Veil::default();
-            sky.trail = Vec4::ZERO;
+            (sky.trail, sky.sun.w) = (Vec4::ZERO, 1.0);
             textures::unveiled()
         }
         Some(play) => {
@@ -205,7 +233,11 @@ pub fn lift(
                 sky.trail = to;
             }
             // Le large ne se couvre que tant que l'île reste à découvrir.
-            veil.image(play.open() || play.world.rules.fog != Fog::Full)
+            let open = f32::from(u8::from(play.open() || play.world.rules.fog != Fog::Full));
+            if sky.sun.w != open {
+                sky.sun.w = open;
+            }
+            veil.image()
         }
     };
     let image = images.add(image);

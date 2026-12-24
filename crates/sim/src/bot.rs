@@ -600,7 +600,11 @@ impl<'a> Turn<'a> {
         let ring = |(cx, cz): (i32, i32), far: i32| (0..24).map(move |k| around(cx, cz, luck as i32 % 24 + k * 7, far));
         // Rien au pied d'un volcan qui se réveille.
         let fire = self.w.temper() == Temper::Fire;
-        let fits = |(x, z): &(i32, i32)| !(fire && self.w.map.foothill(*x, *z)) && self.w.fits(self.me, make, *x, *z).is_ok();
+        // Et pas de champ sur une terre salie, ni là où elle va l'être.
+        let smoke = |x: i32, z: i32| make == Make::Field && self.w.smoky(self.me, x, z);
+        let fits = |&(x, z): &(i32, i32)| {
+            !(fire && self.w.map.foothill(x, z)) && !smoke(x, z) && self.w.fits(self.me, make, x, z).is_ok()
+        };
         // Là où l'on gèle, un champ se pose d'abord sur un sol qui nourrit toute l'année, s'il y en a près d'un dépôt.
         let picky = make == Make::Field && hearth.ground.freezes();
         let depots = self.buildings.iter().filter(|b| picky && b.make.depot());

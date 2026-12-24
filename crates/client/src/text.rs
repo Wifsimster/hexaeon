@@ -816,6 +816,11 @@ texts! {
     FireFalls: "It is raining fire!", "Il pleut du feu !", "¡Llueve fuego!";
     Burned: "The volcano has hit us!", "Le volcan nous a touchés !", "¡El volcán nos ha alcanzado!";
     AshLies: "The ash feeds the fields at the foot of the volcano", "Les cendres nourrissent les champs au pied du volcan", "La ceniza alimenta los campos al pie del volcán";
+    SoilTended: "Tended land: {}% more food", "Terre soignée : {} % de nourriture en plus", "Tierra cuidada: {} % más de comida";
+    SoilSooted: "Land soiled by smoke: {}% less food", "Terre salie par les fumées : {} % de nourriture en moins", "Tierra sucia por el humo: {} % menos de comida";
+    SmokyHere: "Smoke nearby: this field would yield {}% less", "Des fumées à côté : ce champ rendrait {} % de moins", "Humo cerca: este campo rendiría un {} % menos";
+    Smothers: "Its smoke would soil your fields: {}", "Ses fumées saliraient tes champs : {}", "Su humo ensuciaría tus campos: {}";
+    FieldSooted: "{}: soiled by smoke", "{} : la fumée salit la terre", "{}: el humo ensucia la tierra";
     AshHere: "Ash: half as much food again", "Cendres : moitié plus de nourriture", "Ceniza: la mitad más de comida";
     MistComes: "The mist is closing in behind you", "La brume se referme derrière toi", "La niebla se cierra a tu espalda";
     WildGains: "The forest is gaining ground", "La forêt gagne du terrain", "El bosque gana terreno";
