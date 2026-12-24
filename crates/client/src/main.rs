@@ -5,6 +5,7 @@ mod beasts;
 mod bustle;
 mod convoy;
 mod critters;
+mod earth;
 mod epoch;
 mod eye;
 mod folk;
@@ -65,6 +66,7 @@ fn main() {
         (settings::SettingsPlugin, saves::SavesPlugin, game::GamePlugin),
         look::LookPlugin,
         land::LandPlugin,
+        earth::EarthPlugin,
         eye::EyePlugin,
         (units::UnitsPlugin, wild::WildPlugin, critters::CrittersPlugin),
         ui::UiPlugin,

@@ -39,6 +39,7 @@ import { ORDERS } from './orders.ts';
 import { pack } from './pack.ts';
 import { RESOURCES } from './resources.ts';
 import { sketched } from './rig.ts';
+import { SOIL } from './soil.ts';
 import { CONVOYS, TRADE } from './trade.ts';
 import { WILDS } from './wilds.ts';
 
@@ -66,6 +67,7 @@ const all = Object.entries({
   ...ATOM_FOLK,
   ...STARS_FOLK,
   ...RESOURCES,
+  ...SOIL,
   ...GOODS,
   ...BUILDINGS,
   ...TRADE,

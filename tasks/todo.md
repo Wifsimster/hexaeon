@@ -194,10 +194,14 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - En posant, on voit jusqu'où s'étend le bon voisinage des trois compagnons les plus proches, puis un fil vert et ce que l'on y gagne.
   - L'ordinateur bâtit à côté de ses compagnons quand il y a la place.
   - Ordinateur contre ordinateur, 200 parties par paire, en normal : prairie 46 %, forêt 50, marais 47, montagne 50, volcan 55. En difficile, 100 par paire : 42, 46, 54, 47 et 58. Avec 15 % de travail en plus au lieu de 10, le volcan et la montagne passaient à 57 en normal.
-- [ ] **Le terrain dompté ou abîmé** (`feat/sol`). Le sol autour d'un village change lentement, et cela se voit.
-  - **Dompter** : au bronze et au Moyen Âge, maisons et champs soignent la terre autour d'eux. On y marche partout sans ralentir, et les champs y donnent plus.
-  - **Abîmer** : à l'industrie et à l'atome, ateliers, fonderies et manufactures noircissent la terre autour d'eux. Les champs y donnent moins, la forêt n'y repousse plus, les bêtes s'en vont. À chacun d'éloigner ses fumées de ses champs, alors que les bons voisinages rapprochent tout.
+- [x] **Le terrain dompté, abîmé, réparé** (`feat/sol`). Le sol autour d'un village change lentement, et cela se voit. Tout est dans `soil.rs`.
+  - Chaque case va de -100 à 100. Toutes les quatre secondes, elle fait un pas vers ce qu'en font les bâtiments à moins de quatre cases et demie ; ce que l'on quitte redevient sauvage.
+  - **Dompter** : maisons, champs et foyers soignent la terre. On y marche partout sans ralentir, et les champs y donnent 10 % de plus.
+  - **Abîmer** : à l'industrie et à l'atome, ateliers, fonderies et manufactures la noircissent. Les champs y donnent 30 % de moins, la forêt n'y repousse plus, les hardes s'en vont. À chacun d'éloigner ses fumées de ses champs, alors que les bons voisinages rapprochent tout.
   - **Réparer** : aux étoiles, chaque bâtiment rend la terre à elle-même.
+  - En posant, l'ébauche dit ce qu'un champ perdrait dans la fumée, ou combien de champs une fumée étoufferait. L'ordinateur ne pose pas de champ dans la fumée.
+  - À l'écran : herbe tondue et fleurs, ou terre noire et neige grise, plus vingt objets posés çà et là. `models.bin` ne bouge presque pas.
+
 - [ ] **La Merveille** (`feat/merveille`). Aux étoiles, un bâtiment par joueur, différent sur chaque terrain, qui demande de l'uranium. Une fois bâtie, elle s'éveille en quelques minutes, au vu de tous ; si elle tient jusqu'au bout, la partie est gagnée. L'ordinateur la bâtit, et attaque celle des autres.
 
 ## À décider en jouant
