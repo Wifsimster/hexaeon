@@ -231,7 +231,7 @@ fn live(
         *game = session.games;
         for c in settle(play, relief) {
             let mesh = casts.get((c.who, c.seed as usize % Beast::LOOKS, Gait::Rest, 0, true), &library, &mut meshes);
-            commands.spawn((c, piece(&paints, mesh, 0, 0), Transform::default(), Visibility::Hidden));
+            commands.spawn((c, piece(&paints, mesh, 0xff_ffff, 0xff_ffff), Transform::default(), Visibility::Hidden));
         }
         return;
     }

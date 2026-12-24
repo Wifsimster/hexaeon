@@ -9,6 +9,7 @@
 - **Ce qui existe dans le monde se montre par son vrai modèle**, jamais par un logo : bâtiments, gens et matières, grands et détaillés. Les ordres aussi : attaquer est une épée et une hache, pas un signe.
 - **Un panneau toujours affiché se fait petit.** Le sol est ce que l'on regarde : mesurer la part d'écran que prend chaque coin avant d'y ajouter un bouton.
 - **Une difficulté se prouve en duel.** « Difficile » ne battait « Normale » que 8 fois sur 20 : personne ne l'avait mesuré.
+- **Et elle se mesure contre quelqu'un qui débute.** « Facile » perdait tous ses duels, et pourtant 11 soldats tombaient d'un coup sur un village qui en avait 2. `duels -- tenir` joue ce village-là et dit combien de temps il tient. Les parties enregistrées disent où en est une vraie personne : les lire avant de régler.
 - **Une touche se choisit par sa place, pas par sa lettre.** W A S D n'a de sens que si le clavier est QWERTY ; l'aide montre les lettres que la personne a sous les doigts.
 - **Un réglage n'a qu'une place.** La langue est dans les réglages : la répéter à l'accueil encombre.
 - **Ce que personne ne trouve n'existe pas.** Réparer marchait depuis la 0.2, par un clic droit que rien n'annonçait. Chaque action a son bouton là où l'on en a besoin, avec sa touche et son prix.
@@ -21,4 +22,5 @@
 - **Un geste se juge image par image.** Filmé et étalé en planche, on voit d'un coup le sabot qui glisse, la fumée en billes ou deux convois qui se traversent ; une photo seule cache tout cela.
 - **On ne supprime une branche qu'une fois la fusion constatée.** `gh pr merge` avait échoué, et la commande d'après a effacé la branche et fermé la PR : enchaîner avec `&&`, lire l'état `MERGED`, puis seulement nettoyer.
 - **Un petit pourcentage se perd dans les entiers.** « Les chasseurs frappent 10 % plus fort » ne changeait rien : 8 points et 10 % donnent encore 8. Arrondir au plus proche, et mesurer l'effet de chaque don dans une vraie partie plutôt que de croire son texte.
+- **Un signal caché dans une valeur ordinaire finit par être envoyé sans le vouloir.** Une seconde teinte noire dit au shader qu'une fleur s'efface sous la neige ; les bêtes portaient ce noir par défaut, et l'hiver n'en laissait que l'ombre. Le signal a maintenant un nom, `fragile`, et `piece` le refuse. Personne ne l'avait vu : regarder aussi chaque chose nouvelle en hiver.
 - **Une règle recopiée partout finit par manquer quelque part.** Chaque animation devait se rappeler de s'arrêter en pause, et ceux qui bêchent l'avaient oublié. Une seule horloge pour toute l'île, que la pause arrête, et plus personne n'a à y penser. Se vérifie en comparant deux photos prises en pause : pas un pixel ne doit changer.
