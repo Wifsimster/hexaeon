@@ -208,6 +208,8 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - **Normale** : premier assaut à 9 minutes au lieu de 5, avec 5 soldats au lieu de toute l'armée, puis 3 de plus à chaque fois, chacun son tour toutes les trois minutes. **Difficile** ne change pas.
   - Avant même le premier assaut, ses chasseurs suivaient une bête jusque chez nous et s'y battaient, et un de nos colons près de son dépôt faisait venir toute son armée. Il ne chasse plus chez les autres, rentre s'il s'y perd, et ne craint que les soldats.
   - Un village qui ne forme pas un soldat (`duels -- tenir 60 Easy`) tenait encore à 20 minutes 45 fois sur 100 face à un adversaire, 61 face à trois ; maintenant, 98 fois sur 100 au moins à 40 minutes. En duel, la normale bat la facile 59 fois sur 60, et la difficile la normale 60 sur 60.
+  - Les parties d'ordinateur en normale durent maintenant deux fois plus longtemps, et l'équilibre s'y voit autrement : prairie 45 %, forêt 62, marais 56, montagne 49, volcan 36. À reprendre avec la Merveille, qui allonge aussi les parties.
+- [x] **Les bêtes ont disparu l'hiver** : il n'en restait que l'ombre et la barre de vie. Corrigé, oiseaux et crabes compris.
 - [ ] **La Merveille** (`feat/merveille`). Aux étoiles, un bâtiment par joueur, différent sur chaque terrain, qui demande de l'uranium. Une fois bâtie, elle s'éveille en quelques minutes, au vu de tous ; si elle tient jusqu'au bout, la partie est gagnée. L'ordinateur la bâtit, et attaque celle des autres.
 
 ## À décider en jouant

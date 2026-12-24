@@ -167,7 +167,7 @@ fn show(
         let turn = b.id as f32 * 2.4;
         commands.spawn((
             Body { id: b.id, cast, turn, walked: 0.0, still: 1.0, down: if falls(b.id) { 0.0 } else { 60.0 } },
-            piece(&paints, casts.get(cast, &library, &mut meshes), 0, 0),
+            piece(&paints, casts.get(cast, &library, &mut meshes), 0xff_ffff, 0xff_ffff),
             Transform::from_xyz(to.x, relief.floor(to), to.y).with_rotation(Quat::from_rotation_y(turn)),
         ));
     }

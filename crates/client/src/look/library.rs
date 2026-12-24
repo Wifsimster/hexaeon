@@ -217,7 +217,19 @@ pub fn tag(a: u32, b: u32) -> MeshTag {
 
 /// Tout ce qu'il faut pour dessiner un modèle, à l'échelle de l'île.
 pub fn piece(paints: &Paints, mesh: Handle<Mesh>, a: u32, b: u32) -> (Mesh3d, MeshMaterial3d<Paint>, MeshTag) {
+    debug_assert!(tag(0, b) != fragile(0), "la seconde teinte noire est celle de `fragile`");
     (Mesh3d(mesh), MeshMaterial3d(paints.thing.clone()), tag(a, b))
+}
+
+/// La teinte d'une fleur ou d'une fougère : au noir de la seconde, le shader reconnaît ce que les pas, la neige et la
+/// suie effacent. Une bête ne la porte pas : l'hiver n'en laisserait que l'ombre.
+pub fn fragile(a: u32) -> MeshTag {
+    tag(a, 0)
+}
+
+/// Un modèle fragile.
+pub fn frail(paints: &Paints, mesh: Handle<Mesh>, a: u32) -> (Mesh3d, MeshMaterial3d<Paint>, MeshTag) {
+    (Mesh3d(mesh), MeshMaterial3d(paints.thing.clone()), fragile(a))
 }
 
 #[cfg(test)]

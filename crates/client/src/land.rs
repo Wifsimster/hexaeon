@@ -14,7 +14,7 @@ use sim::works::{BERRY_CELL, PEAT_CELL, ROCK_CELL};
 use sim::{Building, Event, Fog, GameMap};
 
 use crate::game::{Isle, Session};
-use crate::look::library::{Library, Model, SIZE, piece, tag};
+use crate::look::library::{Library, Model, SIZE, fragile, frail, piece};
 use crate::look::{Paint, Paints, Sky};
 use crate::palette::TEAMS;
 use crate::relief::{CROWN, FOOT, Relief, dice, place, seed_at, value};
@@ -274,10 +274,12 @@ impl Gardener<'_, '_, '_> {
 
     /// Un détail, que l'on ne voit que de près et qui ne fait pas d'ombre.
     fn small(&mut self, name: &str, p: Vec2, turn: f32, size: f32, tint: u32) {
-        // La seconde teinte noire dit au shader que les pas l'effacent.
-        let fragile = tag(tint, 0);
         let rank = dice(seed_at(p));
-        self.put(name, p, 0.0, turn, size * SIZE, tint).insert((fragile, Seen { from: 0.0, to: SMALL, rank }, NotShadowCaster));
+        self.put(name, p, 0.0, turn, size * SIZE, tint).insert((
+            fragile(tint),
+            Seen { from: 0.0, to: SMALL, rank },
+            NotShadowCaster,
+        ));
     }
 
     /// Un caillou ou un buisson, que l'on ôte pour bâtir.
@@ -302,7 +304,7 @@ impl Gardener<'_, '_, '_> {
     /// Posé sur l'eau.
     fn float(&mut self, name: &str, p: Vec2, turn: f32, size: f32) {
         let mesh = self.library.mesh(name, self.meshes);
-        let look = piece(self.paints, mesh, 0xff_ffff, 0);
+        let look = frail(self.paints, mesh, 0xff_ffff);
         let seen = Seen { from: 0.0, to: SMALL, rank: dice(seed_at(p)) };
         self.commands.spawn((Grown, Afloat, look, at(p.x, FLOATS, p.y, turn, size * SIZE), seen, NotShadowCaster));
     }
@@ -721,7 +723,7 @@ fn harvest(
                 continue;
             }
             let foot = at(p.x, relief.height(p) - 0.02, p.y, a * 3.0, SIZE * (0.6 + dice(cell + k) * 0.3));
-            let look = piece(&paints, library.mesh(&format!("stump{k}"), &mut meshes), 0xff_ffff, 0);
+            let look = frail(&paints, library.mesh(&format!("stump{k}"), &mut meshes), 0xff_ffff);
             commands.spawn((Grown, Loose, Stump(cell), look, foot, Seen { from: 0.0, to: SMALL, rank: 0.0 }));
         }
     }
