@@ -438,13 +438,14 @@ impl World {
         (n * (100 + self.gift(player, gift)) + 50) / 100
     }
 
-    /// Ce rythme de travail, augmenté de tant de centièmes. Ce qui ne fait pas un point entier se répartit d'un pas à
-    /// l'autre.
+    /// Ce rythme de travail, augmenté de tant de centièmes, ou réduit. Ce qui ne fait pas un point entier se répartit
+    /// d'un pas à l'autre.
     pub(crate) fn hasten(&self, player: u8, pace: u16, by: i32) -> u16 {
         // Affamé, on ne travaille qu'un pas sur deux : on compte ces pas-là.
         let beat = u64::from(if self.weary(player) { self.tick / 2 } else { self.tick });
-        let more = u64::from(pace) * by.max(0) as u64;
-        pace + ((beat + 1) * more / 100 - beat * more / 100) as u16
+        let more = u64::from(pace) * u64::from(by.unsigned_abs());
+        let step = ((beat + 1) * more / 100 - beat * more / 100) as u16;
+        if by < 0 { pace.saturating_sub(step) } else { pace + step }
     }
 
     /// Le travail de ce joueur pour ce pas, augmenté de ce don.

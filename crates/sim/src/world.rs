@@ -375,6 +375,8 @@ pub enum Event {
     },
     /// Un bois a repoussé dans cette case.
     Grown(u32),
+    /// Les fumées d'alentour ont fini par salir la terre de ce champ.
+    Sooted(u32),
     /// Une bombe du volcan touche le sol.
     Blast {
         x: i32,
@@ -412,6 +414,8 @@ pub struct World {
     pub(crate) gifts: Vec<[i32; GIFTS]>,
     pub out: Vec<bool>,
     pub trails: Trails,
+    /// Ce qu'est devenue la terre de chaque case, de salie à soignée.
+    pub(crate) soil: Vec<i8>,
     /// Les jeunes pousses, rangées par case.
     pub saplings: Vec<Sapling>,
     pub fauna: Fauna,
@@ -458,6 +462,7 @@ impl World {
             land,
             posts,
             trails: Trails::new(&map.terrain.grid),
+            soil: vec![0; map.terrain.grid.len()],
             saplings: Vec::new(),
             fauna: Fauna::default(),
             sight: Sight::new(map.terrain.grid.len(), players, rules.fog, map.temper),
@@ -525,6 +530,7 @@ impl World {
         self.walk();
         self.spread_out();
         self.roam();
+        self.weather();
         self.stir();
         self.bury();
         self.tell();
@@ -582,6 +588,9 @@ impl World {
         }
         for mind in &self.minds {
             mind.digits().for_each(|v| add(&[v]));
+        }
+        for four in self.soil.chunks(4) {
+            add(&[four.iter().fold(0, |all, v| all << 8 | i32::from(*v as u8))]);
         }
         for s in &self.saplings {
             add(&[s.cell as i32, s.ripe as i32]);

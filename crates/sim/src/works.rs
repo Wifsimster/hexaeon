@@ -302,11 +302,11 @@ static HUT: Forms = [built(50, 0), built(40, 0), built(45, 0), built(15, 35), bu
 static STORE: Forms = [built(60, 0), built(50, 0), built(55, 0), built(20, 45), built(10, 55), built(50, 0)];
 /// Au champ il faut plus de bras ; la pêche et les chèvres nourrissent autant avec moins de monde.
 static FIELD: Forms = [
-    food(50, 0, 3, 109),
-    food(35, 0, 3, 127),
-    food(45, 0, 2, 131),
+    food(50, 0, 3, 100),
+    food(35, 0, 3, 122),
+    food(45, 0, 2, 141),
     food(20, 35, 2, 142),
-    food(10, 55, 3, 194),
+    food(10, 55, 3, 198),
     food(45, 0, 2, 137),
 ];
 static WORKSHOP: Forms = [
@@ -321,7 +321,7 @@ static WORKSHOP: Forms = [
 static SMELTER: Forms = [
     metal(60, 100, 5, 160),
     metal(80, 70, 4, 165),
-    metal(60, 80, 5, 175),
+    metal(60, 80, 5, 180),
     metal(30, 125, 3, 160),
     metal(10, 140, 0, 240),
     metal(60, 90, 5, 170),

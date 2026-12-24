@@ -9,7 +9,7 @@ import bevy_pbr::render::{
 };
 
 struct Sky {
-    sun: vec4<f32>,       // vers la lumière
+    sun: vec4<f32>,       // vers la lumière, et si plus rien n'est caché
     sun_col: vec4<f32>,   // couleur, force des ombres
     top: vec4<f32>,       // lumière d'en haut, hauteur de l'herbe
     gnd: vec4<f32>,       // lumière d'en bas, ombres des nuages
@@ -37,7 +37,7 @@ struct Sky {
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var clamped: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var ways_map: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var cobble_map: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(7) var trail_map: texture_2d<f32>; // tassé, vu, connu, découvert d'avance
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var trail_map: texture_2d<f32>; // tassé, vu, connu, et ce qu'est devenue la terre
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var soil_map: texture_2d<f32>;  // marais, cendre, roche, sous-bois
 
 const TILE: f32 = 0.7142857;
@@ -112,7 +112,14 @@ fn veil_at(p: vec2<f32>) -> vec2<f32> {
     let uv = (p - sky.trail.xy) * sky.trail.zw;
     let v = textureSampleLevel(trail_map, clamped, uv, 0.0);
     let out = max(abs(uv - 0.5) - 0.5, vec2(0.0)) / max(sky.trail.zw, vec2(1e-6));
-    return v.gb * max(1.0 - smoothstep(0.0, 7.0, length(out)), v.a);
+    return v.gb * max(1.0 - smoothstep(0.0, 7.0, length(out)), sky.sun.w);
+}
+
+// Ce que l'on a fait de la terre ici : soignée (x) ou salie (y), de 0 à 1, par plaques.
+fn care_at(p: vec2<f32>, fray: f32) -> vec2<f32> {
+    let v = textureSampleLevel(trail_map, clamped, (p - sky.trail.xy) * sky.trail.zw, 0.0).a * 2.0 - 1.0;
+    if (abs(v) < 0.02) { return vec2(0.0); }
+    return smoothstep(vec2(0.08), vec2(0.62), vec2(v, -v) * (1.0 + fray));
 }
 
 // Le brouillard de guerre : une mer de brume sur l'inconnu, et des couleurs éteintes là où plus personne ne regarde.

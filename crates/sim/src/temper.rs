@@ -461,7 +461,7 @@ impl World {
         }
     }
 
-    /// Personne n'y bâtit, ni n'y passe souvent.
+    /// Personne n'y bâtit, ni n'y passe souvent, et la terre n'y est pas salie.
     fn lets_grow(&self, cell: usize, wild: bool) -> bool {
         let t = &self.land.terrain;
         let (x, z) = t.grid.center(cell);
@@ -470,10 +470,12 @@ impl World {
             && t.deposit[cell] == Deposit::None
             && !t.forest[cell];
         let quiet = |(x, z): (i32, i32)| self.trails.at(x, z) < TRODDEN;
+        let clean = !self.sooted(cell);
         let yard = |b: &Building| if wild && b.make == Make::Hearth { HOME_YARD } else { YARD[usize::from(wild)] };
         let apart = |b: &Building| length(x - b.x, z - b.z) - b.make.plan().radius > yard(b);
         let stall = |p: &Post| length(x - p.x, z - p.z) - POST_RADIUS > YARD[usize::from(wild)];
-        bare && self.buildings.iter().all(apart)
+        bare && clean
+            && self.buildings.iter().all(apart)
             && self.posts.iter().all(stall)
             && quiet((x, z))
             && (0..6).all(|k| quiet(around(x, z, k * 4, HEX * 6 / 10)))

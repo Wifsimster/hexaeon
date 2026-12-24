@@ -107,6 +107,15 @@ montagne les ancre dans le cristal.
 
 Pour une partie à armes égales, « Terrains de départ » donne le même à tout le monde.
 
+## La terre garde la trace de chacun
+
+| Soignée | Salie | Réparée |
+| :-: | :-: | :-: |
+| ![Un village du Moyen Âge dans l'herbe tondue, des haies et des murets fleuris](docs/terre-soignee.jpg) | ![Autour des fonderies de l'atome, une terre noire semée de scories et de bidons](docs/terre-salie.jpg) | ![Le même endroit aux étoiles : l'herbe revient, avec des mousses et des pousses sous cloche](docs/terre-reparee.jpg) |
+| maisons et champs embellissent le sol : on y marche partout sans ralentir, et les champs y donnent un peu plus | à l'industrie et à l'atome, ateliers, fonderies et manufactures le noircissent : les champs y donnent presque un tiers de moins, la forêt n'y repousse plus, les bêtes s'en vont | aux étoiles, chaque bâtiment rend la terre à elle-même |
+
+Avant de poser une fonderie, l'ébauche dit combien de champs elle étoufferait. Une terre que l'on quitte redevient sauvage.
+
 ## Les chasseurs ouvrent la voie
 
 ![Deux chasseurs partent chacun de leur côté, et la brume se lève sur l'île](docs/explorer.webp)

@@ -23,7 +23,8 @@ use crate::relief::Relief;
 /// Le ciel, tel que le lisent tous les shaders. Mêmes champs que `Sky` dans `common.wesl`.
 #[derive(Clone, Copy, ShaderType, Resource, Debug)]
 pub struct Sky {
-    sun: Vec4,
+    /// Vers la lumière, et si plus rien n'est caché, même au large.
+    pub sun: Vec4,
     sun_col: Vec4,
     top: Vec4,
     gnd: Vec4,
@@ -76,7 +77,7 @@ pub fn sunlight() -> impl Bundle {
 impl Default for Sky {
     fn default() -> Self {
         Self {
-            sun: SUN.normalize().extend(0.0),
+            sun: SUN.normalize().extend(1.0),
             sun_col: tone(0xffe6b8, 2.65, 0.96),
             top: tone(0xaad0fa, 0.77, 0.17),
             gnd: tone(0xadb280, 0.45, 0.3),

@@ -5,6 +5,7 @@ use sim::{Building, Event, Good, Kind, Make, Target};
 
 use crate::about::{self, Sign};
 use crate::game::{Play, Session};
+use crate::hud::WARN;
 use crate::icons::Icon;
 use crate::look::studio::{Order, Shot};
 use crate::mind;
@@ -44,6 +45,8 @@ pub struct Herald {
     count: u32,
     game: u32,
     refused: bool,
+    /// Quand on a dit pour la dernière fois que la fumée salissait un champ.
+    soot: Option<u32>,
 }
 
 impl Herald {
@@ -121,6 +124,14 @@ impl Herald {
                     let text = lang.with(T::Finished, lang.get(about::make(b.make, b.ground, b.age).name));
                     sound.play(Noise::Built);
                     self.say(photo(b), text, GOOD, Some(at(b.x, b.z)));
+                }
+            }
+            // Une fois par minute suffit, même quand tout le village y passe.
+            Event::Sooted(id) if self.soot.is_none_or(|was| world.tick.abs_diff(was) > 1200) => {
+                if let Some(b) = world.building(*id).filter(|b| b.owner == me) {
+                    self.soot = Some(world.tick);
+                    let text = lang.with(T::FieldSooted, lang.get(about::make(b.make, b.ground, b.age).name));
+                    self.say(photo(b), text, WARN, Some(at(b.x, b.z)));
                 }
             }
             Event::Rising(id) => {

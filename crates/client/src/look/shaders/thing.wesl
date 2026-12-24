@@ -22,6 +22,8 @@ fn vertex(v: Vertex) -> Out {
         alive = 1.0 - smoothstep(0.2, 0.45, trail_at(m[3].xz));
         // Et la neige les recouvre.
         alive *= 1.0 - 0.95 * cover;
+        // Rien ne fleurit sur une terre salie.
+        alive *= 1.0 - smoothstep(0.3, 0.8, care_at(m[3].xz, 0.0).y);
     }
     var P = (m * vec4(v.position * alive, 1.0)).xyz;
     let size = length(m[0].xyz);
@@ -59,6 +61,9 @@ fn vertex(v: Vertex) -> Out {
         let faded = mix(gold, vec3(0.7, 0.52, 0.36), 0.75 * sky.frost.x);
         hue = mix(hue, faded * (0.35 + hue.g * 0.95), leafy * sky.frost.y * 0.8);
         if (asleep) { hue = mix(hue, vec3(0.74, 0.62, 0.42) * (0.4 + hue.g * 0.7), 0.85); }
+        // Près des fumées, les feuillages se ternissent.
+        let soot = care_at(m[3].xz, seed - 0.5).y;
+        hue = mix(hue, vec3(0.44, 0.39, 0.3) * (0.35 + hue.g * 0.85), soot * 0.72);
     }
     out.col = vec4(lin(hue) * lin(tint), v.color.a);
     out.sway_glow = v.uv;

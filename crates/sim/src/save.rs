@@ -55,6 +55,9 @@ pub struct Save {
     /// La plus haute époque que les comptoirs aient vue.
     #[serde(default)]
     epoch: u8,
+    /// Ce qu'est devenue la terre de chaque case.
+    #[serde(default)]
+    soil: Vec<i8>,
     #[serde(default)]
     saplings: Vec<Sapling>,
     /// Depuis quand chacun a quitté des yeux chaque case, quand la brume revient.
@@ -89,6 +92,7 @@ impl World {
             minds: self.minds.clone(),
             rates: self.posts.iter().map(|p| p.rates).collect(),
             epoch: self.posts.first().map_or(0, |p| p.age),
+            soil: self.soil.clone(),
             saplings: self.saplings.clone(),
             unseen: self.sight.unseen.clone(),
             fauna: Some(self.fauna.clone()),
@@ -110,6 +114,10 @@ impl World {
         world.land.restore(save.left, &save.buildings);
         world.trails.worn = save.worn;
         world.saplings = save.saplings;
+        // Les parties d'avant n'en disent rien : la terre y est encore sauvage.
+        if save.soil.len() == world.soil.len() {
+            world.soil = save.soil;
+        }
         (world.tick, world.next_id) = (save.tick, save.next_id);
         if world.tide().is_some_and(|tide| tide.high) {
             world.land.flood(true);

@@ -8,6 +8,7 @@ use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
 use crate::lore::Gift;
 use crate::math::{HASH, hash_int, length};
+use crate::soil::TENDED;
 use crate::terrain::{Biome, FAR, Water};
 use crate::trails::FULL;
 use crate::world::World;
@@ -112,6 +113,8 @@ impl World {
                 goal.seen = Some(at);
             }
             let t = &self.land.terrain;
+            // Sur une terre soignée, on a défriché et drainé.
+            let slow = slow && self.soil(x, z) < TENDED;
             let speed = match (t.water[at], t.forest[at]) {
                 (Water::Ford, _) => full * 5 / 9,
                 (_, true) if slow => full * 5 / 8,

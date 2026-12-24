@@ -29,7 +29,7 @@ const NEARBY: i32 = 16 * HEX;
 const MEND: i32 = 80;
 const STROKE: u16 = 20;
 /// De combien la cendre fait lever les champs plus vite, en centièmes.
-const ASHES: i32 = 50;
+pub(crate) const ASHES: i32 = 50;
 
 #[derive(PartialEq, Eq)]
 pub(crate) enum Step {
@@ -310,8 +310,8 @@ impl World {
                     Make::Lore => Gift::Study,
                     _ => Gift::Craft,
                 };
-                let ashes = if make == Make::Field && self.ashes(x, z) { ASHES } else { 0 };
-                let pace = self.hasten(owner, self.pace(owner), self.gift(owner, gift) + ashes);
+                let earth = if make == Make::Field { self.earth(x, z) } else { 0 };
+                let pace = self.hasten(owner, self.pace(owner), self.gift(owner, gift) + earth);
                 let u = &mut self.units[k];
                 u.busy = true;
                 u.wait += pace;

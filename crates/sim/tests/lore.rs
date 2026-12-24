@@ -4,7 +4,8 @@ use sim::ages::{AGES, craft};
 use sim::lore::{CHOICE, EACH};
 use sim::works::GOODS;
 use sim::{
-    Bot, Command, Creed, Event, Gift, Good, Kind, Lesson, Level, Make, MapSize, Order, Save, Setup, Snag, Target, Task, World,
+    Bot, Command, Creed, Event, Gift, Good, Kind, Lesson, Level, Make, MapSize, Mind, Order, Save, Setup, Snag, Target, Task,
+    World,
 };
 
 fn world() -> World {
@@ -240,19 +241,24 @@ fn studies_are_secret() {
 /// L'ordinateur apprend et choisit, sauf le plus facile, qui n'étudie pas.
 #[test]
 fn the_computer_learns_too() {
+    // Trois îles : sur l'une d'elles, la partie peut finir avant que l'on ait eu le temps d'apprendre.
     let played = |level: Level| {
-        let mut world = World::new(&Setup::new("ECOLIER", MapSize::Medium, 2));
-        world.bots = (0..2).map(|p| Bot::new(p, level)).collect();
-        while world.winner().is_none() && world.tick < 24_000 {
-            world.step(&[]);
-        }
-        let known = |p: u8| (0..AGES as u8).map(|age| world.mind(p).learned(age)).sum::<usize>();
-        let waits = world.mind(0).offer.len() + world.mind(1).offer.len();
-        (known(0) + known(1), world.mind(0).creeds.len() + world.mind(1).creeds.len(), waits)
+        ["ECOLIER", "ECOLE1", "ECOLE2"].map(|seed| {
+            let mut world = World::new(&Setup::new(seed, MapSize::Medium, 2));
+            world.bots = (0..2).map(|p| Bot::new(p, level)).collect();
+            while world.winner().is_none() && world.tick < 24_000 {
+                world.step(&[]);
+            }
+            let minds = [0, 1].map(|p| world.mind(p));
+            let known = |mind: &Mind| (0..AGES as u8).map(|age| mind.learned(age)).sum::<usize>();
+            (minds.map(known), minds.map(|m| m.creeds.len()), minds.map(|m| m.offer.len()))
+        })
     };
-    let (known, creeds, waits) = played(Level::Normal);
-    assert!(known >= 4 && creeds >= 1 && waits == 0, "{known} découvertes, {creeds} traditions");
-    assert_eq!(played(Level::Easy).0, 0);
+    let all = played(Level::Normal);
+    let sum = |of: fn(&([usize; 2], [usize; 2], [usize; 2])) -> [usize; 2]| all.iter().flat_map(of).sum::<usize>();
+    let (known, creeds, waits) = (sum(|g| g.0), sum(|g| g.1), sum(|g| g.2));
+    assert!(known >= 9 && creeds >= 3 && waits == 0, "{known} découvertes, {creeds} traditions, {waits} en attente");
+    assert!(played(Level::Easy).iter().all(|g| g.0 == [0, 0]));
 }
 
 /// Un colon parti étudier ne quitte pas la maison parce qu'une étude commence.
