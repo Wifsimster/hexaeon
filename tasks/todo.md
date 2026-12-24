@@ -201,6 +201,7 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - **Réparer** : aux étoiles, chaque bâtiment rend la terre à elle-même.
   - En posant, l'ébauche dit ce qu'un champ perdrait dans la fumée, ou combien de champs une fumée étoufferait. L'ordinateur ne pose pas de champ dans la fumée.
   - À l'écran : herbe tondue et fleurs, ou terre noire et neige grise, plus vingt objets posés çà et là. `models.bin` ne bouge presque pas.
+  - Ordinateur contre ordinateur, 200 parties par paire, en normal : prairie 46 %, forêt 49, marais 52, montagne 51, volcan 50. Sans retoucher la vitesse des champs et des fonderies, la prairie tombait à 42 et le marais montait à 56 : l'une enfume plus que l'autre.
 
 - [ ] **La Merveille** (`feat/merveille`). Aux étoiles, un bâtiment par joueur, différent sur chaque terrain, qui demande de l'uranium. Une fois bâtie, elle s'éveille en quelques minutes, au vu de tous ; si elle tient jusqu'au bout, la partie est gagnée. L'ordinateur la bâtit, et attaque celle des autres.
 

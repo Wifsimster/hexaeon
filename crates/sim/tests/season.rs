@@ -163,18 +163,22 @@ fn hunger_survives_a_save() {
     assert_eq!(back.hash(), world.hash());
 }
 
-/// L'ordinateur prévoit l'hiver, là où il est le plus dur.
+/// L'ordinateur prévoit l'hiver, là où il est le plus dur. Sur trois îles : sur une seule, une guerre perdue vide un village.
 #[test]
 fn bots_are_almost_never_hungry() {
     for home in [Biome::Meadow, Biome::Forest] {
-        let mut world = born_in(home, "PROVISION");
-        world.bots = (0..2).map(|p| Bot::new(p, Level::Normal)).collect();
-        let mut hungry = 0;
-        while world.tick < FAIR + WINTER && world.winner().is_none() {
-            world.step(&[]);
-            hungry += u32::from(world.weary(0));
+        let (mut hungry, mut steps, mut folk) = (0, 0, 0);
+        for seed in ["PROVISION", "GRENIER", "CELLIER"] {
+            let mut world = born_in(home, seed);
+            world.bots = (0..2).map(|p| Bot::new(p, Level::Normal)).collect();
+            while world.tick < FAIR + WINTER && world.winner().is_none() {
+                world.step(&[]);
+                hungry += u32::from(world.weary(0));
+            }
+            steps += world.tick;
+            folk += world.units.iter().filter(|u| u.owner == 0).count();
         }
-        assert!(hungry * 20 < world.tick, "{home:?} : {hungry} pas sur {}", world.tick);
-        assert!(world.units.iter().filter(|u| u.owner == 0).count() > 15, "{home:?}");
+        assert!(hungry * 20 < steps, "{home:?} : {hungry} pas sur {steps}");
+        assert!(folk > 45, "{home:?} : {folk}");
     }
 }

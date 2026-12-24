@@ -73,7 +73,7 @@ fn wanted(play: &Play, veil: &Veil, relief: &Relief, cell: u32, p: Vec2) -> Opti
 #[allow(clippy::too_many_arguments)]
 fn dress(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     (session, isle, veil): (Res<Session>, Res<Isle>, Res<Veil>),
     (mut library, mut meshes, paints): (ResMut<Library>, ResMut<Assets<Mesh>>, Res<Paints>),
     mut places: Query<&mut Transform>,
