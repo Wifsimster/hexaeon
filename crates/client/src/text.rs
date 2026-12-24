@@ -514,6 +514,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteFauna: "Calmer wildlife", "Une faune plus discrète", "Una fauna más discreta";
+    NoteFaunaText: "Half as many animals to hunt, but each one feeds more people, and far fewer butterflies, birds and crabs around the village.", "Deux fois moins de bêtes à chasser, mais chacune nourrit plus de monde, et bien moins de papillons, d'oiseaux et de crabes autour du village.", "La mitad de animales para cazar, pero cada uno alimenta a más gente, y muchas menos mariposas, pájaros y cangrejos alrededor de la aldea.";
     NoteThings: "Real objects everywhere", "De vrais objets partout", "Objetos de verdad por todas partes";
     NoteThingsText: "The island's character, the tides, the volcano, the seasons, the alarms and the menus had plain icons. They are now small models from the game.", "Le caractère de l'île, les marées, le volcan, les saisons, les alertes et les menus n'avaient que des logos. Ce sont maintenant de petits modèles du jeu.", "El carácter de la isla, las mareas, el volcán, las estaciones, las alertas y los menús solo tenían iconos. Ahora son pequeños modelos del juego.";
     NoteLack: "Idle buildings speak up", "Un bâtiment inoccupé le dit", "Un edificio parado avisa";
@@ -528,8 +530,6 @@ texts! {
     NoteFoesText: "On Easy, nobody attacks before 15 minutes, then with 2 to 6 soldiers at most, and every assault is announced. On Normal, the first one comes later and smaller.", "En facile, personne n'attaque avant 15 minutes, puis à 6 soldats au plus, et chaque assaut s'annonce. En normale, le premier vient plus tard, avec moins de monde.", "En fácil, nadie ataca antes de 15 minutos, luego con 6 soldados como mucho, y cada asalto se anuncia. En normal, el primero llega más tarde y con menos gente.";
     NoteBeasts: "Animals show in the snow", "Les bêtes se voient dans la neige", "Los animales se ven en la nieve";
     NoteBeastsText: "In winter, only their shadows were left. They are back, and so are the birds and the crabs.", "L'hiver, il n'en restait que l'ombre. Les revoilà, avec les oiseaux et les crabes.", "En invierno solo quedaba su sombra. Ya están de vuelta, con los pájaros y los cangrejos.";
-    NoteSoil: "The land remembers you", "La terre garde ta trace", "La tierra te recuerda";
-    NoteSoilText: "Homes and fields tend the ground, the workshops of industry blacken it, and the buildings of the stars heal it. Fields give more on tended land, and a third less on spoiled land.", "Maisons et champs soignent le sol, les ateliers de l'industrie le noircissent, et les bâtiments des étoiles le réparent. Les champs donnent plus sur une terre soignée, un tiers de moins sur une terre salie.", "Casas y campos cuidan el suelo, los talleres de la industria lo ennegrecen y los edificios de las estrellas lo curan. Los campos dan más en tierra cuidada y un tercio menos en tierra sucia.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";

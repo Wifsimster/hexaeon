@@ -91,7 +91,7 @@ fn the_same_game_on_every_machine() {
     assert_eq!(got, REPLAYS);
 }
 
-const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 1202261357), (Fog::Full, 892984131)];
+const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 2154111037), (Fog::Full, 2573079895)];
 
 #[test]
 fn a_different_order_changes_the_hash() {
