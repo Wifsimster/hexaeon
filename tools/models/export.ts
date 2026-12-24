@@ -19,6 +19,9 @@ import { DWELLINGS } from './dwellings.ts';
 import { EPOCHS } from './epochs.ts';
 import { EXTRA } from './extra.ts';
 import { FAUNA } from './fauna.ts';
+import { GREEN_FLORA } from './flora/green.ts';
+import { HIGH_FLORA } from './flora/high.ts';
+import { SHORE_FLORA } from './flora/shore.ts';
 import { FIRST_FINDS } from './finds/first.ts';
 import { GREEN_FINDS } from './finds/green.ts';
 import { HIGH_FINDS } from './finds/high.ts';
@@ -85,6 +88,9 @@ const all = Object.entries({
   ...COAST,
   ...ORDERS,
   ...FAUNA,
+  ...GREEN_FLORA,
+  ...HIGH_FLORA,
+  ...SHORE_FLORA,
   ...EPOCHS,
   ...ARMS,
   ...CRAFTS,

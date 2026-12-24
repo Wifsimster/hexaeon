@@ -112,6 +112,8 @@ fn show(
     let middle = *middle.get_or_insert_with(|| clearing(map));
     let light = number("--loin", 9.0) > DETAIL;
     let film = number("--film", 0.0) as u32;
+    // Les panneaux arrivent quand leurs portraits sont prêts : on les cache jusqu'au bout.
+    panels.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
     match *frames {
         1 => {
             let mut map = GameMap::clone(map);
@@ -150,7 +152,6 @@ fn show(
         4..60 => {
             let far = number("--loin", 9.0);
             (eye.at, eye.to, eye.far, eye.to_far) = (middle, middle, far, far);
-            panels.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
         }
         89 => commands.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / FILM))),
         n if n >= 90 && n < 90 + film.max(1) => {

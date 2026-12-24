@@ -133,6 +133,10 @@ montagne les ancre dans le cristal.
 
 Pour une partie à armes égales, « Terrains de départ » donne le même à tout le monde.
 
+### Rien n'y pousse par hasard
+
+![Bouleaux et bleuets de la prairie, fougères et ronces de la forêt, iris et roseaux du marais, bruyère de la montagne, pins parasols du rivage, fougères de braise du volcan](docs/flore.jpg)
+
 ## La terre garde la trace de chacun
 
 | Soignée | Salie | Réparée |
@@ -156,7 +160,7 @@ Avant de poser une fonderie, l'ébauche dit combien de champs elle étoufferait.
 sanglier chargent qui les blesse, et on ne les attaque que d'un clic droit. Les colons peuvent venir chercher la viande. Une harde à qui
 on laisse une bête se reforme vite ; détruite, elle met bien plus longtemps à revenir.
 
-![Aurochs, élan, cerf, sanglier, bouquetin, phoque, lézard de lave et lièvre](docs/betes.jpg)
+![Aurochs, élan, cerf et sanglier, puis bouquetin, lézard de lave, phoque et lièvre](docs/betes.jpg)
 
 ## L'hiver revient chaque année
 

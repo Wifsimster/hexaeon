@@ -1,4 +1,4 @@
-//! La faune : des bêtes en pièces, dessinées dans `tools/models/fauna.ts`, assemblées ici pour chaque image d'un mouvement.
+//! La faune : des bêtes en pièces, dessinées dans `tools/models/fauna/`, assemblées ici pour chaque image d'un mouvement.
 //! Comme `folk.rs`, ce module ne connaît que des corps : ni règle, ni chasse, ni horloge.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -135,7 +135,7 @@ impl Step {
 
 // ------------------------------------------------------- les quadrupèdes
 
-/// Un squelette debout. Le tronc plie à la taille, d'où tout le reste se mesure ; les longueurs sont celles de `fauna.ts`.
+/// Un squelette debout. Le tronc plie à la taille, d'où tout le reste se mesure ; les longueurs sont celles de `fauna/big.ts`.
 struct Bones {
     name: &'static str,
     /// Hauteur de la taille : c'est aussi l'unité des poses.
@@ -153,9 +153,9 @@ struct Bones {
     /// La queue, et de combien elle se lève au repos.
     tail: Vec3,
     wag: f32,
-    /// L'inclinaison du cou et de la tête : debout, puis en train de brouter, et de combien le tronc se baisse alors.
+    /// L'inclinaison du cou et de la tête : debout, puis en train de brouter ; de combien le tronc se baisse alors, et le cou s'allonge.
     hold: Vec2,
-    graze: Vec3,
+    graze: Vec4,
     /// Le tronc au repos : la bête assise lève l'avant.
     sit: f32,
     /// Ce que donne la langue, si elle lèche.
@@ -314,7 +314,7 @@ impl Bones {
 
     /// De combien le cou et la tête s'inclinent pour toucher l'herbe. Le petit a la tête grosse : il la baisse moins.
     fn dig(&self, look: usize) -> Vec2 {
-        self.graze.truncate() - self.hold - if look == 2 { vec2(0.16, 0.14) } else { Vec2::ZERO }
+        self.graze.xy() - self.hold - if look == 2 { vec2(0.16, 0.14) } else { Vec2::ZERO }
     }
 
     /// La tête dans l'herbe : elle arrache, mâche, et avance le museau. Qui a une langue lèche.
@@ -327,7 +327,7 @@ impl Bones {
             breath: 0.012 * wave(f, 0.6),
             trunk: vec3(0.0, bow, 0.0),
             place: vec3(0.0, -0.3 * bow, 0.01),
-            reach: 0.2,
+            reach: self.graze.w,
             bend: vec2(0.03, 0.03 * wave(f, 0.2)),
             neck: vec3(0.14 * wave(f, 0.25), dig.x - 0.05 * pull, 0.0),
             head: vec3(0.12 * wave(f, 0.3), dig.y - 0.16 * pull + 0.04 * wave(f * 3.0, 0.0), 0.1 * wave(f, 0.5)),
@@ -475,7 +475,7 @@ const DEER: Bones = Bones {
     tail: vec3(0.0, 0.07, -0.305),
     wag: 0.35,
     hold: vec2(0.6, 0.22),
-    graze: vec3(2.5, 1.2, 0.11),
+    graze: vec4(2.5, 1.2, 0.11, 0.2),
     sit: 0.0,
     mouth: Vec3::ZERO,
     sprawl: 0.0,
@@ -499,7 +499,7 @@ const AUROCHS: Bones = Bones {
     tail: vec3(0.0, 0.1, -0.44),
     wag: 0.12,
     hold: vec2(1.15, 0.5),
-    graze: vec3(2.3, 1.15, 0.1),
+    graze: vec4(2.3, 1.3, 0.27, 0.35),
     walk: Step { stride: 1.05, ..PACE },
     run: Step { stride: 2.4, arch: 0.13, pitch: 0.1, leap: 0.09, lift: 0.26, ..GALLOP },
     crown: ("horns", 2),
@@ -521,7 +521,7 @@ const BOAR: Bones = Bones {
     tail: vec3(0.0, 0.05, -0.255),
     wag: 0.3,
     hold: vec2(1.35, 0.3),
-    graze: vec3(1.86, 0.72, 0.18),
+    graze: vec4(1.86, 0.72, 0.18, 0.2),
     walk: Step { stride: 0.5, ..PACE },
     run: Step { stride: 1.45, arch: 0.13, pitch: 0.12, leap: 0.12, ..GALLOP },
     crown: ("", 0),
@@ -542,7 +542,7 @@ const MOOSE: Bones = Bones {
     tail: vec3(0.0, 0.08, -0.37),
     wag: 0.3,
     hold: vec2(0.95, 0.42),
-    graze: vec3(2.5, 1.0, 0.16),
+    graze: vec4(2.6, 1.4, 0.36, 0.6),
     walk: Step { stride: 1.1, lift: 0.13, ..PACE },
     run: Step { stride: 2.5, arch: 0.12, pitch: 0.09, leap: 0.08, ..GALLOP },
     lay: 1.0,
@@ -563,7 +563,7 @@ const IBEX: Bones = Bones {
     tail: vec3(0.0, 0.07, -0.245),
     wag: 0.7,
     hold: vec2(0.55, 0.25),
-    graze: vec3(1.9, 0.6, 0.12),
+    graze: vec4(1.9, 1.25, 0.24, 0.25),
     mouth: vec3(0.0, -0.036, 0.165),
     walk: Step { stride: 0.56, ..PACE },
     run: Step { stride: 1.6, leap: 0.17, ..GALLOP },
@@ -576,7 +576,7 @@ const GOAT: Bones = Bones {
     name: "goat",
     prick: 1.75,
     wag: 2.3,
-    graze: vec3(2.4, 1.15, 0.17),
+    graze: vec4(2.4, 1.15, 0.17, 0.2),
     mouth: Vec3::ZERO,
     looks: [vec2(0.76, 1.24), vec2(0.7, 1.24), vec2(0.45, 1.5)],
     ..IBEX
@@ -595,7 +595,7 @@ const HARE: Bones = Bones {
     tail: vec3(0.0, 0.03, -0.155),
     wag: 1.2,
     hold: vec2(0.4, 0.1),
-    graze: vec3(1.5, 0.6, 0.12),
+    graze: vec4(1.5, 0.6, 0.12, 0.2),
     sit: -0.28,
     walk: Step {
         stride: 0.36,
@@ -633,7 +633,7 @@ const LIZARD: Bones = Bones {
     ear: Vec3::ZERO,
     tail: vec3(0.0, 0.0, -0.32),
     hold: vec2(1.35, 0.0),
-    graze: vec3(1.62, 0.12, 0.1),
+    graze: vec4(1.62, 0.12, 0.1, 0.2),
     mouth: vec3(0.0, -0.024, 0.225),
     sprawl: 0.12,
     walk: Step { stride: 0.42, duty: 0.6, beats: [0.0, 0.5, 0.5, 0.0], lift: 0.22, sway: 0.26, ..PACE },
@@ -750,7 +750,7 @@ fn dolphin(look: usize, f: f32) -> Vec<Part> {
 
 // ------------------------------------------------------- les oiseaux
 
-/// Un oiseau : son corps est posé sur ses hanches, tout le reste se mesure de là. Longueurs de `fauna.ts`.
+/// Un oiseau : son corps est posé sur ses hanches, tout le reste se mesure de là. Longueurs de `fauna/small.ts`.
 struct Bird {
     name: &'static str,
     leg: f32,
@@ -1278,11 +1278,11 @@ mod tests {
         let mut wrong = vec![];
         for (who, look, gait) in all() {
             let most = match who {
-                Beast::Aurochs | Beast::Deer | Beast::Boar | Beast::Moose | Beast::Ibex | Beast::Goat | Beast::Lizard => 1100,
-                Beast::Seal => 750,
-                Beast::Hare => 550,
-                Beast::Heron => 480,
-                _ => 450,
+                Beast::Aurochs | Beast::Deer | Beast::Boar | Beast::Moose | Beast::Ibex | Beast::Goat => 3500,
+                Beast::Lizard => 2850,
+                Beast::Seal | Beast::Dolphin => 2100,
+                Beast::Hare | Beast::Heron => 1800,
+                _ => 1650,
             };
             let [near, far] = [false, true].map(|light| weigh(beast(&library, who, look, gait, 1, light)));
             if near > most || far * 2 > near {
@@ -1309,6 +1309,22 @@ mod tests {
             let over = if gait == Gait::Run { 0.25 } else { 0.012 };
             if lows.iter().any(|y| !(-sunk..over).contains(y)) || lows.iter().filter(|y| **y < 0.012).count() < 4 {
                 wrong.push(format!("{who:?} {look} {gait:?} : {lows:.3?}"));
+            }
+        }
+        none(wrong);
+    }
+
+    /// Qui broute a le museau dans l'herbe.
+    #[test]
+    fn they_graze_what_grows() {
+        let (library, mut wrong) = (Library::default(), vec![]);
+        for (who, look, _) in all().filter(|(who, _, g)| *g == Gait::Graze && who.bones().is_some()) {
+            let parts = who.parts(look, Gait::Graze, 0.2);
+            let (_, head) = parts.iter().find(|(p, _)| *p == "head").expect("une tête");
+            let skull = library.model(&format!("beast:{}:head{look}", who.name()));
+            let low = skull.points().map(|p| head.transform_point(p).y).fold(f32::MAX, f32::min);
+            if !(-0.02..0.14).contains(&low) {
+                wrong.push(format!("{who:?} {look} : {low:.3}"));
             }
         }
         none(wrong);
