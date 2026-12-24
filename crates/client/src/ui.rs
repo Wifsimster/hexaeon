@@ -95,6 +95,11 @@ impl Look {
         let (chosen, accent) = (rgb(self.theme().chosen), rgb(self.accent()));
         if on { Tone::new(chosen, chosen.mix(&accent, 0.2), accent, accent) } else { self.quiet() }
     }
+    /// Ce qui réclame que l'on s'en occupe : le bouton ordinaire, cerclé de cette couleur.
+    pub fn calling(&self, color: u32) -> Tone {
+        let (rest, edge) = (self.quiet(), rgb(color));
+        Tone::new(rest.rest, rest.lit, edge, edge.mix(&Color::WHITE, 0.5))
+    }
     pub fn button<A: Component>(&self, node: Node, tone: Tone, act: A) -> impl Bundle + use<A> {
         (
             Button,

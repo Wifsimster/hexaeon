@@ -17,6 +17,7 @@ mod herald;
 mod hud;
 mod icons;
 mod keys;
+mod lack;
 mod land;
 mod look;
 mod marks;
@@ -91,7 +92,7 @@ fn main() {
             season::SeasonPlugin,
             bustle::BustlePlugin,
             temper::TemperPlugin,
-            (convoy::ConvoyPlugin, puff::PuffPlugin, epoch::EpochPlugin, mind::MindPlugin),
+            (convoy::ConvoyPlugin, puff::PuffPlugin, epoch::EpochPlugin, mind::MindPlugin, lack::LackPlugin),
         ),
     ));
     if let Some(names) = settings::option("--vitrine") {

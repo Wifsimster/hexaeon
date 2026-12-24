@@ -431,3 +431,25 @@ fn peat_is_wood() {
         world.stock[0][Good::Wood as usize] > before[Good::Wood as usize] && world.stock[0][Good::Food as usize] <= before[0]
     );
 }
+
+#[test]
+fn whoever_mends_an_empty_workshop_stays_to_work_there() {
+    let mut world = world("ATELIER");
+    rich(&mut world);
+    let all = settlers(&world);
+    let shop = build(&mut world, all[..2].to_vec(), Make::Workshop);
+    finish(&mut world, shop);
+    // Tout le monde ailleurs, et l'atelier abîmé.
+    let wood = node(&world, Good::Wood);
+    order(&mut world, Command::Use { units: all.clone(), on: Target::Node(wood), after: false });
+    let hurt = world.buildings.iter_mut().find(|b| b.id == shop).unwrap();
+    hurt.hp -= 40;
+    assert_eq!(world.staff(shop), 0);
+    order(&mut world, Command::Use { units: all[..3].to_vec(), on: Target::Building(shop), after: false });
+    wait(&mut world, 1200);
+    assert!(!world.building(shop).unwrap().hurt());
+    // Un seul y reste : les autres retournent à leur bois.
+    assert_eq!(world.staff(shop), 1);
+    let cut = |id: &&u32| matches!(world.unit(**id).unwrap().task, Task::Gather(_, Good::Wood));
+    assert_eq!(all[..3].iter().filter(cut).count(), 2);
+}
