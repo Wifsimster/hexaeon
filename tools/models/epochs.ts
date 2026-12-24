@@ -9,26 +9,26 @@ import { along, basket, BONE, cloth, collar, cover, CREAM, cream, crown, facing,
  * l'auvent rayé de la hutte, le fanion de la tour, et le collier de toile en dents de scie, qui devient tuiles, ardoises, émail, anneau.
  */
 
-// ------------------------------------------------------------- outils
+// ------------------------------------------- outils, communs aux six époques
 
-type Flat = readonly [number, number];
-type Skin = Omit<Stuff, 'color'>;
+export type Flat = readonly [number, number];
+export type Skin = Omit<Stuff, 'color'>;
 
-const DARK = '#33231b';
-const LIME = '#f5e8cf';
-const BRONZE = '#c9853a';
-const GLASS = '#8ecbe0';
-const LAMP = '#e2a248';
+export const DARK = '#33231b';
+export const LIME = '#f5e8cf';
+export const BRONZE = '#c9853a';
+export const GLASS = '#8ecbe0';
+export const LAMP = '#e2a248';
 
 /** Un rectangle vu de dessus, aux coins arrondis, dans le sens de `ring`. */
-const oblong = (w: number, d: number, r = 0.02, n = 1): Flat[] =>
+export const oblong = (w: number, d: number, r = 0.02, n = 1): Flat[] =>
   [0, 1, 2, 3].flatMap((q) => Array.from({ length: n + 1 }, (_, k): Flat => {
     const a = ((q + k / n) * Math.PI) / 2;
     return [(q < 2 ? 1 : -1) * (w / 2 - r) + Math.sin(a) * r, (q % 3 ? -1 : 1) * (d / 2 - r) + Math.cos(a) * r];
   }));
-const round = (r: number, n: number, spin = 0, rz = r): Flat[] => Array.from({ length: n }, (_, k): Flat => [Math.sin((k / n) * TAU + spin) * r, Math.cos((k / n) * TAU + spin) * rz]);
+export const round = (r: number, n: number, spin = 0, rz = r): Flat[] => Array.from({ length: n }, (_, k): Flat => [Math.sin((k / n) * TAU + spin) * r, Math.cos((k / n) * TAU + spin) * rz]);
 /** Un volume monté sur un contour : chaque rang dit de combien il déborde, et sa hauteur. */
-function loft(b: Builder, plan: readonly Flat[], rows: readonly Flat[], cap = true): void {
+export function loft(b: Builder, plan: readonly Flat[], rows: readonly Flat[], cap = true): void {
   const n = plan.length;
   const out = plan.map(([x, z], k): Flat => {
     const [a, c] = [plan[(k + n - 1) % n], plan[(k + 1) % n]];
@@ -42,38 +42,38 @@ function loft(b: Builder, plan: readonly Flat[], rows: readonly Flat[], cap = tr
   if (cap) b.face(plan.map((_, k) => at(k, rows[rows.length - 1])));
 }
 /** Le milieu de chaque mur d'un rectangle, tourné vers dehors : 0 devant, 1 à droite, 2 derrière, 3 à gauche. */
-const walls = (b: Builder, w: number, d: number, draw: (len: number, side: number) => void, which: readonly number[] = [0, 1, 2, 3]): void =>
+export const walls = (b: Builder, w: number, d: number, draw: (len: number, side: number) => void, which: readonly number[] = [0, 1, 2, 3]): void =>
   which.forEach((k) => b.turn((k * Math.PI) / 2, () => b.move(0, 0, (k % 2 ? w : d) / 2, () => draw(k % 2 ? d : w, k))));
 /** Une plaque posée sur un mur : le devant et la tranche. */
-function plate(b: Builder, line: readonly Flat[], depth: number): void {
+export function plate(b: Builder, line: readonly Flat[], depth: number): void {
   b.face(line.map(([x, y]): Vec3 => [x, y, depth]));
   line.forEach(([x, y], k) => { const [u, v] = line[(k + 1) % line.length]; b.face([[x, y, depth], [x, y, 0], [u, v, 0], [u, v, depth]], 0.93); });
 }
-const box = (w: number, h: number, x = 0, y = 0): Flat[] => [[x - w / 2, y], [x + w / 2, y], [x + w / 2, y + h], [x - w / 2, y + h]];
-const arch = (w: number, h: number, n = 6, x = 0, y = 0): Flat[] => [[x - w / 2, y], [x + w / 2, y], ...Array.from({ length: n + 1 }, (_, k): Flat => [x + (Math.cos((k / n) * Math.PI) * w) / 2, y + h - w / 2 + (Math.sin((k / n) * Math.PI) * w) / 2])];
+export const box = (w: number, h: number, x = 0, y = 0): Flat[] => [[x - w / 2, y], [x + w / 2, y], [x + w / 2, y + h], [x - w / 2, y + h]];
+export const arch = (w: number, h: number, n = 6, x = 0, y = 0): Flat[] => [[x - w / 2, y], [x + w / 2, y], ...Array.from({ length: n + 1 }, (_, k): Flat => [x + (Math.cos((k / n) * Math.PI) * w) / 2, y + h - w / 2 + (Math.sin((k / n) * Math.PI) * w) / 2])];
 /** Un disc coupé net au sol, comme la porte ronde ; `sink` : ce qu'il en manque, en part du rayon. */
-const disc = (r: number, sink = 0, n = 14): Flat[] => {
+export const disc = (r: number, sink = 0, n = 14): Flat[] => {
   const a = Math.asin(1 - sink);
   return Array.from({ length: n + 1 }, (_, k): Flat => { const t = -a + (k / n) * (Math.PI + a * 2); return [Math.cos(t) * r, Math.sin(t) * r + r * (1 - sink)]; });
 };
 /** Une barre droite de `a` à `c` ; `side` donne le sens de sa largeur. */
-const bar = (b: Builder, a: Vec3, c: Vec3, w: number, h = w, side: Vec3 = [0, 0, 0], bevel = 0): void => {
+export const bar = (b: Builder, a: Vec3, c: Vec3, w: number, h = w, side: Vec3 = [0, 0, 0], bevel = 0): void => {
   const d = sub(c, a);
   const flat = Math.hypot(d[0], d[2]) > 1e-4;
   facing(b, along(a, c, 0.5), size(side) ? side : flat ? [d[2], 0, -d[0]] : [1, 0, 0], d, () => b.box(w, h, size(d), { bevel, middle: true }));
 };
 /** Une pièce de charpente à plat sur un mur. */
-function timber(b: Builder, x0: number, y0: number, x1: number, y1: number, t = 0.032, depth = 0.016): void {
+export function timber(b: Builder, x0: number, y0: number, x1: number, y1: number, t = 0.032, depth = 0.016): void {
   const l = Math.hypot(x1 - x0, y1 - y0);
   const [nx, ny] = [(-(y1 - y0) / l) * (t / 2), ((x1 - x0) / l) * (t / 2)];
   plate(b, [[x0 - nx, y0 - ny], [x1 - nx, y1 - ny], [x1 + nx, y1 + ny], [x0 + nx, y0 + ny]], depth);
 }
 
 /** Les deux pans d'un toit dont le faîte suit x. `flare` creuse la pente, `dip` relève les bouts du faîte. */
-const slopes = (w: number, d: number, low: number, high: number, flare = 0, dip = 0): Spot[] =>
+export const slopes = (w: number, d: number, low: number, high: number, flare = 0, dip = 0): Spot[] =>
   [1, -1].map((s): Spot => (u, v) => { const q = u * 2 - 1; return [(s * q * w) / 2, lerp(low, high, v) - flare * Math.sin(v * Math.PI) + dip * q * q * v, ((s * d) / 2) * (1 - v)]; });
 /** Les quatre pans d'un toit en pavillon, du carré `w` au carré `t`. */
-const pans = (w: number, t: number, low: number, high: number, flare = 0, d = w, td = t): Spot[] =>
+export const pans = (w: number, t: number, low: number, high: number, flare = 0, d = w, td = t): Spot[] =>
   [0, 1, 2, 3].map((q): Spot => (u, v) => {
     const [half, out] = q % 2 ? [lerp(d, td, v) / 2, lerp(w, t, v) / 2] : [lerp(w, t, v) / 2, lerp(d, td, v) / 2];
     const x = (u * 2 - 1) * half;
@@ -81,7 +81,7 @@ const pans = (w: number, t: number, low: number, high: number, flare = 0, d = w,
     return q === 0 ? [x, y, out] : q === 1 ? [out, y, -x] : q === 2 ? [-x, y, -out] : [-out, y, x];
   });
 /** Tuiles, ardoises, bardeaux ou écailles, rang sur rang. `tip` : combien le bas est taillé en pointe ; `paint` choisit chacune. */
-function tiles(b: Builder, roof: Spot, o: { rows: number; wide: number; paint: (row: number, k: number, n: number) => void; tip?: number; thick?: number; closed?: boolean; under?: string; from?: number; to?: number }): void {
+export function tiles(b: Builder, roof: Spot, o: { rows: number; wide: number; paint: (row: number, k: number, n: number) => void; tip?: number; thick?: number; closed?: boolean; under?: string; from?: number; to?: number }): void {
   const { rows, wide, paint, tip = 0, thick = 0.018, closed = false, under = '#4b352a', from = 0, to = 1 } = o;
   const [nu, nv] = closed ? (rows > 5 ? [12, 3] : [9, 2]) : [4, 3];
   for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
@@ -111,7 +111,7 @@ function tiles(b: Builder, roof: Spot, o: { rows: number; wide: number; paint: (
   }
 }
 /** Le collier du premier foyer, sur un pan de toit : une bande d'étoffe, un lé sur deux à la couleur du joueur, le bas en pointes. */
-function frieze(b: Builder, roof: Spot, v0: number, v1: number, n: number, lift = 0.05, point = 0.06, sway = 0): void {
+export function frieze(b: Builder, roof: Spot, v0: number, v1: number, n: number, lift = 0.05, point = 0.06, sway = 0): void {
   for (let i = 0; i < n; i++) {
     const [a, m, c] = [i / n, (i + 0.5) / n, (i + 1) / n];
     const quad = [over(roof, a, v0, lift), over(roof, c, v0, lift), over(roof, c, v1, lift * 0.8), over(roof, a, v1, lift * 0.8)];
@@ -119,11 +119,11 @@ function frieze(b: Builder, roof: Spot, v0: number, v1: number, n: number, lift 
   }
 }
 /** Des tuiles faîtières, de `from` à `to`. */
-function coping(b: Builder, path: (f: number) => Vec3, n: number, r: number, paint: (k: number) => void): void {
+export function coping(b: Builder, path: (f: number) => Vec3, n: number, r: number, paint: (k: number) => void): void {
   for (let k = 0; k < n; k++) { paint(k); b.tube([path(k / n), path((k + 1.12) / n)], [r, r * 0.86], 6); }
 }
 /** Des pierres taillées en léger relief sur une surface ; `share` : la part que l'on dessine. */
-function blocks(b: Builder, wall: Spot, rows: number, wide: number, paint: (row: number, k: number) => void, o: { depth?: number; share?: number; closed?: boolean; gap?: number } = {}): void {
+export function blocks(b: Builder, wall: Spot, rows: number, wide: number, paint: (row: number, k: number) => void, o: { depth?: number; share?: number; closed?: boolean; gap?: number } = {}): void {
   const { depth = 0.012, share = 1, closed = false, gap = 0.035 } = o;
   for (let k = 0; k < rows; k++) {
     let far = 0;
@@ -147,12 +147,12 @@ function blocks(b: Builder, wall: Spot, rows: number, wide: number, paint: (row:
   }
 }
 /** La peau d'un mur droit de largeur `w`, de `y0` à `y1`, en z = 0. */
-const sheer = (w: number, y0: number, y1: number, x = 0): Spot => pan([x - w / 2, y0, 0], [x + w / 2, y0, 0], [x + w / 2, y1, 0], [x - w / 2, y1, 0]);
+export const sheer = (w: number, y0: number, y1: number, x = 0): Spot => pan([x - w / 2, y0, 0], [x + w / 2, y0, 0], [x + w / 2, y1, 0], [x - w / 2, y1, 0]);
 /** Une tour ronde dont le rayon change avec la hauteur. */
-const drum = (r: (y: number) => number, y0: number, y1: number): Spot => (u, v) => { const y = lerp(y0, y1, v); return [Math.sin(u * TAU) * r(y), y, Math.cos(u * TAU) * r(y)]; };
+export const drum = (r: (y: number) => number, y0: number, y1: number): Spot => (u, v) => { const y = lerp(y0, y1, v); return [Math.sin(u * TAU) * r(y), y, Math.cos(u * TAU) * r(y)]; };
 
 /** Une fenêtre : cadre, vitre, croisillons. Le mur est en z = 0, l'appui en y = 0. */
-function sash(b: Builder, w: number, h: number, o: { frame?: string; lit?: boolean; round?: boolean; bars?: Flat; edge?: number; pane?: string } = {}): void {
+export function sash(b: Builder, w: number, h: number, o: { frame?: string; lit?: boolean; round?: boolean; bars?: Flat; edge?: number; pane?: string } = {}): void {
   const { frame = WOOD_DARK, lit = false, round = false, bars = [1, 1], edge = 0.016, pane = lit ? LAMP : GLASS } = o;
   const line = (e: number): Flat[] => (round ? arch(w + e * 2, h + e * 2, 6, 0, -e) : box(w + e * 2, h + e * 2, 0, -e));
   b.use(frame, { vary: 0.03, snow: 0.2 });
@@ -163,7 +163,7 @@ function sash(b: Builder, w: number, h: number, o: { frame?: string; lit?: boole
   for (let k = 1; k <= bars[1]; k++) b.face(box(w, 0.011, 0, (k * h) / (bars[1] + 1) - 0.005).map(([p, q]): Vec3 => [p, q, 0.022]));
 }
 /** La porte ronde, la même depuis la hutte : un cercle dans le mur, un battant à la couleur du joueur, un seuil. */
-function roundDoor(b: Builder, r: number, o: { frame: string; sill: string; metal?: string; leaf?: () => void; deep?: number; step?: number }): void {
+export function roundDoor(b: Builder, r: number, o: { frame: string; sill: string; metal?: string; leaf?: () => void; deep?: number; step?: number }): void {
   const { frame, sill, metal = BRONZE, leaf, deep = 0.034, step = 0.15 } = o;
   const lift = (r * 1.18 - r) * 0.8;
   b.use(frame, { vary: 0.03, snow: 0.3 }).move(0, -lift * 0.6, 0, () => plate(b, disc(r * 1.2, 0.2), deep));
@@ -181,7 +181,7 @@ function roundDoor(b: Builder, r: number, o: { frame: string; sill: string; meta
   b.use(sill, { vary: 0.04, snow: 0.6 }).move(0, -0.1, step / 2, () => b.box(r * 2.3, 0.115, step, { bevel: 0.015 }));
 }
 /** L'auvent rayé de la hutte : `n` lés entre quatre coins, un lambrequin en pointes au bord. */
-function awning(b: Builder, w: number, back: readonly [y: number, z: number], front: readonly [y: number, z: number], n = 5, spread = 1.08, sag = 0.02): void {
+export function awning(b: Builder, w: number, back: readonly [y: number, z: number], front: readonly [y: number, z: number], n = 5, spread = 1.08, sag = 0.02): void {
   const roof = pan([(-w / 2) * spread, front[0], front[1]], [(w / 2) * spread, front[0], front[1]], [w / 2, back[0], back[1]], [-w / 2, back[0], back[1]], sag);
   const paint = (i: number): void => (i % 2 ? cream(b, 0.004) : team(b, 0.004));
   cloth(b, roof, n, 3, paint);
@@ -195,7 +195,7 @@ function awning(b: Builder, w: number, back: readonly [y: number, z: number], fr
   }
 }
 /** Quelques briques d'un autre ton sur un mur droit. */
-function bricks(b: Builder, w: number, y0: number, h: number, tones: readonly string[], share = 0.42, bw = 0.062, bh = 0.029): void {
+export function bricks(b: Builder, w: number, y0: number, h: number, tones: readonly string[], share = 0.42, bw = 0.062, bh = 0.029): void {
   const rows = Math.floor(h / bh);
   const n = Math.max(1, Math.round(w / bw));
   for (let k = 0; k < rows; k++) for (let i = 0; i < n; i++) {
@@ -206,7 +206,7 @@ function bricks(b: Builder, w: number, y0: number, h: number, tones: readonly st
   }
 }
 /** Des feuilles autour d'un cœur sombre. */
-function shrub(b: Builder, x: number, y: number, z: number, r: number, n = 14, low = '#5f8f3c', high = '#a4c95a', squash = 0.85): void {
+export function shrub(b: Builder, x: number, y: number, z: number, r: number, n = 14, low = '#5f8f3c', high = '#a4c95a', squash = 0.85): void {
   b.use(mix(low, '#2f4a24', 0.4), { vary: 0.03, snow: 0.6, sway: 0.01 }).move(x, y, z, () => b.ball(r * 0.8, r * 0.8 * squash, r * 0.8, { detail: r > 0.09 ? 1 : 0 }));
   for (let k = 0; k < n; k++) {
     const up = 1 - (1.5 * (k + 0.5)) / n;
@@ -217,34 +217,34 @@ function shrub(b: Builder, x: number, y: number, z: number, r: number, n = 14, l
   }
 }
 /** Des fleurs piquées au-dessus d'un bac ou d'un massif. */
-const blooms = (b: Builder, n: number, at: (k: number) => Vec3, r: number, colors: readonly string[]): void => {
+export const blooms = (b: Builder, n: number, at: (k: number) => Vec3, r: number, colors: readonly string[]): void => {
   for (let k = 0; k < n; k++) { const [x, y, z] = at(k); b.use(colors[k % colors.length], { vary: 0.05, sway: 0.02, snow: 0.6 }).move(x, y, z, () => b.ball(r, r * 0.8, r, { detail: 0 })); }
 };
 /** Redonne d'autres matières à ce qu'une fonction dessine ; la couleur du joueur ne change pas. */
-function recast(b: Builder, dye: (color: string, stuff: Skin) => readonly [string, Skin], draw: () => void): void {
+export function recast(b: Builder, dye: (color: string, stuff: Skin) => readonly [string, Skin], draw: () => void): void {
   const use = b.use;
   b.use = (color, stuff = {}) => (stuff.tint ? use.call(b, color, stuff) : use.call(b, ...dye(color, stuff)));
   draw();
   b.use = use;
 }
 /** La même lumière, d'autres couleurs : du plus sombre au plus clair. */
-const graded = (dark: string, pale: string, extra: Skin = {}) => (color: string, stuff: Skin): readonly [string, Skin] => {
+export const graded = (dark: string, pale: string, extra: Skin = {}) => (color: string, stuff: Skin): readonly [string, Skin] => {
   const v = parseInt(color.slice(1), 16);
   const light = (((v >> 16) & 255) * 0.3 + ((v >> 8) & 255) * 0.6 + (v & 255) * 0.1) / 255;
   return [mix(dark, pale, clamp((light - 0.12) / 0.8, 0, 1)), { ...stuff, ...extra }];
 };
-const slabs = (b: Builder, spots: ReadonlyArray<readonly [number, number, number]>, colors: readonly string[], y = 0.018): void => {
+export const slabs = (b: Builder, spots: ReadonlyArray<readonly [number, number, number]>, colors: readonly string[], y = 0.018): void => {
   spots.forEach(([x, z, r], k) => b.use(colors[k % colors.length], { vary: 0.05, snow: 0.8 }).move(x, y, z, () => b.lathe([[r, 0], [r * 0.9, 0.018], [0, 0.021]], 7, { smooth: false, rough: 0.09, spin: k })));
 };
 
 // ------------------------------------------------- bronze et fer (2)
 
 /** Le vert-de-gris des bois peints : aucun joueur ne porte cette couleur. */
-const PATINA = '#3f8a78';
-const CLAYTILE = ['#a5593a', '#b8694a'] as const;
+export const PATINA = '#3f8a78';
+export const CLAYTILE = ['#a5593a', '#b8694a'] as const;
 
 /** Une colonne peinte, plus large en haut, un anneau à la couleur du joueur. */
-function painted(b: Builder, h: number, r = 0.034): void {
+export function painted(b: Builder, h: number, r = 0.034): void {
   b.use('#a9a093', { vary: 0.04, snow: 0.5 }).lathe([[r * 1.5, -0.05], [r * 1.5, 0.025], [r * 1.1, 0.03]], 8, { smooth: false });
   b.use(PATINA, { vary: 0.02, snow: 0.1 }).lathe([[r * 0.86, 0.025], [r * 1.12, h - 0.075]], 8);
   b.use(WHITE, { tint: 1, vary: 0, snow: 0.1 }).lathe([[r * 1.08, h * 0.6], [r * 1.24, h * 0.61], [r * 1.26, h * 0.7], [r * 1.12, h * 0.71]], 8);
@@ -252,7 +252,7 @@ function painted(b: Builder, h: number, r = 0.034): void {
   b.use(WOOD_DARK, { snow: 0.2 }).move(0, h - 0.032, 0, () => b.box(r * 3.4, 0.032, r * 3.4, { bevel: 0 }));
 }
 /** Un bouclier de bronze repoussé, face à +z. */
-function bronzeShield(b: Builder, r: number, n = 14): void {
+export function bronzeShield(b: Builder, r: number, n = 14): void {
   b.pitch(Math.PI / 2, () => {
     b.use(mix(BRONZE, '#6b3d1c', 0.35), { glow: 1, vary: 0.02, snow: 0.1 }).lathe([[0, -0.006], [r, -0.004], [r * 1.02, 0.014], [r * 0.88, 0.022]], n);
     b.use('#e0a24c', { glow: 1, vary: 0.02, snow: 0.1 }).lathe([[r * 0.88, 0.016], [r * 0.62, 0.036], [r * 0.6, 0.03], [r * 0.3, 0.044]], n);
@@ -262,7 +262,7 @@ function bronzeShield(b: Builder, r: number, n = 14): void {
   });
 }
 /** Une tête de cheval sculptée au bout d'une planche de rive, tournée vers +x. */
-function prow(b: Builder, s = 1): void {
+export function prow(b: Builder, s = 1): void {
   b.size(s, s, s, () => {
     b.use(PATINA, { vary: 0.03, snow: 0.5 }).slab([[-0.02, -0.05], [0.03, -0.05], [0.045, 0.05], [0.085, 0.085], [0.135, 0.06], [0.15, 0.085], [0.09, 0.15], [0.035, 0.155], [-0.005, 0.1]], 0.03);
     b.use(CREAM, { vary: 0.03, snow: 0.5 }).slab([[-0.005, 0.1], [0.035, 0.155], [0.02, 0.19], [-0.03, 0.12], [-0.045, 0.02], [-0.02, -0.02]], 0.018);
@@ -355,24 +355,24 @@ const hall = (): MeshData => {
 
 // -------------------------------------------------------- médiéval (3)
 
-const TILE = ['#bb744c', '#c9875c', '#a6623f'] as const;
-const PLASTER = '#f3e4c6';
-const OAK = '#6a4631';
-const ASHLAR = ['#c9bda6', '#b6a98f', '#d6cbb4'] as const;
+export const TILE = ['#bb744c', '#c9875c', '#a6623f'] as const;
+export const PLASTER = '#f3e4c6';
+export const OAK = '#6a4631';
+export const ASHLAR = ['#c9bda6', '#b6a98f', '#d6cbb4'] as const;
 
 /** Le collier, en tuiles vernissées : un rang plein, puis des dents. `t` : le rang plein, toujours pair. */
-const glazed = (b: Builder, base: readonly string[], t: number) => (row: number, k: number): void => {
+export const glazed = (b: Builder, base: readonly string[], t: number) => (row: number, k: number): void => {
   const i = ((k % 4) + 4) % 4;
   const on = row === t + 1 ? 2 : row === t ? (i < 3 ? 1 : 2) : row === t - 1 ? (i === 1 || i === 2 ? 1 : 0) : row === t - 2 ? (i === 1 ? 1 : 0) : 0;
   b.use(on === 1 ? WHITE : on ? CREAM : base[Math.floor(b.random() * base.length)], { tint: on === 1 ? 1 : 0, vary: on ? 0.03 : 0.07, snow: 1 });
 };
 /** Le collier autour d'un cône : des rangs entiers, un de couleur, un clair. */
-const ringed = (b: Builder, base: readonly string[], team: readonly number[], pale: readonly number[]) => (row: number): void => {
+export const ringed = (b: Builder, base: readonly string[], team: readonly number[], pale: readonly number[]) => (row: number): void => {
   const on = team.includes(row);
   b.use(on ? WHITE : pale.includes(row) ? CREAM : base[Math.floor(b.random() * base.length)], { tint: on ? 1 : 0, vary: 0.05, snow: 1 });
 };
 /** Un pan de bois, en z = 0, de `y0` à `y1` : sablières, poteaux, croix ou décharges aux bouts, clefs peintes. */
-function framed(b: Builder, len: number, y0: number, y1: number, n: number, o: { t?: number; brace?: 'ends' | 'cross' | 'none'; skip?: readonly number[] } = {}): void {
+export function framed(b: Builder, len: number, y0: number, y1: number, n: number, o: { t?: number; brace?: 'ends' | 'cross' | 'none'; skip?: readonly number[] } = {}): void {
   const { t = 0.03, brace = 'ends', skip = [] } = o;
   const x = (k: number): number => (k / n - 0.5) * (len - t);
   b.use(OAK, { vary: 0.07, snow: 0.2 });
@@ -384,7 +384,7 @@ function framed(b: Builder, len: number, y0: number, y1: number, n: number, o: {
   }
 }
 /** Une échauguette : cul-de-lampe, fût de pierre, meurtrière, poivrière à la couleur du joueur. */
-function turret(b: Builder, r: number, y0: number, y1: number, high: number): void {
+export function turret(b: Builder, r: number, y0: number, y1: number, high: number): void {
   b.use(ASHLAR[1], { vary: 0.03, snow: 0.3 }).lathe([[0.012, y0 - r * 1.5], [r * 0.45, y0 - r * 0.9], [r * 0.6, y0 - r * 0.85], [r * 0.9, y0 - r * 0.2], [r * 1.12, y0 - r * 0.1], [r * 1.12, y0 + 0.015], [r, y0 + 0.02]], 9);
   b.use(PLASTER, { vary: 0.02, snow: 0.2 }).lathe([[r, y0], [r, y1]], 8);
   b.use(OAK, { vary: 0.05, snow: 0.2 });
@@ -481,15 +481,15 @@ const belfry = (): MeshData => {
 
 // ------------------------------------------------------ industriel (4)
 
-const BRICK = '#ae6549';
-const KILN = ['#bf7757', '#9f573d', '#c08265', '#8f4f39'] as const;
-const DRESSED = '#efe2c8';
-const SLATE = ['#5b7189', '#6b8299', '#4f6379'] as const;
-const IRON = '#2c4a48';
-const COPPER = '#69b09a';
+export const BRICK = '#ae6549';
+export const KILN = ['#bf7757', '#9f573d', '#c08265', '#8f4f39'] as const;
+export const DRESSED = '#efe2c8';
+export const SLATE = ['#5b7189', '#6b8299', '#4f6379'] as const;
+export const IRON = '#2c4a48';
+export const COPPER = '#69b09a';
 
 /** Des pierres claires aux angles d'un volume de brique, longues et courtes tour à tour. */
-function quoins(b: Builder, w: number, d: number, y0: number, y1: number, h = 0.055, s = 0.05): void {
+export function quoins(b: Builder, w: number, d: number, y0: number, y1: number, h = 0.055, s = 0.05): void {
   const n = Math.round((y1 - y0) / h);
   for (const x of [-1, 1]) for (const z of [-1, 1]) for (let k = 0; k < n; k++) {
     const [p, q] = k % 2 ? [s * 1.5, s] : [s, s * 1.5];
@@ -497,7 +497,7 @@ function quoins(b: Builder, w: number, d: number, y0: number, y1: number, h = 0.
   }
 }
 /** Un cadran blanc cerclé de laiton, face à +z ; `hour` en tours. */
-function clock(b: Builder, r: number, hour = 0.42): void {
+export function clock(b: Builder, r: number, hour = 0.42): void {
   const rim = (f: number): Flat[] => round(r * f, 16).map(([x, y]): Flat => [-x, y]);
   b.use('#d9a441', { glow: 1, snow: 0.1, vary: 0 });
   plate(b, rim(1), 0.016);
@@ -507,7 +507,7 @@ function clock(b: Builder, r: number, hour = 0.42): void {
   for (const [turn, l, t] of [[hour, 0.46, 0.014], [hour * 12, 0.68, 0.009]]) b.roll(-turn * TAU, () => b.face(box(t, r * l, 0, -r * 0.1).map(([x, y]): Vec3 => [x, y, 0.021])));
 }
 /** Une coque mince tendue sur une surface : dessus, dessous, chant. */
-function shell(b: Builder, skin: Spot, nu: number, nv: number, thick: number, out: (i: number, j: number) => void, under: (i: number, j: number) => void, rim: () => void = () => under(0, 0)): void {
+export function shell(b: Builder, skin: Spot, nu: number, nv: number, thick: number, out: (i: number, j: number) => void, under: (i: number, j: number) => void, rim: () => void = () => under(0, 0)): void {
   const grid = (lift: number): Vec3[][] => Array.from({ length: nu + 1 }, (_, i) => Array.from({ length: nv + 1 }, (_, j) => (lift ? over(skin, i / nu, j / nv, lift) : skin(i / nu, j / nv))));
   const [top, low] = [grid(0), grid(-thick)];
   for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
@@ -521,7 +521,7 @@ function shell(b: Builder, skin: Spot, nu: number, nv: number, thick: number, ou
   for (let j = 0; j < nv; j++) { b.face([low[0][j + 1], low[0][j], top[0][j], top[0][j + 1]]); b.face([low[nu][j], low[nu][j + 1], top[nu][j + 1], top[nu][j]]); }
 }
 /** Une verrière en berceau, de `x0` à `x1`, sur ses arceaux de fonte. */
-function vault(b: Builder, x0: number, x1: number, y: number, r: number, ribs: number, lit = 0): void {
+export function vault(b: Builder, x0: number, x1: number, y: number, r: number, ribs: number, lit = 0): void {
   const skin: Spot = (u, v) => { const a = (v - 0.5) * Math.PI; return [lerp(x0, x1, u), y + Math.cos(a) * r, -Math.sin(a) * r]; };
   for (let i = 0; i < ribs; i++) for (let j = 0; j < 5; j++) {
     const on = i === lit && j > 0 && j < 4;
@@ -534,7 +534,7 @@ function vault(b: Builder, x0: number, x1: number, y: number, r: number, ribs: n
   for (const j of [0, 0.5, 1]) b.tube([over(skin, 0, j, 0.005), over(skin, 1, j, 0.005)], 0.009, 4);
 }
 /** Un bassin bas où brûle le feu du village, à la place du premier foyer. */
-function hearthstone(b: Builder, o: { wall: string; lip: string; wood?: string; skin?: Skin; around?: number }): void {
+export function hearthstone(b: Builder, o: { wall: string; lip: string; wood?: string; skin?: Skin; around?: number }): void {
   const { wall, lip, wood = '#5d4230', skin = {}, around = 14 } = o;
   b.move(HEARTH_FIRE[0], 0, HEARTH_FIRE[2], () => {
     b.use(wall, { vary: 0.02, snow: 0.5, ...skin }).lathe([[0.14, -0.25], [0.14, 0.03], [0.125, 0.045]], around);
@@ -544,7 +544,7 @@ function hearthstone(b: Builder, o: { wall: string; lip: string; wood?: string; 
   });
 }
 /** Un bec de gaz. */
-function gaslight(b: Builder, x: number, z: number, h = 0.36): void {
+export function gaslight(b: Builder, x: number, z: number, h = 0.36): void {
   b.move(x, 0, z, () => {
     b.use(IRON, { vary: 0.02, snow: 0.4 }).lathe([[0.03, -0.1], [0.028, 0.03], [0.014, 0.05], [0.01, h - 0.03], [0.026, h]], 7);
     b.use('#ffd083', { glow: 2, snow: 0, vary: 0 }).lathe([[0.02, h], [0.033, h + 0.055]], 5, { smooth: false });
@@ -650,16 +650,16 @@ const cityHall = (): MeshData => {
 
 // -------------------------------------------------------- atomique (5)
 
-const SHELLAC = '#fbf1dd';
-const MINT = '#8fd3c0';
-const MUSTARD = '#dba63a';
-const TEAK = '#b0753f';
-const CHROME = '#c3ccd0';
-const TERRAZZO = '#e2d6bd';
-const SEA = '#6fc4cf';
+export const SHELLAC = '#fbf1dd';
+export const MINT = '#8fd3c0';
+export const MUSTARD = '#dba63a';
+export const TEAK = '#b0753f';
+export const CHROME = '#c3ccd0';
+export const TERRAZZO = '#e2d6bd';
+export const SEA = '#6fc4cf';
 
 /** Une dalle claire bordée d'herbe, puis le talus. */
-function plaza(b: Builder, reach: (a: number) => number, stone: string, grass: string, tufts = 7, lawn = 0.8): void {
+export function plaza(b: Builder, reach: (a: number) => number, stone: string, grass: string, tufts = 7, lawn = 0.8): void {
   const n = 28;
   const at = (k: number, f: number, y: number): Vec3 => { const a = (k / n) * TAU; const r = reach(a) * f; return [Math.sin(a) * r, y, Math.cos(a) * r]; };
   const rows: ReadonlyArray<readonly [number, number, string]> = [[0, 0.034, stone], [0.35, 0.034, stone], [0.6, 0.032, mix(stone, '#ffffff', 0.12)], [lawn, 0.03, stone], [lawn + 0.012, 0.016, mix(stone, '#8a7a60', 0.4)], [0.95, 0.012, grass], [1, -0.03, mix(grass, '#5d6b30', 0.4)], [0.985, -0.3, '#7c5f40']];
@@ -670,7 +670,7 @@ function plaza(b: Builder, reach: (a: number) => number, stone: string, grass: s
   for (let k = 0; k < tufts; k++) tuft(b, at((k + b.random() * 0.8) * (n / tufts), 0.92, 0));
 }
 /** Une étoile de fil et de boules, comme on en mettait sur les enseignes. */
-function starburst(b: Builder, r: number, n = 14): void {
+export function starburst(b: Builder, r: number, n = 14): void {
   b.use('#ffd98a', { glow: 2, snow: 0, vary: 0 }).ball(r * 0.26, r * 0.26, r * 0.26, { detail: 1 });
   for (let k = 0; k < n; k++) {
     const y = 1 - ((k + 0.5) / n) * 2;
@@ -682,7 +682,7 @@ function starburst(b: Builder, r: number, n = 14): void {
   }
 }
 /** Un agave, tout en lames. */
-const agave = (b: Builder, x: number, y: number, z: number, s: number, n = 11): void => {
+export const agave = (b: Builder, x: number, y: number, z: number, s: number, n = 11): void => {
   for (let k = 0; k < n; k++) { const a = k * 2.4; const up = 0.45 + (k / n) * 1.6; b.use(k % 2 ? '#7fae86' : '#9cc79a', { vary: 0.06, snow: 0.7, sway: 0.01 }).blade([x, y, z], [Math.cos(a), up, Math.sin(a)], s * (1 - k * 0.02), s * 0.3, [Math.cos(a) * -0.4, 1, Math.sin(a) * -0.4], 0.85 + (k / n) * 0.2, 0.01, s * 0.12); }
 };
 
@@ -761,25 +761,25 @@ const civicCentre = (): MeshData => {
 
 // ------------------------------------------------------- stellaire (6)
 
-const CERAMIC = '#f8f1e6';
-const BLUSH = '#ecd9c6';
-const HONEY = '#cf9a5f';
-const GOLD = '#e2b560';
-const AQUA = '#a4e6dd';
-const AMBER = '#f2b45c';
-const LEAF = ['#5f9a45', '#b7d866'] as const;
+export const CERAMIC = '#f8f1e6';
+export const BLUSH = '#ecd9c6';
+export const HONEY = '#cf9a5f';
+export const GOLD = '#e2b560';
+export const AQUA = '#a4e6dd';
+export const AMBER = '#f2b45c';
+export const LEAF = ['#5f9a45', '#b7d866'] as const;
 
 /** Un pétale de coque : `turn` en tours, `span` la largeur au pied en tours, `line` donne le rayon et la hauteur. */
-const petal = (turn: number, span: number, line: (v: number) => Flat, slim = (v: number): number => 1 - v ** 2.4 * 0.9): Spot => (u, w) => {
+export const petal = (turn: number, span: number, line: (v: number) => Flat, slim = (v: number): number => 1 - v ** 2.4 * 0.9): Spot => (u, w) => {
   const v = Math.max(0, w);
   const [r, y] = line(v);
   const a = (turn + (u - 0.5) * span * slim(v)) * TAU;
   return [Math.sin(a) * r, y, Math.cos(a) * r];
 };
-const ceramic = (b: Builder, color: string = CERAMIC): void => void b.use(color, { vary: 0.012, snow: 0.8 });
-const honey = (b: Builder): void => void b.use(HONEY, { vary: 0.05, snow: 0.1 });
+export const ceramic = (b: Builder, color: string = CERAMIC): void => void b.use(color, { vary: 0.012, snow: 0.8 });
+export const honey = (b: Builder): void => void b.use(HONEY, { vary: 0.05, snow: 0.1 });
 /** L'anneau qui flotte : le collier du premier foyer, détaché du toit. */
-function halo(b: Builder, r: number, h: number, n: number, teeth = true): void {
+export function halo(b: Builder, r: number, h: number, n: number, teeth = true): void {
   const at = (u: number, f: number, y: number): Vec3 => [Math.sin(u * TAU) * r * f, y, Math.cos(u * TAU) * r * f];
   for (let i = 0; i < n; i++) {
     const [a, m, c] = [i / n, (i + 0.5) / n, (i + 1) / n];
@@ -796,7 +796,7 @@ function halo(b: Builder, r: number, h: number, n: number, teeth = true): void {
   b.use(GOLD, { glow: 1, snow: 0.4, vary: 0 }).tube(Array.from({ length: n + 1 }, (_, k) => at(k / n, 0.99, h)), 0.008, 4);
 }
 /** Le feuillage d'un arbre, en boules. */
-function crownOf(b: Builder, lobes: ReadonlyArray<readonly [number, number, number, number]>, n: number, s = 0.11): void {
+export function crownOf(b: Builder, lobes: ReadonlyArray<readonly [number, number, number, number]>, n: number, s = 0.11): void {
   for (const [x, y, z, r] of lobes) b.use('#4f7f3c', { vary: 0.03, sway: 0.03, snow: 0.6 }).move(x, y, z, () => b.ball(r * 0.84, r * 0.74, r * 0.84, { detail: 1, under: 0.7 }));
   const area = lobes.reduce((t, l) => t + l[3] ** 2, 0);
   const [low, high] = [Math.min(...lobes.map((l) => l[1] - l[3])), Math.max(...lobes.map((l) => l[1] + l[3]))];
@@ -1071,7 +1071,7 @@ const terrace = (): MeshData => {
 };
 
 /** Une petite voiture ronde, l'avant vers +z. */
-function bubbleCar(b: Builder, color: string): void {
+export function bubbleCar(b: Builder, color: string): void {
   b.use(color, { vary: 0.01, snow: 0.8, glow: 1 }).move(0, 0.075, 0, () => b.ball(0.088, 0.05, 0.145, { detail: 2 }));
   b.use(SEA, { glow: 1, vary: 0, snow: 0.2 }).move(0, 0.118, -0.012, () => b.ball(0.066, 0.05, 0.078, { detail: 1 }));
   b.use(SHELLAC, { vary: 0, snow: 0.9 }).move(0, 0.146, -0.016, () => b.ball(0.05, 0.026, 0.056, { detail: 1 }));
@@ -1319,7 +1319,7 @@ const ballista = (): MeshData => {
   return b.build();
 };
 /** Un bouclier de bois peint, léger, face à +z. */
-function roundShield(b: Builder, r: number): void {
+export function roundShield(b: Builder, r: number): void {
   b.pitch(Math.PI / 2, () => {
     b.use(WHITE, { tint: 1, vary: 0.02, snow: 0.2 }).lathe([[r, -0.004], [r, 0.01], [r * 0.4, 0.024]], 9);
     b.use(CREAM, { vary: 0, snow: 0.2 }).lathe([[r * 0.4, 0.024], [r * 0.3, 0.03]], 9);
@@ -1427,7 +1427,7 @@ const searchlight = (): MeshData => {
   return b.build();
 };
 /** Les mêmes briques, sur n'importe quelle surface. */
-function bricksOn(b: Builder, wall: Spot, rows: number, n: number, tones: readonly string[], share: number): void {
+export function bricksOn(b: Builder, wall: Spot, rows: number, n: number, tones: readonly string[], share: number): void {
   for (let k = 0; k < rows; k++) for (let i = 0; i < n; i++) {
     if (b.random() > share) continue;
     const [u0, u1] = [i, i + 0.88].map((u) => clamp((u + 0.06 + (k % 2 ? 0.35 : 0)) / (n + 0.35), 0.06, 0.94));

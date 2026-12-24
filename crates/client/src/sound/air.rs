@@ -1,11 +1,11 @@
 //! Ce que l'on entend sans y penser : la mer près des côtes, le vent quand on prend de la hauteur, et la musique, qui
-//! laisse de longs silences.
+//! laisse de longs silences. Les bruits sans fin des métiers, un feu ou un soufflet, passent aussi par ici.
 
 use bevy::prelude::*;
 
 use super::synth::RATE;
 use super::synth::{Clip, Dice, Room, Wave, breath, hz, level, ping, string, swell};
-use super::{Bank, Bus, Track, Voice};
+use super::{Bank, Craft, Hum, Track, Voice};
 use crate::eye::Eye;
 use crate::game::{Isle, Session};
 use crate::look::snow::Weather;
@@ -248,22 +248,28 @@ fn strength(track: Track, coast: f32, zoom: f32, snow: f32, playing: bool) -> f3
 pub fn around(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    (eye, isle, bank, weather): (Res<Eye>, Res<Isle>, Res<Bank>, Res<Weather>),
+    (eye, isle, bank, weather, hum): (Res<Eye>, Res<Isle>, Res<Bank>, Res<Weather>, Res<Hum>),
     mut all: Query<(&Loop, &mut Voice)>,
 ) {
-    for track in [Track::Sea, Track::Wind, Track::Frost] {
+    let hum = |craft: Craft| hum.0.get(&craft).copied().unwrap_or(0.0);
+    // Un métier ne tourne en boucle qu'une fois entendu.
+    let crafts = Craft::ALL.into_iter().filter(|c| c.lasts() && hum(*c) > 0.0).map(Track::Craft);
+    for track in [Track::Sea, Track::Wind, Track::Frost].into_iter().chain(crafts) {
         if let Some(source) = bank.one(track)
             && !all.iter().any(|(l, _)| l.0 == track)
         {
             let how = PlaybackSettings::LOOP.with_volume(bevy::audio::Volume::SILENT);
-            commands.spawn((Loop(track), Voice { bus: Bus::Effects, loud: 0.0 }, AudioPlayer(source), how));
+            commands.spawn((Loop(track), Voice { track, loud: 0.0 }, AudioPlayer(source), how));
         }
     }
-    let ease = 1.0 - (-1.6 * time.delta_secs()).exp();
+    let ease = |pace: f32| 1.0 - (-pace * time.delta_secs()).exp();
     let coast = isle.relief.as_ref().map_or(0.0, |r| r.coast(eye.at));
     for (l, mut voice) in &mut all {
-        let to = strength(l.0, coast, eye.zoom(), weather.snow, eye.playing);
-        voice.loud += (to - voice.loud) * ease;
+        let (to, pace) = match l.0 {
+            Track::Craft(craft) => (hum(craft), 4.0),
+            track => (strength(track, coast, eye.zoom(), weather.snow, eye.playing), 1.6),
+        };
+        voice.loud += (to - voice.loud) * ease(pace);
     }
 }
 
@@ -310,11 +316,12 @@ pub fn conduct(
     }
     if !playing
         && now >= stand.next
-        && let Some(source) = bank.one(Track::Song(stand.turns % LINES.len()))
+        && let track = Track::Song(stand.turns % LINES.len())
+        && let Some(source) = bank.one(track)
     {
         let how = PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::SILENT);
-        debug!("musique : air {}", stand.turns % LINES.len());
-        commands.spawn((Song, Voice { bus: Bus::Music, loud: 1.0 }, AudioPlayer(source), how));
+        debug!("musique : {track:?}");
+        commands.spawn((Song, Voice { track, loud: 1.0 }, AudioPlayer(source), how));
         stand.playing = true;
     }
 }

@@ -357,7 +357,7 @@ fn bots_play_whole_games() {
         ("ROBOT3", MapSize::Medium, 3, Level::Hard),
         ("ROBOT4", MapSize::Large, 4, Level::Hard),
     ] {
-        let setup = Setup { rules: Rules { level, ..Rules::default() }, ..Setup::new(seed, size, players) };
+        let setup = Setup { rules: Rules { levels: level.into(), ..Rules::default() }, ..Setup::new(seed, size, players) };
         let mut world = World::new(&setup);
         world.bots = (0..players).map(|p| Bot::new(p, level)).collect();
         let (mut slowest, mut all_of_it) = (0, 0);

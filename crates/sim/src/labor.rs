@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::fauna::Beast;
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
 use crate::math::{around, length};
@@ -65,6 +66,8 @@ impl World {
                         }
                     }
                 }
+                Task::Scout(p) => self.scout(k, p),
+                Task::Hunt(id) => self.hunt(k, id),
                 Task::Build(site) => self.build(k, site),
                 Task::Mend(id) => self.mend(k, id),
                 Task::Gather(cell, good) => self.gather(k, cell, good),
@@ -113,7 +116,7 @@ impl World {
     }
 
     /// Porte au dépôt tout ce que l'on a dans les bras.
-    fn deliver(&mut self, k: usize) -> Step {
+    pub(crate) fn deliver(&mut self, k: usize) -> Step {
         let u = &self.units[k];
         let depot = match u.goal.map(|g| g.spot) {
             Some(Spot::Building(id)) if self.building(id).is_some_and(|b| b.make.depot()) => Some(id),
@@ -195,7 +198,7 @@ impl World {
     }
 
     /// On n'y arrive pas : on passe à la suite, sans y revenir.
-    fn abandon(&mut self, k: usize) {
+    pub(crate) fn abandon(&mut self, k: usize) {
         self.units[k].habit = None;
         self.finish(k);
     }
@@ -383,6 +386,12 @@ impl World {
             let b = self.building(id).filter(|b| b.owner == owner && b.make == Make::Market && b.done())?;
             return (u.market() == Some(id) || self.hires(b)).then_some(Task::Trade(id, false));
         }
+        if let Target::Beast(id) = on {
+            let known = |b: &&Beast| self.sees(owner, b.x, b.z) || self.haunt(k, id).is_some();
+            let b = self.beast(id).filter(|b| b.meat > 0).filter(known)?;
+            // Un guerrier l'abat, mais ne la rapporte pas.
+            return if u.kind != Kind::Warrior { Some(Task::Hunt(id)) } else { (!b.dead()).then_some(Task::Attack(on)) };
+        }
         if self.locate(on).is_some_and(|(whose, ..)| whose != owner) {
             return Some(Task::Attack(on));
         }
@@ -390,7 +399,7 @@ impl World {
             return None;
         }
         match on {
-            Target::Unit(_) | Target::Post(_) => None,
+            Target::Unit(_) | Target::Beast(_) | Target::Post(_) => None,
             Target::Node(cell) => {
                 let good = self.land.good(cell as usize)?;
                 let full = self.crowded(cell, &self.crew());
@@ -415,6 +424,7 @@ impl World {
     pub(crate) fn employ(&mut self, units: Vec<usize>, on: Target, after: bool) {
         let place = match on {
             Target::Node(cell) if (cell as usize) < self.land.grid().len() => Some(self.land.grid().center(cell as usize)),
+            Target::Beast(id) => self.beast(id).map(|b| (b.x, b.z)),
             Target::Post(n) => self.posts.get(n as usize).map(|p| (p.x, p.z)),
             _ => self.locate(on).map(|(_, x, z, _)| (x, z)),
         };

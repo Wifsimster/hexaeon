@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use sim::{Bot, GameMap, Kind, Level, MapSize, Rules, Save, Setup, World};
+use sim::{Bot, GameMap, Kind, Level, Levels, MapSize, Rules, Save, Setup, World};
 
 fn played(ticks: u32) -> World {
     let setup = Setup { rules: Rules { fast: true, ..Rules::default() }, ..Setup::new("BRAISE", MapSize::Medium, 3) };
@@ -62,4 +62,15 @@ fn a_save_that_no_longer_fits_is_refused() {
     old["generator"] = 0.into();
     let old: Save = serde_json::from_value(old).unwrap();
     assert!(World::resume(world.map.clone(), old).is_none());
+}
+
+#[test]
+fn levels_of_older_versions_are_still_read() {
+    let old = r#"{"level":"Hard","wealth":"Normal","pop":150,"fast":false,"fog":"Full"}"#;
+    let old: Rules = serde_json::from_str(old).unwrap();
+    assert_eq!(old.levels, Level::Hard.into());
+    let mixed = Rules { levels: Levels([Level::Easy, Level::Hard, Level::Normal]), ..Rules::default() };
+    let back: Rules = serde_json::from_str(&serde_json::to_string(&mixed).unwrap()).unwrap();
+    assert_eq!(back, mixed);
+    assert_eq!([0, 1, 2, 3].map(|p| back.levels.of(p)), [Level::Easy, Level::Easy, Level::Hard, Level::Normal]);
 }

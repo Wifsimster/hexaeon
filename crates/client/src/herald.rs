@@ -1,12 +1,12 @@
 //! Le héraut : ce qui arrive loin des yeux, et pourquoi un ordre n'est pas suivi.
 
 use bevy::prelude::*;
-use sim::{Building, Event, Good, Kind};
+use sim::{Building, Event, Good, Kind, Target};
 
 use crate::about::{self, Sign};
 use crate::game::{Play, Session};
 use crate::icons::Icon;
-use crate::look::studio::Shot;
+use crate::look::studio::{Order, Shot};
 use crate::relief::place;
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
@@ -84,18 +84,28 @@ impl Herald {
         let at = |x, z| place(&world.map, x, z);
         let photo = |b: &Building| Sign::Photo(Shot::House(b.make, b.ground), usize::from(b.owner));
         match event {
-            Event::Hurt { owner, x, z, .. } => {
+            Event::Hurt { owner, x, z, by, .. } => {
                 if *owner == me || play.sees(*x, *z) {
                     sound.play_at(Noise::Hit, at(*x, *z));
                 }
                 if *owner == me {
                     // Le feu du volcan n'est la faute de personne.
                     let near = |e: &Event| matches!(e, Event::Blast { x: bx, z: bz } if at(*bx, *bz).distance(at(*x, *z)) < 4.0);
-                    let text = if play.events.iter().any(near) { T::Burned } else { T::Attacked };
+                    let text = match by {
+                        _ if play.events.iter().any(near) => T::Burned,
+                        Some(Target::Beast(_)) => T::Mauled,
+                        _ => T::Attacked,
+                    };
                     self.alarm(at(*x, *z), lang.get(text), sound);
                 }
             }
             Event::Died(u) if u.owner == me || play.sees(u.x, u.z) => sound.play_at(Noise::Fall, at(u.x, u.z)),
+            Event::Struck(id) | Event::Downed(id) => {
+                if let Some(b) = play.beast(*id) {
+                    let noise = if b.dead() { Noise::Fall } else { Noise::Hit };
+                    sound.play_at(noise, at(b.x, b.z));
+                }
+            }
             Event::Placed(id) => {
                 if let Some(b) = play.building(*id) {
                     sound.play_at(Noise::Placed, at(b.x, b.z));
@@ -117,6 +127,10 @@ impl Herald {
             Event::Out(who) if *who != me => {
                 let name = session.name(*who, lang);
                 self.say(Icon::Flag, lang.with(T::Defeated, name), INK, None);
+            }
+            Event::Charted(who) if *who == me => {
+                let sign = Sign::Photo(Shot::Order(Order::Explore), usize::from(me));
+                self.say(sign, lang.get(T::Charted).into(), INK, None);
             }
             Event::Traded { unit, .. } => {
                 if let Some(u) = world.unit(*unit).filter(|u| u.owner == me) {

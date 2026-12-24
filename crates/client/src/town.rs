@@ -437,7 +437,11 @@ fn fly(
                 Target::Building(id) => world.building(id).map_or(1.5, |b| tall(b.make, b.ground) * 0.75),
                 _ => 0.6,
             };
-            let deep = if matches!(a.on, Target::Building(_)) { 0.7 } else { 0.4 };
+            let deep = match a.on {
+                Target::Building(_) => 0.7,
+                Target::Beast(_) => 0.25,
+                _ => 0.4,
+            };
             let point = |t: f32| {
                 let p = from.lerp(to, t);
                 let y = (relief.floor(from) + high).lerp(relief.floor(to) + deep, t);

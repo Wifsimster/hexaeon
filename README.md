@@ -42,6 +42,22 @@ pose : l'ébauche change sous la souris quand on passe d'un terrain à l'autre.
 
 Pour une partie à armes égales, « Terrains de départ » donne le même à tout le monde.
 
+## Les chasseurs ouvrent la voie
+
+![Deux chasseurs partent chacun de leur côté, et la brume se lève sur l'île](docs/explorer.webp)
+
+« Explorer » : ils se partagent l'inconnu et reviennent quand tout est vu. On peut ainsi bâtir pendant que la carte se dessine.
+
+## Le gibier nourrit le village
+
+![Deux chasseurs s'en prennent à un aurochs, qui charge, s'enfuit blessé, revient, puis tombe](docs/chasse.webp)
+
+« Chasser » : ils choisissent la bête la plus proche, la ramènent et repartent. Cerfs, lièvres et phoques détalent ; l'aurochs et le
+sanglier chargent qui les blesse, et on ne les attaque que d'un clic droit. Les colons peuvent venir chercher la viande. Une harde à qui
+on laisse une bête se reforme vite ; détruite, elle met bien plus longtemps à revenir.
+
+![Aurochs, élan, cerf, sanglier, bouquetin, phoque, lézard de lave et lièvre](docs/betes.jpg)
+
 ## L'hiver revient chaque année
 
 ![Le même village de la prairie, de l'automne au printemps : les feuilles roussissent, la neige couvre tout, puis fond](docs/saisons.webp)
@@ -75,6 +91,12 @@ chaque événement s'annonce avant d'arriver.
 
 Et sur toutes les îles, la forêt repousse là où on la laisse tranquille.
 
+## À chacun son adversaire
+
+![La page d'une partie seul : trois adversaires, chacun à son niveau](docs/adversaires.jpg)
+
+Jusqu'à trois adversaires, et trois niveaux : on choisit celui de chacun.
+
 ## Installer
 
 Ouvrir `Hexaeon.msi` : pas de question, pas de mot de passe, le jeu se lance. Il n'est pas signé, et Windows peut demander
@@ -101,10 +123,10 @@ réglages la font revenir.
 | bâtir | B, puis la lettre du bâtiment ; molette ou T pour tourner, clic pour poser, Maj pour en poser plusieurs |
 | réparer | choisir le bâtiment abîmé, puis R ; ou R d'abord, puis le bâtiment |
 | commercer | choisir un marché, puis clic droit sur un comptoir ou sur le marché d'un autre joueur |
-| commander | A attaquer, M déplacer, P patrouiller, H tenir, S arrêter, Y point de ralliement |
+| commander | A attaquer (Q sur un clavier QWERTY), M déplacer, P patrouiller, E explorer, C chasser, H tenir, X arrêter, Y point de ralliement |
 | retrouver ses gens | F1 un colon sans travail, F3 tous, F2 l'armée, F4 tout le monde |
 | former un groupe | Ctrl + chiffre, puis le chiffre ; deux fois pour y aller |
-| se déplacer sur l'île | flèches, bords de l'écran, clic molette, molette pour le zoom, Espace pour la dernière alerte |
+| se déplacer sur l'île | Z Q S D (W A S D sur un clavier QWERTY) ou flèches, bords de l'écran, clic molette, molette pour le zoom, Espace pour la dernière alerte |
 | la petite carte | N pour l'agrandir ou la réduire |
 | le temps, seul | Pause, + et − |
 | garder ce moment, seul | F5 |
@@ -112,6 +134,9 @@ réglages la font revenir.
 L'île est couverte de brume, et chacun n'en voit que ce qui entoure les siens : un chasseur voit plus loin qu'un colon, une tour plus
 loin encore. Là où l'on est passé, on se rappelle le terrain et les bâtiments, mais plus ce qui s'y passe. Avant la partie, on peut
 choisir une île connue d'avance, ou pas de brouillard du tout.
+
+De près, on entend ce que l'on voit faire : la pioche sur la pierre, la hache, la forge, le feu du foyer. De haut, il ne reste que le
+vent et la mer.
 
 Un bâtiment trouve tout seul la place libre la plus proche de la souris, et tourne sa façade vers le chemin. On peut aussi garder le
 clic enfoncé et tirer pour choisir où elle regarde. À flanc de colline, le sol s'aplanit dessous. S'il ne peut pas aller là, il

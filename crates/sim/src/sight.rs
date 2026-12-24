@@ -6,6 +6,7 @@ use crate::grid::{Grid, HALF_X, STEP_X, STEP_Z};
 use crate::land::No;
 use crate::mapgen::Fog;
 use crate::temper::{FADE, Temper};
+use crate::terrain::Water;
 use crate::works::Make;
 use crate::world::{Building, Task, World};
 
@@ -106,6 +107,12 @@ impl World {
         }
     }
 
+    /// A-t-il encore cette case en tête ? Quand la brume revient, il faut y repasser avant qu'elle ne la reprenne.
+    pub(crate) fn fresh(&self, player: u8, cell: usize) -> bool {
+        let unseen = self.sight.unseen.get(usize::from(player) * self.land.grid().len() + cell);
+        self.sight.ever[cell] & 1 << player != 0 && unseen.is_none_or(|n| *n < FADE / 2)
+    }
+
     /// On lui a dit ce qu'il y a là.
     pub(crate) fn reveal(&mut self, player: u8, at: (i32, i32)) {
         let ever = &mut self.sight.ever;
@@ -131,6 +138,14 @@ impl World {
         let grid = self.land.grid();
         let known = |c: usize| self.sight.unseen.get(usize::from(player) * grid.len() + c).copied();
         grid.cell_at(x, z).and_then(known).unwrap_or(0)
+    }
+
+    /// Ce qu'il connaît de la terre ferme, en centièmes.
+    pub fn charted(&self, player: u8) -> usize {
+        let water = &self.land.terrain.water;
+        let ever = self.sight.ever.iter().zip(water).filter(|(_, water)| **water == Water::Land);
+        let (known, all) = ever.fold((0, 0), |(known, all), (ever, _)| (known + usize::from(ever >> player & 1), all + 1));
+        known * 100 / all.max(1)
     }
 
     /// Voit-il ce bâtiment, au moins par un côté ?

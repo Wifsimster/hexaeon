@@ -337,16 +337,19 @@ pub fn row(gap: f32) -> Node {
 
 /// Une touche de clavier.
 pub fn key(p: &mut ChildSpawnerCommands, look: &Look, text: &str) {
-    let node =
-        Node { padding: UiRect::axes(px(7), px(1)), border: px(1).all(), border_radius: BorderRadius::all(px(6)), ..default() };
-    p.spawn((
-        node,
-        BackgroundColor(Color::WHITE.with_alpha(0.1)),
-        BorderColor::all(Color::WHITE.with_alpha(0.2)),
-        Pickable::IGNORE,
-    ))
-    .with_children(|p| {
-        p.spawn(look.strong(text, 14.0, SOFT));
+    cap(p, look, text, 14.0, (SOFT, Color::WHITE.with_alpha(0.1)));
+}
+
+/// La même, à la taille de ce qui est écrit dessus, avec son encre et son fond.
+pub fn cap(p: &mut ChildSpawnerCommands, look: &Look, text: &str, size: f32, (ink, back): (u32, Color)) {
+    let node = Node {
+        padding: UiRect::axes(px(size / 2.0), px(1)),
+        border: px(1).all(),
+        border_radius: BorderRadius::all(px(size * 0.42)),
+        ..default()
+    };
+    p.spawn((node, BackgroundColor(back), BorderColor::all(Color::WHITE.with_alpha(0.2)), Pickable::IGNORE)).with_children(|p| {
+        p.spawn(look.strong(text, size, ink));
     });
 }
 

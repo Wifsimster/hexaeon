@@ -1,7 +1,8 @@
 """Deux vrais jeux dans la même partie, par un vrai relais, avec une coupure chez l'invité : `python tools/duo.py`.
 
 Les deux doivent finir sur la même empreinte. Les photos vont dans captures/. `python tools/duo.py 6600` va jusqu'en
-hiver, en cinq minutes et demie : chacun y bâtit aussi un marché, dont les caravanes vont et viennent.
+hiver, en cinq minutes et demie : chacun y bâtit aussi un marché, dont les caravanes vont et viennent. Dans les deux cas,
+l'un chasse et l'autre explore.
 """
 
 import os
@@ -20,8 +21,10 @@ END = int(sys.argv[1]) if len(sys.argv) > 1 else 600
 # Vingt pas par seconde ; la coupure vient peu avant la fin.
 CUT_AT, CUT_FOR = END / 20 - 18, 4.0
 TEMP = ROOT / "captures" / "duo"
+# Les chasseurs de l'hôte chassent, ceux de l'invité explorent ; puis chacun reprend ses colons.
+HUNT, SCOUT = (f"tape F2; attend 0.3; touche {key}; attend 0.3; tape F3; attend 0.3; " for key in "ce")
 # Un dépôt, puis un marché : leur première caravane part toute seule.
-TRADE = "touche b; touche d; attend 0.3; sol 0,5; empreinte 1600; touche b; touche m; attend 0.3; sol 5,-2; " if END > 3000 else ""
+TRADE = "touche b; touche e; attend 0.3; sol 0,5; empreinte 1600; touche b; touche m; attend 0.3; sol 5,-2; " if END > 3000 else ""
 lines, closed = [], threading.Event()
 
 
@@ -85,7 +88,7 @@ try:
         "hote",
         RELAY,
         f"clique 15,53; attend 0.4; photo duo-multi; clique 20,56; dit-le-code {code}; joueurs 2; attend 1; photo duo-salon; "
-        f"tape Entree; empreinte 40; tape F4; clicdroit 70,30; empreinte 200; clicdroit 30,60; {TRADE}empreinte {END}; photo duo-hote; attend 2",
+        f"tape Entree; empreinte 40; tape F4; clicdroit 70,30; empreinte 200; clicdroit 30,60; {HUNT}{TRADE}empreinte {END}; photo duo-hote; attend 2",
     )
     # Une fenêtre qui s'ouvre par-dessus l'autre lui ferait perdre un clic.
     while not code.exists() and host.poll() is None:
@@ -94,7 +97,7 @@ try:
         "invite",
         PROXY,
         f"clique 15,53; attend 0.4; clique 14,65.5; lit-le-code {code}; tape Entree; joueurs 2; attend 1; photo duo-invite-salon; "
-        f"empreinte 40; tape F4; clicdroit 35,35; empreinte 120; attend 2; photo duo-coupure; {TRADE}empreinte {END}; photo duo-invite; attend 2",
+        f"empreinte 40; tape F4; clicdroit 35,35; empreinte 120; attend 2; photo duo-coupure; {SCOUT}{TRADE}empreinte {END}; photo duo-invite; attend 2",
     )
     time.sleep(CUT_AT)
     cut()

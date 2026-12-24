@@ -1,5 +1,6 @@
 //! Le combat : repérer, poursuivre, frapper.
 
+use crate::fauna::Beast;
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
 use crate::math::length;
@@ -50,15 +51,24 @@ impl World {
     pub(crate) fn fight(&mut self, k: usize) -> bool {
         let u = &self.units[k];
         let trade = u.kind.trade();
-        let ordered = if let Task::Attack(on) = u.task { Some(on) } else { None };
+        let beast = |on: &Target| matches!(on, Target::Beast(_));
+        let hunting = matches!(u.task, Task::Hunt(_));
+        let ordered = match u.task {
+            Task::Attack(on) => Some(on),
+            // Qui s'en prend au chasseur passe avant sa proie.
+            Task::Hunt(id) if u.foe.as_ref().is_none_or(beast) => self.quarry(k, id).then_some(Target::Beast(id)),
+            _ => None,
+        };
         let beat = self.tick + u.id;
-        let mut foe = ordered.or(u.foe);
+        let mut foe = ordered.or(u.foe.filter(|on| !hunting || !beast(on)));
         let mut far = foe.and_then(|on| self.gap(k, on));
         if ordered.is_some() && far.is_none() {
             self.finish(k);
             return true;
         }
-        if let Some(Target::Unit(_)) = ordered
+        // Un chasseur, lui, suit sa proie à la trace.
+        if !hunting
+            && let Some(Target::Unit(_) | Target::Beast(_)) = ordered
             && let Some((_, x, z, _)) = ordered.and_then(|on| self.locate(on))
             && !self.sees(self.units[k].owner, x, z)
         {
@@ -120,12 +130,18 @@ impl World {
             }),
         };
         let reach = u.kind.trade().range * 9 / 10 + r + UNIT_RADIUS;
+        // Arriver là où elle n'est plus, ce n'est pas être bloqué : une cible qui court se poursuit.
+        let runs = match on {
+            Target::Unit(id) => self.unit(id).is_some_and(|u| u.goal.is_some()),
+            Target::Beast(id) => self.beast(id).is_some_and(Beast::moves),
+            _ => false,
+        };
         let u = &mut self.units[k];
-        u.lost += u8::from(u.goal.is_none());
+        u.lost += u8::from(u.goal.is_none() && !runs);
         match spot {
             Some(spot) if u.lost <= TRIES => u.goal = Some(Goal::to(x, z, spot, reach)),
             // Hors d'atteinte : on laisse tomber.
-            _ if matches!(u.task, Task::Attack(_)) => self.finish(k),
+            _ if matches!(u.task, Task::Attack(_) | Task::Hunt(_)) => self.finish(k),
             _ => (u.foe, u.goal, u.lost) = (None, None, 0),
         }
         true
@@ -149,6 +165,9 @@ impl World {
 
     /// `by` : `None` quand le coup ne vient de personne.
     pub(crate) fn hurt(&mut self, on: Target, by: Option<Target>, damage: i32, raze: i32) {
+        if let Target::Beast(id) = on {
+            return self.wound(id, by, damage);
+        }
         let Some((owner, x, z, _)) = self.locate(on) else { return };
         match on {
             Target::Unit(id) => {
@@ -158,14 +177,22 @@ impl World {
                 u.hp -= (damage - u.kind.trade().armor).max(1);
                 let gone = stood && u.hp <= 0;
                 // On rend les coups, sauf en chemin vers ailleurs.
+                let hunted = matches!(u.task, Task::Hunt(_)) && !matches!(by, Some(Target::Beast(_)));
                 let ready = matches!(u.task, Task::Idle | Task::March(_) | Task::Patrol(..));
-                if u.foe.is_none() && ready && u.kind.soldier() {
+                let free = u.foe.is_none() || hunted && matches!(u.foe, Some(Target::Beast(_)));
+                if free && (ready || hunted) && u.kind.soldier() {
                     u.foe = by;
                 }
+                let scout = matches!(u.task, Task::Scout(_)) && u.hp > 0;
                 if u.kind != Kind::Caravan {
                     self.note(owner, |tale| tale.lost += i32::from(gone));
                 } else if gone {
                     self.loot(k, by);
+                }
+                // Un éclaireur que l'on touche rentre : il en a assez vu.
+                if scout {
+                    self.units[k].next.clear();
+                    self.turn_back(k);
                 }
             }
             Target::Building(id) => {
@@ -176,9 +203,9 @@ impl World {
                     self.note(owner, |tale| tale.ruined += i32::from(gone));
                 }
             }
-            Target::Node(_) | Target::Post(_) => {}
+            Target::Node(_) | Target::Beast(_) | Target::Post(_) => {}
         }
-        self.events.push(Event::Hurt { owner, on, x, z });
+        self.events.push(Event::Hurt { owner, on, by, x, z });
     }
 
     /// Les traits arrivent, et les guetteurs en tirent d'autres.

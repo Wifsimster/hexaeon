@@ -78,6 +78,47 @@ impl Level {
     pub const ALL: [Self; 3] = [Self::Easy, Self::Normal, Self::Hard];
 }
 
+/// Celle de chaque adversaire, dans l'ordre. Avant, il n'y en avait qu'une pour tous : on la lit encore.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
+#[serde(transparent)]
+pub struct Levels(pub [Level; 3]);
+
+impl Levels {
+    /// La place 0 est celle de la personne qui joue seule.
+    pub fn of(&self, player: u8) -> Level {
+        self.0[usize::from(player.clamp(1, 3)) - 1]
+    }
+
+    pub fn set(&mut self, player: u8, level: Level) {
+        self.0[usize::from(player.clamp(1, 3)) - 1] = level;
+    }
+}
+
+impl From<Level> for Levels {
+    fn from(level: Level) -> Self {
+        Self([level; 3])
+    }
+}
+
+impl<'de> Deserialize<'de> for Levels {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Kept {
+            Each([Level; 3]),
+            All(Level),
+        }
+        // Le format du réseau ne dit pas ce qu'il contient : on y écrit toujours les trois.
+        if !from.is_human_readable() {
+            return Deserialize::deserialize(from).map(Self);
+        }
+        Ok(match Kept::deserialize(from)? {
+            Kept::Each(all) => Self(all),
+            Kept::All(level) => level.into(),
+        })
+    }
+}
+
 /// Ce que chacun a en poche au départ.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum Wealth {
@@ -110,7 +151,8 @@ impl Fog {
 /// Les règles choisies avant la partie. Elles ne changent pas l'île.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Rules {
-    pub level: Level,
+    #[serde(alias = "level")]
+    pub levels: Levels,
     pub wealth: Wealth,
     /// Le plus d'habitants que chacun peut avoir.
     pub pop: u8,
@@ -125,7 +167,7 @@ impl Rules {
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { level: Level::Normal, wealth: Wealth::Normal, pop: 150, fast: false, fog: Fog::Full }
+        Self { levels: Levels::default(), wealth: Wealth::Normal, pop: 150, fast: false, fog: Fog::Full }
     }
 }
 

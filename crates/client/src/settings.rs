@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sim::{Fog, Homes, Level, MapSize, Rules, Setup, Wealth};
+use sim::{Fog, Homes, Level, Levels, MapSize, Rules, Setup, Wealth};
 
 use crate::text::Lang;
 
@@ -149,7 +149,9 @@ pub struct Settings {
     pub size: MapSize,
     pub players: u8,
     pub homes: Homes,
-    pub level: Level,
+    /// Celle de chaque adversaire. Il n'y en avait qu'une pour tous.
+    #[serde(alias = "level")]
+    pub levels: Levels,
     pub wealth: Wealth,
     pub fog: Fog,
     pub pop: u8,
@@ -194,7 +196,7 @@ impl Default for Settings {
             players: 2,
             homes: Homes::default(),
             // On apprend en jouant la première.
-            level: Level::Easy,
+            levels: Level::Easy.into(),
             wealth: rules.wealth,
             fog: rules.fog,
             pop: rules.pop,
@@ -296,7 +298,7 @@ impl Settings {
 
     /// La dernière partie préparée, sur cette île.
     pub fn setup(&self, seed: String) -> Setup {
-        let rules = Rules { level: self.level, wealth: self.wealth, pop: self.pop, fast: self.fast, fog: self.fog };
+        let rules = Rules { levels: self.levels, wealth: self.wealth, pop: self.pop, fast: self.fast, fog: self.fog };
         Setup { rules, homes: self.homes, ..Setup::new(seed, self.size, self.players.clamp(2, self.size.max_players())) }
     }
 }
@@ -349,6 +351,8 @@ mod tests {
         let s = read(old).unwrap();
         assert_eq!((s.lang, s.name.as_str(), s.updates, s.relay()), (Lang::Fr, "Lila", false, "ws://ici".into()));
         assert_eq!((s.display, s.volume, s.details.quality()), (Display::Borderless, 80, Some(2)));
+        // Une seule difficulté pour tous les adversaires : elle vaut pour chacun.
+        assert_eq!(read(r#"{ "level": "Hard" }"#).unwrap().levels, Level::Hard.into());
         // Une fois rangé, l'ancien plein écran ne revient plus écraser le nouveau.
         let text = serde_json::to_string(&Settings { display: Display::Window, ..s }).unwrap();
         assert_eq!(read(&text).unwrap().display, Display::Window);
@@ -389,9 +393,15 @@ mod tests {
 
     #[test]
     fn the_last_game_comes_back() {
-        let rules = Rules { level: Level::Hard, wealth: Wealth::Low, pop: 50, fast: true, fog: Fog::Charted };
-        let Rules { level, wealth, pop, fast, fog } = rules;
-        let s = Settings { size: MapSize::Large, players: 4, homes: Homes::Same, level, wealth, pop, fast, fog, ..default() };
+        let rules = Rules {
+            levels: Levels([Level::Hard, Level::Easy, Level::Normal]),
+            wealth: Wealth::Low,
+            pop: 50,
+            fast: true,
+            fog: Fog::Charted,
+        };
+        let Rules { levels, wealth, pop, fast, fog } = rules;
+        let s = Settings { size: MapSize::Large, players: 4, homes: Homes::Same, levels, wealth, pop, fast, fog, ..default() };
         let again = read(&serde_json::to_string(&s).unwrap()).unwrap();
         let setup = again.setup("ILE".into());
         assert_eq!((setup.size, setup.players, setup.homes, setup.rules), (MapSize::Large, 4, Homes::Same, rules));

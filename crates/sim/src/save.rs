@@ -8,6 +8,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::bot::Bot;
+use crate::fauna::Fauna;
 use crate::mapgen::{GENERATOR, GameMap, Setup};
 use crate::season::Home;
 use crate::tale::Tale;
@@ -47,6 +48,9 @@ pub struct Save {
     /// Depuis quand chacun a quitté des yeux chaque case, quand la brume revient.
     #[serde(default)]
     unseen: Vec<u8>,
+    /// Les parties d'avant les bêtes n'en ont pas.
+    #[serde(default)]
+    fauna: Option<Fauna>,
 }
 
 impl World {
@@ -72,6 +76,7 @@ impl World {
             rates: self.posts.iter().map(|p| p.rates).collect(),
             saplings: self.saplings.clone(),
             unseen: self.sight.unseen.clone(),
+            fauna: Some(self.fauna.clone()),
         }
     }
 
@@ -106,6 +111,10 @@ impl World {
         }
         for (post, rates) in world.posts.iter_mut().zip(save.rates) {
             post.rates = rates;
+        }
+        match save.fauna {
+            Some(fauna) => world.fauna = fauna,
+            None => world.populate(),
         }
         // Ce que l'on voit se retrouve d'un coup d'œil ; ce que l'on sait reste ce que l'on savait.
         world.look_around();

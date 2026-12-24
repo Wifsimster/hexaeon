@@ -9,7 +9,9 @@ use bevy::prelude::*;
 use net::link::{Link, News};
 use net::{CHECK_EVERY, Entry, FromRelay, Refusal, Room, Ticket, ToRelay};
 use sim::mapgen::seed_from;
-use sim::{Biome, Bot, Building, Command, Event, Fog, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World};
+use sim::{
+    Beast, Biome, Bot, Building, Command, Event, Fog, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World,
+};
 
 use crate::relief::Relief;
 use crate::saves::{About, Desk, Kept, Shelf, now};
@@ -103,7 +105,7 @@ impl Play {
         let rules = map.setup.rules;
         let mut world = World::on(map, rules);
         if !online {
-            world.bots = (u8::from(!demo())..world.out.len() as u8).map(|p| Bot::new(p, rules.level)).collect();
+            world.bots = (u8::from(!demo())..world.out.len() as u8).map(|p| Bot::new(p, rules.levels.of(p))).collect();
         }
         let net = online.then(|| Net { turns: VecDeque::new(), next: 0 });
         Self::with(world, me, net)
@@ -114,7 +116,7 @@ impl Play {
         let About { me, wished, file, .. } = kept.about;
         let mut world = World::resume(map, kept.world)?;
         if demo() {
-            world.bots.push(Bot::new(me, world.rules.level));
+            world.bots.push(Bot::new(me, world.rules.levels.of(me)));
         }
         // Un moment que l'on a voulu garder ne bouge plus : la suite est une autre partie.
         let game = file.parse().ok().filter(|_| !wished).unwrap_or_else(now);
@@ -202,8 +204,17 @@ impl Play {
         match on {
             Target::Unit(id) => self.unit(id).map(|u| u.owner),
             Target::Building(id) => self.building(id).map(|b| b.owner),
-            Target::Node(_) | Target::Post(_) => None,
+            Target::Node(_) | Target::Beast(_) | Target::Post(_) => None,
         }
+    }
+
+    /// Les bêtes que l'on voit, mortes ou vives.
+    pub fn beasts(&self) -> impl Iterator<Item = &Beast> {
+        self.world.fauna.beasts.iter().filter(|b| self.sees(b.x, b.z))
+    }
+
+    pub fn beast(&self, id: u32) -> Option<&Beast> {
+        self.world.beast(id).filter(|b| self.sees(b.x, b.z))
     }
 
     pub fn online(&self) -> bool {
@@ -232,6 +243,8 @@ impl Play {
         };
         self.before.clear();
         self.before.extend(self.world.units.iter().map(|u| (u.id, u.x, u.z)));
+        self.before.extend(self.world.fauna.beasts.iter().map(|b| (b.id, b.x, b.z)));
+        self.before.sort_unstable();
         self.world.step(&orders);
         self.events.append(&mut self.world.events);
         let turn = self.world.tick / TICKS_PER_TURN;

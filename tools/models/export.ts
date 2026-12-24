@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { BUILDINGS } from './buildings.ts';
 import { DWELLINGS } from './dwellings.ts';
 import { EXTRA } from './extra.ts';
+import { FAUNA } from './fauna.ts';
 import { FOLK } from './folk.ts';
 import { FOODS } from './foods.ts';
 import { COAST } from './lands/coast.ts';
@@ -11,6 +12,7 @@ import { MOUNTAIN } from './lands/mountain.ts';
 import { VOLCANO } from './lands/volcano.ts';
 import { MODELS } from './lib/assets/index.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
+import { ORDERS } from './orders.ts';
 import { pack } from './pack.ts';
 import { RESOURCES } from './resources.ts';
 import { sketched } from './rig.ts';
@@ -45,6 +47,8 @@ const all = Object.entries({
   ...MOUNTAIN,
   ...VOLCANO,
   ...COAST,
+  ...ORDERS,
+  ...FAUNA,
 });
 for (const [name, make] of all) {
   put(name, make());

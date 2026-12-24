@@ -24,7 +24,7 @@ const MINUTE: u32 = 1200;
 /// La réserve d'hiver se remplit à partir de ce moment, et se veut complète un peu avant la neige.
 const PUT_BY: (u32, u32) = (3000, 400);
 /// Du champ au dépôt et retour, à peu près.
-const ERRAND: i32 = 80;
+pub(crate) const ERRAND: i32 = 80;
 /// De quoi répartir les repas au long des dix secondes, au lieu de les servir tous ensemble.
 const TURNS: u32 = 37;
 /// Ce que l'on gagne se mesure sur la dernière minute, par tranches.

@@ -1,6 +1,7 @@
 //! L'équilibre des terrains, mesuré : l'ordinateur contre lui-même, chaque terrain contre chaque autre.
 //!
-//! `cargo run --release -p sim --example duels -- [parties par paire] [caractère, par exemple Tides]`
+//! `cargo run --release -p sim --example duels -- [parties par paire] [niveau, par exemple Hard]
+//! [caractère, par exemple Tides]`
 //! `cargo run --release -p sim --example duels -- commerce [parties]` : avec des marchés contre sans marché.
 
 use std::collections::BTreeMap;
@@ -91,7 +92,10 @@ fn main() {
         return trade(std::env::args().nth(2).and_then(|n| n.parse().ok()).unwrap_or(240));
     }
     let wanted: u32 = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(6);
-    let only = std::env::args().nth(2);
+    let said = std::env::args().nth(2);
+    let level = [Level::Easy, Level::Hard].into_iter().find(|l| said.as_ref().is_some_and(|s| *s == format!("{l:?}")));
+    let level = level.unwrap_or(Level::Normal);
+    let only = std::env::args().nth(3);
     let (next, scores) = (AtomicU32::new(0), Mutex::new(BTreeMap::<(Biome, Biome), Score>::new()));
     let folks = Mutex::new(BTreeMap::<Biome, (i32, [i32; 6])>::new());
     // Par terrain : les pas joués, et ceux où l'on a manqué de nourriture, puis de bois.
@@ -115,7 +119,7 @@ fn main() {
                     if scores.lock().unwrap().get(&(a, b)).is_some_and(|s| s.won + s.lost + s.drawn >= wanted) {
                         continue;
                     }
-                    world.bots = vec![Bot::new(0, Level::Normal), Bot::new(1, Level::Normal)];
+                    world.bots = vec![Bot::new(0, level), Bot::new(1, level)];
                     let mut short = [[0; 3]; 2];
                     while world.winner().is_none() && world.tick < LONG {
                         world.step(&[]);

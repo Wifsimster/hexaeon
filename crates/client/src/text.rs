@@ -264,6 +264,9 @@ texts! {
     HoldHint: "Fight without leaving the spot.", "Se battre sans quitter sa place.", "Luchar sin moverse del sitio.";
     Patrol: "Patrol", "Patrouiller", "Patrullar";
     PatrolHint: "Walk back and forth, fighting on the way.", "Aller et venir en combattant ce que l'on croise.", "Ir y venir luchando por el camino.";
+    Explore: "Explore", "Explorer", "Explorar";
+    ExploreHint: "They discover the island on their own, run from danger, and come home when they have seen it all.", "Ils découvrent l'île tout seuls, fuient le danger, et rentrent quand ils ont tout vu.", "Descubren la isla solos, huyen del peligro y vuelven cuando lo han visto todo.";
+    Charted: "Your scouts are coming home: they have seen all they could", "Tes éclaireurs rentrent : ils ont vu tout ce qu'ils pouvaient", "Tus exploradores vuelven: han visto todo lo que podían";
     Build: "Build", "Bâtir", "Construir";
     BuildHint: "Place a building anywhere, at any angle.", "Poser un bâtiment où l'on veut, dans n'importe quel sens.", "Coloca un edificio donde quieras, en cualquier ángulo.";
     Repair: "Repair", "Réparer", "Reparar";
@@ -282,6 +285,21 @@ texts! {
     KeepHint: "Click to keep only these.", "Clique pour ne garder que ceux-là.", "Haz clic para quedarte solo con estos.";
     QueueHint: "Click to cancel the last one. Its price is returned.", "Clique pour annuler le dernier. Son prix est rendu.", "Haz clic para cancelar el último. Se devuelve su precio.";
     QueueEmpty: "Nobody in training", "Personne en formation", "Nadie en formación";
+    Hare: "Hare", "Lièvre", "Liebre";
+    Aurochs: "Aurochs", "Aurochs", "Uro";
+    Deer: "Deer", "Cerf", "Ciervo";
+    Boar: "Boar", "Sanglier", "Jabalí";
+    Moose: "Moose", "Élan", "Alce";
+    Ibex: "Ibex", "Bouquetin", "Íbice";
+    Lizard: "Lava lizard", "Lézard de lave", "Lagarto de lava";
+    Seal: "Seal", "Phoque", "Foca";
+    BeastShy: "Runs when you come close, then tires.", "Fuit quand on approche, puis s'essouffle.", "Huye si te acercas, luego se cansa.";
+    BeastFierce: "Dangerous: once hurt, it charges.", "Dangereuse : blessée, elle charge.", "Peligrosa: si la hieres, embiste.";
+    BeastDown: "Settlers can carry the meat too.", "Les colons aussi peuvent rapporter la viande.", "Los colonos también pueden llevar la carne.";
+    Meat: "Meat:", "Viande :", "Carne:";
+    Hunt: "Hunt", "Chasser", "Cazar";
+    HuntHint: "They bring back meat from the nearest gentle beasts, and move on to the next.", "Ils rapportent la viande des bêtes paisibles les plus proches, l'une après l'autre.", "Traen la carne de los animales mansos más cercanos, uno tras otro.";
+    NoPrey: "No game in sight: explore first", "Aucun gibier en vue : explore d'abord", "No hay caza a la vista: explora antes";
     LeftHere: "Left:", "Il en reste :", "Queda:";
     Back: "Back", "Retour", "Atrás";
     BackHint: "Leave the list of buildings.", "Quitter la liste des bâtiments.", "Salir de la lista de edificios.";
@@ -307,6 +325,7 @@ texts! {
     PlaceStop: "Cancel", "Annuler", "Cancelar";
     FarDepot: "Far from any storehouse: long walks", "Loin de tout dépôt : longs trajets", "Lejos de todo almacén: trayectos largos";
     PickEnemy: "Click a place or an enemy", "Clique sur un endroit ou un ennemi", "Haz clic en un lugar o un enemigo";
+    Mauled: "A wild beast is attacking!", "Une bête sauvage attaque !", "¡Ataca un animal salvaje!";
     Attacked: "We are under attack!", "On nous attaque !", "¡Nos atacan!";
     Finished: "{}: finished", "{} : terminé", "{}: terminado";
     Lost: "{}: destroyed", "{} : détruit", "{}: destruido";
@@ -349,7 +368,7 @@ texts! {
     HelpSelect: "Left click or drag: select", "Clic gauche ou glisser : choisir", "Clic izquierdo o arrastrar: elegir";
     HelpMove: "Right click: move, gather, build or attack", "Clic droit : aller, récolter, bâtir ou attaquer", "Clic derecho: ir, recolectar, construir o atacar";
     HelpTrade: "Right click a trading post, market selected: open a route", "Clic droit sur un comptoir, marché choisi : ouvrir une route", "Clic derecho en un puesto comercial, con el mercado elegido: abrir una ruta";
-    HelpCamera: "Arrows, edges or middle button: camera", "Flèches, bords ou clic molette : caméra", "Flechas, bordes o botón central: cámara";
+    HelpCamera: "{}, arrows, edges or middle button: camera", "{}, flèches, bords ou clic molette : caméra", "{}, flechas, bordes o botón central: cámara";
     HelpZoom: "Wheel: zoom, or turn the building you place", "Molette : zoom, ou tourner le bâtiment que l'on pose", "Rueda: zoom, o girar el edificio que colocas";
     HelpGroups: "Ctrl + 1 to 9: create a group", "Ctrl + 1 à 9 : créer un groupe", "Ctrl + 1 a 9: crear un grupo";
     Updating: "Update: {}%", "Mise à jour : {} %", "Actualización: {} %";
@@ -380,12 +399,14 @@ texts! {
     FirstStepsHint: "Tells you what to do, one thing at a time", "Dit quoi faire, une chose à la fois", "Te dice qué hacer, paso a paso";
     StepWood: "Drag around your settlers, then right-click a tree.", "Glisse autour de tes colons, puis fais un clic droit sur un arbre.", "Arrastra alrededor de tus colonos y haz clic derecho en un árbol.";
     StepSettler: "Click your hearth and train a settler.", "Clique sur ton foyer et forme un colon.", "Haz clic en tu hogar y entrena un colono.";
+    StepScout: "Select your hunters and let them explore. They discover the island on their own.", "Choisis tes chasseurs et fais-les explorer. Ils découvrent l'île tout seuls.", "Elige a tus cazadores y mándalos a explorar. Descubren la isla solos.";
+    StepHunt: "Meat feeds everyone. Select a hunter and send them hunting.", "La viande nourrit tout le monde. Choisis un chasseur et envoie-le chasser.", "La carne alimenta a todos. Elige un cazador y mándalo a cazar.";
     StepHut: "House more people. Build this: {}.", "Loge plus de monde. À bâtir : {}.", "Aloja a más gente. Construye: {}.";
     StepField: "Everyone eats, all the time. Build this: {}.", "Tout le monde mange, tout le temps. À bâtir : {}.", "Todos comen, todo el tiempo. Construye: {}.";
     StepStaff: "Some places are still empty there. Right-click it with your settlers.", "Il y reste des places. Fais un clic droit dessus avec d'autres colons.", "Aún quedan puestos libres. Haz clic derecho ahí con más colonos.";
     StepWorkshop: "Build a workshop. It turns wood and stone into tools.", "Bâtis un atelier. Il change le bois et la pierre en outils.", "Construye un taller. Convierte madera y piedra en herramientas.";
     StepStone: "Send settlers to cut stone.", "Envoie des colons tailler la pierre.", "Envía colonos a extraer piedra.";
-    StepSeek: "Send your hunters into the fog to find {}.", "Envoie tes chasseurs dans la brume, en quête de {}.", "Envía a tus cazadores a la niebla en busca de {}.";
+    StepSeek: "Send your hunters exploring to find {}.", "Fais explorer tes chasseurs, en quête de {}.", "Manda a tus cazadores a explorar en busca de {}.";
     StepSmelter: "Build a smelter. It turns ore into metal.", "Bâtis une fonderie. Elle change le minerai en métal.", "Construye una fundición. Convierte el mineral en metal.";
     StepOre: "Send settlers to dig ore for the smelter.", "Envoie des colons chercher du minerai pour la fonderie.", "Envía colonos a buscar mineral para la fundición.";
     StepBarracks: "Build a barracks. Warriors come from there.", "Bâtis une caserne. Les guerriers en sortent.", "Construye un cuartel. De ahí salen los guerreros.";
@@ -499,10 +520,12 @@ texts! {
     InterfaceSize: "Interface size", "Taille de l'interface", "Tamaño de la interfaz";
     // La préparation d'une partie.
     Opponents: "Opponents", "Adversaires", "Adversarios";
-    Level: "Difficulty", "Difficulté", "Dificultad";
     LevelEasy: "Easy", "Facile", "Fácil";
+    LevelEasyHint: "Takes its time, attacks late and rarely", "Prend son temps, attaque tard et rarement", "Se toma su tiempo, ataca tarde y poco";
     LevelNormal: "Normal", "Normale", "Normal";
+    LevelNormalHint: "Grows steadily, attacks in groups", "Grandit régulièrement, attaque en groupe", "Crece con regularidad, ataca en grupo";
     LevelHard: "Hard", "Difficile", "Difícil";
+    LevelHardHint: "Arms early, strikes as one, comes back stronger", "S'arme vite, frappe d'un bloc, revient plus fort", "Se arma pronto, golpea en bloque, vuelve más fuerte";
     Wealth: "Starting resources", "Ressources de départ", "Recursos iniciales";
     WealthLow: "Low", "Peu", "Pocos";
     WealthNormal: "Normal", "Normales", "Normales";

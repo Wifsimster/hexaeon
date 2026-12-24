@@ -1,7 +1,8 @@
 //! La vitrine : des modèles posés sur l'île, sous la vraie lumière, et une photo. Pour qui dessine les modèles.
 //!
 //! `hexaeon --vitrine "hut0 forge person:warrior:1:14:axe" [--loin 9] [--tourne 40] [--ecart 2.6] [--teinte 0] [--photo nom]`
-//! enregistre `captures/nom.png` puis se ferme. `person:métier:allure:pose:outil` assemble quelqu'un.
+//! enregistre `captures/nom.png` puis se ferme. `person:métier:allure:pose:outil` assemble quelqu'un, et
+//! `beast:deer:0:walk:3` une bête : l'animal, l'allure, le mouvement, l'image.
 //!
 //! `--ile BRAISE` choisit l'île, `--saute 330` avance de tant de secondes : l'hiver commence à la trois centième.
 //!
@@ -16,6 +17,7 @@ use bevy::time::TimeUpdateStrategy;
 use sim::terrain::{Deposit, Water};
 use sim::{Biome, Fog, GameMap, Good, Kind};
 
+use crate::beasts::{self, Beast, beast};
 use crate::convoy::{self, Convoy, Gait, Rigs};
 use crate::eye::Eye;
 use crate::folk::{Gear, SKINS, person};
@@ -74,6 +76,25 @@ fn someone(library: &Library, what: &str, light: bool) -> Model {
     person(library, kind, look, pose, light, gear)
 }
 
+/// `None` si ce n'est pas une bête entière : ses pièces se montrent aussi, sous leur propre nom.
+fn creature(library: &Library, what: &str, light: bool) -> Option<Model> {
+    let mut parts = what.strip_prefix("beast:")?.split(':');
+    let animal = parts.next()?;
+    let who = Beast::ALL.into_iter().find(|b| format!("{b:?}").eq_ignore_ascii_case(animal))?;
+    let look = parts.next().map_or(Some(0), |n| n.parse().ok())?;
+    let gait = match parts.next() {
+        Some("graze") => beasts::Gait::Graze,
+        Some("walk") => beasts::Gait::Walk,
+        Some("run") => beasts::Gait::Run,
+        Some("strike") => beasts::Gait::Strike,
+        Some("fall") => beasts::Gait::Fall,
+        Some("fly") => beasts::Gait::Fly,
+        Some("glide") => beasts::Gait::Glide,
+        _ => beasts::Gait::Rest,
+    };
+    Some(beast(library, who, look, gait, parts.next().and_then(|n| n.parse().ok()).unwrap_or(0), light))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn show(
     mut commands: Commands,
@@ -117,8 +138,13 @@ fn show(
                     convoy::spawn(&mut commands, kit, &mut rigs, (gait, light), team, spot);
                     continue;
                 }
-                let (model, size) =
-                    if name.starts_with("person") { (someone(&library, name, light), 1.0) } else { (library.copy(name), SIZE) };
+                let (model, size) = if name.starts_with("person") {
+                    (someone(&library, name, light), 1.0)
+                } else if let Some(model) = creature(&library, name, light) {
+                    (model, 1.0)
+                } else {
+                    (library.copy(name), SIZE)
+                };
                 let mesh = model.mesh();
                 info!("{name} : {} triangles", mesh.indices().map_or(0, |i| i.len() / 3));
                 let look = piece(&paints, meshes.add(mesh), team, SKINS[k % SKINS.len()]);
