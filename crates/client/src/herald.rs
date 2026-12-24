@@ -1,7 +1,7 @@
 //! Le héraut : ce qui arrive loin des yeux, et pourquoi un ordre n'est pas suivi.
 
 use bevy::prelude::*;
-use sim::{Building, Event, Good, Kind, Make, Target};
+use sim::{Building, Event, Good, Kind, Make, Target, Task};
 
 use crate::about::{self, Sign};
 use crate::game::{Play, Session};
@@ -50,6 +50,8 @@ pub struct Herald {
     soot: Option<u32>,
     /// Les adversaires dont on a annoncé l'assaut en cours.
     marching: Vec<u8>,
+    /// Ceux dont un éclaireur a trouvé notre foyer. `None` : on n'a pas encore regardé.
+    found: Option<Vec<u8>>,
     /// Les Merveilles dont on a dit qu'elles s'ouvrent dans une minute.
     soon: Vec<u32>,
 }
@@ -295,6 +297,24 @@ impl Herald {
         self.marching = now;
     }
 
+    /// Un adversaire a trouvé notre village : jusque-là, il ne pouvait pas l'attaquer. Dit une fois, et pas à la reprise
+    /// d'une partie.
+    fn spot(&mut self, (session, play): (&Session, &Play), lang: Lang, sound: &mut Sound) {
+        let world = &play.world;
+        let us = |b: &&Building| b.owner == play.me && b.make == Make::Hearth;
+        let knows = |p: &u8| *p != play.me && world.recalls(*p).iter().any(|b| us(&b));
+        let now: Vec<u8> = world.bots.iter().map(|bot| bot.player).filter(knows).collect();
+        let was = self.found.replace(now.clone()).unwrap_or_else(|| now.clone());
+        for player in now.into_iter().filter(|p| !was.contains(p)) {
+            let scout = play.units().find(|u| u.owner == player && matches!(u.task, Task::Scout(_)));
+            let at = scout.map(|u| place(&world.map, u.x, u.z));
+            self.pulses.extend(at.map(|at| (at, 0.0)));
+            sound.play(Noise::Alert);
+            let sign = Sign::Photo(Shot::Folk(Kind::Hunter), usize::from(player));
+            self.say(sign, lang.with(T::Spotted, session.name(player, lang)), WARN, at);
+        }
+    }
+
     /// La dernière minute d'une Merveille, dite une fois.
     fn hasten(&mut self, play: &Play, lang: Lang, sound: &mut Sound) {
         for b in play.world.wonders().filter(|b| b.slumber().is_some_and(|left| left > 0 && left <= SOON)) {
@@ -340,6 +360,7 @@ fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>,
         herald.hear((&session, play), event, settings.lang, &mut sound);
     }
     herald.warn((&session, play), settings.lang, &mut sound);
+    herald.spot((&session, play), settings.lang, &mut sound);
     if !play.over() {
         herald.hasten(play, settings.lang, &mut sound);
     }

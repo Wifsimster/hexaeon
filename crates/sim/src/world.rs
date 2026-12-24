@@ -815,6 +815,12 @@ impl World {
         self.building_mut(id).filter(|b| b.owner == player)
     }
 
+    /// Le milieu de l'île.
+    pub(crate) fn middle(&self) -> (i32, i32) {
+        let (w, h) = self.land.grid().span();
+        (w / 2, h / 2)
+    }
+
     fn on_map(&self, x: i32, z: i32) -> bool {
         let (w, h) = self.land.grid().span();
         (-HEX..=w + HEX).contains(&x) && (-HEX..=h + HEX).contains(&z)

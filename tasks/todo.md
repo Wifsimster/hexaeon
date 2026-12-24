@@ -31,7 +31,11 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **2. La première boucle** : récolter, bâtir en pose libre, se battre ; la chaîne du minerai à l'arme
 - [x] **2 bis. Le sol, le commerce et les saisons** : terrains, marchés et caravanes, faim et hiver, caractère de l'île
 - [x] **3. Les six époques** : passage au Foyer, savoir et découvertes, frise, lignées, traditions, le terrain que l'on dompte, abîme puis répare, recettes, voisinages
-- [ ] **4. Seul** : adversaire qui part en éclaireur au lieu de tout savoir, tutoriel ; sauvegarde et vitesses faites
+- [ ] **4. Seul** : sauvegarde et vitesses faites
+  - [x] l'adversaire part en éclaireur au lieu de tout savoir
+  - [ ] tutoriel
+- [ ] **4 bis. La finition des modèles** : la faune et la flore, en profondeur
+- [ ] **4 ter. Le militaire** : plus de choix, avec des bâtiments dédiés et atypiques à chaque époque, des unités qui tiennent du terrain et de l'époque ; le savoir et la forge améliorent les unités et les bâtiments
 - [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
 - [ ] **6. Finitions** : sons, équilibre, vitesse
 

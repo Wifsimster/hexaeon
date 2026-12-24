@@ -458,6 +458,7 @@ texts! {
     PickEnemy: "Click a place or an enemy", "Clique sur un endroit ou un ennemi", "Haz clic en un lugar o un enemigo";
     Mauled: "A wild beast is attacking!", "Une bête sauvage attaque !", "¡Ataca un animal salvaje!";
     Marching: "{} is marching on your village", "{} marche sur ton village", "{} marcha sobre tu aldea";
+    Spotted: "A scout has found your village: {} knows where you are", "Un éclaireur a trouvé ton village : {} sait où tu es", "Un explorador ha encontrado tu aldea: {} sabe dónde estás";
     Attacked: "We are under attack!", "On nous attaque !", "¡Nos atacan!";
     Finished: "{}: finished", "{} : terminé", "{}: terminado";
     Lost: "{}: destroyed", "{} : détruit", "{}: destruido";
@@ -514,6 +515,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteScouts: "Your opponents scout the island", "Tes adversaires partent en éclaireurs", "Tus rivales exploran la isla";
+    NoteScoutsText: "They no longer know where you are: they must find you first, and gather only what they have seen. Shoot their scouts before they reach you and you buy yourself time.", "Ils ne savent plus où tu es : il leur faut d'abord te trouver, et ils ne récoltent que ce qu'ils ont vu. Abats leurs éclaireurs avant qu'ils n'arrivent chez toi, et tu gagnes du temps.", "Ya no saben dónde estás: primero tienen que encontrarte, y solo recogen lo que han visto. Abate a sus exploradores antes de que lleguen y ganarás tiempo.";
     NoteIdle: "Settlers show they are free", "Les colons sans travail le montrent", "Los colonos libres se hacen notar";
     NoteIdleText: "They wave at you, then sit down, stroll or chat in pairs. Give them something to do and they get going at once.", "Ils te font signe, puis s'assoient, flânent ou bavardent à deux. Donne-leur quelque chose à faire et ils s'y mettent aussitôt.", "Te hacen señas y luego se sientan, pasean o charlan en parejas. Dales algo que hacer y se ponen en marcha al momento.";
     NoteFauna: "Calmer wildlife", "Une faune plus discrète", "Una fauna más discreta";
@@ -528,8 +531,6 @@ texts! {
     NoteRenewText: "Once your hearth has changed age, one button and the whole village follows, two buildings at a time. Your fighters take the name of their age too: archers, knights, riflemen…", "Quand ton foyer change d'époque, un bouton et tout le village suit, deux bâtiments à la fois. Tes combattants prennent aussi le nom de leur époque : archers, chevaliers, tirailleurs…", "Cuando tu hogar cambia de edad, un botón y toda la aldea lo sigue, de dos en dos edificios. Tus combatientes también toman el nombre de su edad: arqueros, caballeros, tiradores…";
     NoteWonder: "The Wonder", "La Merveille", "La Maravilla";
     NoteWonderText: "Among the stars, build the Wonder of your land and hold it for five minutes while it awakens: the game is yours. Everyone can see it, so guard it well.", "Aux étoiles, bâtis la Merveille de ton terrain et tiens cinq minutes, le temps qu'elle s'éveille : la partie est à toi. Tout le monde la voit, alors garde-la bien.", "En las estrellas, construye la Maravilla de tu tierra y aguanta cinco minutos mientras despierta: la partida es tuya. Todos la ven, así que protégela bien.";
-    NoteFoes: "Fairer opponents", "Des adversaires à ta mesure", "Rivales a tu medida";
-    NoteFoesText: "On Easy, nobody attacks before 15 minutes, then with 2 to 6 soldiers at most, and every assault is announced. On Normal, the first one comes later and smaller.", "En facile, personne n'attaque avant 15 minutes, puis à 6 soldats au plus, et chaque assaut s'annonce. En normale, le premier vient plus tard, avec moins de monde.", "En fácil, nadie ataca antes de 15 minutos, luego con 6 soldados como mucho, y cada asalto se anuncia. En normal, el primero llega más tarde y con menos gente.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";

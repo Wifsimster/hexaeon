@@ -1,5 +1,6 @@
 //! L'adversaire que joue l'ordinateur. Il ne triche pas : il donne les mêmes ordres qu'une personne, avec le même
-//! stock. Il ne garde presque rien en mémoire : à chaque coup d'œil, il décide d'après ce qu'il voit.
+//! stock, et ne sait de l'île que ce qu'il en a vu. Il ne garde presque rien en mémoire : à chaque coup d'œil, il décide
+//! d'après ce qu'il voit et ce que ses éclaireurs ont trouvé.
 
 use serde::{Deserialize, Serialize};
 
@@ -7,10 +8,10 @@ use crate::ages::AGES;
 use crate::grid::{HEX, STEP_X};
 use crate::land::LANE;
 use crate::lore::{Gift, Lesson};
-use crate::mapgen::Level;
+use crate::mapgen::{Fog, Level};
 use crate::math::{HASH, around, hash_int, length};
 use crate::season::ERRAND;
-use crate::tactics::{Chief, power};
+use crate::tactics::{Chief, nearest, power, toward, troops};
 use crate::temper::Temper;
 use crate::terrain::Biome;
 use crate::trade::Route;
@@ -33,6 +34,9 @@ pub struct Bot {
     /// se feraient tuer un par un.
     squad: Vec<u32>,
     strong: usize,
+    /// Quand il a envoyé son dernier éclaireur.
+    #[serde(default)]
+    scouted: Option<u32>,
     /// Qui mène l'armée, quand il sait se battre.
     #[serde(default)]
     chief: Chief,
@@ -70,6 +74,8 @@ struct Skill {
     sites: usize,
     /// Combien de découvertes il veut faire avant de quitter chaque époque.
     lessons: usize,
+    /// Combien d'éclaireurs cherchent les autres, au plus, et à partir de quand. Les premières minutes sont pour la viande.
+    scouts: (usize, u32),
     /// Il compte les bras qu'il faut, va droit à la caserne, et mène son armée d'un bloc : voir `tactics.rs`.
     sharp: bool,
 }
@@ -183,6 +189,12 @@ const LARDER: i32 = 500;
 /// Jusqu'où l'on va piller une caravane, combien y vont, et une minute sur combien.
 const AMBUSH: i32 = 24 * HEX;
 const GANG: (usize, usize) = (3, 5);
+/// Entre deux éclaireurs : celui que l'on a tué n'est pas remplacé aussitôt.
+const AGAIN: u32 = 900;
+/// Personne en vue après ce temps : un éclaireur de plus.
+const SEEK: u32 = 2400;
+/// De là, un éclaireur voit un foyer sans être à portée de ses traits.
+const PEEK: i32 = 8000;
 /// Le plus petit assaut.
 const FEWEST: usize = 2;
 const MOOD: u32 = 3;
@@ -198,6 +210,7 @@ impl Bot {
             raid: None,
             squad: Vec::new(),
             strong: 0,
+            scouted: None,
             chief,
             trades: true,
             studies: true,
@@ -217,6 +230,7 @@ impl Bot {
                 gentle: true,
                 sites: 1,
                 lessons: 0,
+                scouts: (1, 4 * 1200),
                 sharp: false,
             },
             Level::Normal => Skill {
@@ -229,6 +243,7 @@ impl Bot {
                 gentle: false,
                 sites: 1,
                 lessons: 2,
+                scouts: (2, 2400),
                 sharp: false,
             },
             // Le sien, c'est `tactics.rs` qui le mène.
@@ -242,6 +257,7 @@ impl Bot {
                 gentle: false,
                 sites: 2,
                 lessons: 3,
+                scouts: (3, 2400),
                 sharp: true,
             },
         }
@@ -291,7 +307,47 @@ impl Bot {
         } else {
             orders.extend(self.command_army(w, &skill));
         }
+        orders.extend(self.explore(w, &skill));
         orders
+    }
+
+    /// Des éclaireurs partent chercher les autres, et un comptoir où commercer. Puis ils rentrent : la viande n'attend
+    /// pas. Qui les abat gagne du temps.
+    fn explore(&mut self, w: &World, skill: &Skill) -> Option<Command> {
+        let (me, (most, from)) = (self.player, skill.scouts);
+        if w.rules.fog == Fog::Clear || w.tick < from {
+            return None;
+        }
+        let home = w.buildings.iter().find(|b| b.owner == me && b.make == Make::Hearth)?;
+        let found = |p: u8| w.rumored(me).any(|b| b.owner == p && b.make == Make::Hearth);
+        let hidden = (0..w.out.len() as u8).find(|&p| p != me && !w.out[usize::from(p)] && !found(p));
+        let trades = w.posts.is_empty() || w.posts.iter().any(|p| w.explored(me, p.x, p.z));
+        let wanted = if hidden.is_some() { most.min(1 + ((w.tick - from) / SEEK) as usize) } else { usize::from(!trades) };
+        let away = |u: &&Unit| u.owner == me && matches!(u.task, Task::Scout(_));
+        let out: Vec<u32> = w.units.iter().filter(away).map(|u| u.id).collect();
+        if out.len() > wanted {
+            let units = out[wanted..].to_vec();
+            return Some(Command::Move { units, x: home.x, z: home.z, how: Walk::Go, after: false });
+        }
+        if self.scouted.is_some_and(|at| w.tick < at + AGAIN) {
+            return None;
+        }
+        // Un chasseur court plus vite qu'un guerrier, et voit plus loin.
+        let spare = |u: &Unit| u.owner == me && u.kind.soldier() && u.foe.is_none() && !self.squad.contains(&u.id);
+        let ready = w.units.iter().enumerate().filter(|(_, u)| spare(u) && !matches!(u.task, Task::Scout(_)));
+        let mut ready: Vec<_> = ready.map(|(k, u)| (u.kind != Kind::Hunter, u.hp < u.full(), u.id, k)).collect();
+        ready.sort_unstable();
+        ready.truncate(wanted - out.len());
+        let &(.., k) = ready.first()?;
+        self.scouted = Some(w.tick);
+        let units: Vec<u32> = ready.iter().map(|r| r.2).collect();
+        if w.unknown(k).is_some() {
+            return Some(Command::Scout { units, after: false });
+        }
+        // Rien d'inconnu : il ne reste qu'à aller voir qui s'est installé là où l'on peut vivre.
+        let there = w.land.grid().center(*w.map.starts.get(usize::from(hidden?))?);
+        let (x, z) = toward(there, (home.x, home.z), PEEK);
+        Some(Command::Move { units, x, z, how: Walk::Go, after: false })
     }
 
     /// Le foyer qu'il attaque et ceux qui y vont, s'il faut en prévenir : seul celui qui retient ses coups s'annonce.
@@ -318,6 +374,7 @@ impl Bot {
         band.sort_by_key(|u| (might(u), u.id));
         band.truncate(wanted);
         if skill.gentle {
+            // Lui seul sait combien ils sont sans les avoir vus : c'est pour en envoyer moins.
             let theirs: i64 = w.units.iter().filter(|u| u.owner == target.owner && u.kind.soldier()).map(might).sum();
             let mut ours = 0;
             let few = band.iter().take_while(|u| {
@@ -333,14 +390,14 @@ impl Bot {
     /// Défendre d'abord ; sinon attaquer quand on est assez nombreux, et que son tour est venu.
     fn command_army(&mut self, w: &World, skill: &Skill) -> Option<Command> {
         let me = self.player;
-        let army: Vec<&Unit> = w.units.iter().filter(|u| u.owner == me && u.kind.soldier()).collect();
+        let army: Vec<&Unit> = troops(w, me).collect();
         let free = |u: &&&Unit| matches!(u.task, Task::Idle | Task::Go(_));
         let march = |units: Vec<u32>, x: i32, z: i32| {
             (!units.is_empty()).then_some(Command::Move { units, x, z, how: Walk::March, after: false })
         };
         let mine: Vec<&Building> = w.buildings.iter().filter(|b| b.owner == me).collect();
         // Un colon qui coupe du bois à côté ne menace personne.
-        let foes = w.units.iter().filter(|u| u.owner != me && u.kind.soldier() && !w.out[u.owner as usize]);
+        let foes = w.units.iter().filter(|u| u.owner != me && u.kind.soldier() && w.sees(me, u.x, u.z));
         let threat = foes.filter_map(|u| {
             let near = mine.iter().map(|b| length(b.x - u.x, b.z - u.z)).min()?;
             (near < ALARM).then_some((near, u.id, u.x, u.z))
@@ -359,14 +416,14 @@ impl Bot {
         let hearth = self.raid.and_then(|id| w.building(id)).filter(|b| omen.is_none_or(|o| o.id == b.id));
         let Some(hearth) = hearth else {
             self.raid = None;
-            let rivals = w.buildings.iter().filter(|b| b.owner != me && b.make == Make::Hearth);
-            let target = omen.or_else(|| rivals.min_by_key(|b| (length(b.x - home.x, b.z - home.z), b.id)))?;
-            let ready = match omen {
+            // Tant que ses éclaireurs n'ont trouvé personne, il n'a personne à attaquer.
+            let target = omen.or_else(|| nearest(w, me, (home.x, home.z)));
+            let ready = target.and_then(|target| match omen {
                 // Toute l'armée, sans attendre son tour.
-                Some(_) => (army.len() >= GANG.0 && !self.meek).then(|| (self.spell, army.clone())),
-                None => self.due(w, skill).and_then(|spell| Some((spell, self.muster(w, skill, &army, target)?))),
-            };
-            let Some((spell, band)) = ready else {
+                Some(_) => (army.len() >= GANG.0 && !self.meek).then(|| (target, self.spell, army.clone())),
+                None => self.due(w, skill).and_then(|spell| Some((target, spell, self.muster(w, skill, &army, target)?))),
+            });
+            let Some((target, spell, band)) = ready else {
                 let gang = if skill.gentle { None } else { self.ambush(w, &army, home) };
                 return gang.or_else(|| stray(w, &army, &mine, home));
             };
@@ -422,9 +479,9 @@ fn stray(w: &World, army: &[&Unit], mine: &[&Building], home: &Building) -> Opti
     (!units.is_empty()).then_some(Command::Move { units, x: home.x, z: home.z, how: Walk::Go, after: false })
 }
 
-/// Là, on est chez quelqu'un d'autre.
+/// Là, on est chez quelqu'un d'autre, pour ce que l'on en sait.
 fn abroad(w: &World, me: u8, (x, z): (i32, i32)) -> bool {
-    w.buildings.iter().any(|b| b.owner != me && length(b.x - x, b.z - z) < THEIRS)
+    w.rumored(me).any(|b| length(b.x - x, b.z - z) < THEIRS)
 }
 
 /// Un coup d'œil sur la partie, et les ordres qui en sortent.
@@ -657,7 +714,7 @@ impl<'a> Turn<'a> {
     fn mend(&mut self) {
         let manned = |b: &Building| self.settlers.iter().any(|u| u.task == Task::Mend(b.id));
         let calm = |b: &Building| {
-            let foes = self.w.units.iter().filter(|u| u.owner != self.me);
+            let foes = self.w.units.iter().filter(|u| u.owner != self.me && self.w.sees(self.me, u.x, u.z));
             foes.map(|u| length(u.x - b.x, u.z - b.z)).all(|far| far > ALARM)
         };
         let worst = self.buildings.iter().filter(|b| b.hurt()).min_by_key(|b| (b.hp * 100 / b.full(), b.id));
@@ -711,11 +768,10 @@ impl<'a> Turn<'a> {
                 (x, z, 1500)
             }
             Make::Tower => {
-                let rivals = self.w.buildings.iter().filter(|b| b.owner != self.me && b.make == Make::Hearth);
-                let foe = rivals.min_by_key(|b| (length(b.x - hearth.x, b.z - hearth.z), b.id))?;
-                let far = length(foe.x - hearth.x, foe.z - hearth.z).max(1);
-                let at = |a: i32, b: i32| a + (i64::from(b - a) * 7000 / i64::from(far)) as i32;
-                (at(hearth.x, foe.x), at(hearth.z, foe.z), 0)
+                // Du côté d'où l'on viendra ; à défaut de le savoir, vers le milieu de l'île.
+                let foe = nearest(self.w, self.me, (hearth.x, hearth.z)).map(|b| (b.x, b.z));
+                let (x, z) = toward((hearth.x, hearth.z), foe.unwrap_or(self.w.middle()), 7000);
+                (x, z, 0)
             }
             _ => (hearth.x, hearth.z, 3300),
         };
@@ -757,12 +813,13 @@ impl<'a> Turn<'a> {
         })
     }
 
-    /// Le milieu de la case la plus proche où l'on trouve ceci, hors de portée des dépôts existants.
+    /// De ce qu'il connaît de l'île, le milieu de la case la plus proche où l'on trouve ceci, hors de portée des dépôts existants.
     fn node(&self, good: Good, (x, z): (i32, i32), beyond: i32) -> Option<(i32, i32)> {
         let grid = self.w.land.grid();
         let depots: Vec<&&Building> = self.buildings.iter().filter(|b| b.make.depot()).collect();
         let cells = (0..grid.len()).filter(|&c| self.w.land.good(c) == Some(good) && !self.w.awash(c));
-        let cells = cells.map(|c| (grid.center(c), c)).filter(|((x, z), _)| !self.risky(*x, *z));
+        let cells = cells.map(|c| (grid.center(c), c));
+        let cells = cells.filter(|((x, z), _)| self.w.explored(self.me, *x, *z) && !self.risky(*x, *z));
         let far = cells.filter(|((cx, cz), _)| depots.iter().all(|d| length(d.x - cx, d.z - cz) > beyond));
         far.min_by_key(|((cx, cz), c)| (length(cx - x, cz - z), *c)).map(|(center, _)| center)
     }
@@ -1065,7 +1122,13 @@ fn draft<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mapgen::{MapSize, Setup};
+    use crate::mapgen::{MapSize, Rules, Setup};
+
+    /// Une île où tout le monde se voit.
+    fn open(seed: &str, size: MapSize, players: u8) -> World {
+        let rules = Rules { fog: Fog::Clear, ..Rules::default() };
+        World::new(&Setup { rules, ..Setup::new(seed, size, players) })
+    }
 
     fn hearth(world: &World, player: u8) -> (i32, i32) {
         let home = world.buildings.iter().find(|b| b.owner == player && b.make == Make::Hearth).unwrap();
@@ -1074,8 +1137,7 @@ mod tests {
 
     #[test]
     fn newcomers_wait_for_the_next_assault() {
-        let setup = Setup::new("RENFORT", MapSize::Small, 2);
-        let mut world = World::new(&setup);
+        let mut world = open("RENFORT", MapSize::Small, 2);
         let home = world.buildings[0].clone();
         for _ in 0..12 {
             world.born(0, Kind::Hunter, home.x, home.z);
@@ -1102,7 +1164,7 @@ mod tests {
 
     #[test]
     fn the_gentle_one_waits_its_turn_and_holds_back() {
-        let mut world = World::new(&Setup::new("DOUCEUR", MapSize::Large, 4));
+        let mut world = open("DOUCEUR", MapSize::Large, 4);
         let homes: Vec<(i32, i32)> = (0..4).map(|p| hearth(&world, p)).collect();
         for p in 1..4 {
             (0..8).for_each(|_| _ = world.born(p, Kind::Hunter, homes[usize::from(p)].0, homes[usize::from(p)].1));
@@ -1130,8 +1192,34 @@ mod tests {
     }
 
     #[test]
+    fn nobody_is_attacked_before_being_found() {
+        let mut world = World::new(&Setup::new("RENFORT", MapSize::Small, 2));
+        let (home, away) = (hearth(&world, 0), hearth(&world, 1));
+        for _ in 0..12 {
+            world.born(0, Kind::Hunter, home.0, home.1);
+        }
+        world.tick = 9 * 1200;
+        let mut bot = Bot::new(0, Level::Normal);
+        let skill = bot.skill();
+        assert!(bot.command_army(&world, &skill).is_none(), "il ne sait pas où aller");
+        // On cherche depuis longtemps : deux partent, et ne sont pas des égarés que l'on rappelle.
+        let Some(Command::Scout { units, .. }) = bot.explore(&world, &skill) else { panic!("il envoie quelqu'un voir") };
+        assert_eq!(units.len(), 2);
+        assert!(bot.explore(&world, &skill).is_none(), "le suivant attendra");
+        let k = world.units.iter().position(|u| u.id == units[0]).unwrap();
+        let (x, z) = toward(away, home, PEEK);
+        let cell = world.land.cell(x, z).unwrap_or(0) as u32;
+        (world.units[k].x, world.units[k].z, world.units[k].task) = (x, z, Task::Scout(crate::world::Place { x, z, cell }));
+        world.look_around();
+        let Some(Command::Move { units: band, x, z, how: Walk::March, .. }) = bot.command_army(&world, &skill) else {
+            panic!("trouvé, on l'attaque")
+        };
+        assert!((x, z) == away && !band.contains(&units[0]));
+    }
+
+    #[test]
     fn hunters_come_back_from_next_door() {
-        let mut world = World::new(&Setup::new("VOISIN", MapSize::Small, 2));
+        let mut world = open("VOISIN", MapSize::Small, 2);
         let (home, next) = (hearth(&world, 1), hearth(&world, 0));
         let lost = world.born(1, Kind::Hunter, next.0, next.1);
         world.units[lost].task = Task::Hunt(1);
