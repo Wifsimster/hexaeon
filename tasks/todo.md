@@ -222,7 +222,7 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
 - [x] **Changer d'époque sans tant de clics** (`feat/passage`). « Tout transformer » : les bâtiments suivent le foyer d'eux-mêmes, deux à la fois, les plus utiles d'abord, dès que l'on peut payer. L'ordre tient d'une époque à l'autre et se retrouve dans la partie enregistrée. On n'annonce que la fin.
 - [x] **« Camp des chars : forme des chasseurs »** : ceux qui se battent changent de nom à chaque époque (archer, arbalétrier, tirailleur, éclaireur, guetteur ; hoplite, chevalier, cuirassier, sapeur, gardien), et leur camp porte le leur.
 - [x] **Le journal des nouveautés** (`feat/nouveautes`) : après une mise à jour, le jeu s'ouvre sur ce qui a changé, nouveautés et corrections, chacune avec sa photo et un petit film ou une capture. On y revient par le bouton « Nouveautés » de l'accueil. Qui vient d'installer le jeu ne le voit pas.
-- [ ] **Le feu** (`feat/feu`) : flammes, fumée, braises et suie, sur le foyer comme sur ce qui brûle.
+- [x] **Le feu** (`feat/feu`) : langues de flamme, flammèches, braises, lueur, suie et fumée qui se couche dans le vent, devant le foyer à toutes les époques et sur les toits de ce qui brûle. Il prend, s'étend et retombe, et on l'entend. Tout tient dans un maillage que le shader anime : un village entier en flammes passe de 340 à 284 images par seconde.
 - [ ] **Les bâtiments inoccupés** : dire ce qui manque au-dessus de l'atelier où personne ne travaille, et y envoyer quelqu'un d'un clic.
 - [ ] **De vrais objets à la place des logos** : caractère de l'île, saisons, niveaux, annonces, menus.
 

@@ -11,6 +11,7 @@ use crate::folk::WORK;
 use crate::game::{Play, Session};
 use crate::relief::place;
 use crate::sound::{Craft, Hum, Sound, nearby};
+use crate::town::burning;
 use crate::units::{beat, seen};
 
 /// Au-delà de ce zoom, on est trop haut pour entendre travailler.
@@ -154,6 +155,10 @@ impl Ear {
 fn murmur(play: &Play, b: &Building) -> Option<Craft> {
     if !b.done() || !play.watches(b) {
         return None;
+    }
+    // S'il brûle, on n'entend plus que cela.
+    if burning(b) > 0 {
+        return Some(Craft::Fire);
     }
     let at_work = |u: &Unit| u.busy && u.task == Task::Work(b.id);
     match (b.make, b.ground) {

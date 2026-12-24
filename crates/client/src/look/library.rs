@@ -68,6 +68,11 @@ impl Model {
         self.pos.iter().copied().map(Vec3::from)
     }
 
+    /// Ses triangles, dans l'ordre où ils se regardent.
+    pub fn faces(&self) -> impl Iterator<Item = [Vec3; 3]> {
+        self.idx.chunks_exact(3).map(|f| [f[0], f[1], f[2]].map(|i| Vec3::from(self.pos[i as usize])))
+    }
+
     pub fn mesh(&self) -> Mesh {
         let byte = |b: u8| f32::from(b) / 255.0;
         let pairs = |a: usize, b: usize| self.mat.iter().map(|m| [byte(m[a]), byte(m[b])]).collect::<Vec<_>>();

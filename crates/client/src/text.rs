@@ -502,6 +502,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteFire: "Real fires", "Du vrai feu", "Fuego de verdad";
+    NoteFireText: "Flames catch on the roofs, spread as the building weakens, and send up smoke and embers. The fire in front of your hearth burns through every age.", "Les flammes prennent sur les toits, gagnent à mesure que le bâtiment faiblit, et lâchent fumée et braises. Le feu devant ton foyer brûle à toutes les époques.", "Las llamas prenden en los tejados, crecen a medida que el edificio se debilita y sueltan humo y brasas. El fuego delante de tu hogar arde en todas las edades.";
     NoteRenew: "Convert everything in one click", "Tout transformer d'un clic", "Transformar todo con un clic";
     NoteRenewText: "Once your hearth has changed age, one button and the whole village follows, two buildings at a time. Your fighters take the name of their age too: archers, knights, riflemen…", "Quand ton foyer change d'époque, un bouton et tout le village suit, deux bâtiments à la fois. Tes combattants prennent aussi le nom de leur époque : archers, chevaliers, tirailleurs…", "Cuando tu hogar cambia de edad, un botón y toda la aldea lo sigue, de dos en dos edificios. Tus combatientes también toman el nombre de su edad: arqueros, caballeros, tiradores…";
     NoteWonder: "The Wonder", "La Merveille", "La Maravilla";
