@@ -31,8 +31,9 @@ pub enum Boon {
 
 impl Make {
     /// Le bâtiment qu'il aime avoir à côté de lui. C'est toujours réciproque.
-    pub fn mate(self) -> Self {
-        match self {
+    /// La Merveille se suffit.
+    pub fn mate(self) -> Option<Self> {
+        Some(match self {
             Self::Hut => Self::Field,
             Self::Field => Self::Hut,
             Self::Store => Self::Workshop,
@@ -45,19 +46,21 @@ impl Make {
             Self::Tower => Self::Lore,
             Self::Market => Self::Hearth,
             Self::Hearth => Self::Market,
-        }
+            Self::Wonder => return None,
+        })
     }
 
     /// Ce que son compagnon lui apporte, à cette époque.
-    pub fn boon(self, when: u8) -> Boon {
-        match self {
+    pub fn boon(self, when: u8) -> Option<Boon> {
+        Some(match self {
             Self::Hut => Boon::Room(self.room(when) / 6),
             Self::Field | Self::Workshop | Self::Smelter | Self::Factory | Self::Lore => Boon::Work(10),
             Self::Store => Boon::Keep(10),
             Self::Hearth | Self::Camp | Self::Barracks => Boon::Drill(15),
             Self::Market => Boon::Cargo(15),
             Self::Tower => Boon::Reach(15),
-        }
+            Self::Wonder => return None,
+        })
     }
 }
 
@@ -69,7 +72,7 @@ pub fn beside((make, x, z): (Make, i32, i32), b: &Building) -> bool {
 impl Building {
     /// Ce qu'il gagne en ce moment.
     pub fn boon(&self) -> Option<Boon> {
-        self.paired.then(|| self.make.boon(self.age))
+        self.make.boon(self.age).filter(|_| self.paired)
     }
 
     /// À quelle vitesse on y travaille, ou l'on y forme quelqu'un, en centièmes de l'âge de pierre.
@@ -96,7 +99,7 @@ impl World {
 
     /// Tous les compagnons possibles de ce bâtiment, où qu'ils soient.
     pub fn mates(&self, player: u8, make: Make) -> impl Iterator<Item = &Building> {
-        self.buildings.iter().filter(move |b| b.owner == player && b.make == make.mate() && b.done() && b.hp > 0)
+        self.buildings.iter().filter(move |b| b.owner == player && Some(b.make) == make.mate() && b.done() && b.hp > 0)
     }
 
     /// Qui est à côté de qui.

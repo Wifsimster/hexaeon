@@ -83,6 +83,16 @@ qui a beaucoup chassé se voit proposer le peuple de la chasse. Il y en a quator
 
 ![Les totems des quatorze traditions](docs/totems.jpg)
 
+### La Merveille
+
+![Les six Merveilles : l'Héliante, l'Arbre-Monde, le Lotus céleste, le Pic de cristal, le Soleil captif et le Nautile](docs/merveilles.jpg)
+
+Aux étoiles, chacun peut bâtir la sienne, et une seule : tournesol géant dans la prairie, arbre habité dans la forêt, soleil en cage au
+volcan. Elle coûte cher, et il lui faut de l'uranium, à extraire ou à acheter. Une fois finie, elle s'éveille en cinq minutes, au vu de
+tous, et son cœur tourne de plus en plus vite. Si elle tient jusqu'au bout, la partie est gagnée.
+
+![Une Merveille s'éveille : le compte à rebours en haut de l'écran, et son cœur qui tourne](docs/eveil.webp)
+
 ## Chaque terrain a ses bâtiments
 
 Une île se partage en régions, et chaque peuple naît dans la sienne. Tout bâtiment prend la forme, le prix et la recette du sol où on le
@@ -182,7 +192,7 @@ confirmation la première fois. Ensuite, il se met à jour tout seul.
 Les colons récoltent, bâtissent et travaillent. Les maisons logent de nouveaux habitants, les dépôts raccourcissent les trajets ; un
 champ, des ruches ou des nasses nourrissent tout le monde. La pierre et le bois font des outils à l'atelier ; le minerai devient du métal à la fonderie ; outils
 et métal arment les guerriers ; la manufacture fait la matière de l'époque. Un atelier s'arrête quand la réserve est pleine ; sa fiche dit jusqu'où la remplir. On gagne quand
-il ne reste plus un foyer en face.
+il ne reste plus un foyer en face, ou quand sa Merveille s'éveille.
 
 ![La fiche d'un atelier dont la réserve est pleine](docs/atelier.jpg)
 

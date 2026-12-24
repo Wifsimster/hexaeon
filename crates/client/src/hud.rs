@@ -10,6 +10,7 @@ use bevy::ui::UiGlobalTransform;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
 use sim::soil::{POOR, RICH};
+use sim::wonder::AWAKEN;
 use sim::works::{ENOUGH_STEP, Recipe};
 use sim::{AGES, Building, Command, Fog, Gift, Good, Kind, Lesson, Make, No, Soil, Species, Stock, Target, Task, Unit, Walk};
 
@@ -27,6 +28,7 @@ use crate::mind;
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::pose;
+use crate::relief::place;
 use crate::saves::Shelf;
 use crate::season;
 use crate::settings::Settings;
@@ -49,7 +51,11 @@ const TALL: (f32, f32, f32) = (108.0, 106.0, 58.0);
 const GOOD_SIZE: f32 = 50.0;
 /// À partir de tant de matières, la barre se serre pour rester entre les deux panneaux du haut.
 const CROWD: usize = 9;
+/// Et à partir de tant, elle se serre encore : aux étoiles, il y en a onze.
+const THRONG: usize = 11;
 const TIP: f32 = 330.0;
+/// Sous la vitesse et la pause.
+const BELOW: f32 = 92.0;
 
 /// La pause est ouverte.
 #[derive(Resource, Default)]
@@ -86,6 +92,7 @@ enum Zone {
     Card,
     Advice,
     News,
+    Omen,
     Trouble,
     Tip,
     Tag,
@@ -119,6 +126,8 @@ pub enum Live {
     /// La réserve de ce que l'on fabrique ici, et là où l'on s'arrête.
     Reserve(Good),
     Left,
+    /// L'éveil de cette Merveille.
+    Awakening(u32),
     /// Ce que coûterait encore la remise à neuf des bâtiments choisis.
     Owed(Good),
 }
@@ -316,6 +325,11 @@ fn passage(play: &Play) -> Option<(u8, Stock)> {
     (usize::from(to) < AGES).then(|| (to, hearth.ascent(to)))
 }
 
+/// L'uranium que demande la Merveille.
+fn light(play: &Play) -> i32 {
+    Make::Wonder.price(play.home(), Make::Wonder.since())[Good::Uranium as usize]
+}
+
 /// Le prix de ce qu'il reste à réparer parmi les bâtiments choisis.
 fn owed(play: &Play, picked: &Picked) -> Stock {
     let hurt = picked.buildings.iter().filter_map(|id| play.world.building(*id)).filter(|b| b.hurt());
@@ -339,6 +353,13 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
         Live::Stock(Good::Lore) => {
             let have = world.stock[usize::from(play.me)][Good::Lore as usize];
             let need = passage(play).map(|(_, cost)| cost[Good::Lore as usize]);
+            let ink = if need.is_some_and(|need| have >= need) { GOOD } else { INK };
+            (need.map_or(have.to_string(), |need| format!("{have}/{need}")), 0.0, Some(ink))
+        }
+        // L'uranium ne sert qu'à la Merveille : on voit ce qu'il en faut.
+        Live::Stock(Good::Uranium) => {
+            let have = world.stock[usize::from(play.me)][Good::Uranium as usize];
+            let need = world.wonder(play.me).is_none().then(|| light(play));
             let ink = if need.is_some_and(|need| have >= need) { GOOD } else { INK };
             (need.map_or(have.to_string(), |need| format!("{have}/{need}")), 0.0, Some(ink))
         }
@@ -399,6 +420,10 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
             let study = world.studied(play.me, lesson).and_then(|b| b.study);
             let part = study.map_or(0.0, |s| s.progress() as f32 / 1000.0);
             (format!("{:.0}\u{a0}%", part * 100.0), part, None)
+        }
+        Live::Awakening(id) => {
+            let left = world.building(id).and_then(Building::slumber).unwrap_or(AWAKEN);
+            (clock(u32::from(left).div_ceil(20)), 1.0 - f32::from(left) / f32::from(AWAKEN), None)
         }
         Live::Load => plain(unit.and_then(Unit::carried).map_or(String::new(), |(_, n)| n.to_string())),
         Live::Staff => {
@@ -557,7 +582,7 @@ pub fn known(play: &Play, good: Good) -> bool {
         Good::Metal => some || has(Make::Smelter),
         Good::Coin => some || has(Make::Market),
         Good::Lore => some || has(Make::Lore),
-        Good::Coal | Good::Oil | Good::Crystal => some || play.world.useful(play.me, good) || digs(),
+        Good::Coal | Good::Oil | Good::Crystal | Good::Uranium => some || play.world.useful(play.me, good) || digs(),
         // On ne bâtit rien sans : on voit d'emblée qu'il en manque.
         Good::Brick | Good::Cloth | Good::Steel | Good::Plastic | Good::Prism => true,
     }
@@ -580,7 +605,11 @@ fn goods(mut canvas: Canvas, map: Res<Keymap>) {
         let pad = UiRect::axes(px(if tight { 7 } else { 12 }), px(5));
         p.spawn((Tray, look.panel(Node { padding: pad, min_height: px(62), ..row(2.0) }))).with_children(|p| {
             let last = usize::from(play.world.age(play.me)) + 1 == AGES;
-            let (size, digits, pad, gap) = if tight { (40.0, 19.5, 2, 5.0) } else { (GOOD_SIZE, 21.0, 5, 7.0) };
+            let (size, digits, pad, gap, less) = match shown.len() {
+                THRONG.. => (34.0, 16.5, 1, 4.0, 6),
+                CROWD.. => (40.0, 19.5, 2, 5.0, 3),
+                _ => (GOOD_SIZE, 21.0, 5, 7.0, 0),
+            };
             let cell = Node { padding: UiRect::axes(px(pad), px(2)), ..row(gap) };
             for good in shown {
                 // Ce qui se consomme montre un nombre plus large : la barre garde sa place quand il change.
@@ -590,13 +619,13 @@ fn goods(mut canvas: Canvas, map: Res<Keymap>) {
                     Good::Coin => (T::CoinHint, 40),
                     // Le savoir se lit avec ce qu'il en faut au prochain passage, tant qu'il y en a un.
                     Good::Lore => (T::KnowledgeHint, if last { 40 } else { 74 }),
+                    Good::Uranium => (T::UraniumHint, 70),
                     _ if good.age() > 0 => (if good.crafted() { T::StapleHint } else { T::FuelHint }, 40),
                     _ => (T::GoodHint, 40),
                 };
                 p.spawn((cell.clone(), Hovered::default(), Hint::new(about::good(good), hint))).with_children(|p| {
                     p.spawn(studio.good(good, size));
-                    let wide = if tight { wide - 3 } else { wide };
-                    let number = Node { min_width: px(wide), ..column(-3.0) };
+                    let number = Node { min_width: px(wide - less), ..column(-3.0) };
                     p.spawn((number, Pickable::IGNORE)).with_children(|p| {
                         p.spawn((Live::Stock(good), look.title("0", digits)));
                         p.spawn((Live::Crew(good), look.strong("", 13.0, SOFT)));
@@ -985,7 +1014,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                             }
                             // Le charbon, le pétrole et le cristal attendent leur époque.
                             Some(good) if good.age() > age => {
-                                p.spawn(look.text(&about::no(No::Later(good.age()), lang), 15.0, WARN));
+                                p.spawn(look.text(&about::no(No::Later(good.age()), lang, age), 15.0, WARN));
                             }
                             Some(good) if !good.current(age) => {
                                 p.spawn(look.text(lang.get(T::Outdated), 15.0, SOFT));
@@ -1015,6 +1044,15 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                             p.spawn((Live::Load, look.strong("", 15.0, INK)));
                         }
                     });
+                    if let Target::Building(id) = on
+                        && play.building(id).is_some_and(|b| b.slumber().is_some())
+                    {
+                        p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
+                            p.spawn(look.text(lang.get(T::Awakening), 16.0, SOFT));
+                            gauge(p, px(150), 9.0, look.accent(), Live::Awakening(id));
+                            p.spawn((Live::Awakening(id), look.strong("", 15.0, INK)));
+                        });
+                    }
                     if let Target::Building(id) = on
                         && let Some(b) = play.building(id).filter(|b| b.owner == play.me)
                     {
@@ -1072,7 +1110,7 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
     if matches!(mode, Mode::Build | Mode::Place(_)) {
         let all = Make::BUILDABLE.into_iter().filter(|make| make.since() <= age).map(|make| {
             let (about, cost) = (about::make(make, picked.ground, age), make.price(picked.ground, age));
-            let warn = world.knows(me, make).map_or_else(|no| about::no(no, lang), |()| poor(&cost));
+            let warn = world.knows(me, make).map_or_else(|no| about::no(no, lang, age), |()| poor(&cost));
             let on = mode == Mode::Place(make);
             Slot {
                 cost,
@@ -1125,7 +1163,7 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                     return Slot { on: market.route.is_some_and(|r| r.to == on), ..act };
                 }
                 let cost = Make::Market.price(picked.ground, age);
-                let warn = world.knows(me, Make::Market).map_or_else(|no| about::no(no, lang), |()| poor(&cost));
+                let warn = world.knows(me, Make::Market).map_or_else(|no| about::no(no, lang, age), |()| poor(&cost));
                 Slot {
                     cost,
                     warn,
@@ -1256,7 +1294,7 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Gu
     let slots = canvas.session.play.as_ref().filter(alive).map(|play| slots(play, &picked, &map, lang));
     let have = canvas.session.play.as_ref().map(|play| play.world.stock[usize::from(play.me)]).unwrap_or_default();
     let lacks = |s: &Slot| Good::ALL.map(|g| (s.cost[g as usize] > 0) as u8 + (s.cost[g as usize] > have[g as usize]) as u8);
-    let tell = |s: &Slot| format!("{:?}{}{}{}{:?}", s.what, s.key, s.on, s.warn, lacks(s));
+    let tell = |s: &Slot| format!("{:?}{:?}{}{}{}{:?}", s.what, s.name, s.key, s.on, s.warn, lacks(s));
     let lure = canvas.session.play.as_ref().and_then(|play| guide.lure(play, &picked));
     // La liste montre les bâtiments tels qu'on les ferait sur le terrain que l'on regarde.
     let ground = matches!(picked.mode, Mode::Build | Mode::Place(_)).then_some(picked.ground);
@@ -1267,9 +1305,12 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Gu
     let Canvas { commands, look, studio, session, .. } = &mut canvas;
     let (Some(slots), Some(_)) = (slots, &session.play) else { return };
     let (width, height, photo) = if slots.iter().any(|s| s.cost.iter().any(|n| *n > 0)) { TALL } else { KEY };
+    // Dans la liste des bâtiments, « Retour » tient à côté du nom du terrain : il ne prend pas une rangée.
+    let (back, slots): (Vec<Slot>, Vec<Slot>) = slots.into_iter().partition(|s| ground.is_some() && s.what == Do::Back);
+    let across = if ground.is_some() || slots.len() == 7 { 4 } else { slots.len().min(3) as u16 };
     let node = Node {
         display: Display::Grid,
-        grid_template_columns: RepeatedGridTrack::px(if slots.len() == 7 { 4 } else { slots.len().min(3) as i32 }, width),
+        grid_template_columns: RepeatedGridTrack::px(across, width),
         padding: px(8).all(),
         column_gap: px(5),
         row_gap: px(5),
@@ -1278,10 +1319,21 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Gu
     commands.spawn((Part(Zone::Card), Tray, look.panel(node))).with_children(|p| {
         if let Some(ground) = ground {
             let (name, hint) = about::ground(ground);
-            let node = Node { grid_column: GridPlacement::span(3), padding: UiRect::axes(px(4), px(1)), ..column(0.0) };
+            let node = Node { grid_column: GridPlacement::span(across), padding: UiRect::axes(px(4), px(1)), ..row(8.0) };
             p.spawn((node, Pickable::IGNORE)).with_children(|p| {
-                p.spawn(look.title(lang.get(name), 17.0));
-                p.spawn(look.text(lang.get(hint), 12.5, SOFT));
+                let words = Node { flex_grow: 1.0, flex_basis: px(0), align_items: AlignItems::FlexStart, ..column(0.0) };
+                p.spawn((words, Pickable::IGNORE)).with_children(|p| {
+                    p.spawn(look.title(lang.get(name), 17.0));
+                    p.spawn(look.text(lang.get(hint), 12.5, SOFT));
+                });
+                for s in back {
+                    let node = Node { padding: UiRect::axes(px(8), px(2)), column_gap: px(6), ..default() };
+                    let hint = Hint { key: s.key.clone(), ..Hint::new(s.name, s.hint) };
+                    p.spawn((look.button(node, look.quiet(), s.what), hint)).with_children(|p| {
+                        draw(p, look, studio, s.sign, 30.0, INK);
+                        cap(p, look, &s.key, 11.0, (INK, rgb(NIGHT).with_alpha(0.7)));
+                    });
+                }
             });
         }
         for s in slots {
@@ -1418,7 +1470,7 @@ fn label(
             let text = if poor { Some((T::SmokyHere, POOR)) } else { (spoilt > 0).then_some((T::Smothers, spoilt as i32)) };
             text.map(|(text, n)| (lang.with(text, n), WARN))
         };
-        (g.no.map(|no| (about::no(no, lang), BAD)).or_else(smoke).or_else(far), goods, tie)
+        (g.no.map(|no| (about::no(no, lang, play.world.age(play.me)), BAD)).or_else(smoke).or_else(far), goods, tie)
     });
     let ghost = ghost.filter(|(text, goods, tie)| text.is_some() || !goods.is_empty() || tie.is_some());
     // À droite de la souris, ou à gauche s'il n'y a plus la place.
@@ -1488,6 +1540,50 @@ fn news(mut canvas: Canvas, herald: Res<Herald>, guide: Res<Guide>) {
             } else {
                 p.spawn((look.theme().panel(node), Pickable::IGNORE)).with_children(line);
             }
+        }
+    });
+}
+
+/// Les Merveilles qui s'éveillent, en haut à droite : à qui elles sont, et le temps qu'il reste. Un clic y mène.
+fn omen(mut canvas: Canvas) {
+    let all: Vec<(u32, u8)> = match canvas.session.play.as_ref().filter(|play| !play.over()) {
+        Some(play) => play.world.wonders().map(|b| (b.id, b.owner)).collect(),
+        None => vec![],
+    };
+    if !canvas.stale(Zone::Omen, (!all.is_empty()).then(|| format!("{all:?}"))) {
+        return;
+    }
+    let lang = canvas.lang();
+    let Canvas { commands, look, studio, session, .. } = &mut canvas;
+    let Some(play) = &session.play else { return };
+    let node = Node {
+        position_type: PositionType::Absolute,
+        right: px(20),
+        top: px(BELOW),
+        align_items: AlignItems::FlexEnd,
+        ..column(6.0)
+    };
+    commands.spawn((Part(Zone::Omen), node, Pickable::IGNORE)).with_children(|p| {
+        for b in play.world.wonders() {
+            let team = usize::from(b.owner);
+            let text = if b.owner == play.me {
+                lang.get(T::WonderMine).into()
+            } else {
+                lang.with(T::WonderTheirs, session.name(b.owner, lang))
+            };
+            let node = Node { padding: UiRect::new(px(8), px(16), px(3), px(3)), column_gap: px(10), ..default() };
+            let hint = Hint::new(about::make(b.make, b.ground, b.age).name, T::WonderHint);
+            let to = Act::Visit(place(&play.world.map, b.x, b.z));
+            p.spawn((look.button(node, look.quiet(), to), hint)).with_children(|p| {
+                p.spawn(studio.photo(Shot::House(b.make, b.ground, b.age), team, 52.0, 1.0));
+                p.spawn((Node { align_items: AlignItems::FlexStart, ..column(4.0) }, Pickable::IGNORE)).with_children(|p| {
+                    p.spawn(look.strong(&text, 15.0, INK));
+                    p.spawn((row(9.0), Pickable::IGNORE)).with_children(|p| {
+                        gauge(p, px(180), 9.0, TEAMS[team], Live::Awakening(b.id));
+                        p.spawn((Live::Awakening(b.id), look.title("", 17.0)));
+                    });
+                });
+            });
         }
     });
 }
@@ -1653,11 +1749,25 @@ fn overlay(
             if let Some(won) = end {
                 let (title, hint, icon) =
                     if won { (T::Victory, T::VictoryHint, Icon::Eon) } else { (T::Defeat, T::DefeatHint, Icon::Hearth) };
+                // Une Merveille s'est éveillée : c'est elle que l'on montre.
+                let crown = play.world.crowned().filter(|_| !play.world.out[usize::from(play.me)]);
+                let hint = match crown {
+                    Some(_) if won => lang.get(T::VictoryWonder).into(),
+                    Some(who) => lang.with(T::DefeatWonder, session.name(who, lang)),
+                    None => lang.get(hint).to_string(),
+                };
                 p.spawn((row(20.0), Pickable::IGNORE)).with_children(|p| {
-                    p.spawn(look.icon(icon, 66.0, if won { look.accent() } else { SOFT }));
+                    if let Some(who) = crown {
+                        let home = play.world.map.home(usize::from(who));
+                        let ground = play.world.wonder(who).map_or(home, |b| b.ground);
+                        let shot = Shot::House(Make::Wonder, ground, Make::Wonder.since());
+                        p.spawn(studio.photo(shot, usize::from(who), 120.0, 1.0));
+                    } else {
+                        p.spawn(look.icon(icon, 66.0, if won { look.accent() } else { SOFT }));
+                    }
                     p.spawn((column(0.0), Pickable::IGNORE)).with_children(|p| {
                         p.spawn(look.title(lang.get(title), 40.0));
-                        p.spawn(look.text(lang.get(hint), 18.0, SOFT));
+                        p.spawn(look.text(&hint, 18.0, SOFT));
                     });
                 });
                 p.spawn(Node { height: px(4), ..default() });
@@ -1744,7 +1854,7 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        let zones = (age, goods, game, chosen, card, advice, label, news, trouble, tip, overlay);
+        let zones = (age, goods, game, chosen, card, advice, label, news, omen, trouble, tip, overlay);
         app.init_resource::<Paused>().init_resource::<Watching>().add_observer(act).add_systems(
             Update,
             (keys.before(Listened).before(Hand), (zones, tell).chain().after(Hand).before(Steered), band, glow),

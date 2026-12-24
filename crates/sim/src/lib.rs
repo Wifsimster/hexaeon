@@ -23,6 +23,7 @@ pub mod ties;
 pub mod trade;
 pub mod trails;
 mod walk;
+pub mod wonder;
 pub mod works;
 pub mod world;
 

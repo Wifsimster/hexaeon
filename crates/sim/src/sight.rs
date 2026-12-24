@@ -8,6 +8,7 @@ use crate::lore::Gift;
 use crate::mapgen::Fog;
 use crate::temper::{FADE, Temper};
 use crate::terrain::Water;
+use crate::wonder::SHINES;
 use crate::works::Make;
 use crate::world::{Building, Task, World};
 
@@ -96,6 +97,10 @@ impl World {
         let houses = self.buildings.iter().map(|b| (b.owner, (b.x, b.z), b.view()));
         for (owner, at, r) in folk.chain(houses) {
             disc(grid, at, r * eyes[usize::from(owner)] / 100, |cell| now[cell] |= 1 << owner);
+        }
+        // Une Merveille qui s'éveille se voit de partout.
+        for b in self.buildings.iter().filter(|b| b.slumber().is_some()) {
+            disc(grid, (b.x, b.z), SHINES, |cell| now[cell] = u8::MAX);
         }
         ever.iter_mut().zip(&*now).for_each(|(ever, now)| *ever |= now);
         for (p, memory) in memory.iter_mut().enumerate() {

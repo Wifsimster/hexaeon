@@ -44,6 +44,7 @@ const WORTH: Stock = stock([
     (Good::Plastic, 32),
     (Good::Crystal, 16),
     (Good::Prism, 40),
+    (Good::Uranium, 22),
 ]);
 
 /// Le disque qu'occupe un comptoir.
@@ -121,7 +122,8 @@ pub fn cargo(good: Good) -> i32 {
 
 /// Ce que tous les comptoirs finissent par vendre, et depuis quelle époque : sans cela, qui a vidé ses gisements, ou n'en
 /// a jamais eu, ne verrait pas les dernières.
-const IMPORTS: [(Good, u8); 5] = [(Good::Stone, 2), (Good::Metal, 3), (Good::Coal, 3), (Good::Oil, 4), (Good::Crystal, 5)];
+const IMPORTS: [(Good, u8); 6] =
+    [(Good::Stone, 2), (Good::Metal, 3), (Good::Coal, 3), (Good::Oil, 4), (Good::Crystal, 5), (Good::Uranium, 5)];
 
 /// Ce qu'un comptoir de ce terrain a de trop.
 fn wares(ground: Biome) -> &'static [Good] {
@@ -302,21 +304,24 @@ impl World {
     }
 
     /// Ce joueur a de quoi s'en servir : toujours, sauf d'une matière d'une autre époque, ou qu'aucune de ses manufactures
-    /// ne prend.
+    /// ne prend. L'uranium ne sert qu'à qui n'a pas encore sa Merveille.
     pub fn useful(&self, player: u8, good: Good) -> bool {
         let age = self.age(player);
+        if good == Good::Uranium {
+            return good.current(age) && self.wonder(player).is_none();
+        }
         let takes = |b: &Building| b.make.recipe(b.ground, age).is_some_and(|r| r.takes[good as usize] > 0);
         let mut plants = self.buildings.iter().filter(|b| b.owner == player && b.make == Make::Factory);
         good.current(age) && (good.age() == 0 || good.crafted() || plants.any(takes))
     }
 
-    /// Ce que demandera la prochaine époque de ce joueur. Rien tant qu'il n'apprend pas.
+    /// Ce que demandera la prochaine époque de ce joueur, ou sa Merveille. Rien tant qu'il n'apprend pas.
     fn dues(&self, player: u8) -> Stock {
         if self.stock[usize::from(player)][Good::Lore as usize] == 0 {
             return Stock::default();
         }
         let hearth = self.buildings.iter().find(|b| b.owner == player && b.make == Make::Hearth);
-        hearth.filter(|b| self.next_age(b).is_some()).map_or(Stock::default(), |b| b.ascent(b.age + 1))
+        hearth.and_then(|b| self.quest(b)).unwrap_or_default()
     }
 
     /// Un joueur entre dans cette époque : les comptoirs suivent.

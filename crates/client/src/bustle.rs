@@ -115,7 +115,7 @@ impl Ear {
                     let craft = match good {
                         Good::Wood => Craft::LoadWood,
                         Good::Stone | Good::Ore | Good::Metal | Good::Brick => Craft::LoadStone,
-                        Good::Coal | Good::Steel | Good::Crystal | Good::Prism => Craft::LoadStone,
+                        Good::Coal | Good::Steel | Good::Crystal | Good::Prism | Good::Uranium => Craft::LoadStone,
                         Good::Food | Good::Tools | Good::Coin | Good::Lore => Craft::LoadSoft,
                         Good::Cloth | Good::Oil | Good::Plastic => Craft::LoadSoft,
                     };

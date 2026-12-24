@@ -59,6 +59,8 @@ pub struct Save {
     #[serde(default)]
     soil: Vec<i8>,
     #[serde(default)]
+    crowned: Option<u8>,
+    #[serde(default)]
     saplings: Vec<Sapling>,
     /// Depuis quand chacun a quitté des yeux chaque case, quand la brume revient.
     #[serde(default)]
@@ -93,6 +95,7 @@ impl World {
             rates: self.posts.iter().map(|p| p.rates).collect(),
             epoch: self.posts.first().map_or(0, |p| p.age),
             soil: self.soil.clone(),
+            crowned: self.crowned,
             saplings: self.saplings.clone(),
             unseen: self.sight.unseen.clone(),
             fauna: Some(self.fauna.clone()),
@@ -113,7 +116,7 @@ impl World {
         }
         world.land.restore(save.left, &save.buildings);
         world.trails.worn = save.worn;
-        world.saplings = save.saplings;
+        (world.saplings, world.crowned) = (save.saplings, save.crowned);
         // Les parties d'avant n'en disent rien : la terre y est encore sauvage.
         if save.soil.len() == world.soil.len() {
             world.soil = save.soil;

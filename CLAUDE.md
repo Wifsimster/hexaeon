@@ -14,6 +14,7 @@
 - La manufacture n'existe qu'à partir du bronze (`make:factory@2` à `@6`, chantiers compris) et change de métier à chaque époque. Une matière a deux modèles, dans `tools/models/goods.ts` : `pile:steel`, celui de l'écran, et `carried:steel`, dans les bras ou à l'épaule. Sa recette se règle dans `crates/sim/src/works.rs`, terrain par terrain.
 - Les bons voisinages, compagnons et bonus, se règlent dans `crates/sim/src/ties.rs`. Un bonus se mesure : en entiers, quelques pour cent peuvent ne rien changer.
 - La terre soignée, salie ou réparée se règle dans `crates/sim/src/soil.rs`. À l'écran, elle voyage dans l'alpha du voile (128 : rien) et se lit par `care_at` dans les shaders ; `earth.rs` y pose haies, scories et cloches (`tools/models/soil.ts`).
+- La Merveille se règle dans `crates/sim/src/wonder.rs`, son prix dans `works.rs`. Ses modèles vont par quatre (`tools/models/ages/wonders-*.ts`) : `make:`, deux étapes de chantier `rise1:` et `rise2:`, et `heart:`, le cœur qui tourne (il se balance de 0,09 tuile, pas plus : le volcan n'a que 0,12 de jeu).
 - Une découverte ou une tradition a son objet : `find:plough`, `creed:hunt`, dans `tools/models/finds/` et `creeds.ts`. Ce qu'elles donnent se règle dans `crates/sim/src/lore.rs`, et `tests/lore.rs` refuse un don sans effet.
 - Trois langues, toujours complètes : `crates/client/src/text.rs`.
 - Chaque `feat:` ou `fix:` fusionné sur `main` publie une version, que les jeux installés prennent tout seuls. `Hexaeon.exe`, `Hexaeon.msi` et l'`UpgradeCode` ne changent jamais de nom ni de valeur.

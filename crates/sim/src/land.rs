@@ -67,6 +67,8 @@ pub enum No {
     Tide,
     /// On n'y est jamais allé.
     Unknown,
+    /// On n'en bâtit qu'une.
+    Single,
 }
 
 struct Flow {

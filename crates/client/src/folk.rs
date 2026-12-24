@@ -492,7 +492,15 @@ fn tread(a: f32, lift: f32) -> f32 {
 fn hugged(good: Good) -> bool {
     matches!(
         good,
-        Good::Food | Good::Tools | Good::Metal | Good::Brick | Good::Coal | Good::Plastic | Good::Crystal | Good::Prism
+        Good::Food
+            | Good::Tools
+            | Good::Metal
+            | Good::Brick
+            | Good::Coal
+            | Good::Plastic
+            | Good::Crystal
+            | Good::Prism
+            | Good::Uranium
     )
 }
 
@@ -520,6 +528,7 @@ pub fn carried(good: Good) -> &'static str {
         Good::Plastic => "carried:plastic",
         Good::Crystal => "carried:crystal",
         Good::Prism => "carried:prism",
+        Good::Uranium => "carried:uranium",
     }
 }
 

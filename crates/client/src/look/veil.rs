@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use sim::grid::HEX;
 use sim::temper::FADE;
 use sim::trails::{BEFORE, MESH};
+use sim::wonder::SHINES;
 use sim::{Fog, Temper};
 
 use super::{Paint, Paints, Sky, textures};
@@ -169,6 +170,11 @@ impl Veil {
             for b in world.buildings.iter().filter(|b| b.owner == play.me) {
                 let p = place(&world.map, b.x, b.z) - first;
                 self.look_from((p.x, p.y), world.eyes(play.me, b.view()));
+            }
+            // Une Merveille qui s'éveille se voit de partout.
+            for b in world.wonders() {
+                let p = place(&world.map, b.x, b.z) - first;
+                self.look_from((p.x, p.y), SHINES);
             }
         }
         if world.tick > self.tick + LEAP {

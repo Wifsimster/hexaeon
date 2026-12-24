@@ -30,7 +30,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **1. Le socle** : île, déplacements, sentiers, deux joueurs synchronisés, menus, six habits, installeur, mise à jour
 - [x] **2. La première boucle** : récolter, bâtir en pose libre, se battre ; la chaîne du minerai à l'arme
 - [x] **2 bis. Le sol, le commerce et les saisons** : terrains, marchés et caravanes, faim et hiver, caractère de l'île
-- [ ] **3. Les six époques** : passage au Foyer, savoir et découvertes, frise, lignées, traditions, le terrain que l'on dompte, abîme puis répare, recettes, voisinages
+- [x] **3. Les six époques** : passage au Foyer, savoir et découvertes, frise, lignées, traditions, le terrain que l'on dompte, abîme puis répare, recettes, voisinages
 - [ ] **4. Seul** : adversaire qui part en éclaireur au lieu de tout savoir, tutoriel ; sauvegarde et vitesses faites
 - [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
 - [ ] **6. Finitions** : sons, équilibre, vitesse
@@ -210,7 +210,12 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - Un village qui ne forme pas un soldat (`duels -- tenir 60 Easy`) tenait encore à 20 minutes 45 fois sur 100 face à un adversaire, 61 face à trois ; maintenant, 98 fois sur 100 au moins à 40 minutes. En duel, la normale bat la facile 59 fois sur 60, et la difficile la normale 60 sur 60.
   - Les parties d'ordinateur en normale durent maintenant deux fois plus longtemps, et l'équilibre s'y voit autrement : prairie 45 %, forêt 62, marais 56, montagne 49, volcan 36. À reprendre avec la Merveille, qui allonge aussi les parties.
 - [x] **Les bêtes ont disparu l'hiver** : il n'en restait que l'ombre et la barre de vie. Corrigé, oiseaux et crabes compris.
-- [ ] **La Merveille** (`feat/merveille`). Aux étoiles, un bâtiment par joueur, différent sur chaque terrain, qui demande de l'uranium. Une fois bâtie, elle s'éveille en quelques minutes, au vu de tous ; si elle tient jusqu'au bout, la partie est gagnée. L'ordinateur la bâtit, et attaque celle des autres.
+- [x] **La Merveille** (`feat/merveille`). Aux étoiles, un bâtiment par joueur, différent sur chaque terrain, qui demande de l'uranium. Une fois bâtie, elle s'éveille en cinq minutes, au vu de tous ; si elle tient jusqu'au bout, la partie est gagnée. Tout est dans `wonder.rs`.
+  - Il faut une manufacture, 200 d'uranium (gisements ou comptoirs) et un millier de bois et de pierre, selon le terrain. Six bâtisseurs y passent deux minutes et demie.
+  - Tout le monde voit autour d'elle, sa place sur la petite carte et le temps qu'il reste. On est prévenu quand elle est finie, puis à une minute de la fin.
+  - L'ordinateur économise pour elle, y envoie ses bâtisseurs, et attaque celle des autres avant tout le reste. En facile, il n'en bâtit pas, et n'envoie pas toute son armée sur la nôtre.
+  - Six Merveilles, une par terrain, avec deux étapes de chantier et un cœur qui tourne de plus en plus vite.
+  - Les parties durent plus longtemps : champs et fours sont réglés de nouveau. En difficile (200 parties par paire), prairie 46 %, forêt 41, marais 57, montagne 47, volcan 57 ; en normale (60 par paire), 45, 60, 50, 52 et 41. La forêt aime les longues parties, le volcan les courtes.
 
 ## À décider en jouant
 

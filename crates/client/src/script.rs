@@ -22,6 +22,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use bevy::winit::WinitSettings;
+use sim::wonder::AWAKEN;
 use sim::{Kind, Mood, Task};
 
 use crate::eye::{Eye, Lens, Posed};
@@ -66,10 +67,14 @@ enum Step {
     Resize(Vec2),
     /// Laisse à mes bâtiments ce centième de leurs points.
     Hurt(i32),
-    /// Fait passer mon village à cette époque, de 1 à 6.
-    Age(u8),
-    /// Me donne autant de chaque matière.
-    Give(i32),
+    /// Fait passer mon village à cette époque, de 1 à 6 ; ou tous les villages.
+    Age(u8, bool),
+    /// Me donne autant de chaque matière ; ou à tout le monde.
+    Give(i32, bool),
+    /// Amène mes chantiers à ce centième. Le dernier coup de marteau reste à donner.
+    Works(u32),
+    /// Amène les Merveilles finies à ce centième de leur éveil.
+    Awaken(u16),
     /// Attend ce tour, puis note l'empreinte de la partie.
     Mark(u32),
     /// Masque l'interface, pour filmer l'île seule.
@@ -141,6 +146,8 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
         let (what, rest) = s.split_once(' ').unwrap_or((s, ""));
         let numbers: Vec<f32> = rest.split([',', ' ']).filter_map(|v| v.parse().ok()).collect();
         let place = || (numbers.len() == 2).then(|| vec2(numbers[0], numbers[1]));
+        // « epoque 6 tous »
+        let (few, all) = rest.strip_suffix(" tous").map_or((rest, false), |few| (few, true));
         Some(match what {
             "attend" => Step::Wait(rest.parse().ok()?),
             "clique" => Step::Click(MouseButton::Left, place()?),
@@ -172,8 +179,10 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "fenetre" => Step::Resize(place()?),
             "joueurs" => Step::Seats(rest.parse().ok()?),
             "abime" => Step::Hurt(rest.parse().ok()?),
-            "epoque" => Step::Age(rest.parse().ok().filter(|n| (1..=6).contains(n))?),
-            "donne" => Step::Give(rest.parse().ok()?),
+            "epoque" => Step::Age(few.parse().ok().filter(|n| (1..=6).contains(n))?, all),
+            "donne" => Step::Give(few.parse().ok()?, all),
+            "chantier" => Step::Works(rest.parse().ok().filter(|n| (0..=100).contains(n))?),
+            "eveil" => Step::Awaken(rest.parse().ok().filter(|n| *n <= 100)?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
             "cache" => Step::Bare,
             "camera" => {
@@ -599,13 +608,14 @@ fn play(
             }
             true
         }
-        Step::Age(age) => {
+        Step::Age(age, all) => {
             if let Some(play) = session.play.as_mut() {
-                for b in play.world.buildings.iter_mut().filter(|b| b.owner == play.me) {
+                let who = |owner: u8| all || owner == play.me;
+                for b in play.world.buildings.iter_mut().filter(|b| who(b.owner)) {
                     (b.age, b.rise) = (age - 1, None);
                     b.hp = if b.done() { b.full() } else { b.hp };
                 }
-                for u in play.world.units.iter_mut().filter(|u| u.owner == play.me && u.hp > 0) {
+                for u in play.world.units.iter_mut().filter(|u| who(u.owner) && u.hp > 0) {
                     u.age = age - 1;
                     u.hp = u.full();
                 }
@@ -614,9 +624,27 @@ fn play(
             }
             true
         }
-        Step::Give(n) => {
+        Step::Give(n, all) => {
             if let Some(play) = session.play.as_mut() {
-                play.world.stock[usize::from(play.me)].iter_mut().for_each(|have| *have += n);
+                let mine = play.world.stock.iter_mut().enumerate().filter(|(k, _)| all || *k == usize::from(play.me));
+                mine.for_each(|(_, stock)| stock.iter_mut().for_each(|have| *have += n));
+            }
+            true
+        }
+        Step::Works(part) => {
+            if let Some(play) = session.play.as_mut() {
+                for b in play.world.buildings.iter_mut().filter(|b| b.owner == play.me && !b.done()) {
+                    b.built = (b.whole() * part / 100).min(b.whole() - 1);
+                    b.hp = (b.full() * part as i32 / 100 - 1).max(1);
+                }
+            }
+            true
+        }
+        Step::Awaken(part) => {
+            if let Some(play) = session.play.as_mut() {
+                play.world.buildings.iter_mut().filter(|b| b.slumber().is_some()).for_each(|b| {
+                    b.made = (u32::from(AWAKEN) * u32::from(part) / 100).min(u32::from(AWAKEN) - 1) as u16;
+                });
             }
             true
         }
