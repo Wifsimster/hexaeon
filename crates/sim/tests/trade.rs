@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use sim::math::length;
 use sim::season::FAIR;
+use sim::works::{GOODS, stock};
 use sim::{
     Biome, Command, Event, Fog, GameMap, Good, Kind, Make, MapSize, Order, Post, Route, Rules, Setup, Target, Task, Temper, Unit,
     Walk, World,
@@ -14,7 +15,17 @@ fn world(fog: Fog) -> World {
     let maps = (0..60).map(|k| GameMap::generate(&Setup::new(format!("ROUTE{k}"), MapSize::Small, 2)));
     let map = maps.into_iter().find(|m| m.temper == Temper::Calm).expect("une île paisible");
     let mut world = World::on(Arc::new(map), Rules { fog, ..Rules::default() });
-    world.stock = vec![[1000, 1000, 1000, 1000, 200, 200, 0, 0]; 2];
+    world.stock = vec![
+        stock([
+            (Good::Food, 1000),
+            (Good::Wood, 1000),
+            (Good::Stone, 1000),
+            (Good::Ore, 1000),
+            (Good::Tools, 200),
+            (Good::Metal, 200)
+        ]);
+        2
+    ];
     world
 }
 
@@ -97,7 +108,7 @@ fn a_market_works_all_by_itself() {
     let post = &world.posts[k as usize];
     assert!(Good::ALL.into_iter().all(|g| post.rate(g) == post.usual(g)), "{:?}", post.rates);
     let u = world.unit(one).unwrap();
-    assert!(u.load == [0; 8] && u.goal.is_none(), "sans route, elle rentre et attend");
+    assert!(u.load == [0; GOODS] && u.goal.is_none(), "sans route, elle rentre et attend");
 }
 
 #[test]
@@ -120,12 +131,13 @@ fn one_chooses_what_to_sell_and_to_buy() {
         assert!(deal.buy.is_none() && deal.cost == 0 && deal.gain > 0);
     }
     // Sans rien de trop, elle ne vide pas la réserve : elle attend.
-    world.stock[0] = [90, 90, 90, 90, 20, 20, 0, 0];
+    world.stock[0] =
+        stock([(Good::Food, 90), (Good::Wood, 90), (Good::Stone, 90), (Good::Ore, 90), (Good::Tools, 20), (Good::Metal, 20)]);
     until(&mut world, 4800, |w| w.unit(one).unwrap().task == Task::Trade(id, false) && w.unit(one).unwrap().goal.is_none());
     assert!(world.deal(world.building(id).unwrap()).is_none());
     wait(&mut world, 400);
     let u = world.unit(one).unwrap();
-    assert_eq!((u.task, u.load), (Task::Trade(id, false), [0; 8]));
+    assert_eq!((u.task, u.load), (Task::Trade(id, false), [0; GOODS]));
 }
 
 /// Sans consigne, une caravane met de côté la moitié de ce qu'elle gagne jusqu'à pouvoir payer l'époque suivante.
@@ -138,7 +150,7 @@ fn caravans_save_for_the_next_age() {
     // Beaucoup à vendre, et la réserve de tout le reste à sec. On apprend déjà.
     let post = world.posts[0].clone();
     let (sell, buy) = (Good::ALL.into_iter().find(|&g| g != Good::Food && post.wants(g)).unwrap(), post.wares().next().unwrap());
-    world.stock[0] = [300, 0, 0, 0, 0, 0, 0, 1];
+    world.stock[0] = stock([(Good::Food, 300), (Good::Lore, 1)]);
     world.stock[0][sell as usize] = 2000;
     world.stock[0][buy as usize] = 250;
     order(&mut world, 0, Command::Route { market: id, route: route(Target::Post(0)) });
@@ -169,7 +181,15 @@ fn caravans_mind_the_winter() {
         |sells: bool| (0..).zip(&world.posts).find(|(_, p)| p.sells(Good::Food) == sells).map(|(k, _)| Target::Post(k)).unwrap();
     let (away, near) = (post(false), post(true));
     let mut offer = |to, sell, buy, food| {
-        world.stock[0] = [food, 300, 300, 300, 60, 60, 500, 0];
+        world.stock[0] = stock([
+            (Good::Food, food),
+            (Good::Wood, 300),
+            (Good::Stone, 300),
+            (Good::Ore, 300),
+            (Good::Tools, 60),
+            (Good::Metal, 60),
+            (Good::Coin, 500),
+        ]);
         order(&mut world, 0, Command::Route { market: id, route: Some(Route { to, sell, buy }) });
         world.deal(world.building(id).unwrap())
     };
@@ -252,7 +272,7 @@ fn a_road_between_rivals_needs_both() {
         assert!(world.stock[p][Good::Coin as usize] > before[p][Good::Coin as usize], "{:?}", world.stock);
     }
     // Sans compter ce que l'on a mangé ou brûlé.
-    let all = |stock: &[[i32; 8]]| stock.iter().flat_map(|s| &s[2..6]).sum::<i32>();
+    let all = |stock: &[[i32; GOODS]]| stock.iter().flat_map(|s| &s[2..6]).sum::<i32>();
     let carried: i32 = world.units.iter().map(|u| u.load[2..6].iter().sum::<i32>()).sum();
     assert!(all(&world.stock) + carried >= all(&before), "rien ne se perd en route");
     // L'un change d'avis : la route est fermée, et ses caravanes ne sont plus à l'abri.

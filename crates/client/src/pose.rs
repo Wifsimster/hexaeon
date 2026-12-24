@@ -138,9 +138,11 @@ fn path(world: &World, make: Make, at: Spot) -> Option<Vec2> {
 
 /// Les cases où l'on trouve de quoi récolter autour d'ici, parmi celles que l'on connaît.
 fn around(play: &Play, at: Spot) -> impl Iterator<Item = (usize, Good, Spot)> {
-    let land = &play.world.land;
+    let (world, land, age) = (&play.world, &play.world.land, play.world.age(play.me));
     let cells = land.cell(at.0, at.1).map_or(vec![], |cell| land.grid().within(cell, 5));
-    let known = cells.into_iter().filter_map(move |c| Some((c, land.good(c)?, land.grid().center(c))));
+    // Ce qui attend son époque, ou l'a passée, n'attire personne.
+    let good = move |c: usize| world.yields(play.me, c).filter(|g| g.current(age));
+    let known = cells.into_iter().filter_map(move |c| Some((c, good(c)?, land.grid().center(c))));
     known.filter(move |(.., p)| away(*p, at) < NEAR && play.knows(p.0, p.1))
 }
 
@@ -177,7 +179,7 @@ mod tests {
     fn play() -> Play {
         let setup = Setup::new("POSE", MapSize::Small, 2);
         let mut play = Play::new(Arc::new(GameMap::generate(&setup)), 0, false);
-        play.world.stock[0] = [5000; 8];
+        play.world.stock[0] = [5000; Good::ALL.len()];
         play
     }
 

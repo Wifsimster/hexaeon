@@ -140,12 +140,12 @@ impl World {
             for (good, n) in Good::ALL.into_iter().zip(load).filter(|(_, n)| *n > 0) {
                 let creed = match (good, task) {
                     (Good::Wood, _) => Creed::Wood,
-                    (Good::Stone | Good::Ore, _) => Creed::Stone,
-                    (Good::Tools | Good::Metal, _) => Creed::Forge,
+                    (good, _) if good.crafted() => Creed::Forge,
                     (Good::Lore, _) => Creed::Lore,
                     (Good::Food, Task::Work(_)) => Creed::Field,
                     (Good::Food, Task::Hunt(_)) => Creed::Hunt,
-                    _ => continue,
+                    (Good::Food | Good::Coin, _) => continue,
+                    _ => Creed::Stone,
                 };
                 self.credit(owner, creed, n);
             }
@@ -199,8 +199,8 @@ impl World {
             Step::There => {
                 let gift = match good {
                     Good::Wood => Gift::Wood,
-                    Good::Stone | Good::Ore => Gift::Rock,
-                    _ => Gift::Field,
+                    Good::Food => Gift::Field,
+                    _ => Gift::Rock,
                 };
                 let pace = self.haste(self.units[k].owner, gift);
                 let u = &mut self.units[k];
@@ -242,6 +242,11 @@ impl World {
         crew.get(&cell).is_some_and(|n| *n >= CREW[usize::from(deposit)])
     }
 
+    /// Ce que ce joueur peut tirer de cette case : le charbon, le pétrole et le cristal attendent leur époque.
+    pub fn yields(&self, player: u8, cell: usize) -> Option<Good> {
+        self.land.good(cell).filter(|good| good.age() <= self.age(player))
+    }
+
     /// Où continuer la même récolte : près d'ici, et pas trop loin d'un dépôt.
     pub(crate) fn next_node(&mut self, owner: u8, good: Good, from: usize) -> Option<u32> {
         let depot = self.depot(owner, from)?;
@@ -266,7 +271,7 @@ impl World {
             return;
         }
         let (x, z, make, plan, whole) = (b.x, b.z, b.make, b.make.plan(), b.labor());
-        let Some(recipe) = &b.form().recipe else { return self.finish(k) };
+        let Some(recipe) = b.recipe() else { return self.finish(k) };
         let ready = u.load.iter().zip(&recipe.takes).all(|(have, need)| have >= need);
         if u.load[recipe.gives.0 as usize] > 0 || !ready {
             match self.deliver(k) {
@@ -391,7 +396,7 @@ impl World {
             && let Some(from) = self.land.cell(x, z)
         {
             let near = self.land.grid().within(from, 7);
-            if let Some((c, good)) = near.into_iter().find_map(|c| Some((c, self.land.good(c)?))) {
+            if let Some((c, good)) = near.into_iter().find_map(|c| Some((c, self.yields(owner, c)?))) {
                 let node = self.next_node(owner, good, c).unwrap_or(c as u32);
                 self.units[k].habit = None;
                 return self.begin(k, Task::Gather(node, good));
@@ -432,7 +437,7 @@ impl World {
         match on {
             Target::Unit(_) | Target::Beast(_) | Target::Post(_) => None,
             Target::Node(cell) => {
-                let good = self.land.good(cell as usize)?;
+                let good = self.yields(owner, cell as usize)?;
                 let full = self.crowded(cell, &self.crew());
                 let node = if full { self.next_node(owner, good, cell as usize) } else { None };
                 Some(Task::Gather(node.unwrap_or(cell), good))
@@ -531,7 +536,7 @@ impl World {
         self.note(owner, |tale| *(if kind.soldier() { &mut tale.soldiers } else { &mut tale.settlers }) += 1);
         let Some(to) = rally else { return };
         let on = to.on.filter(|on| match on {
-            Target::Node(cell) => self.land.good(*cell as usize).is_some(),
+            Target::Node(cell) => self.yields(owner, *cell as usize).is_some(),
             _ => self.locate(*on).is_some(),
         });
         match on {

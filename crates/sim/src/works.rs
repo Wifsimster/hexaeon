@@ -16,18 +16,77 @@ pub enum Good {
     Coin,
     /// Le savoir. On le rapporte de la maison où l'on étudie, et il ouvre les époques.
     Lore,
+    /// Ce que fait la manufacture, une matière par époque : les briques du bronze, l'étoffe du Moyen Âge…
+    Brick,
+    Cloth,
+    /// … l'acier de l'âge industriel et le charbon qu'il brûle, le plastique et son pétrole, les prismes et leur cristal.
+    Coal,
+    Steel,
+    Oil,
+    Plastic,
+    Crystal,
+    Prism,
 }
 
-pub const GOODS: usize = 8;
+pub const GOODS: usize = 16;
 pub type Stock = [i32; GOODS];
 
+/// Une réserve, matière par matière : ce que l'on n'y dit pas vaut zéro.
+pub const fn stock<const N: usize>(goods: [(Good, i32); N]) -> Stock {
+    let mut all = [0; GOODS];
+    let mut k = 0;
+    while k < N {
+        all[goods[k].0 as usize] = goods[k].1;
+        k += 1;
+    }
+    all
+}
+
 impl Good {
-    pub const ALL: [Self; GOODS] =
-        [Self::Food, Self::Wood, Self::Stone, Self::Ore, Self::Tools, Self::Metal, Self::Coin, Self::Lore];
+    pub const ALL: [Self; GOODS] = [
+        Self::Food,
+        Self::Wood,
+        Self::Stone,
+        Self::Ore,
+        Self::Tools,
+        Self::Metal,
+        Self::Coin,
+        Self::Lore,
+        Self::Brick,
+        Self::Cloth,
+        Self::Coal,
+        Self::Steel,
+        Self::Oil,
+        Self::Plastic,
+        Self::Crystal,
+        Self::Prism,
+    ];
 
     /// Sort d'un atelier, et non du sol ou d'un champ.
     pub fn crafted(self) -> bool {
-        matches!(self, Self::Tools | Self::Metal)
+        matches!(self, Self::Tools | Self::Metal | Self::Brick | Self::Cloth | Self::Steel | Self::Plastic | Self::Prism)
+    }
+
+    /// L'époque qui s'en sert. Zéro : toutes.
+    pub fn age(self) -> u8 {
+        match self {
+            Self::Brick => 1,
+            Self::Cloth => 2,
+            Self::Coal | Self::Steel => 3,
+            Self::Oil | Self::Plastic => 4,
+            Self::Crystal | Self::Prism => 5,
+            _ => 0,
+        }
+    }
+
+    /// On s'en sert encore, ou déjà, à cette époque.
+    pub fn current(self, age: u8) -> bool {
+        self.age() == 0 || self.age() == age
+    }
+
+    /// Ce que l'on ne bâtit pas sans, à cette époque.
+    pub fn staple(age: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|g| age > 0 && g.age() == age && g.crafted())
     }
 
     /// Se vend et s'achète. La monnaie sert à payer, et le savoir ne se vend pas.
@@ -35,14 +94,17 @@ impl Good {
         !matches!(self, Self::Coin | Self::Lore)
     }
 
-    /// Ce que donne ce gisement. Charbon, pétrole, uranium et cristaux attendent leur époque.
+    /// Ce que donne ce gisement. L'uranium attend qu'on lui trouve un usage.
     pub fn of(deposit: Deposit) -> Option<Self> {
         match deposit {
             Deposit::Berries => Some(Self::Food),
             Deposit::Peat => Some(Self::Wood),
             Deposit::Stone => Some(Self::Stone),
             Deposit::Ore => Some(Self::Ore),
-            _ => None,
+            Deposit::Coal => Some(Self::Coal),
+            Deposit::Oil => Some(Self::Oil),
+            Deposit::Crystal => Some(Self::Crystal),
+            Deposit::Uranium | Deposit::None => None,
         }
     }
 }
@@ -61,7 +123,7 @@ pub const ENOUGH: i32 = 200;
 pub const ENOUGH_STEP: i32 = 50;
 pub const ENOUGH_MAX: i32 = 1000;
 
-pub const START: Stock = [250, 200, 60, 0, 0, 0, 0, 0];
+pub const START: Stock = stock([(Good::Food, 250), (Good::Wood, 200), (Good::Stone, 60)]);
 /// Personne ne dépasse ce nombre d'habitants, quel que soit son logement.
 pub const POP_MAX: usize = 150;
 pub const QUEUE_MAX: usize = 5;
@@ -110,7 +172,7 @@ impl Kind {
                 rest: 24,
                 sight: 0,
                 view: 6400,
-                cost: [50, 0, 0, 0, 0, 0, 0, 0],
+                cost: const { stock([(Good::Food, 50)]) },
                 time: 220,
             },
             Self::Hunter => &Trade {
@@ -123,7 +185,7 @@ impl Kind {
                 rest: 32,
                 sight: 7600,
                 view: 9400,
-                cost: [40, 30, 0, 0, 0, 0, 0, 0],
+                cost: const { stock([(Good::Food, 40), (Good::Wood, 30)]) },
                 time: 280,
             },
             Self::Warrior => &Trade {
@@ -136,7 +198,7 @@ impl Kind {
                 rest: 22,
                 sight: 7000,
                 view: 8200,
-                cost: [50, 0, 0, 0, 10, 15, 0, 0],
+                cost: const { stock([(Good::Food, 50), (Good::Tools, 10), (Good::Metal, 15)]) },
                 time: 340,
             },
             Self::Caravan => &Trade {
@@ -149,7 +211,7 @@ impl Kind {
                 rest: 0,
                 sight: 0,
                 view: 6000,
-                cost: [30, 40, 0, 0, 0, 0, 0, 0],
+                cost: const { stock([(Good::Food, 30), (Good::Wood, 40)]) },
                 time: 260,
             },
         }
@@ -174,6 +236,8 @@ pub enum Make {
     Market,
     /// La maison du savoir : le cercle des anciens, puis les scribes, l'université…
     Lore,
+    /// La manufacture, qui change de métier à chaque époque : briqueterie, tisserands, aciérie, raffinerie, cristallerie.
+    Factory,
 }
 
 /// Des matières deviennent autre chose, en tant de pas de simulation.
@@ -209,7 +273,7 @@ pub struct Form {
 
 /// Du bois et de la pierre, rien d'autre.
 const fn built(wood: i32, stone: i32) -> Form {
-    Form { cost: [0, wood, stone, 0, 0, 0, 0, 0], seats: 0, recipe: None }
+    Form { cost: stock([(Good::Wood, wood), (Good::Stone, stone)]), seats: 0, recipe: None }
 }
 
 const fn food(wood: i32, stone: i32, seats: usize, time: u16) -> Form {
@@ -217,17 +281,17 @@ const fn food(wood: i32, stone: i32, seats: usize, time: u16) -> Form {
 }
 
 const fn tools(wood: i32, stone: i32, takes: (i32, i32), time: u16) -> Form {
-    let takes = [0, takes.0, takes.1, 0, 0, 0, 0, 0];
+    let takes = stock([(Good::Wood, takes.0), (Good::Stone, takes.1)]);
     Form { seats: 2, recipe: Some(Recipe { takes, gives: (Good::Tools, 5), time }), ..built(wood, stone) }
 }
 
 const fn metal(wood: i32, stone: i32, fuel: i32, time: u16) -> Form {
-    let takes = [0, fuel, 0, 10, 0, 0, 0, 0];
+    let takes = stock([(Good::Wood, fuel), (Good::Ore, 10)]);
     Form { seats: 3, recipe: Some(Recipe { takes, gives: (Good::Metal, 5), time }), ..built(wood, stone) }
 }
 
 const fn walls(wood: i32, stone: i32) -> Form {
-    Form { cost: [0, wood, stone, 0, 10, 0, 0, 0], ..built(0, 0) }
+    Form { cost: stock([(Good::Wood, wood), (Good::Stone, stone), (Good::Tools, 10)]), ..built(0, 0) }
 }
 
 /// Un bâtiment, vu des six terrains : prairie, forêt, marais, montagne, volcan, côte.
@@ -241,7 +305,7 @@ static FIELD: Forms = [
     food(50, 0, 3, 115),
     food(35, 0, 3, 131),
     food(45, 0, 2, 131),
-    food(20, 35, 2, 143),
+    food(20, 35, 2, 136),
     food(10, 55, 3, 194),
     food(45, 0, 2, 137),
 ];
@@ -258,8 +322,8 @@ static SMELTER: Forms = [
     metal(60, 100, 5, 170),
     metal(80, 70, 4, 165),
     metal(60, 80, 5, 175),
-    metal(30, 125, 3, 165),
-    metal(10, 140, 0, 215),
+    metal(30, 125, 3, 152),
+    metal(10, 140, 0, 225),
     metal(60, 90, 5, 170),
 ];
 static CAMP: Forms = [built(100, 0), built(85, 0), built(90, 0), built(50, 50), built(35, 65), built(85, 0)];
@@ -270,14 +334,74 @@ static MARKET: Forms = [built(80, 20), built(95, 0), built(85, 10), built(45, 85
 
 /// Trois personnes y étudient, et rapportent ce qu'elles ont appris. Elles mangent en travaillant.
 const fn lore(wood: i32, stone: i32) -> Form {
-    let takes = [8, 0, 0, 0, 0, 0, 0, 0];
+    let takes = stock([(Good::Food, 8)]);
     Form { seats: 3, recipe: Some(Recipe { takes, gives: (Good::Lore, 5), time: 240 }), ..built(wood, stone) }
 }
 
 static LORE: Forms = [lore(70, 50), lore(100, 15), lore(85, 30), lore(30, 100), lore(15, 115), lore(80, 40)];
 
+/// Trois personnes y travaillent. Ce qu'elles font dépend de l'époque : voir `BRICK` et les suivantes.
+const fn plant(wood: i32, stone: i32) -> Form {
+    Form { seats: 3, ..built(wood, stone) }
+}
+
+static FACTORY: Forms = [plant(70, 50), plant(95, 15), plant(80, 30), plant(30, 95), plant(15, 110), plant(75, 40)];
+
+/// Les recettes de la manufacture, vues des six terrains comme les bâtiments. Chacun la tire de ce qu'il a.
+type Recipes = [Recipe; 6];
+
+const fn five<const N: usize>(gives: Good, takes: [(Good, i32); N], time: u16) -> Recipe {
+    Recipe { takes: stock(takes), gives: (gives, 5), time }
+}
+
+/// De l'argile, et de quoi la cuire : du bois en forêt, presque rien en montagne, et sur le volcan, rien.
+static BRICK: Recipes = [
+    five(Good::Brick, [(Good::Stone, 5), (Good::Wood, 5)], 170),
+    five(Good::Brick, [(Good::Stone, 2), (Good::Wood, 9)], 170),
+    five(Good::Brick, [(Good::Stone, 3), (Good::Wood, 7)], 170),
+    five(Good::Brick, [(Good::Stone, 9), (Good::Wood, 1)], 155),
+    five(Good::Brick, [(Good::Stone, 10)], 200),
+    five(Good::Brick, [(Good::Stone, 5), (Good::Wood, 5)], 170),
+];
+/// Du lin, de l'écorce de tilleul, de l'ortie, de la laine, de la roche filée, de la toile à voile.
+static CLOTH: Recipes = [
+    five(Good::Cloth, [(Good::Food, 12)], 170),
+    five(Good::Cloth, [(Good::Food, 4), (Good::Wood, 8)], 170),
+    five(Good::Cloth, [(Good::Food, 5), (Good::Wood, 7)], 170),
+    five(Good::Cloth, [(Good::Food, 12)], 150),
+    five(Good::Cloth, [(Good::Food, 3), (Good::Stone, 8)], 170),
+    five(Good::Cloth, [(Good::Food, 9), (Good::Wood, 3)], 170),
+];
+/// Du métal, et ce qui brûle le plus fort ici : la houille, le charbon de bois, la tourbe, ou la terre elle-même.
+static STEEL: Recipes = [
+    five(Good::Steel, [(Good::Metal, 4), (Good::Coal, 6)], 170),
+    five(Good::Steel, [(Good::Metal, 4), (Good::Wood, 12)], 170),
+    five(Good::Steel, [(Good::Metal, 4), (Good::Wood, 11)], 170),
+    five(Good::Steel, [(Good::Metal, 4), (Good::Coal, 4)], 170),
+    five(Good::Steel, [(Good::Metal, 5)], 205),
+    five(Good::Steel, [(Good::Metal, 4), (Good::Coal, 6)], 170),
+];
+/// Du pétrole, et ce qui l'étire : le maïs, la résine, les algues, le schiste. Le volcan le craque à la vapeur.
+static PLASTIC: Recipes = [
+    five(Good::Plastic, [(Good::Oil, 4), (Good::Food, 8)], 170),
+    five(Good::Plastic, [(Good::Oil, 3), (Good::Wood, 9)], 170),
+    five(Good::Plastic, [(Good::Oil, 2), (Good::Wood, 11)], 170),
+    five(Good::Plastic, [(Good::Oil, 4), (Good::Stone, 8)], 170),
+    five(Good::Plastic, [(Good::Oil, 8)], 150),
+    five(Good::Plastic, [(Good::Oil, 7)], 170),
+];
+/// Un cristal brut, et de quoi le faire croître.
+static PRISM: Recipes = [
+    five(Good::Prism, [(Good::Crystal, 5), (Good::Metal, 2)], 170),
+    five(Good::Prism, [(Good::Crystal, 5), (Good::Wood, 8)], 170),
+    five(Good::Prism, [(Good::Crystal, 5), (Good::Food, 8)], 170),
+    five(Good::Prism, [(Good::Crystal, 4), (Good::Stone, 8)], 170),
+    five(Good::Prism, [(Good::Crystal, 4), (Good::Stone, 9)], 170),
+    five(Good::Prism, [(Good::Crystal, 5), (Good::Stone, 6)], 170),
+];
+
 impl Make {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Hearth,
         Self::Hut,
         Self::Store,
@@ -289,14 +413,16 @@ impl Make {
         Self::Tower,
         Self::Market,
         Self::Lore,
+        Self::Factory,
     ];
     /// Le foyer ne se bâtit pas : on naît avec, et on perd avec lui.
-    pub const BUILDABLE: [Self; 10] = [
+    pub const BUILDABLE: [Self; 11] = [
         Self::Hut,
         Self::Store,
         Self::Field,
         Self::Workshop,
         Self::Smelter,
+        Self::Factory,
         Self::Market,
         Self::Lore,
         Self::Camp,
@@ -321,6 +447,7 @@ impl Make {
                 &Plan { radius: 1200, hp: 500, work: 450, trains: &[Kind::Caravan], needs: Some(Self::Store), ..PLAIN }
             }
             Self::Lore => &Plan { radius: 1100, hp: 500, work: 500, needs: Some(Self::Workshop), ..PLAIN },
+            Self::Factory => &Plan { radius: 1100, hp: 500, work: 500, needs: Some(Self::Workshop), ..PLAIN },
         }
     }
 
@@ -338,13 +465,38 @@ impl Make {
             Self::Tower => &TOWER,
             Self::Market => &MARKET,
             Self::Lore => &LORE,
+            Self::Factory => &FACTORY,
         };
         &forms[ground as usize]
     }
 
+    /// Ce que l'on y fait à cette époque. Seule la manufacture en change ; les autres vont de plus en plus vite.
+    pub fn recipe(self, ground: Biome, when: u8) -> Option<&'static Recipe> {
+        let all = match (self, when) {
+            (Self::Factory, 0) => return None,
+            (Self::Factory, 1) => &BRICK,
+            (Self::Factory, 2) => &CLOTH,
+            (Self::Factory, 3) => &STEEL,
+            (Self::Factory, 4) => &PLASTIC,
+            (Self::Factory, _) => &PRISM,
+            _ => return self.form(ground).recipe.as_ref(),
+        };
+        Some(&all[ground as usize])
+    }
+
+    /// L'époque où l'on apprend à le bâtir.
+    pub fn since(self) -> u8 {
+        u8::from(self == Self::Factory)
+    }
+
     /// On y transforme ou l'on y récolte quelque chose.
     pub fn works(self) -> bool {
-        self.form(Biome::Meadow).recipe.is_some()
+        self.recipe(Biome::Meadow, self.since()).is_some()
+    }
+
+    /// Il se bâtit sans la matière de l'époque : l'une la fabrique, l'autre va chercher ce qui manque.
+    pub(crate) fn plain(self) -> bool {
+        matches!(self, Self::Factory | Self::Market)
     }
 
     /// On y dépose ce que l'on a récolté.

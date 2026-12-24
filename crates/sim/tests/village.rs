@@ -2,6 +2,7 @@
 
 use sim::math::length;
 use sim::terrain::Deposit;
+use sim::works::{ENOUGH, GOODS, stock};
 use sim::{
     Biome, Bot, Command, Fog, Good, Kind, Level, Make, MapSize, No, Order, Rally, Rules, Setup, Target, Task, Unit, Walk, World,
 };
@@ -53,7 +54,7 @@ fn room(world: &World, make: Make, from: i32) -> (i32, i32) {
 }
 
 fn rich(world: &mut World) {
-    world.stock[0] = [5000; 8];
+    world.stock[0] = [5000; GOODS];
 }
 
 fn build(world: &mut World, units: Vec<u32>, make: Make) -> u32 {
@@ -122,7 +123,7 @@ fn a_building_fits_anywhere_but_not_on_anything() {
     let ore = world.land.grid().center(node(&world, Good::Ore) as usize);
     assert_eq!(world.can_place(0, Make::Hut, ore.0, ore.1), Err(No::Deposit));
     assert_eq!(world.can_place(0, Make::Barracks, x, z), Err(No::Needs(Make::Smelter)));
-    world.stock[0] = [0; 8];
+    world.stock[0] = [0; GOODS];
     assert_eq!(world.can_place(0, Make::Hut, x, z), Err(No::Poor));
     let before = world.buildings.len();
     let units = settlers(&world);
@@ -189,16 +190,16 @@ fn ore_becomes_a_warrior() {
     assert_eq!(world.staff(smelter), Make::Smelter.form(Biome::Meadow).seats);
     let on = Target::Building(workshop);
     order(&mut world, Command::Use { units: vec![crew[4], crew[5]], on, after: false });
-    world.stock[0] = [500, 400, 200, 200, 10, 0, 0, 0];
+    world.stock[0] = stock([(Good::Food, 500), (Good::Wood, 400), (Good::Stone, 200), (Good::Ore, 200), (Good::Tools, 10)]);
     wait(&mut world, 1500);
     let [_, wood, stone, ore, tools, metal, ..] = world.stock[0];
     assert!(metal >= 15 && tools >= 20 && ore < 200 && stone < 200 && wood < 400, "{:?}", world.stock[0]);
     let barracks = build(&mut world, crew.clone(), Make::Barracks);
     finish(&mut world, barracks);
     // De quoi manger le temps de le former : un village affamé ne forme personne.
-    world.stock[0] = [150, 0, 0, 0, 10, 15, 0, 0];
+    world.stock[0] = stock([(Good::Food, 150), (Good::Tools, 10), (Good::Metal, 15)]);
     order(&mut world, Command::Train { building: barracks, kind: Kind::Warrior });
-    assert_eq!(world.stock[0], [100, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(world.stock[0], stock([(Good::Food, 100)]));
     wait(&mut world, 400);
     assert_eq!(world.units.iter().filter(|u| u.kind == Kind::Warrior).count(), 1);
 }
@@ -241,7 +242,8 @@ fn a_workshop_stops_when_the_reserve_is_full() {
     // On ne plafonne pas ce qui sort du sol, et un nombre absurde ne casse rien.
     order(&mut world, Command::Enough { good: Good::Wood, most: 0 });
     order(&mut world, Command::Enough { good: Good::Tools, most: i32::MIN });
-    assert_eq!(world.enough[0][..], [i32::MAX, i32::MAX, i32::MAX, i32::MAX, 0, 200, i32::MAX, i32::MAX]);
+    let most = |g: Good| if g == Good::Tools { 0 } else { [i32::MAX, ENOUGH][usize::from(g.crafted())] };
+    assert_eq!(world.enough[0], Good::ALL.map(most));
 }
 
 #[test]
@@ -262,8 +264,8 @@ fn a_damaged_building_is_mended_for_half_its_price() {
     let full = Make::Hut.plan().hp;
     wound(&mut world, huts[0], 1);
     assert_eq!(world.building(huts[0]).unwrap().repairs(full), Make::Hut.mending(Biome::Meadow, 0));
-    assert_eq!(Make::Hut.mending(Biome::Meadow, 0), [0, 25, 0, 0, 0, 0, 0, 0]);
-    world.stock[0] = [0, 10, 0, 0, 0, 0, 0, 0];
+    assert_eq!(Make::Hut.mending(Biome::Meadow, 0), stock([(Good::Wood, 25)]));
+    world.stock[0] = stock([(Good::Wood, 10)]);
     order(&mut world, Command::Use { units: crew[..2].to_vec(), on: Target::Building(huts[0]), after: false });
     wait(&mut world, 1500);
     let stopped = hp(&world, huts[0]);

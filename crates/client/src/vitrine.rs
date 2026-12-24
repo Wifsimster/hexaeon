@@ -20,7 +20,7 @@ use sim::{Biome, Fog, GameMap, Good, Kind};
 use crate::beasts::{self, Beast, beast};
 use crate::convoy::{self, Convoy, Gait, Rigs};
 use crate::eye::Eye;
-use crate::folk::{Gear, SKINS, person};
+use crate::folk::{Gear, SKINS, carried, person};
 use crate::game::{Isle, Session};
 use crate::look::Paints;
 use crate::look::library::{Library, Model, SIZE, piece};
@@ -64,15 +64,9 @@ fn someone(library: &Library, what: &str, light: bool) -> Model {
         Some("pick") => Gear::Pick,
         Some("hoe") => Gear::Hoe,
         Some("hammer") => Gear::Hammer,
-        Some("food") => Gear::Load(Good::Food),
-        Some("wood") => Gear::Load(Good::Wood),
-        Some("stone") => Gear::Load(Good::Stone),
-        Some("ore") => Gear::Load(Good::Ore),
-        Some("tools") => Gear::Load(Good::Tools),
-        Some("metal") => Gear::Load(Good::Metal),
-        Some("coin") => Gear::Load(Good::Coin),
-        Some("lore") => Gear::Load(Good::Lore),
-        _ => Gear::Usual,
+        // Une matière, du nom de ce que l'on en porte.
+        Some(name) => Good::ALL.into_iter().find(|g| carried(*g).ends_with(name)).map_or(Gear::Usual, Gear::Load),
+        None => Gear::Usual,
     };
     person(library, kind, look, pose, light, gear)
 }

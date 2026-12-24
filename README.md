@@ -37,6 +37,19 @@ armes et logements y gagnent à chaque fois. L'interface s'habille avec.
 La frise s'ouvre d'un clic sur le nom de l'époque, en haut à gauche. Le minerai de l'île s'épuise ? À partir de l'âge industriel, tous
 les comptoirs vendent du métal.
 
+### Une époque, une matière
+
+![Les cinq manufactures et ce qui en sort : des briques, de l'étoffe, de l'acier, du plastique et des prismes](docs/manufactures.jpg)
+
+Dès le bronze, chaque époque se bâtit avec une matière à elle, et elle ne sort que d'un seul bâtiment, qui change de métier avec le
+temps : briqueterie, atelier de tissage, aciérie, raffinerie, cristallerie. Il en faut pour bâtir, pour transformer et pour passer à l'époque
+suivante. La recette dépend du terrain : la forêt fait son acier au charbon de bois, la montagne tisse la laine de ses bêtes.
+Ce qui manque s'achète aux comptoirs.
+
+| ![Des colons rapportent des barils de pétrole à travers le volcan](docs/petrole.jpg) | ![La fiche d'une raffinerie dans le marais](docs/raffinerie.jpg) |
+| :-: | :-: |
+| le charbon, le pétrole et le cristal se ramassent quand leur époque est venue | la fiche dit ce qui entre, ce qui sort, et jusqu'où remplir la réserve |
+
 ### Ce que l'on apprend
 
 ![Le cercle des anciens étudie l'écriture ; les autres découvertes attendent leur tour](docs/savoir.jpg)
@@ -142,7 +155,7 @@ confirmation la première fois. Ensuite, il se met à jour tout seul.
 
 Les colons récoltent, bâtissent et travaillent. Les maisons logent de nouveaux habitants, les dépôts raccourcissent les trajets ; un
 champ, des ruches ou des nasses nourrissent tout le monde. La pierre et le bois font des outils à l'atelier ; le minerai devient du métal à la fonderie ; outils
-et métal arment les guerriers. Un atelier s'arrête quand la réserve est pleine ; sa fiche dit jusqu'où la remplir. On gagne quand
+et métal arment les guerriers ; la manufacture fait la matière de l'époque. Un atelier s'arrête quand la réserve est pleine ; sa fiche dit jusqu'où la remplir. On gagne quand
 il ne reste plus un foyer en face.
 
 ![La fiche d'un atelier dont la réserve est pleine](docs/atelier.jpg)

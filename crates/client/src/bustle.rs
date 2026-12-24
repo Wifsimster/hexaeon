@@ -60,6 +60,7 @@ fn walls(ground: Biome) -> Craft {
 fn stroke(play: &Play, u: &Unit, strokes: u32) -> Option<Craft> {
     let every = |n: u32, craft: Craft| strokes.is_multiple_of(n).then_some(craft);
     let ground = |id: u32| play.building(id).map(|b| (b.make, b.ground));
+    let made = |id: u32| play.building(id).and_then(Building::recipe).map(|r| r.gives.0);
     match u.task {
         _ if u.foe.is_some() => None,
         Task::Hunt(_) => every(2, Craft::LoadSoft),
@@ -67,12 +68,22 @@ fn stroke(play: &Play, u: &Unit, strokes: u32) -> Option<Craft> {
         Task::Gather(cell, Good::Wood) if play.world.map.terrain.deposit[cell as usize] == Deposit::Peat => Some(Craft::Hoe),
         Task::Gather(_, Good::Wood) => every(7, Craft::Crack).or(Some(Craft::Chop)),
         Task::Gather(_, Good::Food) => every(2, Craft::Berries),
-        Task::Gather(_, Good::Ore) => Some(Craft::Ore),
+        Task::Gather(_, Good::Ore | Good::Coal) => Some(Craft::Ore),
+        // Le pétrole se puise, le cristal se détache au ciseau.
+        Task::Gather(_, Good::Oil) => every(2, Craft::Net),
+        Task::Gather(_, Good::Crystal) => Some(Craft::Carve),
         Task::Gather(..) => Some(Craft::Stone),
         Task::Build(id) | Task::Mend(id) => ground(id).map(|(_, ground)| walls(ground)),
         Task::Work(id) => match ground(id)? {
             (Make::Workshop, _) => Some(Craft::Carve),
             (Make::Smelter, _) => Some(Craft::Forge),
+            (Make::Factory, _) => match made(id)? {
+                Good::Brick => Some(Craft::Mason),
+                Good::Cloth => every(2, Craft::Mallet),
+                Good::Steel => Some(Craft::Forge),
+                Good::Plastic => every(3, Craft::Net),
+                _ => Some(Craft::Carve),
+            },
             (_, Biome::Forest) => every(2, Craft::Berries),
             (_, Biome::Marsh | Biome::Coast) => every(3, Craft::Net),
             (_, Biome::Mountain) => every(6, Craft::Goat),
@@ -103,8 +114,10 @@ impl Ear {
                 if let (Some(good), None) = (old.load, new.load) {
                     let craft = match good {
                         Good::Wood => Craft::LoadWood,
-                        Good::Stone | Good::Ore | Good::Metal => Craft::LoadStone,
+                        Good::Stone | Good::Ore | Good::Metal | Good::Brick => Craft::LoadStone,
+                        Good::Coal | Good::Steel | Good::Crystal | Good::Prism => Craft::LoadStone,
                         Good::Food | Good::Tools | Good::Coin | Good::Lore => Craft::LoadSoft,
+                        Good::Cloth | Good::Oil | Good::Plastic => Craft::LoadSoft,
                     };
                     heard.push((craft, p));
                 }
@@ -145,6 +158,12 @@ fn murmur(play: &Play, b: &Building) -> Option<Craft> {
     match (b.make, b.ground) {
         (Make::Hearth, _) => Some(Craft::Fire),
         (Make::Smelter, _) => play.world.units.iter().any(at_work).then_some(Craft::Bellows),
+        (Make::Factory, _) if play.world.units.iter().any(at_work) => match b.recipe()?.gives.0 {
+            Good::Brick => Some(Craft::Fire),
+            Good::Steel => Some(Craft::Bellows),
+            Good::Plastic => Some(Craft::Spring),
+            _ => None,
+        },
         (Make::Field, Biome::Forest) => (!play.world.asleep(b)).then_some(Craft::Bees),
         (Make::Field, Biome::Volcano) => Some(Craft::Spring),
         (Make::Field, Biome::Marsh | Biome::Coast) => Some(Craft::Water),

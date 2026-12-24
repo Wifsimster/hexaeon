@@ -1,7 +1,7 @@
 import { WOOD, WOOD_DARK, WOOD_PALE } from '../lib/assets/homes.ts';
 import { clamp, cross, lerp, sub, unit, type Vec3 } from '../lib/engine/math.ts';
 import { Builder, mix } from '../lib/engine/mesh.ts';
-import { along, antlers, basket, cloth, CREAM, cream, crown, facing, firepit, ground, hanging, HEARTH_FIRE, jar, over, pennon, pole, rock, ROPE, size, TAU, team, WHITE, type Spot } from '../buildings.ts';
+import { along, antlers, basket, cloth, CREAM, cream, crown, facing, firepit, ground, hanging, HEARTH_FIRE, jar, over, pennon, pole, rock, ROPE, size, TAU, team, WHITE, ladder, type Spot } from '../buildings.ts';
 import {
   AMBER, AQUA, arch, awning, bar, BRONZE, bronzeShield, box, CHROME, clock, coping, DARK, disc, blocks, gaslight, GLASS, GOLD, graded, halo, hearthstone, IRON, LAMP, loft, MINT, MUSTARD, oblong, pans, PATINA, PLASTER, plate, plaza, recast, round, roundDoor, roundShield, sash, SEA, sheer, SHELLAC, shell, shrub,
   slopes, starburst, tiles, timber, walls, type Craft, type Flat,
@@ -4515,6 +4515,770 @@ const lore6: Change = (plain) => {
   };
 };
 
+// ====================================================== les manufactures
+
+/** L'argile du sous-bois : grise et rose tant qu'elle est crue, presque noire quand elle a cuit au bois. */
+const RAWCLAY = ['#e2b48c', '#d5a37b', '#edc6a2'] as const;
+const FIRED = ['#97422c', '#84382a', '#ab5236', '#6f3026'] as const;
+/** Une brique posée à plat, son long côté sur x. */
+const brick = (b: Builder, x: number, y: number, z: number, tones: readonly string[], yaw = 0, snow = 0.3, [l, h, w]: readonly [number, number, number] = [0.104, 0.046, 0.054]): Builder =>
+  b.use(pick(b, tones), { vary: 0.07, snow }).move(x, y, z, () => b.turn(yaw, () => b.box(l, h, w, { bevel: 0 })));
+
+/** Du bois fendu rangé entre deux piquets ; `w` de large, `h` de haut, les bouts vers +z. */
+function billets(b: Builder, w: number, h: number): void {
+  const [n, rows] = [Math.round(w / 0.066), Math.round(h / 0.06)];
+  for (const s of [-1, 1]) pole(b, [s * (w / 2 + 0.014), -0.2, 0], [s * (w / 2 + 0.014), h + 0.05, 0], 0.014, WOOD_DARK, { around: 5 });
+  b.use('#4b3322', { snow: 0.3 }).move(0, -0.1, -0.012, () => b.box(w - 0.02, h + 0.08, 0.11, { bevel: 0 }));
+  for (let r = 0; r < rows; r++) for (let k = 0; k < n - (r % 2); k++) {
+    const kind = Math.floor(b.random() * 3);
+    // Des rondins entiers, des demis et des quartiers.
+    const line = kind === 0 ? round(0.031, 8, 0.2) : kind === 1 ? round(0.036, 4, b.random() * 1.5) : round(0.035, 5, b.random());
+    b.use(pick(b, [CUT, '#d3a56b', '#edcc9a']), { vary: 0.07, snow: 0.2 }).move((k + 0.5 + (r % 2) / 2 - n / 2) * (w / n), (r + 0.5) * (h / rows), 0.043, () => plate(b, line.map(([p, q]): Flat => [-p, q]), 0.014 + b.random() * 0.018));
+  }
+}
+
+/** Bronze : sous les arbres, rien ne sèche au soleil. La tuilière fait monter ses briques crues dans une tour ouverte, contre la chaleur du four moussu où elles finiront. */
+const factory2: Craft = (() => {
+  const [tx, tz, w, d] = [-0.36, -0.25, 0.44, 0.32];
+  const [kx, kz, kw, kd] = [0.27, -0.16, 0.58, 0.46];
+  const [eave, peak] = [1.13, 1.52];
+  const roof = slopes(0.54, 0.72, eave, peak, 0.03, 0.02);
+  const floors = [[0.5, 0.2], [0.72, 0.16], [0.94, 0.12]] as const;
+  return {
+    seed: 7102,
+    base: (b) => {
+      glade(b, (a) => 0.7 + 0.02 * Math.sin(a * 3 + 0.4), { ferns: [0.24, 0.4, 0.68], caps: [0.8], soil: '#8a6040', moss: 7 });
+      b.use('#8d8477', { vary: 0.03, snow: 0.5 }).move(tx, 0, tz + 0.02, () => loft(b, oblong(w + 0.1, d + 0.14, 0.04), [[0, -0.3], [0, 0.044], [-0.015, 0.058]]));
+      b.move(kx, 0, kz, () => loft(b, oblong(kw + 0.05, kd + 0.05, 0.03), [[0, -0.3], [0, 0.03], [-0.02, 0.045]]));
+    },
+    walls: (b) => {
+      // La tour : en bas, une chambre de poutres croisées ; au-dessus, trois planchers ouverts à l'air.
+      b.move(tx, 0, tz, () => {
+        hewn(b, w, d, 0.055, 0.44, 5, { out: 0.045, t: 0.042 });
+        for (const p of [-1, 1]) for (const q of [-1, 1]) pole(b, [p * 0.225, 0.42, q * 0.15], [p * 0.225, eave + 0.05, q * 0.15], 0.021, TRUNK.high, { around: 6, tip: 'none' });
+        floors.forEach(([y, z], k) => {
+          for (let i = 0; i < 4; i++) { wood(b, STAVE, 0.4); b.move(0, y - 0.03, lerp(-0.16, z, (i + 0.5) / 4), () => b.box(0.56, 0.022, (z + 0.16) / 4 - 0.008, { bevel: 0 })); }
+          for (const p of [-1, 1]) log(b, [p * 0.225, y - 0.045, -0.2], [p * 0.225, y - 0.045, z + 0.05], 0.018, HEWN[k % 3], 8);
+          // Les briques crues, sur chant, qui laissent passer l'air ; une seconde rangée en travers.
+          for (let i = 0; i < 6; i++) for (const q of [0, 1]) brick(b, (i - 2.5) * 0.082, y - 0.008, z - 0.075 - q * 0.125, RAWCLAY, Math.PI / 2, 0.2, [0.108, 0.056, 0.042]);
+          for (let i = 0; i < 4 - (k % 2); i++) brick(b, (i - 1.5 + (k % 2) * 0.5) * 0.122, y + 0.048, z - 0.06 - (i % 2) * 0.03, RAWCLAY, (b.random() - 0.5) * 0.2, 0.2);
+        });
+      });
+      // Le four : une masse de briques et de braise, tenue entre deux piles de rondins.
+      b.move(kx, 0, kz, () => {
+        b.use('#5a2a21', { vary: 0.02, snow: 0.2 });
+        loft(b, oblong(kw, kd, 0.01), [[0, 0], [0, 0.42]]);
+        walls(b, kw, kd, (len) => blocks(b, sheer(len - 0.01, 0.045, 0.42), 7, 0.108, () => b.use(pick(b, FIRED), { vary: 0.06, snow: 0.2 }), { depth: 0.012, gap: 0.05 }), [0]);
+        for (const x of [-0.15, 0.15]) b.move(x, 0.035, kd / 2, () => {
+          for (let k = 0; k < 7; k++) { const a = ((k + 0.5) / 7) * Math.PI; b.use(pick(b, FIRED), { vary: 0.08, snow: 0.2 }).move(-Math.cos(a) * 0.093, 0.085 + Math.sin(a) * 0.093, 0.012, () => b.roll(Math.PI / 2 - a, () => b.box(0.036, 0.05, 0.05, { bevel: 0, middle: true }))); }
+          for (const s of [-1, 1]) b.use(FIRED[3], { vary: 0.05, snow: 0.2 }).move(s * 0.093, 0, 0.012, () => b.box(0.046, 0.082, 0.05, { bevel: 0 }));
+          b.use('#ff8a2e', { glow: 2, snow: 0, vary: 0 }).move(0, 0, 0.0155, () => b.face(arch(0.142, 0.158, 7).map(([p, q]): Vec3 => [p, q, 0])));
+          b.use('#ffd06a', { glow: 2, snow: 0, vary: 0 }).move(0, 0, 0.018, () => b.face(arch(0.082, 0.1, 6).map(([p, q]): Vec3 => [p, q, 0])));
+          for (const [p, y] of [[-0.03, 0.025], [0.032, 0.022], [0.002, 0.058]]) log(b, [p, y, -0.01], [p * 1.25, y - 0.004, 0.115], 0.021, pick(b, [TRUNK.mid, TRUNK.high]), 8);
+        });
+        for (const s of [-1, 1]) {
+          for (let k = 0; k < 5; k++) { const j = (b.random() - 0.5) * 0.04; log(b, [s * (kw / 2 + 0.042), 0.05 + k * 0.082, -kd / 2 - 0.05 + j], [s * (kw / 2 + 0.042), 0.05 + k * 0.082, kd / 2 + 0.05 + j], 0.044, pick(b, [TRUNK.mid, TRUNK.high, '#8d6540']), 9); }
+          for (const q of [-1, 1]) pole(b, [s * (kw / 2 + 0.095), -0.25, q * 0.17], [s * (kw / 2 + 0.09), 0.5, q * 0.17], 0.02, WOOD_DARK, { around: 5 });
+        }
+      });
+    },
+    roof: (b) => {
+      // Le four respire par son dos : la terre et la mousse sur les épaules, la braise entre les derniers rangs.
+      b.move(kx, 0, kz, () => {
+        b.use('#6d5a33', { vary: 0.04, snow: 0.7 });
+        loft(b, oblong(kw + 0.03, kd + 0.03, 0.05, 2), [[0, 0.4], [0.012, 0.43], [-0.02, 0.475], [-0.075, 0.5]]);
+        for (let k = 0; k < 15; k++) { const a = (k / 15) * TAU + b.random() * 0.2; const f = Math.min(kw / 2 / Math.abs(Math.sin(a)), kd / 2 / Math.abs(Math.cos(a))) - 0.02; b.move(Math.sin(a) * f, 0.455, Math.cos(a) * f, () => pad(b, 0.05 + b.random() * 0.045, 0.045)); }
+        for (const [n, m, y] of [[4, 5, 0.495], [3, 4, 0.545], [2, 3, 0.595], [1, 2, 0.645]] as const) {
+          if (y < 0.63) b.use('#ff6a1f', { glow: 2, snow: 0, vary: 0 }).move(0, y, 0, () => b.box(n * 0.112 - 0.03, 0.04, m * 0.062 - 0.022, { bevel: 0 }));
+          for (let i = 0; i < n; i++) for (let k = 0; k < m; k++) if (i % (n - 1 || 1) === 0 || k % (m - 1) === 0 || y > 0.55) brick(b, (i - (n - 1) / 2) * 0.112, y, (k - (m - 1) / 2) * 0.062, FIRED);
+        }
+      });
+      b.move(tx, 0, tz + 0.02, () => {
+        b.turn(-Math.PI / 2, () => {
+          roof.forEach((s, k) => tiles(b, s, { rows: 6, wide: 0.1, thick: 0.026, under: '#3b2818', paint: shingled(b, BARKED, { rows: 6, moss: 0.36, seed: k * 1.3 + 1.9 }) }));
+          strap(b, roof, 0.5, 0.42, 0.14, 0.04);
+          for (const u of [0, 1]) verge(b, roof, u, 0.022, () => b.use(PATINA, { vary: 0.03, snow: 0.5 }));
+          mossRidge(b, [-0.29, peak + 0.02, 0], [0.29, peak + 0.02, 0], 0.028, 3);
+          b.move(0.28, peak + 0.045, 0, () => stag(b, 0.8));
+        });
+        // Le pignon ouvert, et sa ferme.
+        for (const z of [-0.2, 0.2]) { log(b, [-0.3, eave + 0.035, z], [0.3, eave + 0.035, z], 0.022, HEWN[1], 8); log(b, [0, eave + 0.03, z], [0, peak - 0.03, z], 0.018, HEWN[0]); }
+        b.move(0, 1.3, 0.225, () => bronzeShield(b, 0.07, 9));
+      });
+    },
+    trade: (b) => {
+      b.move(tx + 0.045, 0.06, tz + d / 2 + 0.03, () => roundDoor(b, 0.118, { frame: PATINA, sill: '#b9b0a2', step: 0.09 }));
+      // Les briques cuites, en piles croisées, prêtes à partir.
+      b.move(0.5, 0, 0.4, () => b.turn(-0.3, () => {
+        for (const x of [-0.11, 0.11]) balk(b, [x, 0.03, -0.14], [x, 0.03, 0.14], 0.04, 0.036);
+        for (let y = 0; y < 4; y++) for (let i = 0; i < (y % 2 ? 5 : 3); i++) for (let k = 0; k < (y % 2 ? 2 : 4); k++) {
+          if (y === 3 && (i + k * 2) % 5 > 2) continue;
+          if (y % 2) brick(b, (i - 2) * 0.06, 0.05 + y * 0.048, (k - 0.5) * 0.11, FIRED, Math.PI / 2); else brick(b, (i - 1) * 0.108, 0.05 + y * 0.048, (k - 1.5) * 0.057, FIRED);
+        }
+      }));
+      // La table à mouler : un cadre de bois à trois cases, l'argile battue, trois briques qui en sortent.
+      b.move(0.03, 0, 0.4, () => b.turn(0.16, () => {
+        for (const [x, z] of [[-0.12, -0.06], [0.12, -0.06], [-0.12, 0.06], [0.12, 0.06]]) pole(b, [x, -0.1, z], [x, 0.15, z], 0.016, TRUNK.high, { around: 5, tip: 'none' });
+        b.use('#caa06c', { vary: 0.04, snow: 0.4 }).move(0, 0.148, 0, () => b.box(0.32, 0.026, 0.19, { bevel: 0.006 }));
+        b.use('#b08a76', { vary: 0.04, snow: 0.2 }).move(-0.095, 0.172, -0.01, () => b.lathe([[0.056, 0], [0.05, 0.035], [0.022, 0.06], [0, 0.064]], 9, { rough: 0.08 }));
+        b.move(0.06, 0.174, 0, () => {
+          b.use(WOOD_DARK, { vary: 0.04, snow: 0.3 });
+          for (const z of [-0.065, 0.065]) b.move(0, 0, z, () => b.box(0.17, 0.034, 0.012, { bevel: 0 }));
+          for (const x of [-0.08, -0.027, 0.027, 0.08]) b.move(x, 0, 0, () => b.box(0.01, 0.034, 0.13, { bevel: 0 }));
+          for (const x of [-0.053, 0, 0.053]) b.use(pick(b, RAWCLAY), { vary: 0.05, snow: 0.2 }).move(x, 0, 0, () => b.box(0.042, 0.03, 0.116, { bevel: 0 }));
+        });
+      }));
+    },
+    decor: (b) => {
+      // Dehors, les fraîches du jour sur une planche, à côté de la fosse d'argile.
+      b.move(-0.46, 0, 0.32, () => b.turn(0.42, () => {
+        for (const z of [-0.085, 0, 0.085]) { wood(b, STAVE, 0.5); b.move(0, 0.03, z, () => b.box(0.38, 0.018, 0.076, { bevel: 0 })); for (let i = 0; i < 3; i++) brick(b, (i - 1) * 0.122, 0.048, z, RAWCLAY, (b.random() - 0.5) * 0.12); }
+      }));
+      ladder(b, [-0.65, 0, 0.06], [-0.635, 0.98, -0.13], 0.045);
+      stack(b, 0.02, -0.52, 0.1, 5, 0.9);
+      b.move(0.3, 0, -0.5, () => b.turn(Math.PI, () => billets(b, 0.46, 0.34)));
+      for (let k = 0; k < 4; k++) b.use(pick(b, FIRED), { vary: 0.1, snow: 0.3 }).move(0.2 + Math.cos(k * 2.4) * 0.07, 0.024, 0.55 + Math.sin(k * 2.4) * 0.04, () => b.turn(k, () => b.box(0.034, 0.022, 0.026, { bevel: 0 })));
+    },
+  };
+})();
+
+/** Les teintures du sous-bois : écorce de chêne, pastel, baies de sureau, feuilles de bouleau, brou de noix. */
+const DYES = { oak: '#eab03a', woad: '#5a8dc4', elder: '#93598f', birch: '#b9c653', walnut: '#a8653a' } as const;
+const LINEN = '#f0e2c4';
+/** Un lé d'étoffe : deux liserés clairs, le reste d'une seule teinte. Sans teinte, à la couleur du joueur. */
+function length3(b: Builder, lay: Spot, dye: string | null, n = 6, sway = 0.014): void {
+  cloth(b, lay, 1, n, (_, j) => (j === 0 || j === n - 2 ? cream(b, sway) : dye ? b.use(dye, { vary: 0.03, snow: 0.4, sway }) : team(b, sway)));
+}
+/** Un cuveau de teinture : douves, cercles, et le bain. */
+function dyetub(b: Builder, x: number, z: number, r: number, h: number, dye: string): void {
+  b.move(x, 0, z, () => {
+    const at = (k: number, y: number, f = 1): Vec3 => [Math.sin((k / 11) * TAU) * r * f * (1 + y * 0.35), y, Math.cos((k / 11) * TAU) * r * f * (1 + y * 0.35)];
+    for (let k = 0; k < 11; k++) { wood(b, STAVE, 0.3); b.face([at(k, -0.1), at(k + 1, -0.1), at(k + 1, h), at(k, h)]).face([at(k, h), at(k + 1, h), at(k + 1, h, 0.84), at(k, h, 0.84)]).face([at(k + 1, h - 0.03, 0.84), at(k, h - 0.03, 0.84), at(k, h, 0.84), at(k + 1, h, 0.84)]); }
+    for (const y of [0.03, h - 0.035]) b.use(GOLD, { glow: 1, vary: 0.02, snow: 0.3 }).move(0, y, 0, () => b.lathe([[r * (1 + y * 0.35) + 0.008, 0.006], [r * (1 + y * 0.35) + 0.008, 0.017], [r * (1 + y * 0.35), 0.019]], 11));
+    b.use(dye, { vary: 0, snow: 0 }).move(0, h - 0.022, 0, () => b.lathe([[r * 0.9, 0], [0, 0.002]], 11));
+    b.use(mix(dye, '#ffffff', 0.35), { vary: 0, snow: 0 }).move(r * 0.15, h - 0.0195, r * 0.1, () => b.lathe([[r * 0.42, 0], [r * 0.32, 0.001]], 9));
+  });
+}
+/** Un rouleau d'étoffe couché, sa spirale au bout. */
+function bolt(b: Builder, x: number, y: number, z: number, l: number, r: number, dye: string): void {
+  b.move(x, y, z, () => b.pitch(Math.PI / 2, () => {
+    b.use(dye, { vary: 0.03, snow: 0.4 }).lathe([[r, -l / 2], [r, l / 2]], 10);
+    b.use(mix(dye, '#ffffff', 0.3), { vary: 0.02, snow: 0.3 }).lathe([[r, l / 2], [r * 0.66, l / 2 + 0.003]], 10).lathe([[0, -l / 2], [r, -l / 2]], 10);
+    b.use(mix(dye, '#3a2418', 0.25), { vary: 0.02, snow: 0.3 }).lathe([[r * 0.66, l / 2 + 0.003], [r * 0.3, l / 2 + 0.004]], 10);
+    b.use(CUT, { vary: 0.02, snow: 0.3 }).lathe([[r * 0.36, l / 2], [r * 0.3, l / 2 + 0.024], [0, l / 2 + 0.024]], 7);
+  }));
+}
+
+/** Médiéval : la maison des tisserands. Deux tilleuls vivants portent dans leurs fourches l'ensouple d'un métier haut comme la façade ; on y tisse leur écorce, et le motif est la forêt. */
+const factory3: Craft = (() => {
+  const [w, z0, z1, floor2] = [0.72, -0.46, 0.07, 0.37];
+  const [tx, tz, beam] = [0.44, 0.1, 1.2];
+  const [cy, eave, peak] = [-0.27, 0.62, 1.32];
+  const [loomW, top, fell, foot] = [0.6, beam - 0.03, 0.72, 0.47];
+  const web: Spot = (u, v) => [(u - 0.5) * loomW, lerp(foot, top, v), lerp(0.185, 0.115, v)];
+  const at = (y: number): number => (y - foot) / (top - foot);
+  // Du haut vers le bas : on tisse en descendant, entre les liserés.
+  const weave = ['ooooooooooooooooooo', 'wwwwwwwwwwwwwwwwwww', 'lllllllllllllllllll', 'lllglllllglllllglll', 'llggglllggglllgggll', 'lggggglggggglgggggl', 'llggglllggglllgggll', 'lggggglggggglgggggl', 'lllnlllllnlllllnlll', 'bbbbbbbbbbbbbbbbbbb', 'lllllllllllllllllll'];
+  const ink: Record<string, string> = { o: DYES.oak, w: DYES.walnut, l: LINEN, g: '#4f8552', n: '#7a4a2c', b: DYES.woad };
+  const roof = slopes(0.86, 0.66, eave, peak, 0.05, 0.05);
+  return {
+    seed: 7103,
+    base: (b) => {
+      glade(b, (a) => 0.7 + 0.02 * Math.sin(a * 3 + 0.4), { ferns: [0.27, 0.42, 0.73], caps: [0.55], moss: 7 });
+      b.use('#8f877b', { vary: 0.03, snow: 0.5 }).move(0, 0, (z0 + z1) / 2, () => loft(b, oblong(w + 0.05, z1 - z0 + 0.05, 0.02), [[0, -0.3], [0, 0.05], [-0.012, 0.062]]));
+      rounds(b, [[0.0, 0.32, 0.062], [0.04, 0.45, 0.056], [-0.01, 0.57, 0.052]]);
+      // Les deux tilleuls : le tronc, la fourche où dort l'ensouple.
+      for (const s of [-1, 1]) {
+        bole(b, [[s * (tx + 0.015), -0.14, tz], [s * (tx + 0.012), 0.03, tz], [s * tx, 0.24, tz], [s * (tx - 0.006), 0.66, tz - 0.005], [s * tx, 1.06, tz]], [0.105, 0.084, 0.064, 0.055, 0.056], { roots: 5, moss: 2 });
+        for (const [q, x, y, z, r] of [[1, 0.06, 1.36, 0.12, 0.034], [-1, 0.03, 1.4, -0.14, 0.036]] as const) b.use(TRUNK.mid, { vary: 0.05, snow: 0.5 }).tube([[s * tx, 1.0, tz + q * 0.012], [s * (tx + 0.004), 1.14, tz + q * 0.056], [s * (tx + x), y, tz + z]], [r * 1.25, r, r * 0.5], 6);
+      }
+    },
+    walls: (b) => {
+      // Le bas, de planches debout ; la porte passe sous le métier.
+      b.move(0, 0, (z0 + z1) / 2, () => {
+        walls(b, w, z1 - z0, (len, side) => {
+          staves(b, len, 0.055, () => floor2, side % 2 ? 6 : 9);
+          b.use(TAR[0], { vary: 0.05, snow: 0.3 });
+          timber(b, -len / 2, 0.08, len / 2, 0.08, 0.036, 0.018);
+          for (const x of side === 0 ? [-0.24, 0.24] : side === 2 ? [-0.18, 0.18] : [0]) b.move(x, 0.13, 0.006, () => sash(b, 0.085, 0.14, { frame: TAR[2], round: true, lit: side !== 3, bars: [1, 1] }));
+        });
+        for (const x of [-1, 1]) b.use(STAVE[1], { vary: 0.03, snow: 0.3 }).move((x * w) / 2, 0, -(z1 - z0) / 2, () => b.lathe([[0.036, -0.2], [0.036, 0.09], [0.046, 0.1], [0.042, 0.13], [0.028, 0.14], [0.026, floor2]], 8));
+      });
+      // La galerie, ses têtes de poutres.
+      wood(b, TAR, 0.4);
+      b.move(0, floor2 - 0.005, -0.02, () => b.box(0.8, 0.028, 0.46, { bevel: 0 }));
+      for (let k = 0; k < 6; k++) balk(b, [(k - 2.5) * 0.135, floor2 - 0.022, 0.0], [(k - 2.5) * 0.135, floor2 - 0.022, 0.235], 0.03, 0.03, STAVE);
+      // La nef, au-dessus.
+      b.move(0, 0, cy, () => walls(b, 0.62, 0.36, (len, side) => staves(b, len, floor2, side % 2 ? (x) => Math.max(eave, peak - 0.06 - (Math.abs(x) / 0.33) * (peak - eave)) : () => eave + 0.06, side % 2 ? 6 : 8)));
+      for (const s of [-1, 1]) b.move(s * 0.31, 0.7, cy, () => b.turn((s * Math.PI) / 2, () => b.move(0, 0, 0.006, () => sash(b, 0.09, 0.15, { frame: TAR[2], round: true, lit: true, bars: [1, 1] }))));
+    },
+    roof: (b) => {
+      b.move(0, 0, cy, () => {
+        // Un premier toit ceint la nef, sauf devant ; le second monte droit.
+        pans(0.94, 0.6, floor2 - 0.02, 0.55, 0.012, 0.6, 0.34).forEach((s, k) => { if (k) scales(b, s, { rows: 2, wide: 0.112, paint: shingled(b, TAR, { rows: 2, moss: 0.4, seed: k * 1.7 + 0.4 }) }); });
+        roof.forEach((s, k) => scales(b, s, { rows: 6, wide: 0.112, paint: shingled(b, TAR, { rows: 6, collar: 5, deep: 1, moss: 0.3, seed: k * 2.1 + 0.8 }) }));
+        for (const u of [0, 1]) verge(b, roof, u, 0.019, () => b.use(STAVE[1], { vary: 0.03, snow: 0.5 }));
+        coping(b, (f) => { const p = roof[0](f, 1); return [p[0], p[1] + 0.012, 0]; }, 9, 0.027, () => b.use(TAR[1], { vary: 0.08 }));
+        for (const q of [-1, 1]) b.move(q * 0.43, peak + 0.075, 0, () => b.turn(q > 0 ? 0 : Math.PI, () => dragon(b, 0.85)));
+      });
+    },
+    trade: (b) => {
+      b.move(0, 0.055, z1 + 0.012, () => roundDoor(b, 0.112, { frame: TAR[1], sill: '#a49a8b', metal: GOLD, step: 0.12 }));
+      // L'ensouple, d'une fourche à l'autre, et l'étoffe qui s'y enroule.
+      log(b, [-0.56, beam, tz], [0.56, beam, tz], 0.034, STAVE[1], 9);
+      b.use(LINEN, { vary: 0.02, snow: 0.6 }).move(-loomW / 2, beam, tz, () => b.roll(-Math.PI / 2, () => b.lathe([[0.034, 0], [0.056, 0.002], [0.056, loomW - 0.002], [0.034, loomW]], 10)));
+      for (const s of [-1, 1]) b.use(WHITE, { tint: 1, vary: 0, snow: 0.3 }).move(s * 0.36 - 0.02, beam, tz, () => b.roll(-Math.PI / 2, () => b.lathe([[0.034, 0], [0.043, 0.003], [0.043, 0.037], [0.034, 0.04]], 9)));
+      // Ce qui est tissé : couleur par couleur, rang par rang.
+      const [v0, v1] = [at(fell), 1];
+      weave.forEach((line, r) => {
+        const n = line.length;
+        const [a, c] = [lerp(v1, v0, (r + 1) / weave.length), lerp(v1, v0, r / weave.length)];
+        for (let i = 0; i < line.length;) {
+          let j = i;
+          while (line[j] === line[i]) j++;
+          const quad = [web(i / n, a), web(j / n, a), web(j / n, c), web(i / n, c)];
+          b.use(ink[line[i]], { vary: 0.025, snow: 0.2 }).face(quad).face([...quad].reverse().map(([x, y, z]): Vec3 => [x, y, z - 0.006]), 0.86);
+          i = j;
+        }
+      });
+      // Les fils de chaîne, tendus par des pierres percées.
+      for (let k = 0; k < 21; k++) { const u = (k + 0.5) / 21; b.use(k % 2 ? LINEN : '#d9c49a', { vary: 0.03, snow: 0.1 }).tube([web(u, at(fell)), web(u, 0.02)], 0.0055, 3); }
+      for (let k = 0; k < 7; k++) { const p = web((k + 0.5) / 7, -0.03); b.use(pick(b, FIELDSTONE), { vary: 0.06, snow: 0.3 }).move(p[0], p[1], p[2], () => b.size(1, 1, 0.65, () => b.lathe([[0, -0.036], [0.028, -0.026], [0.035, 0], [0.026, 0.026], [0, 0.034]], 8))); }
+      // Les lisses, et le couteau de bois qui tasse la trame.
+      for (const [y, out] of [[0.655, 0.05], [0.575, 0.03]]) { const p = web(0.5, at(y)); log(b, [-0.36, y, p[2] + out], [0.36, y, p[2] + out], 0.014, STAVE[0], 8); }
+      for (const s of [-1, 1]) for (const y of [0.655]) balk(b, [s * 0.4, y - 0.01, tz], [s * 0.35, y - 0.01, 0.26], 0.022, 0.022, STAVE);
+      b.use('#f3d9a0', { vary: 0.02, snow: 0.2 }).move(0.13, 0.7, 0.2, () => b.roll(-0.1, () => b.slab([[-0.17, -0.012], [0.1, -0.016], [0.16, 0], [0.1, 0.014], [-0.17, 0.012]], 0.012)));
+      // Les longues étoffes qui sèchent : d'une perche haute au sol, de part et d'autre.
+      for (const s of [-1, 1]) {
+        const [hx, ly, lz] = [s * 0.625, 0.13, 0.43];
+        log(b, [s * 0.4, 0.99, tz + 0.07], [s * 0.77, 0.96, tz + 0.03], 0.017, STAVE[1], 8);
+        pole(b, [s * 0.75, -0.25, tz - 0.02], [s * 0.735, 0.99, tz + 0.02], 0.018, STAVE[0], { around: 6, tip: 'none' });
+        for (const q of [-1, 1]) pole(b, [hx + q * 0.115, -0.25, lz + 0.01], [hx + q * 0.115, ly + 0.05, lz + 0.01], 0.013, STAVE[0], { around: 5 });
+        log(b, [hx - 0.135, ly, lz], [hx + 0.135, ly, lz], 0.014, STAVE[1], 8);
+        ([[-1, s < 0 ? DYES.oak : null], [1, s < 0 ? DYES.woad : DYES.elder]] as const).forEach(([q, dye]) => {
+          const x = hx + q * 0.056;
+          length3(b, (u, v) => [x + (u - 0.5) * 0.1, lerp(ly + 0.016, 0.995, v) - Math.sin(v * Math.PI) * 0.055, lerp(lz, tz + 0.07, v) + Math.sin(v * Math.PI) * 0.03], dye, 7);
+        });
+      }
+    },
+    decor: (b) => {
+      // Trois bains, trois couleurs, et la hotte de feuilles.
+      dyetub(b, -0.4, 0.3, 0.076, 0.15, DYES.oak);
+      dyetub(b, -0.28, 0.46, 0.082, 0.14, DYES.woad);
+      dyetub(b, -0.45, 0.5, 0.066, 0.12, DYES.elder);
+      b.use(WOOD_PALE, { vary: 0.03, snow: 0.3 }).tube([[-0.31, 0.09, 0.45], [-0.2, 0.33, 0.5]], 0.01, 5);
+      for (const [x, y, dye] of [[0.28, 0.054, DYES.birch], [0.375, 0.054, DYES.woad], [0.47, 0.054, DYES.walnut], [0.327, 0.134, DYES.oak], [0.422, 0.134, DYES.elder]] as const) b.move(0, 0, 0.33, () => b.turn(-0.12, () => bolt(b, x, y, 0, 0.26, 0.046, dye)));
+      // Derrière, l'écorce de tilleul qui rouit puis sèche, en longs écheveaux.
+      for (const x of [-0.3, 0.3]) pole(b, [x, -0.25, -0.62], [x, 0.4, -0.62], 0.018, WOOD_DARK, { around: 5 });
+      log(b, [-0.36, 0.36, -0.62], [0.36, 0.36, -0.62], 0.014, STAVE[0], 8);
+      for (let k = 0; k < 6; k++) { const x = (k - 2.5) * 0.095; const hue = ['#e3cf9f', DYES.birch, '#d6b980', DYES.walnut, '#e3cf9f', DYES.oak][k]; for (const z of [-0.64, -0.6]) b.use(hue, { vary: 0.05, snow: 0.3, sway: 0.012 }).tube([[x, 0.372, -0.62], [x, 0.3, z], [x, 0.1, z]], [0.02, 0.026, 0.017], 5); }
+      stack(b, 0.6, -0.34, 0.12, 5, 0.85);
+      // Les couronnes des tilleuls.
+      for (const s of [-1, 1]) foliage(b, [[s * 0.53, 1.44, 0.24, 0.115, 0.85], [s * 0.5, 1.5, -0.03, 0.15, 0.85], [s * 0.62, 1.32, 0.09, 0.105, 0.85]], 100, { reach: 0.8, size: 0.1, high: '#a3cf5c' });
+    },
+  };
+})();
+
+const STEEL = ['#93a6b0', '#a3b5be', '#84979f'] as const;
+/** Une poutrelle en I de longueur `l`, posée sur son aile, le long de z ; l'âme et les ailes se voient au bout. */
+function girder(b: Builder, l: number, w = 0.07, h = 0.078, t = 0.013): void {
+  const n = t * 0.55;
+  const line: Flat[] = [[-w / 2, 0], [w / 2, 0], [w / 2, t], [n, t * 1.4], [n, h - t * 1.4], [w / 2, h - t], [w / 2, h], [-w / 2, h], [-w / 2, h - t], [-n, h - t * 1.4], [-n, t * 1.4], [-w / 2, t]];
+  const tone = pick(b, STEEL);
+  b.use(tone, { glow: 1, vary: 0.03, snow: 0.4 });
+  for (let k = 0; k < 12; k++) { const [p, q] = [line[k], line[(k + 1) % 12]]; b.face([[p[0], p[1], l / 2], [p[0], p[1], -l / 2], [q[0], q[1], -l / 2], [q[0], q[1], l / 2]]); }
+  for (const s of [1, -1]) for (const part of [[0, 1, 2, 11], [3, 4, 9, 10], [5, 6, 7, 8]]) b.use(mix(tone, '#ffffff', 0.35), { glow: 1, vary: 0.02, snow: 0.2 }).face((s > 0 ? part : [...part].reverse()).map((k): Vec3 => [line[k][0], line[k][1], (s * l) / 2]));
+}
+/** Le convertisseur : une poire de fonte rivetée, debout, le bec vers +x ; sa ceinture est à la couleur du joueur. */
+function converter(b: Builder): void {
+  const n = 16;
+  const rings: ReadonlyArray<readonly [number, number, string]> = [[0.1, -0.255, IRON], [0.166, -0.215, '#223a39'], [0.196, -0.12, IRON], [0.203, -0.05, IRON], [0.203, 0.05, 'team'], [0.19, 0.13, IRON], [0.158, 0.21, IRON], [0.12, 0.28, '#3d4a43'], [0.1, 0.32, '#6e4a3a']];
+  const at = (k: number, i: number, f = 1): Vec3 => { const [r, y] = rings[k]; const a = (i / n) * TAU; const lean = y > 0.05 ? ((y - 0.05) / 0.27) ** 1.6 * 0.05 : 0; return [Math.sin(a) * r * f + lean, y, Math.cos(a) * r * f]; };
+  b.use('#223a39', { vary: 0.02, snow: 0.3 }).face(Array.from({ length: n }, (_, i) => at(0, n - i)));
+  for (let k = 1; k < rings.length; k++) for (let i = 0; i < n; i++) {
+    const hue = rings[k][2];
+    if (hue === 'team') b.use(WHITE, { tint: 1, vary: 0, snow: 0.3 }); else b.use(hue, { vary: 0.03, snow: 0.3 });
+    b.face([at(k - 1, i), at(k - 1, i + 1), at(k, i + 1), at(k, i)]);
+  }
+  // Les cercles rivetés, le bourrelet du bec, et ce qui bout dedans.
+  for (const y of [-0.058, 0.044]) {
+    b.use(GOLD, { glow: 1, vary: 0, snow: 0.3 }).move(0, y, 0, () => b.lathe([[0.2, 0], [0.213, 0.003], [0.213, 0.014], [0.2, 0.017]], n));
+    for (let k = 0; k < 8; k++) b.turn(((k + 0.5) / 8) * TAU, () => b.move(0, y + 0.0085, 0.214, () => b.box(0.014, 0.014, 0.008, { bevel: 0, middle: true })));
+  }
+  b.move(0.05, 0.32, 0, () => {
+    b.use('#a85a38', { vary: 0.03, snow: 0 }).lathe([[0.1, -0.012], [0.12, 0], [0.12, 0.022], [0.092, 0.028]], n);
+    hot(b, '#ffb24a');
+    b.lathe([[0.092, 0.028], [0.076, -0.03]], n);
+    hot(b, '#fff1bd');
+    b.lathe([[0.078, -0.022], [0, -0.01]], n);
+  });
+}
+/** Une meule de charbonnier : du bois qui couve sous la terre et la mousse, deux évents rouges au pied. */
+function charcoalMound(b: Builder, x: number, z: number, r: number, h: number): void {
+  b.move(x, 0, z, () => {
+    b.use('#4e3a2b', { vary: 0.05, snow: 0.5 }).lathe([[r * 1.06, -0.25], [r, 0.02], [r * 0.9, h * 0.42], [r * 0.6, h * 0.8], [r * 0.24, h]], 13, { smooth: false, rough: 0.05 });
+    for (let k = 0; k < 9; k++) { const [a, v] = [k * 2.4, (k % 3) / 3]; b.turn(a, () => b.move(0, h * (0.3 + v * 0.55), r * (0.93 - v * 0.42), () => b.pitch(0.95 - v * 0.35, () => pad(b, r * 0.34, 0.022)))); }
+    for (let k = 0; k < 8; k++) { const a = ((k + 0.5) / 8) * TAU; const [s, c] = [Math.sin(a), Math.cos(a)]; log(b, [s * r * 1.12, -0.05, c * r * 1.12], [s * r * 0.92, h * 0.36, c * r * 0.92], 0.02, pick(b, [TRUNK.mid, TRUNK.high]), 5); }
+    hot(b, '#ff7a24');
+    b.lathe([[r * 0.25, h - 0.004], [0, h + 0.012]], 9);
+    for (const a of [-0.35, 0.55]) b.turn(a, () => b.move(0, 0.05, r * 0.985, () => b.face(disc(0.024, 0, 8).map(([p, q]): Vec3 => [p, q, 0.012]))));
+  });
+}
+
+/** Industriel : l'aciérie au charbon de bois. La poire de fonte bascule entre deux tréteaux de bois découpé et verse sa coulée blanche ; la forêt fume à côté, en meules. */
+const factory4: Craft = (() => {
+  const [cx, cz, w, d, floor, eave, peak] = [-0.08, -0.36, 0.8, 0.3, 0.06, 0.58, 0.9];
+  const face = cz + d / 2;
+  const [gx, gw, gz, gp] = [-0.355, 0.41, 0.0, 1.08];
+  const roof = slopes(w + 0.1, d + 0.14, eave - 0.02, peak, 0.01);
+  const wing = slopes(0.42, gw + 0.14, eave - 0.01, gp, 0.008);
+  const monitor = slopes(0.42, 0.22, peak + 0.07, peak + 0.19, 0.004);
+  const planks = ['#c99a62', '#b98a55'];
+  // La poire : son axe, l'angle dont elle est tournée, celui dont elle bascule, et le point d'où tombe l'acier.
+  const [px, py, pz, yaw, tilt, s] = [0.215, 0.77, 0.05, 0.45, 1.78, 1.05];
+  const lip = ((): Vec3 => { const [u, v] = [0.165 * s, 0.345 * s]; const x = u * Math.cos(tilt) + v * Math.sin(tilt); return [px + x * Math.cos(yaw), py - u * Math.sin(tilt) + v * Math.cos(tilt), pz + x * Math.sin(yaw)]; })();
+  const track = lip[0] + 0.035;
+  return {
+    seed: 7104,
+    base: (b) => {
+      glade(b, (a) => 0.705 + 0.015 * Math.sin(a * 4 + 1), { ferns: [0.6, 0.74], caps: [0.68], soil: '#9a764c', moss: 6 });
+      b.use('#8f877b', { vary: 0.03, snow: 0.5 });
+      b.move(cx, 0, cz, () => loft(b, oblong(w, d, 0.015), [[0.02, -0.3], [0.02, 0.045], [0.004, floor]], false));
+      b.move(gx, 0, (cz + gz) / 2, () => loft(b, oblong(gw, gz - cz, 0.015), [[0.02, -0.3], [0.02, 0.045], [0.004, floor]], false));
+      deck(b, -0.05, 0.36, face + 0.02, 0.26, 0.026, 7, planks, 0.2);
+      // La voie : des traverses, deux rails, un heurtoir.
+      for (let k = 0; k < 7; k++) b.use(k % 2 ? TRUNK.mid : TRUNK.high, { vary: 0.08, snow: 0.7 }).move(track, 0.014, -0.02 + k * 0.088, () => b.box(0.19, 0.018, 0.036, { bevel: 0 }));
+      for (const q of [-1, 1]) b.use(STEEL[0], { glow: 1, vary: 0.02, snow: 0.3 }).move(track + q * 0.056, 0.03, 0.245, () => b.box(0.013, 0.018, 0.62, { bevel: 0 }));
+    },
+    walls: (b) => {
+      b.move(cx, 0, cz, () => walls(b, w, d, (len, side) => {
+        lap(b, floor, side % 2 ? peak - 0.03 : eave + 0.03, side % 2 ? 12 : 8, side % 2 ? (y) => Math.min(len / 2, (len / 2 + 0.06) * ((peak - y) / (peak - eave))) : () => len / 2, '#dcae6b');
+        b.use(LACE, { vary: 0.02, snow: 0.3 });
+        for (const q of [-1, 1]) timber(b, q * (len / 2 - 0.014), floor, q * (len / 2 - 0.014), eave, 0.03, 0.017);
+        if (side === 0) return;
+        for (const x of side === 2 ? [-0.3, 0, 0.3] : [0]) b.move(x, 0.17, 0.012, () => sash(b, 0.11, 0.24, { frame: LACE, lit: x === 0 || x > 0.2, round: true, bars: [1, 2], edge: 0.016 }));
+      }));
+      // La baie du four, derrière la poire : du noir, et du feu tout au fond.
+      b.move(0.13, 0, face + 0.012, () => {
+        b.use(LACE, { vary: 0.02, snow: 0.3 });
+        plate(b, arch(0.34, 0.47, 8, 0, floor), 0.016);
+        b.use('#3a2018', { snow: 0, vary: 0 }).face(arch(0.29, 0.44, 8, 0, floor).map(([x, y]): Vec3 => [x, y, 0.0175]));
+        hot(b, '#ff8a2e');
+        b.face(arch(0.21, 0.27, 7, 0, floor + 0.01).map(([x, y]): Vec3 => [x, y, 0.0185]));
+        hot(b, '#ffc766');
+        b.face(arch(0.12, 0.16, 6, 0, floor + 0.01).map(([x, y]): Vec3 => [x, y, 0.0195]));
+      });
+      // L'aile du devant : son grand pignon, son soleil découpé.
+      const deep = gz - face;
+      b.move(gx, 0, gz, () => {
+        lap(b, floor, gp - 0.03, 16, (y) => Math.min(gw / 2, (gw / 2 + 0.07) * ((gp - 0.02 - y) / (gp - eave))), '#dcae6b');
+        b.use(LACE, { vary: 0.02, snow: 0.3 });
+        for (const q of [-1, 1]) timber(b, q * (gw / 2 - 0.014), floor, q * (gw / 2 - 0.014), eave, 0.03, 0.017);
+        timber(b, -gw / 2, floor + 0.016, gw / 2, floor + 0.016, 0.03, 0.016);
+        timber(b, -gw / 2 - 0.01, eave - 0.015, gw / 2 + 0.01, eave - 0.015, 0.034, 0.024);
+        b.move(-0.12, 0.19, 0.012, () => sash(b, 0.085, 0.22, { frame: LACE, lit: true, round: true, bars: [1, 2], edge: 0.016 }));
+        // Une roue dentée ajourée, au pignon : le signe de la maison.
+        b.move(0, eave + 0.15, 0.014, () => {
+          b.use(LACE, { vary: 0, snow: 0.2 });
+          puck(b, 0.092, 0.02, 18);
+          b.use(LAMP, { glow: 2, snow: 0, vary: 0 }).face(round(0.07, 16).map(([x, y]): Vec3 => [-x, y, 0.0115]));
+          b.use(LACE, { vary: 0, snow: 0.2 });
+          for (let k = 0; k < 8; k++) b.roll((k * TAU) / 8, () => b.slab([[-0.014, 0.086], [0.014, 0.086], [0.01, 0.112], [-0.01, 0.112]], 0.018));
+          for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 4; timber(b, -Math.cos(a) * 0.075, -Math.sin(a) * 0.075, Math.cos(a) * 0.075, Math.sin(a) * 0.075, 0.009, 0.018); }
+          puck(b, 0.024, 0.042, 10);
+        });
+      });
+      for (const q of [-1, 1]) b.move(gx + (q * gw) / 2, 0, gz - deep / 2, () => b.turn((q * Math.PI) / 2, () => {
+        lap(b, floor, eave + 0.03, 8, () => deep / 2, '#dcae6b');
+        b.use(LACE, { vary: 0.02, snow: 0.3 });
+        timber(b, (-q * deep) / 2 + q * 0.014, floor, (-q * deep) / 2 + q * 0.014, eave, 0.03, 0.017);
+      }));
+    },
+    roof: (b) => {
+      b.move(cx, 0, cz, () => {
+        roof.forEach((q, k) => tiles(b, q, { rows: 5, wide: 0.076, thick: 0.013, under: '#2f4234', paint: shingled(b, GREEN, { rows: 5, moss: 0.3, seed: k * 1.9 + 0.5 }) }));
+        for (const q of [-1, 1]) { const x = (q * (w + 0.1)) / 2 + q * 0.004; for (const t of [-1, 1]) { const [p, r]: Vec3[] = [[x, eave - 0.014, (t * (d + 0.14)) / 2], [x, peak + 0.01, 0]]; if (q * t > 0) lace(b, p, r, 4, 0.046); else lace(b, r, p, 4, 0.046); } }
+        lace(b, [0.1, eave - 0.03, (d + 0.14) / 2 + 0.004], [(w + 0.1) / 2, eave - 0.03, (d + 0.14) / 2 + 0.004], 6, 0.045);
+        // Le lanterneau : la chaleur sort par le faîte, entre des ouïes.
+        b.move(0.24, 0, 0, () => {
+          walls(b, 0.36, 0.13, (len, side) => {
+            b.use('#5a2a1c', { vary: 0, snow: 0 }).face([[-len / 2, peak - 0.12, 0], [len / 2, peak - 0.12, 0], [len / 2, peak + 0.09, 0], [-len / 2, peak + 0.09, 0]]);
+            if (side % 2) return;
+            hot(b, '#ff9a3a');
+            b.face([[-len / 2 + 0.01, peak - 0.03, 0.002], [len / 2 - 0.01, peak - 0.03, 0.002], [len / 2 - 0.01, peak + 0.07, 0.002], [-len / 2 + 0.01, peak + 0.07, 0.002]]);
+            b.use(LACE, { vary: 0.02, snow: 0.3 });
+            for (let k = 0; k <= 6; k++) { const x = (k / 6 - 0.5) * (len - 0.014); strip(b, x, peak - 0.04, x, peak + 0.075, 0.014, 0.008); }
+          });
+          monitor.forEach((q, k) => tiles(b, q, { rows: 2, wide: 0.07, thick: 0.012, under: '#2f4234', paint: shingled(b, GREEN, { rows: 2, moss: 0.3, seed: k + 0.3 }) }));
+          coping(b, (f) => [(f - 0.5) * 0.42, peak + 0.196, 0], 4, 0.016, () => b.use(LACE, { vary: 0.04, snow: 0.9 }));
+        });
+      });
+      b.move(gx, 0, gz - 0.13, () => {
+        b.turn(Math.PI / 2, () => {
+          wing.forEach((q, k) => tiles(b, q, { rows: 7, wide: 0.072, thick: 0.013, under: '#2f4234', paint: shingled(b, GREEN, { rows: 7, collar: 4, moss: 0.22, seed: k * 1.3 + 0.9 }) }));
+          coping(b, (f) => [(f - 0.5) * 0.42, gp + 0.008, 0], 4, 0.02, () => b.use(LACE, { vary: 0.04, snow: 0.9 }));
+        });
+        b.move(0, 0, 0.214, () => {
+          lace(b, [-gw / 2 - 0.07, eave - 0.005, 0], [0, gp + 0.012, 0], 7, 0.05);
+          lace(b, [0, gp + 0.012, 0], [gw / 2 + 0.07, eave - 0.005, 0], 7, 0.05);
+          b.use(LACE, { vary: 0.02, snow: 0.5 }).move(0, gp, 0, () => b.lathe([[0.011, -0.03], [0.009, 0.05], [0.017, 0.062], [0.005, 0.08], [0, 0.12]], 6));
+        });
+      });
+      // Le dos de l'aile, au-dessus du grand toit.
+      b.move(gx, 0, gz - 0.325, () => b.turn(Math.PI, () => lap(b, eave + 0.1, gp - 0.03, 7, (y) => (gw / 2 + 0.07) * ((gp - 0.02 - y) / (gp - eave)), '#dcae6b')));
+      // La cheminée de la soufflerie.
+      b.move(-0.02, 0, cz - 0.07, () => {
+        b.use(IRON, { vary: 0.02, snow: 0.3 }).lathe([[0.046, 0.6], [0.04, 1.22], [0.068, 1.3], [0.072, 1.34], [0.04, 1.38], [0.034, 1.36], [0.034, 1.2]], 11);
+        b.use(GOLD, { glow: 1, vary: 0, snow: 0.3 }).lathe([[0.069, 1.3], [0.078, 1.305], [0.078, 1.33], [0.069, 1.335]], 11);
+        b.use(WHITE, { tint: 1, vary: 0, snow: 0.3 }).lathe([[0.043, 1.06], [0.048, 1.064], [0.047, 1.12], [0.041, 1.124]], 11);
+      });
+    },
+    trade: (b) => {
+      b.move(gx + 0.065, 0.06, gz + 0.008, () => roundDoor(b, 0.112, { frame: LACE, sill: '#b9a27c', metal: GOLD, step: 0.1 }));
+      b.move(px, 0, pz, () => b.turn(-yaw, () => {
+        // Deux tréteaux de sapin, leurs goussets en dentelle, leurs paliers.
+        for (const q of [-1, 1]) b.move(0, 0, q * 0.285, () => {
+          for (const x of [-1, 1]) { b.use(LACE, { vary: 0.03, snow: 0.4 }); bar(b, [x * 0.2, -0.28, 0], [x * 0.028, py - 0.03, 0], 0.044, 0.05, [0, 0, 1]); }
+          b.use(LACE, { vary: 0.03, snow: 0.4 });
+          bar(b, [-0.145, 0.2, 0], [0.145, 0.2, 0], 0.034, 0.034);
+          for (const x of [-1, 1]) bar(b, [x * 0.13, 0.215, 0], [x * 0.012, 0.44, 0], 0.022, 0.022, [0, 0, 1]);
+          b.use(GOLD, { glow: 1, vary: 0.02, snow: 0.3 }).move(0, py, 0, () => b.box(0.1, 0.09, 0.062, { bevel: 0.014, middle: true }));
+        });
+        b.use(IRON, { vary: 0.02, snow: 0.3 }).tube([[0, py, -0.34], [0, py, 0.36]], 0.03, 9);
+        // La roue dentée qui la fait basculer.
+        b.move(0, py, 0.345, () => {
+          b.use('#d08a3c', { glow: 1, vary: 0.02, snow: 0.3 });
+          puck(b, 0.086, 0.026, 16);
+          for (let k = 0; k < 10; k++) b.roll((k * TAU) / 10, () => b.slab([[-0.013, 0.08], [0.013, 0.08], [0.009, 0.104], [-0.009, 0.104]], 0.024));
+          b.use(IRON, { vary: 0, snow: 0.2 });
+          puck(b, 0.05, 0.03, 14);
+          b.use(GOLD, { glow: 1, vary: 0, snow: 0.2 });
+          puck(b, 0.022, 0.044, 9);
+        });
+        b.move(0, py, 0, () => b.roll(-tilt, () => b.size(s, s, s, () => converter(b))));
+      }));
+      // La coulée, blanche, et sa gerbe.
+      const foot: Vec3 = [track, 0.19, lip[2] + 0.02];
+      hot(b, '#fff3c6');
+      b.tube([[lip[0] - 0.045, lip[1] + 0.05, lip[2] - 0.02], [lip[0], lip[1] + 0.018, lip[2]], [lip[0] + 0.024, lip[1] - 0.06, lip[2] + 0.01], [track, lip[1] - 0.17, foot[2]], foot], [0.032, 0.03, 0.024, 0.02, 0.026], 8);
+      for (let k = 0; k < 14; k++) {
+        const a = k * 2.4;
+        const [o, l]: [Vec3, number] = k < 8 ? [[foot[0], foot[1] + 0.015, foot[2]], 0.09 + b.random() * 0.06] : [[lip[0], lip[1] + 0.02, lip[2]], 0.07 + b.random() * 0.05];
+        hot(b, k % 3 ? '#ffd873' : '#ffb03a');
+        b.blade(o, [Math.cos(a), 0.55 + b.random() * 0.8, Math.sin(a)], l, 0.013, [0, 0.4, 1], 1, 0, 0.02);
+      }
+      // La poche sur son wagonnet, puis les lingots qui passent du blanc au gris.
+      b.move(track, 0.048, foot[2], () => {
+        for (const x of [-1, 1]) for (const z of [-0.05, 0.05]) b.use('#3b4a4c', { vary: 0.03, snow: 0.2 }).move(x * 0.056, 0.022, z, () => b.turn(Math.PI / 2, () => puck(b, 0.03, 0.016, 8)));
+        b.use(IRON, { vary: 0.03, snow: 0.3 }).move(0, 0.034, 0, () => b.box(0.13, 0.02, 0.17, { bevel: 0 }));
+        b.use('#4a5553', { vary: 0.02, snow: 0.2 }).lathe([[0.05, 0.05], [0.078, 0.07], [0.09, 0.15], [0.096, 0.155], [0.096, 0.168], [0.078, 0.168], [0.074, 0.14]], 13);
+        b.use(GOLD, { glow: 1, vary: 0, snow: 0.2 }).lathe([[0.083, 0.1], [0.09, 0.103], [0.092, 0.114], [0.086, 0.117]], 13);
+        hot(b, '#ffe08a');
+        b.lathe([[0.077, 0.148], [0, 0.152]], 13);
+      });
+      b.move(track, 0.048, 0.42, () => {
+        for (const x of [-1, 1]) for (const z of [-0.06, 0.06]) b.use('#3b4a4c', { vary: 0.03, snow: 0.2 }).move(x * 0.056, 0.02, z, () => b.turn(Math.PI / 2, () => puck(b, 0.028, 0.016, 8)));
+        b.use(TRUNK.high, { vary: 0.05, snow: 0.4 }).move(0, 0.03, 0, () => b.box(0.15, 0.022, 0.21, { bevel: 0 }));
+        for (const [z, hue, lit] of [[-0.065, '#ffc45a', 2], [0, '#ff8636', 2], [0.065, '#c2502e', 2]] as const) b.use(hue, { glow: lit, vary: 0, snow: 0 }).move(0, 0.052, z, () => b.box(0.11, 0.042, 0.046, { bevel: 0.006, taper: 0.84 }));
+      });
+      // Ce qui en sort : des poutrelles, bouts vers la route.
+      b.move(0.2, 0.016, 0.45, () => b.turn(0.16, () => {
+        for (const z of [-0.11, 0.11]) b.use(TRUNK.high, { vary: 0.06, snow: 0.5 }).move(0, 0, z, () => b.box(0.31, 0.026, 0.034, { bevel: 0 }));
+        for (const [x, y] of [[-0.1, 0], [-0.02, 0], [0.06, 0], [-0.06, 1], [0.02, 1], [-0.02, 2]]) b.move(x + 0.02, 0.026 + y * 0.079, (b.random() - 0.5) * 0.03, () => girder(b, 0.34));
+      }));
+      // Le marteau à came : la roue pousse la queue, la tête retombe sur l'enclume.
+      b.move(-0.47, 0, 0.27, () => b.turn(0.32, () => {
+        b.use('#caa06c', { vary: 0.04, snow: 0.5 }).move(0, -0.1, 0, () => b.box(0.4, 0.128, 0.16, { bevel: 0 }));
+        for (const z of [-0.052, 0.052]) { b.use(LACE, { vary: 0.03, snow: 0.4 }).move(-0.015, 0.02, z, () => b.box(0.045, 0.2, 0.026, { bevel: 0, taper: 0.8 })); }
+        b.use(TRUNK.high, { vary: 0.03, snow: 0.4 });
+        bar(b, [-0.13, 0.145, 0], [0.15, 0.215, 0], 0.036, 0.04);
+        b.use(IRON, { vary: 0.03, snow: 0.3 }).move(0.145, 0.16, 0, () => b.roll(0.24, () => b.box(0.064, 0.115, 0.07, { bevel: 0.01, middle: true })));
+        b.use('#5e6a6c', { glow: 1, vary: 0.03, snow: 0.3 }).move(0.16, 0.026, 0, () => b.box(0.08, 0.05, 0.08, { bevel: 0.01, taper: 0.8 }));
+        hot(b, '#ff9238');
+        b.move(0.16, 0.076, 0, () => b.box(0.075, 0.018, 0.034, { bevel: 0 }));
+        b.move(-0.15, 0.1, 0.0, () => {
+          b.use('#a8794a', { vary: 0.03, snow: 0.4 });
+          puck(b, 0.062, 0.05, 13);
+          for (let k = 0; k < 4; k++) b.use(GOLD, { glow: 1, vary: 0, snow: 0.3 }).roll((k * TAU) / 4 + 0.35, () => b.move(0, 0.074, 0, () => b.box(0.026, 0.036, 0.044, { bevel: 0, middle: true })));
+          b.use(IRON, { vary: 0, snow: 0.2 });
+          puck(b, 0.018, 0.12, 8);
+        });
+      }));
+    },
+    decor: (b) => {
+      charcoalMound(b, 0.565, -0.25, 0.165, 0.33);
+      // Le charbon de bois, en tas contre la halle.
+      b.move(0.28, 0, -0.585, () => { b.use('#322c26', { vary: 0.03, snow: 0.5 }).lathe([[0.13, -0.1], [0.12, 0.01], [0.07, 0.07], [0, 0.1]], 9, { rough: 0.12, smooth: false }); for (let k = 0; k < 7; k++) b.use(k % 2 ? '#40382f' : '#544a3f', { vary: 0.06, snow: 0.4 }).move(Math.cos(k * 2.4) * 0.08, 0.05 + (k % 3) * 0.012, Math.sin(k * 2.4) * 0.07, () => b.ball(0.026, 0.02, 0.024, { detail: 0 })); });
+      b.move(-0.12, 0, -0.565, () => b.turn(Math.PI, () => billets(b, 0.42, 0.28)));
+      stack(b, -0.63, -0.1, 0.05, 5, 0.85);
+    },
+  };
+})();
+
+/** Les tons des cuves et des tuyaux, et ceux, plus francs, de ce qui sort du moule. */
+const PASTEL = { mint: MINT, rose: '#f3b0ae', butter: '#f7dc8c', sky: '#9ccbe8', lilac: '#cbb4e4' } as const;
+const PLASTIC = ['#ff8f7a', '#ffd23f', '#4fc3b0', '#6aa8f0', '#f28cc0'] as const;
+const painted5 = (b: Builder, hue: string, snow = 0.4): void => void b.use(hue, { vary: 0.012, snow });
+/** Une colonne à distiller : viroles peintes de deux tons, cercles de chrome, calotte ronde. */
+function column(b: Builder, x: number, z: number, r: number, h: number, hue: string, ours = -1): void {
+  b.move(x, 0, z, () => {
+    b.use(SHELLAC, { vary: 0, snow: 0.4 }).lathe([[r * 1.32, -0.25], [r * 1.32, 0.05], [r, 0.07]], 12);
+    const cuts = [0.07, 0.3, 0.42, 0.64, 0.76, 1].map((f) => lerp(0.07, h - r * 0.8, (f - 0.07) / 0.93));
+    cuts.forEach((y, k) => { if (!k) return; if (k === ours) b.use(WHITE, { tint: 1, vary: 0, snow: 0.4 }); else painted5(b, k % 2 ? hue : SHELLAC); b.lathe([[r, cuts[k - 1]], [r, y]], 12); });
+    painted5(b, hue, 0.8);
+    b.lathe([[r, h - r * 0.8], [r * 0.86, h - r * 0.36], [r * 0.5, h - r * 0.08], [0, h]], 12);
+    b.use(CHROME, { glow: 1, vary: 0, snow: 0.3 });
+    for (const y of cuts.slice(1)) b.move(0, y, 0, () => b.lathe([[r, -0.009], [r + 0.01, 0], [r, 0.009]], 12));
+  });
+}
+/** Une sphère de stockage sur ses jambes ; sa ceinture est à la couleur du joueur, ou d'un autre ton. */
+function sphere5(b: Builder, x: number, z: number, y: number, r: number, hue: string, belt: string | null, legs = 5): void {
+  b.move(x, 0, z, () => {
+    b.use(SHELLAC, { vary: 0, snow: 0.3 });
+    for (let k = 0; k < legs; k++) { const a = ((k + 0.5) / legs) * TAU; b.tube([[Math.sin(a) * r * 1.02, -0.2, Math.cos(a) * r * 1.02], [Math.sin(a) * r * 0.9, y - r * 0.25, Math.cos(a) * r * 0.9]], 0.0135, 5); }
+    b.move(0, y, 0, () => {
+      const row = (from: number, to: number, n = 2): Flat[] => Array.from({ length: n + 1 }, (_, k): Flat => { const a = lerp(from, to, k / n); return [Math.max(0, Math.cos(a) * r), Math.sin(a) * r]; });
+      painted5(b, SHELLAC); b.lathe(row(-Math.PI / 2, -0.3, 2), 14);
+      if (belt) painted5(b, belt); else b.use(WHITE, { tint: 1, vary: 0, snow: 0.3 });
+      b.lathe(row(-0.3, 0.3), 14);
+      painted5(b, hue, 0.9); b.lathe(row(0.3, Math.PI / 2, 3), 14);
+      b.use(CHROME, { glow: 1, vary: 0, snow: 0.3 });
+      for (const a of [-0.3, 0.3]) b.move(0, Math.sin(a) * r, 0, () => b.lathe([[Math.cos(a) * r, -0.006], [Math.cos(a) * r + 0.009, 0], [Math.cos(a) * r, 0.008]], 14));
+      b.lathe([[r * 0.24, r * 0.97], [r * 0.24, r * 1.08], [0, r * 1.1]], 9);
+    });
+  });
+}
+/** Un tuyau peint, ses brides claires aux deux bouts. */
+function duct(b: Builder, path: readonly Vec3[], r: number, hue: string): void {
+  painted5(b, hue, 0.6);
+  b.tube(path, r, 7);
+  b.use(SHELLAC, { vary: 0, snow: 0.4 });
+  for (const [p, q] of [[path[0], path[1]], [path[path.length - 1], path[path.length - 2]]]) b.tube([along(p, q, 0.02), along(p, q, 0.02 + 0.026 / size(sub(q, p)))], r * 1.45, 7);
+}
+/** Un bac rond de granulés. */
+function pellets(b: Builder, x: number, z: number, r: number, hue: string): void {
+  b.move(x, 0.02, z, () => {
+    painted5(b, SHELLAC); b.lathe([[r * 0.86, -0.06], [r, 0.075], [r * 1.06, 0.09], [r * 0.9, 0.086]], 11);
+    b.use(mix(hue, '#6a3a3a', 0.12), { vary: 0, snow: 0.3 }).lathe([[r * 0.93, 0.076], [r * 0.5, 0.108], [0, 0.124]], 11);
+    for (let k = 0; k < 7; k++) { const [a, f] = [k * 2.4, Math.sqrt((k + 0.4) / 7) * 0.8]; b.use(mix(hue, '#ffffff', (k % 3) * 0.16), { vary: 0.03, snow: 0.2 }).move(Math.cos(a) * r * f, 0.124 - f * f * 0.04, Math.sin(a) * r * f, () => b.ball(0.0155, 0.014, 0.0155, { detail: 0 })); }
+  });
+}
+/** Un canard de bain, jaune et creux : ce que devient la résine. */
+function duck(b: Builder, s: number): void {
+  b.size(s, s, s, () => {
+    painted5(b, '#ffd23f', 0.3);
+    b.move(0, 0.05, 0, () => b.ball(0.062, 0.05, 0.082, { detail: 1 }));
+    b.move(0, 0.128, 0.042, () => b.ball(0.042, 0.042, 0.042, { detail: 1 }));
+    b.tube([[0, 0.07, -0.05], [0, 0.1, -0.095]], [0.036, 0.006], 6);
+    painted5(b, '#ff8a3c', 0.1);
+    b.move(0, 0.12, 0.085, () => b.ball(0.02, 0.008, 0.022, { detail: 0 }));
+    for (const q of [-1, 1]) b.use('#33231b', { snow: 0, vary: 0 }).move(q * 0.026, 0.142, 0.074, () => b.ball(0.008, 0.009, 0.006, { detail: 0 }));
+  });
+}
+
+/** Atomique : la distillerie de résine. Sous trois portiques de séquoia, ouverts au vent, les colonnes pastel percent la charpente ; la gomme du pin entre d'un côté, le plastique sort de l'autre. */
+const factory5: Craft = (() => {
+  const [half, peak, z0, mid, z1] = [0.54, 1.2, -0.5, -0.17, 0.12];
+  const roof = aframe(half - 0.02, 0.02, peak - 0.01, z0, mid, 0.03);
+  const wide = (y: number): number => (half - 0.02) * (1 - (y - 0.02) / (peak - 0.03)) - 0.012;
+  const slope = (y: number): number => half * (1 - y / peak);
+  const [gx, gz] = [-0.49, 0.2];
+  return {
+    seed: 7105,
+    base: (b) => {
+      glade(b, (a) => 0.705 + 0.01 * Math.sin(a * 3), { ferns: [0.42, 0.55, 0.8], caps: [0.47], soil: '#93744d', moss: 8 });
+      b.use('#e2d6bd', { vary: 0.02, snow: 0.6 }).move(0.02, 0, 0.08, () => loft(b, oblong(1.16, 0.5, 0.12, 4), [[0, -0.2], [0, 0.044], [-0.01, 0.05]]));
+      b.use(REDWOOD[1], { vary: 0.02, snow: 0.6 }).move(0, 0, (z0 + mid) / 2, () => loft(b, oblong(half * 2 - 0.02, mid - z0, 0.02), [[0, -0.3], [0, 0.042], [-0.008, 0.05]]));
+      rounds(b, [[-0.06, 0.45, 0.085], [-0.1, 0.6, 0.068]], 0.012, '#c98a5e', '#7a3f28');
+    },
+    walls: (b) => {
+      // La salle des commandes, au fond, derrière son pignon de verre.
+      b.move(0, 0, mid - 0.012, () => gable(b, 0.05, peak - 0.07, wide, [0.42, 0.76], 6, { lit: (r, k) => (r === 0 && k % 2 === 0) || (r === 1 && k === 3) }));
+      b.move(0, 0, z0 + 0.03, () => b.turn(Math.PI, () => {
+        staves(b, wide(0.05) * 2, 0.05, (x) => Math.max(0.055, peak - 0.07 - Math.abs(x) * (peak / (half - 0.02))), 11, REDWOOD);
+        for (const [x, y] of [[-0.16, 0.26], [0.16, 0.26], [0, 0.62]]) b.move(x, y, 0.006, () => sash(b, 0.13, 0.16, { frame: SHELLAC, lit: x >= 0, bars: [1, 0] }));
+      }));
+      b.move(-0.06, 0.05, mid + 0.002, () => portDoor(b, 0.115));
+    },
+    roof: (b) => {
+      roof.forEach((s, k) => {
+        tiles(b, s, { rows: 10, wide: 0.1, thick: 0.016, under: '#4b3322', paint: shingled(b, CEDAR, { rows: 10, moss: 0.4, seed: k * 2 + 0.7 }) });
+        banded(b, s, k ? 0.22 : 0.2, k ? 0.8 : 0.78);
+      });
+      // Les portiques : deux arbalétriers croisés au faîte, un entrait, et les pannes qui les lient.
+      for (const z of [z1, mid + 0.035, z0]) {
+        for (const s of [-1, 1]) { wood(b, REDWOOD, 0.6); const over5 = 0.09; bar(b, [s * (half + 0.012), -0.12, z + s * 0.012], [-s * half * over5, peak * (1 + over5), z + s * 0.012], 0.034, 0.052, [0, 0, 1]); b.use(SHELLAC, { vary: 0, snow: 0.4 }).move(s * (half + 0.004), 0.0, z + s * 0.012, () => b.box(0.06, 0.075, 0.056, { bevel: 0.006 })); }
+        if (z !== z0) { wood(b, REDWOOD, 0.6); bar(b, [-slope(0.86), 0.86, z], [slope(0.86), 0.86, z], 0.028, 0.036); }
+      }
+      for (const s of [-1, 1]) for (const y of [0.31, 0.93]) { wood(b, REDWOOD, 0.6); bar(b, [s * slope(y), y, mid], [s * slope(y), y, z1 + 0.05], 0.026, 0.026); }
+      b.use(REDWOOD[1], { vary: 0.03, snow: 0.8 }).tube([[0, peak + 0.01, z0 - 0.03], [0, peak + 0.01, z1 + 0.06]], 0.018, 5);
+      for (const x of [-0.1, 0.1]) { b.use(SHELLAC, { vary: 0, snow: 0 }).tube([[x, 0.86, z1], [x, 0.76, z1]], 0.004, 3); globe(b, x, 0.735, z1, 0.03); }
+    },
+    trade: (b) => {
+      // Les trois colonnes, et la grande crosse qui passe par-dessus le faîte.
+      column(b, -0.265, -0.02, 0.074, 1.42, PASTEL.mint, 4);
+      column(b, 0.225, -0.03, 0.064, 1.14, PASTEL.rose);
+      column(b, 0.36, 0.015, 0.048, 0.76, PASTEL.butter);
+      duct(b, [[-0.265, 1.4, -0.02], [-0.262, 1.48, -0.02], [-0.2, 1.545, -0.02], [-0.06, 1.55, -0.024], [0.1, 1.5, -0.028], [0.2, 1.38, -0.03], [0.225, 1.24, -0.03], [0.225, 1.12, -0.03]], 0.024, PASTEL.sky);
+      duct(b, [[0.225, 0.62, 0.02], [0.24, 0.62, 0.1], [0.3, 0.6, 0.115], [0.355, 0.56, 0.1], [0.36, 0.55, 0.05]], 0.017, PASTEL.lilac);
+      duct(b, [[0.36, 0.74, 0.015], [0.362, 0.83, 0.02], [0.41, 0.88, 0.05], [0.49, 0.84, 0.09], [0.52, 0.74, 0.11], [0.52, 0.53, 0.11]], 0.019, PASTEL.rose);
+      perch(b, -0.265, 1.02, -0.02, 0.135, 0.074, { rail: 0.075 });
+      // Les sphères.
+      sphere5(b, 0.52, 0.11, 0.37, 0.158, PASTEL.sky, null);
+      sphere5(b, 0.555, -0.25, 0.26, 0.108, PASTEL.butter, PASTEL.rose, 4);
+      duct(b, [[0.545, 0.26, -0.14], [0.55, 0.265, -0.1], [0.545, 0.3, -0.05], [0.535, 0.33, -0.02]], 0.017, PASTEL.mint);
+      // L'alambic : un ballon de verre plein de résine, un feu dessous, un col de cygne vers la première colonne.
+      b.move(gx, 0, gz, () => {
+        for (let k = 0; k < 4; k++) { const a = ((k + 0.5) / 4) * TAU; b.use(CHROME, { glow: 1, vary: 0, snow: 0.3 }).tube([[Math.sin(a) * 0.12, -0.1, Math.cos(a) * 0.12], [Math.sin(a) * 0.09, 0.2, Math.cos(a) * 0.09]], 0.011, 5); }
+        b.use(SHELLAC, { vary: 0, snow: 0.3 }).move(0, 0.02, 0, () => b.lathe([[0.05, 0], [0.044, 0.045], [0.03, 0.05]], 10));
+        hot(b, '#ffb23c');
+        b.move(0, 0.066, 0, () => b.lathe([[0.03, 0], [0.036, 0.02], [0, 0.075]], 8));
+        b.use('#e8952c', { glow: 1, vary: 0, snow: 0 }).move(0, 0.29, 0, () => b.lathe([[0, -0.13], [0.075, -0.106], [0.121, -0.045], [0.13, 0.012], [0.119, 0.054]], 14));
+        b.use('#ffcf70', { glow: 1, vary: 0, snow: 0 }).move(0, 0.344, 0, () => b.lathe([[0.119, 0], [0.108, 0.02]], 14));
+        b.use('#dff1ee', { glow: 1, vary: 0, snow: 0.2 }).move(0, 0.29, 0, () => b.lathe([[0.108, 0.074], [0.066, 0.112], [0.036, 0.135], [0.03, 0.19]], 14));
+        for (const [p, y, q] of [[0.06, 0.29, 0.116], [-0.05, 0.25, 0.115], [0.0, 0.325, 0.126]]) b.use('#ffe0a0', { glow: 1, vary: 0, snow: 0 }).move(p, y, q, () => b.ball(0.012, 0.012, 0.006, { detail: 0 }));
+        b.use(CHROME, { glow: 1, vary: 0, snow: 0.3 }).move(0, 0.2, 0, () => b.lathe([[0.108, 0], [0.12, 0.004], [0.124, 0.014], [0.116, 0.018]], 14));
+      });
+      duct(b, [[gx, 0.46, gz], [gx, 0.56, gz], [gx + 0.03, 0.64, gz - 0.02], [gx + 0.09, 0.66, gz - 0.07], [gx + 0.155, 0.6, gz - 0.13], [-0.3, 0.52, -0.0]], 0.022, PASTEL.rose);
+    },
+    decor: (b) => {
+      // Le pin gemmé : trois godets sur l'écorce, un fil d'ambre au-dessous de chaque entaille.
+      const [px, pz] = [-0.59, -0.27];
+      sequoia(b, px, pz, 0.046, 0.94, 1.38, 0.145, 3);
+      for (const [y, a, k] of [[0.34, 0.1, 0], [0.5, 0.75, 1], [0.64, -0.2, 4]] as const) b.move(px, y, pz, () => b.turn(a, () => {
+        for (const q of [-1, 1]) b.use('#ffcf7a', { vary: 0, snow: 0 }).move(0, 0.05, 0.056, () => b.roll(q * 0.7, () => b.box(0.05, 0.008, 0.008, { bevel: 0, middle: true })));
+        b.use('#f0a030', { glow: 1, vary: 0, snow: 0 }).tube([[0, 0.045, 0.06], [0, 0.0, 0.068]], 0.005, 4);
+        painted5(b, PLASTIC[k]); b.move(0, -0.035, 0.074, () => b.lathe([[0.016, 0], [0.026, 0.036], [0.02, 0.036]], 9));
+      }));
+      // La sortie : un bec, des bacs de granulés, et ce que l'on en moule.
+      duct(b, [[0.52, 0.3, 0.255], [0.52, 0.3, 0.31], [0.505, 0.285, 0.345], [0.49, 0.24, 0.36], [0.488, 0.19, 0.362]], 0.02, PASTEL.mint);
+      ([[0.49, 0.37], [0.36, 0.46], [0.2, 0.505]] as const).forEach(([x, z], k) => pellets(b, x, z, 0.066 - k * 0.002, PLASTIC[[0, 2, 1][k]]));
+      b.move(0.285, 0.02, 0.33, () => { painted5(b, PLASTIC[3]); b.lathe([[0.034, 0], [0.046, 0.075], [0.052, 0.078], [0.05, 0.086], [0.038, 0.08], [0.032, 0.02]], 11); painted5(b, PLASTIC[4]); b.move(0, 0.038, 0, () => b.lathe([[0.036, 0.03], [0.047, 0.075], [0.053, 0.078], [0.051, 0.086], [0.038, 0.08], [0.0, 0.05]], 11)); });
+      b.move(-0.33, 0.02, 0.44, () => b.turn(0.5, () => duck(b, 1.05)));
+      // Une chaise coque et un ballon, frais démoulés.
+      b.move(-0.47, 0.02, 0.45, () => b.turn(0.35, () => {
+        const seat: Spot = (u, v) => [(u - 0.5) * (0.11 - 0.02 * v), 0.065 + 0.12 * Math.max(0, v) ** 2.2, 0.06 - v * 0.12];
+        shell(b, seat, 3, 4, 0.008, () => painted5(b, PLASTIC[0]), () => painted5(b, PLASTIC[0]));
+        for (const s of [-1, 1]) b.use(CHROME, { glow: 1, vary: 0, snow: 0.2 }).tube([[s * 0.05, -0.02, 0.06], [s * 0.03, 0.062, 0.01], [s * 0.05, -0.02, -0.05]], 0.0055, 4);
+      }));
+      fern(b, 0.62, 0.3, 0.8); fern(b, -0.2, 0.62, 0.7);
+      rock(b, 0.42, 0.02, -0.55, 0.055);
+    },
+  };
+})();
+
+/** Les eaux des prismes : le cœur, le corps, la pointe. */
+const WATERS = { dew: ['#3fd8f0', '#74d8f4', '#dcf9ff'], lilac: ['#ab78f5', '#c4a0fa', '#eee0ff'], rose: ['#ff78a6', '#fb9fbf', '#ffe0ea'], honey: ['#ffac2e', '#ffc95c', '#ffeeb4'], leaf: ['#45dc92', '#86e8b4', '#dcffe9'] } as const;
+type Water = readonly [string, string, string];
+/** Un prisme taillé, le pied en y = 0 : le cœur luit au pied, chaque pan a son ton, la pointe est presque blanche. `cut` : une table au lieu d'une pointe. */
+function gem(b: Builder, n: 4 | 5 | 8, r: number, h: number, [low, mid, high]: Water, o: { spin?: number; skew?: number; cut?: boolean; edges?: boolean } = {}): void {
+  const { spin = 0.4, skew = 0.3, cut = false, edges = false } = o;
+  const at = (i: number, q: number, y: number): Vec3 => { const a = spin + (i / n) * TAU; return [Math.sin(a) * q, y, Math.cos(a) * q]; };
+  const knee = (i: number): number => h * ((cut ? 0.84 : 0.72) + (cut ? 0 : 0.07) * Math.cos(spin + (i / n) * TAU + 0.8));
+  const tip: Vec3 = [r * skew, h, -r * skew * 0.5];
+  const tones = [0.12, 0.72, 0.36, 0.95, 0.24, 0.82, 0.5, 1];
+  for (let i = 0; i < n; i++) {
+    b.use(low, { glow: 3, vary: 0, snow: 0 }).face([at(i, r * 0.6, 0), at(i + 1, r * 0.6, 0), at(i + 1, r, h * 0.17), at(i, r, h * 0.17)]);
+    const [half, waist] = [h * (0.4 + 0.06 * (i % 2)), h * (0.4 + 0.06 * ((i + 1) % 2 && i + 1 < n ? 1 : 0))];
+    b.use(mix(mix(low, mid, 0.3), high, tones[i % 8] * 0.42), { glow: 1, vary: 0, snow: 0.05 }).face([at(i, r, h * 0.17), at(i + 1, r, h * 0.17), at(i + 1, r * 0.975, waist), at(i, r * 0.975, half)]);
+    b.use(mix(mid, high, tones[i % 8] * 0.75), { glow: 1, vary: 0, snow: 0.05 }).face([at(i, r * 0.975, half), at(i + 1, r * 0.975, waist), at(i + 1, r * 0.94, knee(i + 1)), at(i, r * 0.94, knee(i))]);
+    b.use(mix(mid, high, 0.35 + 0.65 * tones[(i + 3) % 8]), { glow: 1, vary: 0, snow: 0.1 });
+    if (cut) b.face([at(i, r * 0.94, knee(i)), at(i + 1, r * 0.94, knee(i + 1)), at(i + 1, r * 0.62, h), at(i, r * 0.62, h)]);
+    else b.face([at(i, r * 0.94, knee(i)), at(i + 1, r * 0.94, knee(i + 1)), tip]);
+    if (edges && i % 2 === 0) { const w = 0.05; b.use(high, { glow: 3, vary: 0, snow: 0 }).face([at(i - w, r * 1.006, h * 0.17), at(i + w, r * 1.006, h * 0.17), at(i + w, r * 0.947, knee(i)), at(i - w, r * 0.947, knee(i))]); }
+  }
+  if (cut) b.use(high, { glow: 1, vary: 0, snow: 0.3 }).face(Array.from({ length: n }, (_, i) => at(i, r * 0.62, h)));
+}
+
+/** Étoiles : le verger de lumière. L'arbre boit la clarté du sol, une sève qui luit la monte aux branches, et l'on y greffe des prismes qui mûrissent comme des poires. */
+const factory6: Craft = (() => {
+  const cz = -0.13;
+  const line = (v: number): Flat => [0.29 - 0.17 * Math.sin(Math.min(1, v * 1.15) * Math.PI * 0.5) + 0.225 * Math.max(0, v - 0.72), 0.02 + v * 0.55];
+  // Les branches : l'angle, la hauteur de l'épaule, la portée, puis le fruit.
+  const arms: ReadonlyArray<readonly [number, number, number, 4 | 5 | 8, number, number, Water]> = [
+    [0.86, 0.83, 0.5, 5, 0.078, 0.36, WATERS.rose], [-0.86, 0.87, 0.51, 8, 0.076, 0.38, WATERS.dew],
+    [1.72, 0.95, 0.53, 8, 0.074, 0.38, WATERS.honey], [-1.72, 0.92, 0.53, 4, 0.08, 0.38, WATERS.lilac],
+    [2.62, 1.04, 0.48, 4, 0.076, 0.34, WATERS.leaf], [-2.62, 1.06, 0.48, 5, 0.076, 0.34, WATERS.honey],
+  ];
+  const limb = ([a, y, far]: (typeof arms)[number]): Vec3[] => ([[0.1, 0.38], [0.2, 0.6], [0.32, lerp(0.6, y, 0.82)], [far - 0.07, y], [far, y - 0.05], [far + 0.004, y - 0.115]] as const).map(([q, h]): Vec3 => [Math.sin(a) * q, h, Math.cos(a) * q]);
+  const girth = [0.05, 0.043, 0.034, 0.025, 0.019, 0.015];
+  return {
+    seed: 7106,
+    base: (b) => {
+      mossy(b, (a) => 0.69 + 0.012 * Math.sin(a * 4 + 0.6));
+      spores(b, 0.65, 6);
+      for (let k = 0; k < 3; k++) b.use(ALIVE[k], { vary: 0.04, snow: 0.7 }).move((k - 1) * 0.016, 0.03, 0.24 + k * 0.09, () => b.size(1.45, 1, 0.46, () => b.lathe([[0.1, -0.05], [0.1, 0.008], [0.09, 0.016], [0, 0.018]], 12)));
+      // Les racines s'étalent, et laissent le seuil libre.
+      for (let k = 0; k < 8; k++) { const a = 0.72 + (k / 7) * (TAU - 1.44); const [s, c] = [Math.sin(a), Math.cos(a)]; b.use(mix(pick(b, ALIVE), MOSS[1], 0.2), { vary: 0.04, snow: 0.5 }).tube([[s * 0.2, 0.2, cz + c * 0.2], [s * 0.32, 0.08, cz + c * 0.32], [s * 0.46, -0.05, cz + c * 0.46]], [0.05, 0.038, 0.012], 5); }
+    },
+    walls: (b) => b.move(0, 0, cz, () => {
+      b.use('#d6ad7a', { vary: 0.01, snow: 0.3 }).lathe([0, 0.2, 0.42, 0.65, 0.85, 1].map((v): Flat => { const [r, y] = line(v); return [r * 0.95, v ? y : -0.15]; }), 18);
+      const near = (k: number, n: number): boolean => Math.abs(((k / n + 0.03 + 0.5) % 1) - 0.5) < 0.1;
+      braid(b, 9, line, 0.13, (v) => 0.04 - 0.014 * v, { steps: 6, from: (k) => (near(k, 9) ? 0.52 : 0), spin: 0.03 });
+      for (const [u, y, r, lit] of [[0.2, 0.25, 0.05, 1], [0.5, 0.27, 0.056, 1], [0.8, 0.25, 0.05, 1]] as const) b.turn(u * TAU, () => b.move(0, y, line((y - 0.02) / 0.55)[0] + 0.02, () => b.pitch(-0.25, () => eye(b, r, !!lit))));
+      b.move(0, 0.045, 0.262, () => grownDoor(b, 0.122, 0.06));
+      for (const [k, arm] of arms.entries()) { b.use(ALIVE[k % 3], { vary: 0.04, snow: 0.5 }); b.tube(limb(arm), girth, 6); }
+    }),
+    roof: (b) => b.move(0, 0, cz, () => {
+      // La fleur qui tient le grand prisme : douze pétales effilés, un sur deux à la couleur du joueur.
+      const n = 12;
+      for (const row of [0, 1]) for (let k = 0; k < n; k++) {
+        if ((k + row) % 2) continue;
+        const petal: Spot = (u, v) => { const [r, y] = [[0.115, 0.5], [0.163, 0.57], [0.184, 0.65], [0.198, 0.735], [0.246, 0.835]][Math.round(v * 4)]; const a = ((k + 0.5 + (u - 0.5) * [1.1, 1.22, 1.08, 0.66, 0.03][Math.round(v * 4)]) / n) * TAU; const q = r * (row ? 0.94 : 1) + (u === 0.5 ? 0.012 : 0); return [Math.sin(a) * q, y + (row ? 0.014 : 0), Math.cos(a) * q]; };
+        shell(b, petal, 2, 4, 0.006, () => (row ? cream(b, 0.3) : team(b, 0.3)), () => (row ? cream(b, 0) : team(b, 0)));
+      }
+      foliage(b, arms.map((arm, k): Lobe => { const p = limb(arm)[2]; return [p[0] * 1.12, p[1] + 0.055, p[2] * 1.12, 0.1 + (k % 2) * 0.012, 0.78]; }), 190, { reach: 0.5, size: 0.1, high: '#a8d860' });
+    }),
+    trade: (b) => {
+      b.move(0, 0, cz, () => {
+        // Le grand prisme, dressé dans sa fleur, et ses deux jumeaux.
+        b.move(0, 0.55, 0, () => gem(b, 8, 0.118, 0.82, WATERS.dew, { edges: true, spin: 0.2 }));
+        for (const [x, z, roll, pitch, m, r, h, w] of [[0.08, 0.07, -0.2, 0.1, 5, 0.056, 0.5, WATERS.lilac], [-0.085, 0.065, 0.22, 0.1, 4, 0.056, 0.43, WATERS.rose], [0.02, -0.1, -0.05, -0.2, 5, 0.056, 0.46, WATERS.leaf]] as const) b.move(x, 0.56, z, () => b.roll(roll, () => b.pitch(pitch, () => gem(b, m, r, h, w))));
+        for (const [k, arm] of arms.entries()) {
+          const [a, , , m, r, h, water] = arm;
+          const path = limb(arm);
+          const end = path[path.length - 1];
+          // La sève : elle court sur l'écorce, de la racine au fruit.
+          b.use(water[0], { glow: 3, vary: 0, snow: 0 }).tube([[Math.sin(a) * 0.5, 0.03, Math.cos(a) * 0.5], [Math.sin(a) * 0.36, 0.05, Math.cos(a) * 0.36], ...[0.21, 0.3, 0.39, 0.48].map((y): Vec3 => { const q = line((y - 0.02) / 0.55)[0] + 0.034; return [Math.sin(a) * q, y, Math.cos(a) * q]; }), ...path.slice(1, 5).map((p, i): Vec3 => { const q = girth[i + 1]; const out = [0.9, 0.7, 0.1, 0.8][i]; return [p[0] + Math.sin(a) * q * out, p[1] + q * (i > 1 ? 0.85 : -0.1), p[2] + Math.cos(a) * q * out]; })], [0.005, 0.008, 0.009, 0.01, 0.01, 0.01, 0.01, 0.009, 0.008, 0.007], 4);
+          // La greffe : une coiffe d'or, sa ligature, deux feuilles ; le fruit pend dessous.
+          b.move(end[0], end[1], end[2], () => {
+            b.use(GOLD, { glow: 1, vary: 0, snow: 0.3 }).lathe([[r * 0.86, -0.03], [r * 0.9, -0.016], [r * 0.5, 0.006], [0.018, 0.016], [0.018, 0.034]], 10);
+            b.use(WHITE, { tint: 1, vary: 0, snow: 0.2 }).lathe([[0.02, 0.03], [0.027, 0.038], [0.027, 0.056], [0.02, 0.064]], 8);
+            for (const s of [-1, 1]) { b.use(s > 0 ? '#a8d860' : LEAVES.high, { sway: 0.05, vary: 0.06, snow: 0.8 }); b.leaf([0, 0.03, 0], unit([Math.sin(a + s * 1.3), 0.35, Math.cos(a + s * 1.3)]), 0.105, 0.7, 0.05); }
+            b.move(0, -0.018, 0, () => b.roll(Math.PI, () => gem(b, m, r, h, water, { spin: 0.3 + k, edges: k < 4, skew: 0.15 })));
+          });
+        }
+      });
+      // La pépinière : le même prisme, de la graine au jeune plant, chacun dans son godet de bois.
+      ([[-0.2, 0.56, 0.055, 'honey'], [-0.33, 0.5, 0.1, 'dew'], [-0.445, 0.4, 0.155, 'rose'], [-0.53, 0.265, 0.21, 'lilac']] as const).forEach(([x, z, h, w], k) => b.move(x, 0.02, z, () => {
+        const r = 0.042 + k * 0.006;
+        b.use(ALIVE[k % 3], { vary: 0.04, snow: 0.4 }).lathe([[r * 0.7, -0.05], [r * 1.08, 0.036], [r * 1.12, 0.05], [r * 0.88, 0.05]], 10);
+        b.use(MOSS[1], { vary: 0.05, snow: 0.8 }).lathe([[r * 0.9, 0.045], [0, 0.056]], 8);
+        b.move(0, 0.044, 0, () => { gem(b, ([4, 8, 5, 8] as const)[k], 0.02 + h * 0.13, h, WATERS[w], { spin: k }); if (k > 1) for (const s of [-1, 1]) b.move(s * r * 0.5, 0, 0.012, () => b.roll(-s * 0.5, () => gem(b, 4, 0.014, h * 0.42, WATERS[w], { spin: k + s }))); });
+        for (const s of [-1, 1]) { b.use('#a8d860', { sway: 0.03, vary: 0.05, snow: 0.7 }); b.leaf([s * 0.016, 0.05, 0.02], unit([s, 0.55, 0.5]), 0.05 + k * 0.006, 0.6, 0.03); }
+      }));
+      // La récolte : une table de souche, et les prismes taillés, prêts à partir.
+      b.move(0.46, 0.02, 0.36, () => {
+        b.use(ALIVE[1], { vary: 0.04, snow: 0.4 }).lathe([[0.075, -0.06], [0.055, 0.03], [0.07, 0.075], [0.128, 0.092], [0.132, 0.108], [0.122, 0.114]], 14);
+        b.use('#d6ad7a', { vary: 0.02, snow: 0.7 }).lathe([[0.123, 0.113], [0, 0.116]], 14);
+        for (const [x, z, m, r, h, w] of [[-0.045, -0.045, 8, 0.042, 0.17, 'dew'], [0.055, -0.04, 5, 0.04, 0.13, 'rose'], [0.045, 0.05, 4, 0.038, 0.085, 'honey'], [-0.045, 0.045, 5, 0.034, 0.075, 'leaf']] as const) b.move(x, 0.114, z, () => gem(b, m, r, h, WATERS[w], { cut: true, spin: x * 9 }));
+      });
+      b.move(0.3, 0.02, 0.53, () => b.turn(0.5, () => {
+        // Un prisme cueilli, couché dans son berceau, une sangle à la couleur du joueur.
+        for (const s of [-1, 1]) b.use(ALIVE[2], { vary: 0.04, snow: 0.5 }).tube([[s * 0.06, 0.055, -0.058], [s * 0.06, 0.0, -0.034], [s * 0.06, 0.0, 0.034], [s * 0.06, 0.055, 0.058]], 0.0115, 5);
+        b.move(-0.125, 0.058, 0, () => b.roll(-Math.PI / 2, () => gem(b, 8, 0.046, 0.26, WATERS.lilac, { edges: true, skew: 0 })));
+        b.use(WHITE, { tint: 1, vary: 0, snow: 0.2 }).move(0, 0.058, 0, () => b.roll(-Math.PI / 2, () => b.lathe([[0.047, -0.016], [0.0505, -0.012], [0.0505, 0.012], [0.047, 0.016]], 8, { smooth: false })));
+      }));
+    },
+    decor: (b) => {
+      glowcap(b, 0.6, 0.02, 0.13, 0.05, 0.1, { dots: 3, around: 9, lean: 0.1 });
+      glowcap(b, -0.36, 0.02, -0.54, 0.07, 0.17, { hue: '#d9c2ee', light: LILAC, dots: 4, around: 10, lean: -0.1 });
+      glowcap(b, 0.3, 0.02, -0.57, 0.05, 0.1, { dots: 3, around: 9 });
+      for (const [x, z] of [[-0.62, 0.08], [0.13, 0.63], [0.5, -0.42]]) fern(b, x, z, 0.8, 0.02);
+    },
+  };
+})();
+
 // ================================================================ le tout
 
 const CHANGES: Record<string, Change> = {
@@ -4573,6 +5337,11 @@ const CHANGES: Record<string, Change> = {
   'make:lore@4': lore4,
   'make:lore@5': lore5,
   'make:lore@6': lore6,
+  'make:factory@2': factory2,
+  'make:factory@3': factory3,
+  'make:factory@4': factory4,
+  'make:factory@5': factory5,
+  'make:factory@6': factory6,
 };
 
 /** Les bâtiments de la forêt aux époques 2 à 6. */

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::lore::Gift;
 use crate::terrain::Biome;
-use crate::works::{Form, GOODS, Good, Guard, Kind, Make, Stock};
+use crate::works::{Form, GOODS, Good, Guard, Kind, Make, Recipe, Stock, stock};
 use crate::world::{Building, Event, Unit, World};
 
 pub const AGES: usize = 6;
@@ -24,42 +24,59 @@ struct Age {
     room: i32,
     /// Le bois et la pierre qu'il faut.
     price: i32,
-    /// Outils, métal et monnaie en plus, pour un bâtiment de soixante matières.
-    extra: [i32; 3],
+    /// Outils, métal, monnaie et matière de l'époque en plus, pour un bâtiment de soixante matières.
+    extra: [i32; 4],
 }
 
 const TABLE: [Age; AGES] = [
-    Age { walls: 100, craft: 100, arms: 100, room: 100, price: 100, extra: [0, 0, 0] },
-    Age { walls: 130, craft: 120, arms: 125, room: 120, price: 125, extra: [5, 3, 0] },
-    Age { walls: 170, craft: 145, arms: 155, room: 140, price: 155, extra: [8, 6, 3] },
-    Age { walls: 220, craft: 175, arms: 190, room: 170, price: 190, extra: [12, 11, 8] },
-    Age { walls: 280, craft: 210, arms: 235, room: 200, price: 230, extra: [16, 16, 14] },
-    Age { walls: 350, craft: 250, arms: 290, room: 250, price: 280, extra: [20, 22, 22] },
+    Age { walls: 100, craft: 100, arms: 100, room: 100, price: 100, extra: [0, 0, 0, 0] },
+    Age { walls: 130, craft: 120, arms: 125, room: 120, price: 115, extra: [4, 2, 0, 5] },
+    Age { walls: 170, craft: 145, arms: 155, room: 140, price: 135, extra: [6, 4, 3, 6] },
+    Age { walls: 220, craft: 175, arms: 190, room: 170, price: 160, extra: [9, 7, 7, 7] },
+    Age { walls: 280, craft: 210, arms: 235, room: 200, price: 190, extra: [12, 10, 12, 8] },
+    Age { walls: 350, craft: 250, arms: 290, room: 250, price: 225, extra: [15, 14, 19, 9] },
 ];
 
 /// Ce qu'il faut au foyer pour entrer dans une époque.
 struct Passage {
-    cost: Stock,
+    /// Nourriture, bois, pierre, outils, métal, monnaie et savoir.
+    basics: [i32; 7],
+    /// Ce que fait la manufacture de l'époque que l'on quitte.
+    staple: i32,
     /// Combien d'autres bâtiments doivent déjà être de l'époque que l'on quitte.
     peers: usize,
     time: u16,
 }
 
 const PASSAGES: [Passage; AGES - 1] = [
-    Passage { cost: [250, 150, 90, 0, 15, 0, 0, 40], peers: 5, time: 600 },
-    Passage { cost: [400, 220, 170, 0, 35, 30, 30, 110], peers: 6, time: 800 },
-    Passage { cost: [600, 330, 260, 0, 60, 70, 90, 220], peers: 7, time: 1000 },
-    Passage { cost: [800, 430, 340, 0, 90, 110, 190, 370], peers: 8, time: 1200 },
-    Passage { cost: [1000, 500, 420, 0, 120, 150, 320, 580], peers: 9, time: 1400 },
+    Passage { basics: [250, 150, 90, 15, 0, 0, 40], staple: 0, peers: 5, time: 600 },
+    Passage { basics: [400, 200, 140, 30, 20, 30, 110], staple: 40, peers: 6, time: 800 },
+    Passage { basics: [550, 280, 210, 50, 50, 90, 220], staple: 60, peers: 7, time: 1000 },
+    Passage { basics: [750, 360, 270, 75, 80, 190, 370], staple: 70, peers: 8, time: 1200 },
+    Passage { basics: [950, 420, 330, 100, 110, 320, 580], staple: 80, peers: 9, time: 1400 },
 ];
+
+/// Ce que demande le passage vers cette époque.
+fn toll(to: u8) -> Stock {
+    let Passage { basics, staple, .. } = &PASSAGES[usize::from(to) - 1];
+    let kinds = [Good::Food, Good::Wood, Good::Stone, Good::Tools, Good::Metal, Good::Coin, Good::Lore];
+    let mut cost = stock([]);
+    kinds.into_iter().zip(basics).for_each(|(good, n)| cost[good as usize] = *n);
+    if let Some(good) = Good::staple(to - 1) {
+        cost[good as usize] = *staple;
+    }
+    cost
+}
 
 /// Le temps que prend la transformation d'un autre bâtiment.
 const RENEWAL: u16 = 300;
 /// Ce que gagne une récolte posée dans un dépôt, en centièmes, par époque.
 const SORTED: i32 = 10;
 
-/// Ce qu'il vaut mieux transformer d'abord : de quoi se battre, puis de quoi produire.
-const FIRST: [Make; 10] = [
+/// Ce qu'il vaut mieux transformer d'abord : la manufacture, dont tout le reste attend la matière, puis de quoi se battre
+/// et de quoi produire.
+const FIRST: [Make; 11] = [
+    Make::Factory,
     Make::Barracks,
     Make::Camp,
     Make::Field,
@@ -102,19 +119,25 @@ impl Make {
         for good in [Good::Wood, Good::Stone] {
             cost[good as usize] = cost[good as usize] * age.price / 100;
         }
-        for (good, n) in [Good::Tools, Good::Metal, Good::Coin].into_iter().zip(age.extra) {
-            cost[good as usize] += n * bulk / 60;
+        let staple = Good::staple(when).filter(|_| !self.plain());
+        for (good, n) in [Some(Good::Tools), Some(Good::Metal), Some(Good::Coin), staple].into_iter().zip(age.extra) {
+            if let Some(good) = good {
+                cost[good as usize] += n * bulk / 60;
+            }
         }
         cost
     }
 
-    /// Le prix d'une remise à neuf complète : la moitié de celui du bâtiment.
+    /// Le prix d'une remise à neuf complète : la moitié de celui du bâtiment, sans la matière de l'époque.
     pub fn mending(self, ground: Biome, when: u8) -> Stock {
         let worn = |n: i32| n * age(when).price / 100;
         match self {
-            Self::Hearth if ground.stony() => [0, worn(30), worn(90), 0, 0, 0, 0, 0],
-            Self::Hearth => [0, worn(120), 0, 0, 0, 0, 0, 0],
-            _ => self.price(ground, when).map(|n| n / 2),
+            Self::Hearth if ground.stony() => stock([(Good::Wood, worn(30)), (Good::Stone, worn(90))]),
+            Self::Hearth => stock([(Good::Wood, worn(120))]),
+            _ => {
+                let price = self.price(ground, when);
+                std::array::from_fn(|g| if Good::ALL[g].age() > 0 { 0 } else { price[g] / 2 })
+            }
         }
     }
 
@@ -159,6 +182,11 @@ impl Building {
         self.make.form(self.ground)
     }
 
+    /// Ce que l'on y fait en ce moment.
+    pub fn recipe(&self) -> Option<&'static Recipe> {
+        self.make.recipe(self.ground, self.age)
+    }
+
     /// Ses points quand il est neuf.
     pub fn full(&self) -> i32 {
         self.make.walls(self.age)
@@ -171,7 +199,7 @@ impl Building {
 
     /// Le temps d'y transformer quelque chose, compté comme le travail : deux par pas.
     pub fn labor(&self) -> u16 {
-        self.form().recipe.as_ref().map_or(1, |r| self.quick(r.time))
+        self.recipe().map_or(1, |r| self.quick(r.time))
     }
 
     /// Le temps d'y former quelqu'un, compté de même.
@@ -200,7 +228,7 @@ impl Building {
     /// Ce que coûte de passer à cette époque : pour le foyer, le passage ; pour un autre, ce qui le sépare du neuf.
     pub fn ascent(&self, to: u8) -> Stock {
         if self.make == Make::Hearth {
-            return PASSAGES[usize::from(to) - 1].cost;
+            return toll(to);
         }
         let (now, then) = (self.make.price(self.ground, self.age), self.make.price(self.ground, to));
         std::array::from_fn(|g| (then[g] - now[g]).max(0))
@@ -304,7 +332,7 @@ impl World {
     }
 }
 
-/// Une partie rangée avant le savoir compte une matière de moins : ce qui manque vaut zéro.
+/// Une partie rangée avant le savoir ou les manufactures compte moins de matières : ce qui manque vaut zéro.
 pub(crate) mod padded {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -335,5 +363,5 @@ pub(crate) mod padded {
         }
     }
 
-    const _: () = assert!(GOODS == 8, "une matière de plus : elle vaut zéro dans les parties d'avant, est-ce juste ?");
+    const _: () = assert!(GOODS == 16, "une matière de plus : elle vaut zéro dans les parties d'avant, est-ce juste ?");
 }

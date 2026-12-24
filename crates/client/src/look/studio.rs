@@ -285,6 +285,14 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
                 Good::Ore => "pile:ore",
                 Good::Lore => &format!("lore{}", age + 1),
                 Good::Tools | Good::Metal | Good::Coin => "pile:metal",
+                Good::Brick => "pile:brick",
+                Good::Cloth => "pile:cloth",
+                Good::Coal => "pile:coal",
+                Good::Steel => "pile:steel",
+                Good::Oil => "pile:oil",
+                Good::Plastic => "pile:plastic",
+                Good::Crystal => "pile:crystal",
+                Good::Prism => "pile:prism",
             };
             (library.copy(name), SIZE, TURN)
         }

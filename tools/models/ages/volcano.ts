@@ -4070,6 +4070,640 @@ const blackObservatory = (): Partial<Craft> => {
   };
 };
 
+// --------------------------------------------------------- manufacture
+
+/** La manufacture ne prend rien à la prairie : `aged` reçoit un métier vide, les marchandises sont celles du volcan. */
+const native = (age: number, made: Partial<Craft>): Change => (plain) => { const change = aged(age, made); return typeof change === 'function' ? change({ ...plain, trade: () => undefined }) : change; };
+
+/** La brique de cendre, crue, à demi cuite, cuite. */
+const ASHBRICK = ['#b9aca3', '#aa9d95', '#c6bab0'] as const;
+const HALFBAKED = ['#c08a72', '#b47a63', '#cd9a82'] as const;
+const COOKED = ['#d2603a', '#bd4f30', '#e07a4a', '#c85a3a'] as const;
+/** Une brique couchée, sa longueur le long de x. */
+const brick = (b: Builder, x: number, y: number, z: number, yaw: number, color: string, s = 1, glow: 0 | 2 = 0): void => void b.use(color, { glow, vary: 0.06 }).move(x, y, z, () => b.turn(yaw, () => b.box(0.1 * s, 0.038 * s, 0.05 * s, { bevel: 0 })));
+/** Une pile rangée : des lits croisés de huit briques, un jour entre elles ; il peut en manquer au dernier lit. */
+const brickpile = (b: Builder, x: number, z: number, yaw: number, beds: number, paint: (bed: number) => string, o: { y?: number; s?: number; last?: number; cols?: number } = {}): void => {
+  const { y = 0.03, s = 1, last = 8, cols = 2 } = o;
+  b.move(x, y, z, () => b.turn(yaw, () => {
+    for (let k = 0; k < beds; k++) for (let i = 0; i < cols * 4; i++) {
+      if (k === beds - 1 && i >= last) break;
+      const [p, q] = [(Math.floor(i / 4) - (cols - 1) / 2) * 0.106 * s, ((i % 4) - 1.5) * 0.054 * s];
+      const cross = k % 2 && cols === 2;
+      brick(b, cross ? q : p, k * 0.04 * s, cross ? p : q, (cross ? Math.PI / 2 : 0) + (b.random() - 0.5) * 0.08, paint(k), s);
+    }
+  }));
+};
+/** Une petite tente carrée sur quatre hampes : lés rayés, lambrequin en pointes. */
+const canopy = (b: Builder, w: number, d: number, low: number, high: number, n: number, post: (x: number, z: number) => void): void => {
+  for (const x of [-1, 1]) for (const z of [-1, 1]) post((x * w) / 2, (z * d) / 2);
+  for (const s of pans(w * 1.12, 0.03, low, high, 0.05, d * 1.12, 0.03)) {
+    cloth(b, s, n, 3, (i) => (i % 2 ? cream(b, 0.004) : team(b, 0.004)), 0.008);
+    for (let i = 0; i < n; i++) { const [p, q] = [s(i / n, 0), s((i + 1) / n, 0)]; const m: Vec3 = [(p[0] + q[0]) / 2, p[1] - 0.055, (p[2] + q[2]) / 2]; for (const tri of [[p, m, q], [q, m, p]]) { if (i % 2) cream(b, 0.004); else team(b, 0.004); b.face(tri); } }
+  }
+};
+
+/** Bronze : la briqueterie de cendre. Le four est la pile elle-même, à cheval sur la faille : grise en haut, rouge en bas, la braise entre les briques. */
+const ashworks = (): Partial<Craft> => {
+  const [hx, hz, hw, hd, hh] = [-0.37, -0.23, 0.38, 0.34, 0.5];
+  const [kx, kz] = [0.21, -0.18];
+  const tiers = [
+    { w: 0.6, d: 0.42, y0: 0, y1: 0.34, rows: 7, tone: COOKED, joint: '#ff5a14', glow: 2 as const },
+    { w: 0.45, d: 0.29, y0: 0.34, y1: 0.63, rows: 6, tone: HALFBAKED, joint: '#d8451a', glow: 2 as const },
+    { w: 0.3, d: 0.17, y0: 0.63, y1: 0.87, rows: 5, tone: ASHBRICK, joint: '#7a4a40', glow: 0 as const },
+  ];
+  const joints = { gap: 0.0075, depth: 0.011 };
+  /** La faille, du four vers le bord : les briques y sont posées en travers, comme du pain sur un gril. */
+  const path: Flat[] = [[0.1, 0.03], [0.05, 0.16], [0.08, 0.28], [0.02, 0.4], [0.04, 0.56]];
+  return {
+    seed: 7142,
+    base: (b) => {
+      cinders(b, 0.71, 1, 8);
+      crack(b, path, 0.105, { y: 0.045 });
+      for (const [x, z, q, r] of [[-0.52, -0.42, 0.6, 0.05], [-0.42, -0.5, 0.78, 0.056], [-0.62, -0.28, 0.4, 0.046]]) column(b, x, z, q, r);
+    },
+    walls: (b) => {
+      // La maison du briquetier.
+      b.move(hx, 0, hz, () => {
+        mastaba(b, hw, hd, 0, hh, 0.05, 4, 0.14, { sink: 0.3, skip: (x, y, s) => s === 0 && Math.abs(x - 0.055) < 0.1 && y < 0.34, on: (_, s, face) => { if (s !== 2) frieze(b, face, 0.72, 0.98, s ? 5 : 6, 0.028, 0.16); } });
+        terrace(b, hw, hd, hh);
+        b.move(0.055, 0.06, hd / 2 + 0.045, () => roundDoor(b, 0.115, { frame: '#a5968f', sill: '#93878b', step: 0.09 }));
+      });
+      // Le four : trois gradins de briques, la chaleur dans les joints.
+      b.move(kx, 0, kz, () => {
+        tiers.forEach(({ w, d, y0, y1, rows, tone, joint, glow }, t) => {
+          mastaba(b, w, d, y0, y1, 0.024, rows, 0.104, { joint, glow, tone, accent: 0, lit: 0.22, edge: '#ffe0c0', ...joints, sink: t ? 0 : 0.3, skip: (x, y, s) => t === 0 && ((s === 0 && Math.min(Math.abs(x + 0.13), Math.abs(x - 0.13)) < 0.08 && y < 0.26) || (s === 1 && Math.abs(x) < 0.08 && y < 0.26)) });
+          b.use(mix(tone[1], '#4a3236', 0.35), { vary: 0.02 }).face(oblong(w, d, 0.008).map(([x, z]): Vec3 => [x, y1 - 0.004, z]));
+          // Le bord de chaque gradin : des briques en boutisse.
+          walls(b, w, d, (len) => { const n = Math.round(len / 0.06); for (let k = 0; k < n; k++) brick(b, ((k + 0.5) / n - 0.5) * len, y1 - 0.004, -0.043, Math.PI / 2 + (b.random() - 0.5) * 0.06, pick(b, tone), 0.92); });
+        });
+        // Les trois gueules, au ras de la faille.
+        const mouth = (): void => { ember(b, trapeze(0.15, 0.24, 0.1), 0.012); surround(b, trapeze(0.15, 0.24, 0.1), 0.03, 0.022, (k) => b.use(k % 2 ? COOKED[2] : BASALT[2], { vary: 0.05 })); };
+        for (const x of [-0.13, 0.13]) b.move(x, 0.01, 0.21 + 0.022, mouth);
+        b.move(0.3 + 0.022, 0.01, 0, () => b.turn(Math.PI / 2, mouth));
+      });
+    },
+    roof: (b) => {
+      // Sur la terrasse, les briques crues au soleil.
+      for (let k = 0; k < 10; k++) brick(b, hx - 0.115 + (k % 3) * 0.115, hh + 0.02, hz - 0.1 + Math.floor(k / 3) * 0.068, (b.random() - 0.5) * 0.12, pick(b, ASHBRICK));
+      // La toile qui garde la pile de la pluie de cendre.
+      b.move(kx, 0, kz, () => canopy(b, 0.42, 0.3, 1.1, 1.4, 5, (x, z) => { b.use(BRONZE, { glow: 1, vary: 0.02 }).tube([[x, 0.6, z], [x, 1.13, z]], 0.014, 6); b.use(BRASS, { glow: 1, vary: 0 }).move(x, 0.62, z, () => b.lathe([[0.024, 0], [0.024, 0.03], [0.014, 0.036]], 6)); }));
+      b.use(BRASS, { glow: 1, vary: 0 }).move(kx, 1.38, kz, () => b.lathe([[0.024, 0], [0.014, 0.03], [0.026, 0.05], [0, 0.1]], 7));
+    },
+    trade: (b) => {
+      // Sur la faille : de la cendre grise, au bord, au rouge vif, près du four.
+      const n = 5;
+      for (let k = 0; k < n; k++) {
+        const f = (k + 0.72) / (n + 0.35);
+        const j = Math.min(path.length - 2, Math.floor(f * (path.length - 1)));
+        const g = f * (path.length - 1) - j;
+        const [x, z] = [lerp(path[j][0], path[j + 1][0], g), lerp(path[j][1], path[j + 1][1], g)];
+        b.use(k < 2 ? COOKED[k] : k < 3 ? HALFBAKED[0] : ASHBRICK[k - 3], { vary: 0.05 }).move(x, 0.05, z, () => b.turn((b.random() - 0.5) * 0.2 - (path[j + 1][0] - path[j][0]) * 2, () => b.box(0.165, 0.026, 0.052, { bevel: 0 })));
+      }
+      // Les piles prêtes à partir.
+      brickpile(b, 0.5, 0.24, 0.3, 4, () => pick(b, COOKED), { last: 5 });
+      brickpile(b, 0.34, 0.47, -0.3, 3, () => pick(b, COOKED), { last: 5, s: 0.95 });
+      // Le champ de briques crues, posées de chant sur la cendre.
+      for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) brick(b, -0.48 + k * 0.128 + r * 0.02, 0.028, 0.2 + r * 0.095, 0.1 + (b.random() - 0.5) * 0.12, pick(b, ASHBRICK), 1.1);
+      // Le moule de bronze, plein de cendre mouillée.
+      b.move(-0.17, 0.03, 0.53, () => b.turn(0.2, () => {
+        b.use(BRONZE, { glow: 1, vary: 0.02 });
+        for (const z of [-0.066, 0, 0.066]) b.move(0, 0, z, () => b.box(0.15, 0.034, 0.012, { bevel: 0 }));
+        for (const x of [-0.07, 0.07]) b.move(x, 0, 0, () => b.box(0.012, 0.034, 0.14, { bevel: 0 }));
+        b.use('#7d7070', { vary: 0.04 });
+        for (const z of [-0.033, 0.033]) b.move(0, 0, z, () => b.box(0.13, 0.026, 0.054, { bevel: 0 }));
+      }));
+    },
+    decor: (b) => {
+      // L'eau chaude qui lie la cendre, la jarre, le tas de cendre fine.
+      b.move(-0.6, 0, 0.06, () => bath(b, round(0.075, 9), () => b.use(BASALT[2], { vary: 0.05 }), { h: 0.075, wide: 0.026, bubbles: 3, sulphur: 3 }));
+      heap(b, -0.06, 0.2, 0.06, 6, 0.022, [...ASHBRICK]);
+      jar(b, 0.6, 0.02, 0.85, '#c8703f');
+    },
+  };
+};
+
+
+/** L'étoffe de roche : gris argent, un fil de lave dedans ; et les teintures du volcan. */
+const SILVER = ['#b9c0cc', '#adb5c3', '#c3c9d3'] as const;
+const LAVATHREAD = '#ff8a2e';
+const INKED = '#5a5568';
+const SAFFRON = '#f2b33c';
+const WOAD = '#7d9cc6';
+const MADDER = '#a63a52';
+/** Un lé jeté sur ses perches : `line` donne la hauteur et la profondeur, d'un bout à l'autre. */
+const bolt = (b: Builder, x: number, w: number, line: readonly Flat[], paint: (i: number, j: number) => void, nu = 4): void => {
+  const n = line.length - 1;
+  cloth(b, (u, v) => { const j = Math.round(clamp(v, 0, 1) * n); const [y, z] = line[j]; return [x + (u - 0.5) * w, y - Math.sin(u * Math.PI) * 0.006, z]; }, nu, n, paint, 0.008);
+};
+/** La pente d'une perche haute à une perche basse, qui fait un creux, et le bout qui pend devant. */
+const slackline = (high: Flat, low: Flat, sag: number, tail: number, n = 7): Flat[] => [[low[0] - tail, low[1] + 0.012], [low[0] - tail * 0.5, low[1] + 0.018], ...Array.from({ length: n + 1 }, (_, k): Flat => { const f = k / n; return [lerp(low[0], high[0], f) + 0.012 - Math.sin(f * Math.PI) * sag, lerp(low[1], high[1], f)]; }), [high[0] - 0.09, high[1] - 0.016]];
+/** Un fuseau géant de basalte, debout, son fil enroulé en deux cônes. */
+const spindle = (b: Builder, x: number, z: number, h: number, yarn: string, thread: string, glow: 0 | 2 = 0): void => void b.move(x, 0, z, () => {
+  b.use(BASALT[2], { vary: 0.04 }).lathe([[0.02, 0], [0.018, h], [0.03, h + 0.014], [0.022, h + 0.04], [0, h + 0.052]], 7, { smooth: false });
+  b.use(SCORIA[0], { vary: 0.03 }).lathe([[0.07, -0.05], [0.074, 0.03], [0.058, 0.052], [0.02, 0.056]], 10, { smooth: false });
+  b.use(yarn, { vary: 0.02 }).lathe([[0.02, h * 0.18], [0.042, h * 0.3], [0.058, h * 0.44], [0.036, h * 0.64], [0.019, h * 0.82]], 12);
+  b.use(thread, { glow, vary: 0 });
+  for (const [f, r] of [[0.34, 0.049], [0.44, 0.059], [0.55, 0.049]]) b.lathe([[r, h * f - 0.006], [r + 0.004, h * f], [r, h * f + 0.006]], 12);
+});
+/** Un rouleau d'étoffe couché le long de x, la spirale au bout. */
+const clothroll = (b: Builder, x: number, y: number, z: number, long: number, r: number, color: string, band: string): void => {
+  const face = (s: number, q: number, up: number): Vec3[] => { const p = Array.from({ length: 9 }, (_, k): Vec3 => { const a = (k / 9) * TAU * s; return [s * (long / 2 + up), Math.cos(a) * q, -Math.sin(a) * q]; }); return p; };
+  b.move(x, y, z, () => {
+    b.use(color, { vary: 0.03 }).tube([[-long / 2, 0, 0], [long / 2, 0, 0]], r, 9);
+    b.use(band, { vary: 0 });
+    for (const q of [-0.3, 0.3]) b.tube([[q * long - 0.012, 0, 0], [q * long + 0.012, 0, 0]], r + 0.003, 9);
+    for (const s of [-1, 1]) for (const [q, c, up] of [[1, color, 0], [0.72, band, 0.002], [0.5, color, 0.004], [0.24, INKED, 0.006]] as const) b.use(c, { vary: 0 }).face(face(s, r * q, up));
+  });
+};
+
+/** Médiéval : les tisserands de lave. La façade entière est un métier : l'étoffe d'argent descend au-dessus de la porte, ses fils encore rouges tendus par des poids de basalte. */
+const lavaweavers = (): Partial<Craft> => {
+  const [hz, w, d, eave, peak] = [-0.25, 0.62, 0.38, 0.55, 1.08];
+  const [half, high] = [0.35, 1.42];
+  const bowl: Vec3 = [-0.46, 0.5, 0.06];
+  /** Le motif de l'étoffe : des volcans en gradins, orange sur argent, entre deux filets sombres. */
+  const figure = (b: Builder, i: number, j: number): void => {
+    const [m, q] = [j % 7, Math.abs((i % 6) - 2.5)];
+    if (m === 0) return void b.use(INKED, { vary: 0.03, sway: 0.004 });
+    if (m < 4 && q < 4 - m) return void b.use(m === 3 ? SAFFRON : LAVATHREAD, { glow: 1, vary: 0.03, sway: 0.004 });
+    b.use(SILVER[j % 3], { glow: 1, vary: 0.012, sway: 0.004 });
+  };
+  return {
+    seed: 7143,
+    base: (b) => ward(b, 0.71, 1, { from: 0.5 }),
+    walls: (b) => {
+      b.move(0, 0, hz, () => {
+        mastaba(b, w, d, 0, eave, 0.012, 4, 0.15, { ...redjoint, sink: 0.3, skip: (x, y, s) => s === 0 && Math.abs(x) < 0.13 && y < 0.33, on: (_, s) => { if (s % 2) for (const x of [-0.08, 0.08]) b.move(x, 0.2, 0.012, () => lancet(b, 0.08, 0.2)); } });
+        b.move(0, 0, -d / 2 + 0.03, () => stepped(b, w + 0.02, eave, 1.14, 0.13, 5));
+      });
+      b.move(0, 0.05, hz + d / 2 + 0.012, () => roundDoor(b, 0.115, { frame: '#5f4c52', sill: '#a5968f', metal: '#4a4542', step: 0.12 }));
+      for (const s of [-1, 1]) b.move(s * 0.2, 0.3, hz + d / 2 + 0.07, () => { b.use('#3f3338', { vary: 0 }).tube([[0, 0.09, -0.08], [0, 0.105, 0]], 0.006, 3); lantern(b, 0.9); });
+    },
+    roof: (b) => {
+      b.move(0, 0, hz + 0.036, () => b.turn(Math.PI / 2, () => {
+        const roof = slopes(d + 0.04, w + 0.2, eave - 0.04, peak, 0.035, 0.01);
+        for (const s of roof) tiles(b, s, { rows: 6, wide: 0.09, tip: 0.55, under: '#3a2a33', paint: ringed(b, GLAZE, [2, 3], [4]) });
+        coping(b, (f) => { const p = roof[0](f, 1); return [p[0], p[1] + 0.012, p[2]]; }, 4, 0.03, (k) => b.use(k % 2 ? SCORIA[0] : SCORIA[2], { vary: 0.05 }));
+      }));
+    },
+    trade: (b) => {
+      // Le métier, dressé contre la façade et un peu couché vers elle.
+      b.move(0, 0, 0.17, () => b.pitch(-0.115, () => {
+        for (const s of [-1, 1]) {
+          column(b, s * half, 0, high, 0.05, { lean: 0, sides: 8, tone: BASALT[0] });
+          column(b, s * (half + 0.065), 0.02, high * 0.72, 0.042, { lean: 0, sides: 7, tone: BASALT[1] });
+          column(b, s * (half + 0.045), 0.075, high * 0.4, 0.038, { lean: 0, sides: 5, tone: BASALT[2] });
+        }
+        // L'ensouple : la poutre, le rouleau d'étoffe finie, ses joues de laiton.
+        b.use('#4a3b40', { vary: 0.03 }).tube([[-half - 0.1, high - 0.03, 0.05], [half + 0.1, high - 0.03, 0.05]], 0.028, 7);
+        b.use(SILVER[1], { glow: 1, vary: 0 }).tube([[-half + 0.06, high - 0.03, 0.05], [half - 0.06, high - 0.03, 0.05]], 0.052, 10);
+        for (const s of [-1, 1]) upright(b, [s * (half - 0.065), high - 0.03, 0.05], [s * half, high - 0.03, 0.05], () => b.use(BRASS, { glow: 1, vary: 0 }).lathe([[0, 0], [0.074, 0], [0.074, 0.016], [0, 0.018]], 12));
+        const [top, low] = [high - 0.03, 0.78];
+        const web: Spot = (u, v) => [(u - 0.5) * 0.56, lerp(low, top, v), 0.1 - Math.sin(v * Math.PI) * 0.012];
+        for (let i = 0; i < 12; i++) for (let j = 0; j < 14; j++) { figure(b, i, j); b.face([web(i / 12, j / 14), web((i + 1) / 12, j / 14), web((i + 1) / 12, (j + 1) / 14), web(i / 12, (j + 1) / 14)]); }
+        b.use(SILVER[1], { vary: 0 }).face([web(0, 1), web(1, 1), web(1, 0), web(0, 0)].reverse().map(([x, y, z]): Vec3 => [x, y, z - 0.008]).reverse());
+        // Les fils encore chauds, les poids, la barre de lisse et la navette.
+        const n = 22;
+        for (let k = 0; k < n; k++) { const x = ((k + 0.5) / n - 0.5) * 0.55; const out = k % 2 ? 0.125 : 0.085; b.use(k % 2 ? LAVATHREAD : '#ffc27a', { glow: k % 2 ? 2 : 1, vary: 0 }).tube([[x, low + 0.004, 0.1], [x, 0.66, out], [x, 0.5, 0.1]], 0.0045, 3); }
+        for (let k = 0; k < 11; k++) b.use(k % 2 ? BASALT[2] : BASALT[0], { vary: 0.05 }).move(((k + 0.5) / 11 - 0.5) * 0.55, 0.43 + (k % 2) * 0.012, 0.1, () => b.lathe([[0, 0], [0.024, 0.01], [0.021, 0.055], [0.008, 0.078]], 5, { smooth: false }));
+        b.use(BRASS, { glow: 1, vary: 0 }).tube([[-half - 0.02, 0.665, 0.135], [half + 0.02, 0.665, 0.135]], 0.013, 6);
+        for (const s of [-1, 1]) b.use('#4a3b40', { vary: 0 }).tube([[s * (half - 0.01), 0.665, 0.02], [s * (half - 0.01), 0.665, 0.15]], 0.011, 5);
+        b.use('#3f3338', { vary: 0 }).move(0.16, low - 0.03, 0.125, () => b.roll(-0.12, () => b.slab([[-0.075, 0], [-0.03, -0.018], [0.03, -0.018], [0.075, 0], [0.03, 0.018], [-0.03, 0.018]], 0.02)));
+        b.use(LAVATHREAD, { glow: 2, vary: 0 }).move(0.16, low - 0.03, 0.137, () => b.roll(-0.12, () => b.box(0.05, 0.014, 0.006, { bevel: 0, middle: true })));
+        // Le fanion des tisserands, à chaque bout de la poutre.
+        for (const s of [-1, 1]) b.move(s * (half + 0.085), high - 0.055, 0.1, () => banner(b, 0.1, 0.24, '#4a3b40'));
+      }));
+      // La coulée que l'on file : de la gargouille au creuset, du creuset aux trois fuseaux.
+      b.use(BASALT[1], { vary: 0.03 }).tube([[-0.29, 0.52, -0.2], [-0.4, 0.505, -0.05], [bowl[0], 0.51, bowl[2] - 0.04]], [0.036, 0.032, 0.03], 6);
+      b.use(LAVA, { glow: 2, vary: 0 }).tube([[-0.29, 0.54, -0.2], [-0.4, 0.525, -0.05], [bowl[0], 0.527, bowl[2] - 0.02]], 0.021, 5);
+      column(b, bowl[0], bowl[2], 0.42, 0.062, { lean: 0, sides: 8 });
+      b.move(...bowl, () => {
+        b.use(BASALT[2], { vary: 0.03 }).lathe([[0.05, -0.1], [0.105, -0.045], [0.122, 0.012], [0.12, 0.03], [0.098, 0.03], [0.09, 0.008]], 10, { smooth: false });
+        b.use(LAVA, { glow: 2, vary: 0 }).lathe([[0.1, 0.014], [0.055, 0.017]], 12);
+        b.use(MOLTEN, { glow: 2, vary: 0 }).lathe([[0.058, 0.018], [0, 0.021]], 10, { rough: 0.12 });
+      });
+      const reels: ReadonlyArray<readonly [number, number, number, string]> = [[-0.6, 0.27, 0.34, SAFFRON], [-0.45, 0.38, 0.4, SILVER[0]], [-0.28, 0.46, 0.34, WOAD]];
+      for (const [x, z, h, yarn] of reels) {
+        spindle(b, x, z, h, yarn, yarn === SILVER[0] ? LAVATHREAD : SILVER[2], yarn === SILVER[0] ? 2 : 0);
+        const from: Vec3 = [lerp(bowl[0], x, 0.3), bowl[1] + 0.02, bowl[2] + 0.11];
+        const to: Vec3 = [x, h * 0.6, z - 0.035];
+        const mid: Vec3 = [lerp(from[0], to[0], 0.45), lerp(from[1], to[1], 0.62), lerp(from[2], to[2], 0.45)];
+        b.use(MOLTEN, { glow: 2, vary: 0 }).tube([from, mid], [0.009, 0.005], 4);
+        b.use(LAVATHREAD, { glow: 2, vary: 0 }).tube([mid, to], [0.005, 0.0035], 4);
+      }
+      // Les lés qui sèchent sur leurs perches : à droite deux longs, à gauche deux courts, dont celui du joueur.
+      const rack = (x: number, wide: number, up: Flat, down: Flat): void => {
+        b.use('#4a3b40', { vary: 0.03 });
+        for (const s of [-1, 1]) for (const [y, z] of [up, down]) b.tube([[x + (s * wide) / 2, -0.25, z], [x + (s * wide) / 2, y + 0.05, z]], 0.013, 5);
+        for (const [y, z] of [up, down]) b.tube([[x - wide / 2 - 0.03, y, z], [x + wide / 2 + 0.03, y, z]], 0.011, 5);
+      };
+      const [ra, rb]: Flat[] = [[1.0, -0.3], [0.44, 0.3]];
+      rack(0.553, 0.285, ra, rb);
+      const long = slackline(ra, rb, 0.05, 0.13);
+      bolt(b, 0.483, 0.13, long, (i, j) => b.use(i % 3 ? SILVER[j % 3] : LAVATHREAD, { glow: 1, vary: 0.02, sway: 0.008 }));
+      bolt(b, 0.623, 0.13, long, (i, j) => b.use(j % 4 === 2 ? CREAM : SAFFRON, { vary: 0.03, sway: 0.008 }), 3);
+      const [la, lb]: Flat[] = [[1.0, -0.4], [0.62, -0.08]];
+      rack(-0.515, 0.25, la, lb);
+      const short = slackline(la, lb, 0.035, 0.15, 5);
+      bolt(b, -0.575, 0.115, short, () => team(b, 0.008), 3);
+      bolt(b, -0.455, 0.115, short, (i, j) => b.use(j % 3 === 1 ? SILVER[0] : WOAD, { vary: 0.03, sway: 0.008 }), 3);
+    },
+    decor: (b) => {
+      // Les rouleaux prêts à partir, la corbeille de laine de roche.
+      for (const [x, y, z, c, t] of [[0.36, 0.075, 0.44, SILVER[0], LAVATHREAD], [0.38, 0.075, 0.54, MADDER, SAFFRON], [0.37, 0.155, 0.49, SAFFRON, INKED]] as const) clothroll(b, x, y, z, 0.24, 0.047, c, t);
+      b.move(0.17, 0.02, 0.36, () => {
+        b.use('#6a5a60', { vary: 0.03 }).lathe([[0.06, 0], [0.085, 0.05], [0.09, 0.085], [0.076, 0.085], [0, 0.06]], 10, { smooth: false });
+        for (let k = 0; k < 6; k++) b.use(SILVER[k % 3], { vary: 0.03 }).move(Math.sin(k * 1.26) * (k < 5 ? 0.045 : 0), 0.098 + (k < 5 ? 0 : 0.035), Math.cos(k * 1.26) * (k < 5 ? 0.045 : 0), () => b.ball(0.042, 0.034, 0.04, { detail: 0 }));
+      });
+    },
+  };
+};
+
+
+const STEEL = ['#9aa3ab', '#878f98', '#adb5bb'] as const;
+const WHITEHOT = '#fff0b8';
+/** Une poutrelle en I couchée le long de z, l'âme debout. */
+const girder = (b: Builder, x: number, y: number, z: number, long: number, s: number, color: string, glow: 0 | 2 = 0): void => {
+  const [f, h, t] = [0.062 * s, 0.07 * s, 0.016 * s];
+  const line: Flat[] = [[-f / 2, 0], [f / 2, 0], [f / 2, t], [t / 2, t], [t / 2, h - t], [f / 2, h - t], [f / 2, h], [-f / 2, h], [-f / 2, h - t], [-t / 2, h - t], [-t / 2, t], [-f / 2, t]];
+  b.use(color, { glow, vary: 0.04 }).move(x, y, z, () => {
+    line.forEach(([p, q], k) => { const [u, v] = line[(k + 1) % line.length]; b.face([[p, q, long / 2], [p, q, -long / 2], [u, v, -long / 2], [u, v, long / 2]], k === 1 || k === 7 ? 0.92 : 1); });
+    for (const e of [1, -1]) for (const [w, y0, y1] of [[f, 0, t], [t, t, h - t], [f, h - t, h]]) { const p = box(w, y1 - y0, 0, y0).map(([u, v]): Vec3 => [u, v, (e * long) / 2]); b.face(e > 0 ? p : p.reverse(), 1.12); }
+  });
+};
+/** Deux rails sur leurs traverses de basalte, le long de z. */
+const track = (b: Builder, z0: number, z1: number, gauge: number, y = 0.036): void => {
+  const n = Math.round((z1 - z0) / 0.075);
+  for (let k = 0; k < n; k++) b.use(pick(b, BASALT), { vary: 0.05 }).move(0, y, lerp(z0, z1, (k + 0.5) / n), () => b.box(gauge + 0.09, 0.014, 0.034, { bevel: 0 }));
+  for (const s of [-1, 1]) b.use(STEEL[2], { glow: 1, vary: 0.02 }).move((s * gauge) / 2, y + 0.012, (z0 + z1) / 2, () => { b.box(0.024, 0.008, z1 - z0, { bevel: 0 }); b.box(0.012, 0.026, z1 - z0, { bevel: 0 }); });
+};
+/** Une toiture en dents de scie, les crêtes le long de z : une joue de braise vitrée face à l'est, un pan de cuivre qui redescend. */
+const sawtooth = (b: Builder, w: number, d: number, low: number, rise: number, n: number, own: (k: number) => boolean): void => {
+  for (let k = 0; k < n; k++) {
+    const [x0, x1] = [(k / n - 0.5) * w, ((k + 1) / n - 0.5) * w];
+    const roof = pan([x0, low + rise, d / 2], [x1, low, d / 2], [x1, low, -d / 2], [x0, low + rise, -d / 2]);
+    shell(b, roof, 3, 4, 0.018, (i, j) => b.use(COPPERY[(i * 2 + j) % 3], { glow: 1, vary: 0.04 }), () => b.use('#5d3328', { vary: 0 }), () => b.use('#9c5038', { glow: 1, vary: 0 }));
+    b.use('#dc8258', { glow: 1, vary: 0.02 });
+    for (const v of [0, 0.25, 0.5, 0.75, 1]) b.tube([over(roof, 0, v, 0.004), over(roof, 1, v, 0.004)], 0.0065, 3);
+    if (own(k)) frieze(b, (u, v) => roof(lerp(0.88, 0.2, v), lerp(0.04, 0.96, u)), 0.14, 1, 5, 0.014, 0.14);
+    // Les deux pignons de la dent, leur baie de braise.
+    for (const s of [1, -1]) b.move(0, 0, s * (d / 2 - 0.022), () => {
+      const tri = (e: number): Flat[] => [[x0 + e, low + e * 0.4], [x1 - e * 2.6, low + e * 0.4], [x0 + e, low + rise - e * 2.2]];
+      const put = (e: number, z: number): void => { const p = tri(e).map(([x, y]): Vec3 => [x, y, s * z]); b.face(s > 0 ? p : p.reverse()); };
+      b.use(LAVABRICK, { vary: 0.02 }); put(0, 0);
+      b.use('#d8501f', { glow: 2, vary: 0 }); put(0.028, 0.003);
+      b.use('#ffab4e', { glow: 2, vary: 0 }); put(0.046, 0.005);
+    });
+    // La joue vitrée, à l'ouest de chaque dent.
+    b.use('#ff9a44', { glow: 2, vary: 0 }).face([[x0, low, -d / 2 + 0.02], [x0, low, d / 2 - 0.02], [x0, low + rise - 0.012, d / 2 - 0.02], [x0, low + rise - 0.012, -d / 2 + 0.02]]);
+    b.use(FLANGE, { vary: 0 });
+    for (let j = 0; j <= 5; j++) bar(b, [x0 - 0.004, low, lerp(-d / 2 + 0.02, d / 2 - 0.02, j / 5)], [x0 - 0.004, low + rise, lerp(-d / 2 + 0.02, d / 2 - 0.02, j / 5)], 0.012, 0.01, [0, 0, 1]);
+  }
+};
+
+/** Industriel : l'aciérie de la terre. Un convertisseur en poire basculé par sa roue dentée verse l'acier blanc dans la poche ; le vent vient d'un puits de vapeur, pas d'un gramme de charbon. */
+const steamSteel = (): Partial<Craft> => {
+  const [hx, hz, w, d, top] = [-0.25, -0.2, 0.62, 0.46, 0.5];
+  const face = hz + d / 2;
+  const PALE = '#b3a49c';
+  const [cx, cy, cz, yaw, tilt] = [0.3, 0.73, -0.13, -0.42, 1.78];
+  /** Là où tombe la coulée, au-dessus des rails. */
+  const reach = 0.4;
+  const [px, pz] = [cx + Math.sin(yaw) * reach, cz + Math.cos(yaw) * reach];
+  /** La poire, l'axe des tourillons à l'origine ; le bec est désaxé, comme aux vraies. */
+  const pear: ReadonlyArray<readonly [r: number, y: number]> = [[0, -0.255], [0.1, -0.25], [0.17, -0.2], [0.216, -0.08], [0.226, 0], [0.214, 0.08], [0.182, 0.16], [0.135, 0.25], [0.105, 0.33]];
+  return {
+    seed: 7144,
+    base: (b) => {
+      yard(b, 0.71, 1, { from: 0.68 });
+      b.move(px, 0, 0, () => track(b, 0.08, 0.66, 0.12));
+    },
+    walls: (b) => {
+      b.move(hx, 0, hz, () => {
+        lavabrick(b, w, d, 0, top, 0.2, 0.09);
+        b.use(PALE, { vary: 0.03 });
+        loft(b, oblong(w, d, 0.01), [[0, top - 0.02], [0.02, top - 0.008], [0.02, top + 0.012], [0, top + 0.018]]);
+        b.move(-w / 2, 0.28, 0, () => b.turn(-Math.PI / 2, () => { for (const x of [-0.11, 0.11]) b.move(x, 0, 0, () => oriel(b, 0.12, 0.2)); }));
+        for (const x of [-0.16, 0.16]) b.move(x, 0.28, -d / 2, () => b.turn(Math.PI, () => oriel(b, 0.12, 0.2)));
+      });
+      b.move(-0.4, 0.29, face + 0.004, () => oriel(b, 0.13, 0.2));
+      b.move(-0.055, 0.06, face + 0.006, () => roundDoor(b, 0.115, { frame: PALE, sill: PALE, metal: BRASS, step: 0.1 }));
+      // La fosse du convertisseur : deux piles de brique, les paliers.
+      b.move(cx, 0, cz, () => b.turn(yaw, () => {
+        for (const s of [-1, 1]) b.move(s * 0.285, 0, 0, () => {
+          lavabrick(b, 0.1, 0.2, 0, cy - 0.18, 0.2, 0.08);
+          b.use(PALE, { vary: 0.02 }).move(0, cy - 0.18, 0, () => b.box(0.13, 0.026, 0.23, { bevel: 0.004 }));
+          b.use(FLANGE, { glow: 1, vary: 0.02 }).move(0, cy - 0.154, 0, () => b.box(0.08, 0.12, 0.17, { bevel: 0, taper: 1, taperZ: 0.55 }));
+          b.move(0, cy, 0, () => b.roll(Math.PI / 2, () => { b.use(BRASS, { glow: 1, vary: 0 }).lathe([[0, -0.052], [0.062, -0.05], [0.062, 0.05], [0, 0.052]], 12); }));
+        });
+      }));
+    },
+    roof: (b) => {
+      b.move(hx, 0, hz, () => sawtooth(b, w + 0.05, d + 0.06, top + 0.016, 0.23, 3, (k) => k !== 1));
+      // Le vent : du puits de vapeur à la poire, par le tourillon.
+      b.move(0.6, 0, -0.32, () => wellhead(b, 0.92, 0.05, 1.3));
+      const end: Vec3 = [cx + Math.cos(yaw) * 0.37, cy, cz - Math.sin(yaw) * 0.37];
+      pipe(b, [[0.6, cy, -0.32], [end[0] + 0.05, cy, end[2] - 0.13], [end[0] + 0.05, cy, end[2] + 0.01], [end[0] - 0.04, cy, end[2] - 0.02]], 0.032, { flanges: [0.5, 1.4] });
+      pipe(b, [[hx + 0.12, top + 0.02, hz - 0.18], [hx + 0.12, 0.92, hz - 0.18], [0.36, 0.92, -0.46], [0.57, 0.6, -0.36]], 0.026, { flanges: [0.6, 1.3, 1.8] });
+      b.move(hx + 0.12, 0.93, hz - 0.18, () => relief(b, 1.05));
+    },
+    trade: (b) => {
+      b.move(cx, cy, cz, () => b.turn(yaw, () => {
+        b.pitch(tilt, () => {
+          b.use(COPPERY[0], { glow: 1, vary: 0.02 }).lathe(pear, 20);
+          const at = (y: number): number => { const k = Math.max(1, pear.findIndex((p) => p[1] >= y)); return lerp(pear[k - 1][0], pear[k][0], (y - pear[k - 1][1]) / (pear[k][1] - pear[k - 1][1])); };
+          // Les cercles rivetés, la ceinture au joueur, le col rougi.
+          for (const y of [-0.165, 0.175]) { b.use(FLANGE, { glow: 1, vary: 0.02 }).lathe([[at(y), y - 0.002], [at(y) + 0.013, y + 0.002], [at(y + 0.03) + 0.013, y + 0.028], [at(y + 0.03), y + 0.032]], 20); for (let k = 0; k < 12; k++) b.use(BRASS, { glow: 1, vary: 0 }).turn((k / 12) * TAU, () => b.move(0, y + 0.015, at(y + 0.015) + 0.013, () => b.box(0.014, 0.014, 0.012, { bevel: 0, middle: true }))); }
+          for (let k = 0; k < 20; k++) for (const [y0, y1] of [[-0.08, 0], [0, 0.08]]) { const p = (u: number, y: number): Vec3 => polar(u / 20, at(y) + 0.006, y); if (k % 4 > 1) b.use(CREAM, { vary: 0.02 }); else team(b, 0); b.face([p(k, y0), p(k + 1, y0), p(k + 1, y1), p(k, y1)]); }
+          b.use(FLANGE, { glow: 1, vary: 0 }).lathe([[at(-0.095) - 0.002, -0.095], [at(-0.09) + 0.014, -0.09], [at(-0.075) + 0.014, -0.074], [at(-0.07) - 0.002, -0.07]], 20).lathe([[at(0.07) - 0.002, 0.07], [at(0.075) + 0.014, 0.074], [at(0.09) + 0.014, 0.09], [at(0.095) - 0.002, 0.095]], 20);
+          b.use('#c8401a', { glow: 2, vary: 0 }).lathe([[0.108, 0.31], [0.124, 0.318], [0.12, 0.35], [0.092, 0.35], [0.088, 0.31]], 16);
+          b.use('#ffb03a', { glow: 2, vary: 0 }).lathe([[0.094, 0.335], [0.05, 0.333]], 14);
+          b.use(WHITEHOT, { glow: 2, vary: 0 }).lathe([[0.066, 0.337], [0, 0.34]], 12);
+        });
+        // La grande roue dentée qui bascule la poire.
+        b.move(-0.345, 0, 0, () => b.turn(-Math.PI / 2, () => gear(b, 0.135, 11, 0.035, () => b.use(BRASS, { glow: 1, vary: 0.02 }), () => b.use(FLANGE, { glow: 1, vary: 0.02 }))));
+      }));
+      // La coulée : une corde d'acier blanc dans sa gaine d'or, et les étincelles.
+      b.move(px, 0, pz, () => {
+        const up = (f: number, y: number): Vec3 => [-Math.sin(yaw) * f, y, -Math.cos(yaw) * f];
+        const lip = cy + Math.cos(tilt) * 0.34;
+        const fall: Vec3[] = [up(0.1, lip + 0.02), up(0.05, lip + 0.012), up(0.012, lip - 0.045), up(0, lip - 0.16), up(0, 0.25)];
+        b.use('#ffb03a', { glow: 2, vary: 0 }).tube(fall, [0.05, 0.05, 0.04, 0.032, 0.038], 8);
+        b.use(WHITEHOT, { glow: 2, vary: 0 }).tube(fall.map(([x, y, z]): Vec3 => [x, y + 0.008, z + 0.016]), [0.038, 0.04, 0.032, 0.026, 0.031], 8);
+        for (let k = 0; k < 16; k++) { const a = k * 2.4; const q = 0.075 + 0.1 * ((k * 0.37) % 1); b.use(k % 3 ? MOLTEN : WHITEHOT, { glow: 2, vary: 0 }).move(Math.sin(a) * q, 0.28 + ((k * 0.61) % 1) * 0.2, Math.cos(a) * q, () => b.ball(0.012, 0.012, 0.012, { detail: 0 })); }
+        // La poche sur son wagonnet, pleine de blanc.
+        b.use(FLANGE, { vary: 0.03 }).move(0, 0.09, 0, () => b.box(0.18, 0.03, 0.24, { bevel: 0.004 }));
+        for (const x of [-1, 1]) for (const z of [-1, 1]) upright(b, [x * 0.052, 0.087, z * 0.075], [x * 0.075, 0.087, z * 0.075], () => b.use(STEEL[1], { glow: 1, vary: 0.03 }).lathe([[0, 0], [0.036, 0], [0.036, 0.02], [0, 0.021]], 9));
+        b.use('#5a4348', { glow: 1, vary: 0.02 }).lathe([[0.07, 0.115], [0.09, 0.13], [0.11, 0.24], [0.122, 0.246], [0.122, 0.264], [0.1, 0.264], [0.098, 0.235]], 14);
+        team(b, 0);
+        b.lathe([[0.096, 0.158], [0.104, 0.16], [0.111, 0.2], [0.1, 0.202]], 14);
+        b.use('#ffb03a', { glow: 2, vary: 0 }).lathe([[0.104, 0.244], [0.064, 0.247]], 12);
+        b.use(WHITEHOT, { glow: 2, vary: 0 }).lathe([[0.068, 0.248], [0, 0.251]], 10);
+      });
+    },
+    decor: (b) => {
+      // Les poutrelles, celle du dessus encore rouge.
+      b.move(-0.43, 0.035, 0.3, () => b.turn(0.3, () => {
+        for (let r = 0; r < 3; r++) for (let k = 0; k < 3 - r; k++) girder(b, (k - (2 - r) / 2) * 0.085, r * 0.076, (b.random() - 0.5) * 0.03, 0.4, 1.08, r === 2 ? '#ff7a2a' : STEEL[(k + r) % 3], r === 2 ? 2 : 0);
+      }));
+      // Les lingots, du blanc au gris, à mesure qu'ils refroidissent.
+      const cooling: ReadonlyArray<readonly [string, 0 | 2]> = [['#ffc35a', 2], ['#ff8a3a', 2], ['#d8501f', 2], ['#8a5a55', 0], [STEEL[1], 0]];
+      cooling.forEach(([c, glow], k) => { const [x, y, z] = polar(0.2 - k * 0.026, 0.56); b.use(c, { glow, vary: 0.02 }).move(x, y + 0.03, z, () => b.turn((0.2 - k * 0.026) * TAU, () => b.box(0.075, 0.1, 0.065, { bevel: 0.008, taper: 0.78 }))); });
+      lamppost(b, -0.2, 0.57, 0.3);
+    },
+  };
+};
+
+
+const LEMON = '#ffd94f';
+/** Les couleurs du plastique, vives sur la dalle sombre. */
+const PLASTIC = ['#ff6f61', '#3fc0b4', LEMON, '#f59ac0', '#6fa8e8'] as const;
+/** Une colonne de l'atome : des tronçons pastel, des plateaux clairs à garde-corps, un dôme. */
+const still = (b: Builder, r: number, h: number, color: string, decks: readonly number[], own?: readonly [number, number]): void => {
+  b.use(CREAM, { vary: 0.01 }).lathe([[r * 1.5, -0.25], [r * 1.5, 0.05], [r * 1.3, 0.068], [r, 0.07]], 14);
+  // Au pied, la braise de la terre : c'est elle qui fait bouillir.
+  b.use('#ff7a2a', { glow: 2, vary: 0 }).lathe([[r * 1.2, 0.066], [r * 1.12, 0.115]], 14);
+  b.use(color, { vary: 0.01 }).lathe([[r * 1.24, 0.113], [r, 0.18], [r, h - r * 0.8], [r * 0.82, h - r * 0.32], [r * 0.45, h - r * 0.06], [0, h]], 14);
+  if (own) { const [y0, y1] = own; const n = 12; for (let k = 0; k < n; k++) { if (k % 2) b.use(CREAM, { vary: 0 }); else b.use(WHITE, { tint: 1, vary: 0 }); const p = (u: number, y: number): Vec3 => polar(u, r * 1.03 + 0.003, y); b.face([p(k / n, y0), p((k + 1) / n, y0), p((k + 1) / n, y1), p(k / n, y1)]); } }
+  for (const y of decks) {
+    b.use(CREAM, { vary: 0 }).lathe([[r * 0.98, y - 0.018], [r * 1.62, y - 0.006], [r * 1.62, y + 0.008], [r * 0.98, y + 0.01]], 14);
+    b.use(CORAL, { vary: 0 }).tube(Array.from({ length: 13 }, (_, k): Vec3 => polar(k / 12, r * 1.56, y + 0.062)), 0.006, 3);
+    for (let k = 0; k < 6; k++) b.tube([polar(k / 6, r * 1.56, y), polar(k / 6, r * 1.56, y + 0.062)], 0.0045, 3);
+  }
+};
+/** Un tuyau pastel aux coudes ronds, ses colliers clairs. */
+const duct = (b: Builder, path: readonly Vec3[], r: number, color: string): void => recast(b, (c, s) => (c === FLANGE ? [CREAM, { ...s, glow: 0 }] : [color, { vary: 0.01 }]), () => pipe(b, path, r, { around: 6 }));
+/** Une sphère de lave sur ses pieds : la coque sombre, une ceinture de verre où le feu remue, la calotte rayée. */
+const lavaball = (b: Builder, r: number, y: number, cap: string | null): void => {
+  const ball = (v: number): Flat => { const a = (v - 0.5) * Math.PI; return [Math.cos(a) * r, y + Math.sin(a) * r]; };
+  for (let k = 0; k < 6; k++) { const a = ((k + 0.5) / 6) * TAU; b.use(CREAM, { vary: 0.01 }).tube([[Math.sin(a) * r * 0.98, -0.2, Math.cos(a) * r * 0.98], [Math.sin(a) * r * 0.9, y - r * 0.25, Math.cos(a) * r * 0.9]], [r * 0.075, r * 0.06], 5); }
+  const slice = (v0: number, v1: number, n: number, lift = 0): Array<readonly [number, number]> => Array.from({ length: n + 1 }, (_, k) => { const [q, h] = ball(lerp(v0, v1, k / n)); return [q + lift, h] as const; });
+  b.use(mix(CRUST, EDGE, 0.16), { vary: 0.01 }).lathe(slice(0.02, 0.42, 4), 18);
+  b.use('#e8481a', { glow: 2, vary: 0 }).lathe(slice(0.42, 0.52, 1), 18);
+  b.use('#ff8a3a', { glow: 2, vary: 0 }).lathe(slice(0.52, 0.62, 1), 18);
+  for (let k = 0; k < 7; k++) { const [q, h] = ball(0.49 + (k % 3) * 0.045); b.use('#ffc868', { glow: 2, vary: 0 }).move(...polar(k / 7 + 0.05, q * 0.95, h), () => b.ball(r * (0.13 + (k % 2) * 0.05), r * 0.15, r * (0.13 + (k % 2) * 0.05), { detail: 0 })); }
+  for (const v of [0.42, 0.62]) { const [q, h] = ball(v); b.use(CREAM, { vary: 0 }).lathe([[q - 0.004, h - 0.012], [q + 0.012, h - 0.008], [q + 0.012, h + 0.008], [q - 0.006, h + 0.014]], 18); }
+  b.use(mix(CRUST, EDGE, 0.16), { vary: 0.01 }).lathe(slice(0.62, 0.96, 4), 18);
+  // Les coulées peintes, comme sur tous les volcans de cet âge.
+  const n = 10;
+  const longs = [0.66, 0.76, 0.7, 0.8];
+  for (let i = 0; i < n; i++) {
+    const paint = (): void => void (i % 2 ? b.use(CREAM, { vary: 0 }) : cap ? b.use(cap, { vary: 0.01 }) : b.use(WHITE, { tint: 1, vary: 0 }));
+    const p = (u: number, v: number): Vec3 => { const [q, h] = ball(v); return polar((i + 0.5 + u) / n, q * 1.02 + 0.003, h + r * 0.02); };
+    const long = longs[i % 4];
+    for (let j = 0; j < 3; j++) { const [v0, v1] = [lerp(long, 0.96, j / 3), lerp(long, 0.96, (j + 1) / 3)]; paint(); b.face([p(-0.42, v0), p(0.42, v0), p(0.42, v1), p(-0.42, v1)]); }
+    paint();
+    b.face([p(-0.42, long), p(-0.22, long - 0.045), p(0.22, long - 0.045), p(0.42, long)]);
+  }
+  b.use(CREAM, { vary: 0 }).move(0, y + r * 0.96, 0, () => b.lathe([[r * 0.22, -0.01], [r * 0.22, 0.012], [r * 0.09, 0.02], [r * 0.09, 0.05], [0, 0.056]], 10));
+};
+/** Une chaise d'une seule coulée, sur quatre pieds de laiton. */
+const mouldchair = (b: Builder, x: number, z: number, yaw: number, color: string, s = 1): void => void b.move(x, 0.036, z, () => b.turn(yaw, () => b.size(s, s, s, () => {
+  for (const p of [-1, 1]) for (const q of [-1, 1]) b.use(BRASS, { glow: 1, vary: 0 }).tube([[p * 0.055, 0, q * 0.055], [p * 0.03, 0.078, q * 0.03]], 0.005, 3);
+  const seat: Spot = (u, v) => { const q = u * 2 - 1; const back = clamp((v - 0.45) / 0.55, 0, 1); return [q * (0.068 - 0.008 * v), 0.078 + back ** 1.5 * 0.13 + q * q * 0.018 * (1 - back), 0.066 - Math.min(v, 0.62) * 0.17 - back * 0.012 + q * q * (0.01 + back * 0.022)]; };
+  shell(b, seat, 4, 5, 0.008, () => b.use(color, { vary: 0.01 }), () => b.use(mix(color, '#7a4a4c', 0.2), { vary: 0.01 }), () => b.use(mix(color, WHITE, 0.35), { vary: 0 }));
+})));
+
+/** Atomique : la raffinerie à la vapeur. Deux sphères de lave, trois colonnes pastel, et au bout des tuyaux une presse ronde qui pond des chaises, des seaux et des cerceaux de plastique. */
+const steamCracker = (): Partial<Craft> => {
+  const [hx, hz] = [-0.13, -0.2];
+  const [px, pz] = [0.31, 0.12];
+  return {
+    seed: 7145,
+    base: (b) => {
+      terrazzo(b, 0.71, { wave: 1, bits: 22, lawn: 0.86 });
+      b.use(CREAM, { vary: 0.01 }).move(hx, 0, hz, () => loft(b, oblong(0.5, 0.4, 0.06, 3), [[0, -0.25], [0, 0.038], [-0.012, 0.05]]));
+    },
+    walls: (b) => {
+      // Le poste de conduite : une coque basse, du verre teinté sur la braise.
+      b.move(hx, 0, hz, () => {
+        const [w, d] = [0.42, 0.32];
+        b.use(CRUST, { vary: 0.01 });
+        loft(b, oblong(w - 0.02, d - 0.02, 0.02), [[0, 0.05], [0, 0.42]]);
+        walls(b, w, d, (len, side) => {
+          const m = side % 2 ? 3 : 4;
+          for (let k = 0; k < m; k++) {
+            const [x0, x1] = [(k / m - 0.5) * len, ((k + 1) / m - 0.5) * len];
+            if (side || k === 0 || k === 3) { b.use(k % 2 ? '#e8682a' : '#d8501f', { glow: 2, vary: 0 }).face(flat(box(x1 - x0, 0.12, (x0 + x1) / 2, 0.06), -0.004)); b.use(k % 2 ? TINTED : '#f0a860', { glow: 1, vary: 0.02 }).face(flat(box(x1 - x0, 0.24, (x0 + x1) / 2, 0.18), -0.004)); }
+            b.use(CREAM, { vary: 0 });
+            bar(b, [x0, 0.05, 0], [x0, 0.42, 0], 0.016, 0.03, [1, 0, 0]);
+          }
+        });
+      });
+      b.move(-0.075, 0.05, hz + 0.166, () => roundDoor(b, 0.115, { frame: CREAM, sill: CREAM, step: 0.1, leaf: () => porthole(b, 0.115, () => b.use(CREAM, { vary: 0 })) }));
+      // Les colonnes, de la plus haute à la plus basse.
+      b.move(-0.3, 0, -0.44, () => still(b, 0.088, 1.42, PEACH, [0.62, 1.12], [0.72, 1.02]));
+      b.move(-0.04, 0, -0.52, () => still(b, 0.075, 1.14, LILAC, [0.86]));
+      b.move(0.17, 0, -0.5, () => still(b, 0.062, 0.92, AQUAPALE, [0.66]));
+      for (const [x, y, z, s] of [[-0.3, 1.43, -0.44, 1.7], [-0.04, 1.15, -0.52, 1.3], [0.17, 0.93, -0.5, 1.1]]) puff(b, x, y, z, s);
+    },
+    roof: (b) => {
+      // Le toit en boomerang du poste.
+      b.move(hx, 0, hz, () => {
+        const wing: Spot = (u, v) => { const q = u * 2 - 1; const f = Math.abs(q); return [q * 0.29, 0.43 + 0.1 * f ** 1.7 + (1 - v) * 0.02, lerp(0.27 - 0.05 * f ** 1.6, -0.21, v)]; };
+        shell(b, wing, 10, 3, 0.022, (_, j) => b.use(mix(CRUST, EDGE, 0.12 + (j % 2) * 0.05), { vary: 0.01 }), () => b.use(CORAL, { vary: 0.01 }), () => b.use(CREAM, { vary: 0 }));
+        frieze(b, (u, v) => wing(u, v), 0.0, 0.36, 9, 0.006, 0.12);
+        for (const f of [0.02, 0.98]) b.use(CREAM, { vary: 0 }).tube([0, 0.33, 0.67, 1].map((v) => over(wing, f, v, 0.004)), 0.012, 4);
+      });
+      // Les sphères de lave.
+      b.move(0.46, 0, -0.27, () => lavaball(b, 0.2, 0.46, null));
+      b.move(-0.54, 0, -0.08, () => lavaball(b, 0.145, 0.33, LILAC));
+      // Les tuyaux : des colonnes aux sphères, de la grande sphère à la presse.
+      duct(b, [[-0.3, 1.02, -0.36], [-0.3, 1.02, -0.27], [-0.54, 0.86, -0.12], [-0.54, 0.5, -0.09]], 0.022, CORAL);
+      duct(b, [[-0.23, 0.52, -0.44], [-0.04, 0.52, -0.42], [0.17, 0.52, -0.42], [0.36, 0.56, -0.34]], 0.024, LEMON);
+      duct(b, [[0.17, 0.8, -0.45], [0.17, 0.8, -0.36], [0.46, 0.8, -0.27], [0.46, 0.68, -0.27]], 0.02, CORAL);
+      duct(b, [[0.5, 0.38, -0.09], [0.5, 0.38, 0.02], [px + 0.02, 0.5, pz], [px, 0.4, pz]], 0.026, AQUAPALE);
+    },
+    trade: (b) => {
+      // La presse : un œuf pastel sur son socle, un cadran, une bouche d'où sort le tapis.
+      b.move(px, 0, pz, () => {
+        b.use(CREAM, { vary: 0.01 }).lathe([[0.135, -0.2], [0.135, 0.05], [0.12, 0.062]], 18);
+        b.use(LILAC, { vary: 0.01 }).lathe([[0.118, 0.06], [0.135, 0.13], [0.132, 0.22], [0.1, 0.32], [0.05, 0.375], [0, 0.385]], 16);
+        b.use(WHITE, { tint: 1, vary: 0 }).lathe([[0.1345, 0.19], [0.141, 0.193], [0.137, 0.232], [0.129, 0.235]], 16);
+        b.move(0, 0.27, 0.112, () => b.pitch(-0.5, () => gauge(b, 0.034, 0.6)));
+        b.use('#4a3a42', { vary: 0 }).move(0, 0.065, 0.118, () => plate(b, box(0.13, 0.09), 0.02));
+      });
+      b.move(px, 0, 0, () => {
+        const [z0, z1, y] = [pz + 0.12, 0.6, 0.105];
+        for (const s of [-1, 1]) { b.use(CREAM, { vary: 0 }).move(s * 0.066, y - 0.012, (z0 + z1) / 2, () => b.box(0.014, 0.03, z1 - z0, { bevel: 0.003, middle: true })); for (const z of [z0 + 0.08, z1 - 0.05]) b.use(BRASS, { glow: 1, vary: 0 }).tube([[s * 0.062, 0, z], [s * 0.06, y - 0.01, z]], 0.007, 4); }
+        b.use('#5b4d54', { vary: 0.01 }).move(0, y - 0.012, (z0 + z1) / 2, () => b.box(0.118, 0.026, z1 - z0, { bevel: 0, middle: true }));
+      });
+      // Sur le tapis : un gobelet, un ballon, un seau ; à côté, deux chaises d'une seule coulée.
+      b.move(px, 0.107, 0.31, () => b.use(PLASTIC[3], { vary: 0.01 }).lathe([[0, 0], [0.026, 0], [0.036, 0.062], [0.03, 0.062], [0.022, 0.012]], 10));
+      b.move(px, 0.147, 0.41, () => { b.use(PLASTIC[2], { vary: 0.01 }).ball(0.043, 0.043, 0.043, { detail: 1 }); b.use(PLASTIC[0], { vary: 0 }).lathe([[0.043, -0.008], [0.0455, 0], [0.043, 0.008]], 14); });
+      b.move(px, 0.107, 0.53, () => { b.use(PLASTIC[1], { vary: 0.01 }).lathe([[0, 0], [0.036, 0], [0.05, 0.075], [0.056, 0.08], [0.045, 0.077], [0.038, 0.02]], 12); b.use(CREAM, { vary: 0 }).tube(Array.from({ length: 7 }, (_, k): Vec3 => { const a = (k / 6) * Math.PI; return [Math.cos(a) * 0.051, 0.075 + Math.sin(a) * 0.045, 0]; }), 0.005, 4); });
+      mouldchair(b, 0.5, 0.42, -0.55, PLASTIC[0], 1.05);
+      mouldchair(b, 0.1, 0.53, 0.45, PLASTIC[4], 1.05);
+      // Les granulés, un bac par couleur.
+      for (const [k, x, z] of [[0, -0.5, 0.21], [1, -0.4, 0.36], [2, -0.23, 0.46]] as const) b.move(x, 0, z, () => {
+        const c = PLASTIC[[1, 2, 3][k]];
+        b.use(CREAM, { vary: 0.01 }).lathe([[0.075, 0], [0.086, 0.06], [0.09, 0.064], [0.078, 0.066], [0.074, 0.05]], 16);
+        b.use(c, { vary: 0.02 }).lathe([[0.078, 0.056], [0.05, 0.09], [0.02, 0.112], [0, 0.115]], 12, { rough: 0.05 });
+        for (let i = 0; i < 8; i++) { const f = Math.sqrt((i + 0.5) / 8); b.use(i % 3 ? c : mix(c, WHITE, 0.35), { vary: 0.05 }).move(Math.sin(i * 2.4) * 0.072 * f, 0.118 - f * 0.052, Math.cos(i * 2.4) * 0.072 * f, () => b.ball(0.012, 0.01, 0.012, { detail: 0 })); }
+      });
+    },
+    decor: (b) => {
+      // Les cerceaux, enfilés sur leur mât : la mode de l'année.
+      b.move(0.57, 0, 0.2, () => {
+        b.use(CREAM, { vary: 0 }).lathe([[0.05, -0.1], [0.05, 0.045], [0.014, 0.055], [0.012, 0.4], [0.022, 0.415], [0, 0.44]], 10);
+        PLASTIC.slice(1).forEach((c, k) => b.use(c, { vary: 0 }).move(0, 0.07 + k * 0.026, 0, () => b.pitch((b.random() - 0.5) * 0.12, () => b.tube(Array.from({ length: 15 }, (_, i): Vec3 => polar(i / 14, 0.092 - k * 0.002, 0)), 0.014, 5))));
+        b.use(PLASTIC[0], { vary: 0 }).move(0.012, 0.3, 0.012, () => b.pitch(1.2, () => b.tube(Array.from({ length: 15 }, (_, i): Vec3 => polar(i / 14, 0.088, 0)), 0.014, 5)));
+      });
+      aloe(b, 0.05, 0.03, 0.02, 0.07);
+    },
+  };
+};
+
+
+/** Un prisme taillé, de quatre, cinq ou huit pans : rouge encore au pied, clair en haut, la pointe en biseau. */
+const prism = (b: Builder, foot: Vec3, tip: Vec3, r: number, sides: 4 | 5 | 8, tint: string, o: { hot?: number; spin?: number } = {}): void => {
+  const { hot = 0.34, spin = b.random() * TAU } = o;
+  const l = size(sub(tip, foot));
+  upright(b, foot, tip, () => {
+    const lean = b.random() * TAU;
+    const angle = (k: number): number => spin + (k / sides) * TAU + (sides === 8 ? (k % 2 ? 0.16 : -0.16) : 0);
+    const at = (k: number, f: number, q = 1): Vec3 => [Math.sin(angle(k)) * r * q, f * l, Math.cos(angle(k)) * r * q];
+    const neck = (k: number): Vec3 => { const p = at(k, 1); return [p[0] * 0.98, l - r * 1.7 + Math.cos(angle(k) - lean) * r * 0.5, p[2] * 0.98]; };
+    const apex: Vec3 = [Math.sin(lean) * r * 0.22, l, Math.cos(lean) * r * 0.22];
+    const rows: ReadonlyArray<readonly [number, string, 1 | 2 | 3]> = [[0, '#ff7a2a', 2], [hot * 0.4, '#ffa860', 2], [hot * 0.75, mix('#ffb070', tint, 0.5), 3], [hot, tint, 3]];
+    for (let k = 0; k < sides; k++) {
+      // Un pan sur deux plus clair : c'est la taille qui fait briller.
+      const light = [1.04, 0.86, 0.97, 0.8][(k * (sides === 5 ? 3 : 1)) % 4];
+      rows.forEach(([f, c, glow], j) => {
+        const next = rows[j + 1];
+        b.use(c, { glow, vary: 0.015 }).face([at(k, f, 0.86 + f * 0.14), at(k + 1, f, 0.86 + f * 0.14), next ? at(k + 1, next[0], 0.86 + next[0] * 0.14) : neck(k + 1), next ? at(k, next[0], 0.86 + next[0] * 0.14) : neck(k)], light);
+      });
+      b.use(mix(tint, WHITE, k % 2 ? 0.6 : 0.25), { glow: 3, vary: 0.01 }).face([neck(k), neck(k + 1), apex], k % 2 ? 1.06 : 0.9);
+    }
+    // Le reflet : une aiguille claire à fleur de deux pans.
+    b.use('#fffaf0', { glow: 3, vary: 0 });
+    for (const k of [0, Math.floor(sides / 2)]) { const m = (f: number, q: number): Vec3 => { const [p, c] = [at(k, f, 0.86 + f * 0.14), at(k + 1, f, 0.86 + f * 0.14)]; return [lerp(p[0], c[0], q) * 1.012, p[1], lerp(p[2], c[2], q) * 1.012]; }; b.face([m(hot * 1.1, 0.2), m(hot * 1.1, 0.42), m(1 - (r * 2.2) / l, 0.3)]); }
+  });
+};
+const [ICE, ROSE, VIOLET] = ['#bfe6f5', '#fbbdb0', '#c6acf0'];
+
+/** Stellaire : la cristallerie. Une géode de céramique noire recousue d'or, fendue par ce qui pousse dedans ; devant, la pépinière, de la graine au prisme. */
+const lavaGeode = (): Partial<Craft> => {
+  const [cz, rx, rz, high] = [-0.24, 0.45, 0.37, 0.6];
+  /** Le bord de la coque, cassé en dents, plus bas devant. */
+  const N = 20;
+  const rim = (u: number): number => { const k = Math.round(((u % 1) + 1) % 1 * N) % N; return 0.7 + (k % 2 ? 0.13 : 0) + ((k * 7) % 5) * 0.03 - 0.1 * Math.cos((k / N) * TAU); };
+  const skin: Spot = (u, v) => { const [i, f] = [Math.floor(u * N), u * N - Math.floor(u * N)]; const e = v * lerp(rim(i / N), rim((i + 1) / N), f); const q = Math.cos(e) * (1 + 0.05 * Math.sin(e * 2)); return [Math.sin(u * TAU) * rx * q, 0.05 + Math.sin(e) * high, cz + Math.cos(u * TAU) * rz * q]; };
+  return {
+    seed: 7146,
+    base: (b) => {
+      lacquer(b, 0.71, { flow: 0.87, wave: 1, rings: [[0.6, 0.72, 13], [0.72, 0.83, 17]] });
+      b.move(0, 0, cz, () => b.size(1, 1, rz / rx, () => {
+        onyx(b);
+        b.lathe([[rx + 0.075, -0.25], [rx + 0.075, 0.042], [rx + 0.055, 0.058], [rx - 0.03, 0.06]], 28);
+        gilt(b);
+        b.lathe([[rx + 0.057, 0.055], [rx + 0.064, 0.063], [rx + 0.046, 0.068], [rx + 0.038, 0.057]], 28);
+      }));
+      // Les veines qui portent la lave de la géode aux bassins de la pépinière.
+      for (const line of [[[-0.26, 0.1], [-0.35, 0.19], [-0.385, 0.31]], [[-0.35, 0.19], [-0.46, 0.18]], [[0.26, 0.1], [0.34, 0.2], [0.355, 0.34], [0.3, 0.41], [0.23, 0.44]]]) vein(b, line.map(([x, z]): Vec3 => [x, 0.044, z]), 0.012, 5);
+    },
+    walls: (b) => {
+      shell(b, skin, N, 5, 0.035, (i, j) => onyx(b, mix(ONYX, ONYXPALE, 0.12 * j + (i % 2) * 0.14)), (_, j) => b.use(['#ff8a3a', '#e8682a', '#c8502a', '#a8446a', '#8a5a9a'][j], { glow: j < 3 ? 2 : 1, vary: 0.06 }), () => gilt(b));
+      kintsugi(b, skin, 9, 0.02, 0.5, 0.0075);
+      frieze(b, skin, 0.52, 0.74, 24, 0.014, 0.2);
+      gilt(b);
+      b.tube(Array.from({ length: N + 1 }, (_, k) => over(skin, k / N, 0.75, 0.012)), 0.011, 5);
+      b.move(0, 0.06, cz + rz + 0.012, () => { doorglow(b, 0.155, 0.11); roundDoor(b, 0.12, { frame: ONYX, sill: GOLD, deep: 0.045, step: 0.08, leaf: () => porthole(b, 0.12, () => gilt(b)) }); });
+    },
+    roof: (b) => {
+      // Le fond de lave, puis le bouquet : les grands au milieu et derrière, les petits devant.
+      b.move(0, 0, cz, () => b.size(1, 1, rz / rx, () => { b.use('#e8481a', { glow: 2, vary: 0 }).lathe([[0.38, 0.34], [0.2, 0.36]], 18); b.use('#ffab4e', { glow: 2, vary: 0 }).lathe([[0.21, 0.361], [0, 0.375]], 14, { rough: 0.1 }); }));
+      const y = 0.3;
+      const cluster: ReadonlyArray<readonly [Vec3, Vec3, number, 4 | 5 | 8, string]> = [
+        [[0.01, y, cz - 0.03], [0.04, 1.36, cz - 0.07], 0.125, 8, ICE],
+        [[-0.13, y, cz - 0.03], [-0.36, 1.1, cz - 0.12], 0.092, 5, VIOLET],
+        [[0.16, y, cz - 0.05], [0.42, 1.0, cz - 0.16], 0.088, 4, ROSE],
+        [[-0.09, y, cz + 0.11], [-0.2, 0.88, cz + 0.22], 0.075, 4, ICE],
+        [[0.12, y, cz + 0.1], [0.22, 0.98, cz + 0.17], 0.078, 5, VIOLET],
+        [[0.02, y, cz + 0.15], [0.03, 0.74, cz + 0.29], 0.06, 8, ROSE],
+        [[-0.21, y, cz + 0.05], [-0.42, 0.74, cz + 0.1], 0.055, 5, ICE],
+        [[0.23, y, cz + 0.04], [0.43, 0.7, cz + 0.12], 0.055, 8, ICE],
+        [[-0.04, y, cz - 0.13], [-0.1, 0.98, cz - 0.25], 0.07, 8, ROSE],
+      ];
+      for (const [foot, tip, r, n, tint] of cluster) prism(b, foot, tip, r, n, tint);
+      // L'anneau qui taille le plus grand : un cercle d'or qui flotte, quatre têtes noires, un trait de feu chacune.
+      b.move(0.035, 1.0, cz - 0.05, () => b.pitch(0.12, () => b.roll(0.1, () => {
+        gilt(b);
+        b.lathe([[0.215, -0.012], [0.232, 0], [0.215, 0.012], [0.205, 0], [0.215, -0.012]], 24);
+        for (let k = 0; k < 4; k++) b.turn(0.5 + (k / 4) * TAU, () => {
+          onyx(b, ONYXPALE);
+          b.move(0, 0, 0.22, () => b.box(0.05, 0.055, 0.06, { bevel: 0.01, middle: true }));
+          team(b, 0);
+          b.move(0, 0.03, 0.22, () => b.box(0.034, 0.012, 0.044, { bevel: 0, middle: true }));
+          b.use('#ff7a2a', { glow: 2, vary: 0 }).tube([[0, 0, 0.19], [0, 0, 0.115]], [0.012, 0.004], 4);
+        });
+      })));
+    },
+    trade: (b) => {
+      // La pépinière : quatre bassins de lave en arc, la pousse y grandit de gauche à droite.
+      const sizes = [0.07, 0.14, 0.21, 0.3] as const;
+      sizes.forEach((h, k) => {
+        const u = [-0.19, -0.14, 0.075, 0.127][k];
+        const [x, , z] = polar(u, 0.5);
+        b.move(x, 0, z, () => {
+          onyx(b);
+          b.lathe([[0.076, -0.05], [0.082, 0.05], [0.074, 0.066]], 12);
+          gilt(b);
+          b.lathe([[0.076, 0.062], [0.084, 0.068], [0.074, 0.076], [0.06, 0.066]], 12);
+          b.use('#e8481a', { glow: 2, vary: 0 }).lathe([[0.064, 0.064], [0.03, 0.066]], 11);
+          b.use('#ffc060', { glow: 2, vary: 0 }).lathe([[0.034, 0.067], [0, 0.069]], 9);
+          prism(b, [0, 0.055, 0], [0.012, 0.07 + h, 0], 0.018 + h * 0.13, [4, 5, 8, 4][k] as 4 | 5 | 8, [ROSE, VIOLET, ICE, VIOLET][k], { hot: 0.3 });
+          if (k > 0) prism(b, [0.028, 0.055, 0.012], [0.052, 0.07 + h * 0.55, 0.03], 0.012 + h * 0.07, 5, ICE, { hot: 0.3 });
+          if (k > 1) prism(b, [-0.028, 0.055, 0.01], [-0.055, 0.07 + h * 0.62, 0.026], 0.012 + h * 0.07, 4, ROSE, { hot: 0.3 });
+        });
+      });
+    },
+    decor: (b) => {
+      for (const [x, z, s] of [[-0.6, -0.02, 0.09], [0.6, -0.04, 0.09]]) aloe(b, x, 0.03, z, s);
+    },
+  };
+};
+
 // -------------------------------------------------------------- noms
 
 /** Rien ne gèle ici : toutes les pièces, même celles qui viennent de la prairie, sont dessinées sans neige. */
@@ -4140,4 +4774,9 @@ export const VOLCANO_AGES: Record<string, () => MeshData> = landed('volcano', wa
   'make:lore@4': learned(4, steamAcademy(), { '#efe2c8': '#b3a49c', '#3f7fae': '#5a2f45' }),
   'make:lore@5': learned(5, lavaPlanet(), { '#3fbf9f': '#ff7a3a', '#b4ebe0': '#ffd0a8', '#a9f0dc': '#ffb45a' }),
   'make:lore@6': learned(6, blackObservatory()),
+  'make:factory@2': native(2, ashworks()),
+  'make:factory@3': native(3, lavaweavers()),
+  'make:factory@4': native(4, steamSteel()),
+  'make:factory@5': native(5, steamCracker()),
+  'make:factory@6': native(6, lavaGeode()),
 }));

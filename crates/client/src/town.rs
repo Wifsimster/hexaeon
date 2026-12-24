@@ -41,6 +41,7 @@ pub fn radius(make: Make) -> f32 {
 /// Sa hauteur, pour le désigner et pour poser sa barre de vie. Celles de la prairie, de la forêt, du marais, de la montagne,
 /// du volcan et de la côte, relevées sur les modèles, fanions à part ; puis celles du bronze au stellaire.
 pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
+    let age = age.max(make.since());
     let later = match make {
         Make::Hearth => [2.2, 2.7, 2.4, 2.4, 2.3],
         Make::Hut => [1.6, 1.7, 1.6, 1.5, 1.6],
@@ -53,6 +54,7 @@ pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
         Make::Tower => [3.9, 4.0, 3.8, 4.0, 3.7],
         Make::Market => [1.5, 1.6, 1.5, 1.7, 1.5],
         Make::Lore => [1.6, 2.0, 2.0, 2.0, 1.8],
+        Make::Factory => [1.9, 2.1, 1.7, 2.0, 1.8],
     };
     if age > 0 {
         return later[usize::from(age).min(later.len()) - 1];
@@ -69,6 +71,7 @@ pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
         Make::Tower => [3.1, 4.1, 3.5, 3.5, 3.3, 3.5],
         Make::Market => [1.6, 1.9, 1.5, 1.5, 1.5, 1.7],
         Make::Lore => [1.6, 2.0, 1.6, 1.3, 1.3, 1.6],
+        Make::Factory => return later[0],
     };
     all[ground as usize]
 }
@@ -86,6 +89,7 @@ fn name(make: Make) -> &'static str {
         Make::Tower => "tower",
         Make::Market => "market",
         Make::Lore => "lore",
+        Make::Factory => "factory",
     }
 }
 
@@ -105,7 +109,7 @@ fn land(make: Make, ground: Biome) -> &'static str {
 
 /// Le modèle d'un bâtiment fini, tel qu'on le fait sur ce terrain à cette époque. Seul l'âge de pierre a plusieurs formes.
 pub fn shape(make: Make, ground: Biome, age: u8, form: u32) -> String {
-    let (name, land) = (name(make), land(make, ground));
+    let (name, land, age) = (name(make), land(make, ground), age.max(make.since()));
     if age == 0 { format!("make:{name}{land}{form}") } else { format!("make:{name}{land}@{}", age + 1) }
 }
 
@@ -148,6 +152,8 @@ struct House {
     light: bool,
     /// Depuis quand il a cette forme : il s'étire un peu en la prenant.
     age: f32,
+    /// Son chantier sort encore de terre.
+    low: bool,
     /// Combien de flammes le rongent.
     blaze: usize,
 }
@@ -216,7 +222,9 @@ fn raise(
         known.push(b.id);
         dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(world, b)));
         let now = model(b);
-        if !b.done() {
+        // Une fois de plus quand il est fini : le temps accéléré saute parfois la fin d'un chantier.
+        if !b.done() || house.low {
+            house.low = !b.done();
             at.translation.y = stand(relief, play, (b.x, b.z), b.turn).translation.y - sunk(b);
         }
         if now != house.model {
@@ -269,7 +277,7 @@ fn raise(
             stuff.ring(&mut commands, Fluff::Dust, at.translation, radius(b.make), 12);
         }
         at.translation.y -= sunk(b);
-        let house = House { id: b.id, model, light, age: if fresh { 0.0 } else { 1.0 }, blaze: 0 };
+        let house = House { id: b.id, model, light, age: if fresh { 0.0 } else { 1.0 }, low: !b.done(), blaze: 0 };
         let look = piece(&paints, shape, TEAMS[usize::from(b.owner)], coat(world, b));
         let mut house = commands.spawn((house, look, at));
         if b.make == Make::Hearth {
@@ -604,7 +612,9 @@ mod tests {
         for (make, ground) in Make::ALL.into_iter().flat_map(|m| Biome::ALL.map(|g| (m, g))) {
             let forms = (0..6).map(|id| shape(make, ground, 0, form(make, id)));
             let later = (1..AGES as u8).map(|age| shape(make, ground, age, 0));
-            for model in forms.chain(later).chain([0, 1].map(|step| site(make, ground, step))) {
+            // Ce qui naît plus tard n'a pas de chantier de l'âge de pierre.
+            let sites = [0, 1].map(|step| site(make, ground, step)).into_iter().filter(|_| make.since() == 0);
+            for model in forms.chain(later).chain(sites) {
                 assert!(library.has(&model) && library.has(&format!("{model}~")), "{model}");
             }
         }

@@ -10,7 +10,7 @@ use bevy::ui::UiGlobalTransform;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
 use sim::works::{ENOUGH_STEP, Recipe};
-use sim::{AGES, Building, Command, Fog, Gift, Good, Kind, Lesson, Make, Species, Stock, Target, Task, Unit, Walk};
+use sim::{AGES, Building, Command, Fog, Gift, Good, Kind, Lesson, Make, No, Species, Stock, Target, Task, Unit, Walk};
 
 use crate::about::{self, Sign};
 use crate::epoch::{Frieze, Unroll, hearth};
@@ -46,6 +46,8 @@ const KEY: (f32, f32, f32) = (80.0, 76.0, 50.0);
 const TALL: (f32, f32, f32) = (108.0, 106.0, 58.0);
 /// Celle d'une matière dans la barre du haut.
 const GOOD_SIZE: f32 = 50.0;
+/// À partir de tant de matières, la barre se serre pour rester entre les deux panneaux du haut.
+const CROWD: usize = 9;
 const TIP: f32 = 330.0;
 
 /// La pause est ouverte.
@@ -129,12 +131,15 @@ pub struct Hint {
     pub gives: Vec<(Gift, i32)>,
     pub key: String,
     pub cost: Stock,
+    /// Ce que l'on y fera, et de quoi.
+    pub makes: Option<&'static Recipe>,
     pub warn: String,
 }
 
 impl Hint {
     pub fn new(title: T, text: T) -> Self {
-        Self { title, text, gives: Vec::new(), key: String::new(), cost: Stock::default(), warn: String::new() }
+        let (gives, key, cost) = (Vec::new(), String::new(), Stock::default());
+        Self { title, text, gives, key, cost, makes: None, warn: String::new() }
     }
 }
 
@@ -288,7 +293,7 @@ fn one(picked: &Picked) -> Option<Target> {
 fn makes(play: &Play, u: &Unit) -> Option<Good> {
     [Some(u.task), u.habit].into_iter().flatten().find_map(|task| match task {
         Task::Gather(_, good) => Some(good),
-        Task::Work(shop) => play.building(shop)?.form().recipe.as_ref().map(|r| r.gives.0),
+        Task::Work(shop) => play.building(shop)?.recipe().map(|r| r.gives.0),
         _ => None,
     })
 }
@@ -536,17 +541,22 @@ fn age(mut canvas: Canvas, isle: Res<Isle>) {
     });
 }
 
-/// Une matière n'apparaît que lorsqu'elle sert.
+/// Une matière n'apparaît que lorsqu'elle sert : celles des autres époques n'encombrent pas la barre.
 pub fn known(play: &Play, good: Good) -> bool {
     let has = |make: Make| play.world.buildings.iter().any(|b| b.owner == play.me && b.make == make);
     let some = play.world.stock[usize::from(play.me)][good as usize] > 0;
+    let digs = || mine(play).any(|u| makes(play, u) == Some(good));
     match good {
+        _ if !good.current(play.world.age(play.me)) => false,
         Good::Food | Good::Wood | Good::Stone => true,
         Good::Tools => some || has(Make::Workshop),
-        Good::Ore => some || has(Make::Smelter) || mine(play).any(|u| makes(play, u) == Some(good)),
+        Good::Ore => some || has(Make::Smelter) || digs(),
         Good::Metal => some || has(Make::Smelter),
         Good::Coin => some || has(Make::Market),
         Good::Lore => some || has(Make::Lore),
+        Good::Coal | Good::Oil | Good::Crystal => some || play.world.useful(play.me, good) || digs(),
+        // On ne bâtit rien sans : on voit d'emblée qu'il en manque.
+        Good::Brick | Good::Cloth | Good::Steel | Good::Plastic | Good::Prism => true,
     }
 }
 
@@ -562,35 +572,44 @@ fn goods(mut canvas: Canvas, map: Res<Keymap>) {
     let Canvas { commands, look, studio, session, .. } = &mut canvas;
     let Some(play) = &session.play else { return };
     commands.spawn((Part(Zone::Goods), centered(px(20), auto()), Pickable::IGNORE)).with_children(|p| {
-        let pad = UiRect::axes(px(12), px(5));
+        let shown: Vec<Good> = Good::ALL.into_iter().filter(|g| known(play, *g)).collect();
+        let tight = shown.len() >= CROWD;
+        let pad = UiRect::axes(px(if tight { 7 } else { 12 }), px(5));
         p.spawn((Tray, look.panel(Node { padding: pad, min_height: px(62), ..row(2.0) }))).with_children(|p| {
-            let cell = Node { padding: UiRect::axes(px(5), px(2)), ..row(7.0) };
-            for good in Good::ALL.into_iter().filter(|g| known(play, *g)) {
+            let last = usize::from(play.world.age(play.me)) + 1 == AGES;
+            let (size, digits, pad, gap) = if tight { (40.0, 19.5, 2, 5.0) } else { (GOOD_SIZE, 21.0, 5, 7.0) };
+            let cell = Node { padding: UiRect::axes(px(pad), px(2)), ..row(gap) };
+            for good in shown {
                 // Ce qui se consomme montre un nombre plus large : la barre garde sa place quand il change.
                 let (hint, wide) = match good {
                     Good::Food => (T::FoodHint, 58),
                     Good::Wood => (T::WoodHint, 58),
                     Good::Coin => (T::CoinHint, 40),
-                    Good::Lore => (T::KnowledgeHint, 74),
+                    // Le savoir se lit avec ce qu'il en faut au prochain passage, tant qu'il y en a un.
+                    Good::Lore => (T::KnowledgeHint, if last { 40 } else { 74 }),
+                    _ if good.age() > 0 => (if good.crafted() { T::StapleHint } else { T::FuelHint }, 40),
                     _ => (T::GoodHint, 40),
                 };
                 p.spawn((cell.clone(), Hovered::default(), Hint::new(about::good(good), hint))).with_children(|p| {
-                    p.spawn(studio.good(good, GOOD_SIZE));
+                    p.spawn(studio.good(good, size));
+                    let wide = if tight { wide - 3 } else { wide };
                     let number = Node { min_width: px(wide), ..column(-3.0) };
                     p.spawn((number, Pickable::IGNORE)).with_children(|p| {
-                        p.spawn((Live::Stock(good), look.title("0", 21.0)));
+                        p.spawn((Live::Stock(good), look.title("0", digits)));
                         p.spawn((Live::Crew(good), look.strong("", 13.0, SOFT)));
                     });
                 });
             }
-            let line = Node { width: px(1), height: px(34), margin: UiRect::axes(px(6), px(0)), ..default() };
+            let edge = if tight { 2 } else { 6 };
+            let line = Node { width: px(1), height: px(34), margin: UiRect::axes(px(edge), px(0)), ..default() };
             p.spawn((line, BackgroundColor(Color::WHITE.with_alpha(0.18)), Pickable::IGNORE));
             p.spawn((cell, Hovered::default(), Hint::new(T::People, T::PeopleHint))).with_children(|p| {
-                p.spawn(studio.photo(Shot::Folk(Kind::Settler), usize::from(play.me), GOOD_SIZE, 1.0));
-                p.spawn((Live::People, look.title("0/0", 21.0)));
+                p.spawn(studio.photo(Shot::Folk(Kind::Settler), usize::from(play.me), size, 1.0));
+                p.spawn((Live::People, look.title("0/0", digits)));
             });
             if idle(play) > 0 {
-                let node = Node { padding: UiRect::axes(px(11), px(0)), height: px(42), column_gap: px(8), ..default() };
+                let (side, gap) = if tight { (6, 4) } else { (11, 8) };
+                let node = Node { padding: UiRect::axes(px(side), px(0)), height: px(42), column_gap: px(gap), ..default() };
                 let hint = Hint { key: map.label(Action::IdleWorker, lang), ..Hint::new(T::Idle, T::IdleHint) };
                 p.spawn((look.button(node, look.choice(true), Do::IdleWorker), hint)).with_children(|p| {
                     p.spawn(studio.photo(Shot::Order(Order::Sleep), usize::from(play.me), 34.0, 1.0));
@@ -616,11 +635,18 @@ fn game(mut canvas: Canvas) {
     let node = Node { padding: pad, column_gap: px(8), align_items: AlignItems::Center, ..corner(false, true) };
     commands.spawn((Part(Zone::Game), look.panel(node))).with_children(|p| {
         if play.online() {
-            for (k, seat) in session.room.iter().flat_map(|r| r.seats.iter().enumerate()) {
-                let here = seat.online && !play.world.out.get(k).copied().unwrap_or(true);
-                p.spawn(Node { padding: UiRect::axes(px(8), px(0)), ..row(8.0) }).with_children(|p| {
-                    p.spawn(dot(if here { TEAMS[k] } else { SOFT }, 12.0));
-                    p.spawn(look.strong(&seat.name, 17.0, if here { INK } else { SOFT }));
+            // Deux par colonne, et les longs noms coupés : la barre des matières a besoin de la place.
+            let seats: Vec<_> = session.room.iter().flat_map(|r| r.seats.iter().enumerate()).collect();
+            for pair in seats.chunks(2) {
+                p.spawn(Node { padding: UiRect::axes(px(4), px(0)), ..column(1.0) }).with_children(|p| {
+                    for (k, seat) in pair {
+                        let here = seat.online && !play.world.out.get(*k).copied().unwrap_or(true);
+                        p.spawn(row(7.0)).with_children(|p| {
+                            p.spawn(dot(if here { TEAMS[*k] } else { SOFT }, 11.0));
+                            p.spawn(Node { max_width: px(82), overflow: Overflow::clip_x(), ..default() })
+                                .with_child(look.strong(&seat.name, 15.0, if here { INK } else { SOFT }));
+                        });
+                    }
                 });
             }
         } else {
@@ -716,13 +742,15 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             p.spawn((Live::Works, look.strong("", 15.0, INK)));
         });
     }
-    if let Some(r) = &b.form().recipe {
+    if let Some(r) = b.recipe() {
         p.spawn((row(16.0), Pickable::IGNORE)).with_children(|p| {
             p.spawn((Live::Staff, look.strong("", 16.0, INK)));
             recipe(p, (look, studio), r);
         });
         let good = r.gives.0;
-        if play.world.asleep(b) {
+        if !good.current(play.world.age(play.me)) {
+            p.spawn(look.text(lang.get(T::OldTrade), 15.0, WARN));
+        } else if play.world.asleep(b) {
             p.spawn(look.strong(lang.get(T::Asleep), 15.0, season::COLD));
         } else if play.world.staff(b.id) == 0 {
             p.spawn(look.text(lang.get(T::NoWorkers), 15.0, WARN));
@@ -806,15 +834,17 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
         let about = match on {
             Some(Target::Building(id)) => {
                 let b = play.building(id)?;
-                let full = b.form().recipe.as_ref().is_some_and(|r| world.full(play.me, r.gives.0));
+                let full = b.recipe().is_some_and(|r| world.full(play.me, r.gives.0));
                 let halt = (world.asleep(b), !b.queue.is_empty() && world.weary(play.me));
                 let ash = b.make == Make::Field && world.ashes(b.x, b.z);
                 let study = (b.study.map(|s| s.lesson), b.make == Make::Lore && mind::shelf(play).is_empty());
-                let when = (b.age, b.rise.map(|r| r.to), study);
+                let when = (b.age, world.age(play.me), b.rise.map(|r| r.to), study);
                 format!("{}{:?}{}{full}{halt:?}{ash}{when:?}", b.done(), b.queue, world.staff(id) == 0)
             }
             Some(Target::Unit(id)) => format!("{:?}", play.unit(id)?.carried().map(|c| c.0)),
-            Some(Target::Node(cell)) => format!("{:?}{}", world.land.good(cell as usize)?, world.winter()),
+            Some(Target::Node(cell)) => {
+                format!("{:?}{}{}", world.land.good(cell as usize)?, world.winter(), world.age(play.me))
+            }
             Some(Target::Beast(id)) => format!("{}", play.beast(id)?.dead()),
             Some(Target::Post(_)) | None => String::new(),
         };
@@ -926,8 +956,19 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                         return;
                     }
                     if let Target::Node(cell) = on {
-                        if play.world.land.good(cell as usize).is_some_and(|good| season::frozen(play, good)) {
-                            p.spawn(look.strong(lang.get(T::Asleep), 15.0, season::COLD));
+                        let age = play.world.age(play.me);
+                        match play.world.land.good(cell as usize) {
+                            Some(good) if season::frozen(play, good) => {
+                                p.spawn(look.strong(lang.get(T::Asleep), 15.0, season::COLD));
+                            }
+                            // Le charbon, le pétrole et le cristal attendent leur époque.
+                            Some(good) if good.age() > age => {
+                                p.spawn(look.text(&about::no(No::Later(good.age()), lang), 15.0, WARN));
+                            }
+                            Some(good) if !good.current(age) => {
+                                p.spawn(look.text(lang.get(T::Outdated), 15.0, SOFT));
+                            }
+                            _ => {}
                         }
                         p.spawn((row(6.0), Pickable::IGNORE)).with_children(|p| {
                             p.spawn(look.text(lang.get(T::LeftHere), 16.0, SOFT));
@@ -973,6 +1014,7 @@ struct Slot {
     gives: Vec<(Gift, i32)>,
     key: String,
     cost: Stock,
+    makes: Option<&'static Recipe>,
     on: bool,
     /// Pourquoi on ne peut pas, pour l'instant.
     warn: String,
@@ -980,7 +1022,7 @@ struct Slot {
 
 fn slot(what: Do, sign: impl Into<Sign>, (name, hint): (T, T), key: String) -> Slot {
     let (gives, cost) = (Vec::new(), Stock::default());
-    Slot { what, sign: sign.into(), name, hint, gives, key, cost, on: false, warn: String::new() }
+    Slot { what, sign: sign.into(), name, hint, gives, key, cost, makes: None, on: false, warn: String::new() }
 }
 
 fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
@@ -1005,7 +1047,7 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
     let poor = |cost: &Stock| if world.affords(me, cost) { String::new() } else { lang.get(T::TooPoor).into() };
     let age = world.age(me);
     if matches!(mode, Mode::Build | Mode::Place(_)) {
-        let all = Make::BUILDABLE.into_iter().map(|make| {
+        let all = Make::BUILDABLE.into_iter().filter(|make| make.since() <= age).map(|make| {
             let (about, cost) = (about::make(make, picked.ground, age), make.price(picked.ground, age));
             let warn = world.knows(me, make).map_or_else(|no| about::no(no, lang), |()| poor(&cost));
             let on = mode == Mode::Place(make);
@@ -1013,6 +1055,7 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                 cost,
                 on,
                 warn,
+                makes: make.recipe(picked.ground, age),
                 ..slot(
                     Do::Place(make),
                     photo(Shot::House(make, picked.ground, age)),
@@ -1043,7 +1086,8 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
         let warn = if costs().any(|cost| world.affords(me, &cost)) { String::new() } else { lang.get(T::TooPoor).into() };
         let sum = costs().fold(Stock::default(), |sum, cost| std::array::from_fn(|g| sum[g] + cost[g]));
         let shot = Shot::House(first.make, first.ground, age);
-        Some(Slot { cost: sum, warn, ..slot(Do::Renew, photo(shot), (T::Renew, hint), label(Action::Rise)) })
+        let makes = first.make.recipe(first.ground, age);
+        Some(Slot { cost: sum, makes, warn, ..slot(Do::Renew, photo(shot), (T::Renew, hint), label(Action::Rise)) })
     };
     match picked.face(play) {
         None => {
@@ -1218,7 +1262,8 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Gu
             let tone = if blocked { look.quiet().still() } else { look.choice(s.on) };
             let ink = if blocked { SOFT } else { INK };
             let cost = if s.what == Do::Repair { Stock::default() } else { s.cost };
-            let hint = Hint { title: s.name, text: s.hint, gives: s.gives, key: s.key.clone(), cost, warn: s.warn };
+            let (title, text, key) = (s.name, s.hint, s.key.clone());
+            let hint = Hint { title, text, gives: s.gives, key, cost, makes: s.makes, warn: s.warn };
             p.spawn((look.button(node, tone, s.what), hint)).with_children(|p| {
                 match s.sign {
                     Sign::Photo(shot, team) if blocked => {
@@ -1244,7 +1289,7 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Gu
                     });
                 } else if s.cost.iter().any(|n| *n > 0) {
                     // Un long prix ne tient pas ici : on ne montre que ce qui manque, et la bulle dit le reste.
-                    let long = s.cost.iter().filter(|n| **n > 0).count() > 4;
+                    let long = s.cost.iter().filter(|n| **n > 0).count() > 3;
                     let shown = std::array::from_fn(|g| if long && s.cost[g] <= have[g] { 0 } else { s.cost[g] });
                     price(p, (look, studio), &shown, Some(&have), 11.0);
                 }
@@ -1484,8 +1529,12 @@ fn tip(
             p.spawn(look.strong(&mind::gift(*by, lang), 16.0, GOOD));
         }
         p.spawn(look.text(lang.get(hint.text), 16.0, SOFT));
+        if let Some(r) = hint.makes.filter(|r| r.takes.iter().any(|n| *n > 0)) {
+            recipe(p, (look, studio), r);
+        }
         if hint.cost.iter().any(|n| *n > 0) {
-            price(p, (look, studio), &hint.cost, have.as_ref(), 16.0);
+            // Aligné sur le texte, et sur la recette au-dessus.
+            p.spawn((row(0.0), Pickable::IGNORE)).with_children(|p| price(p, (look, studio), &hint.cost, have.as_ref(), 16.0));
         }
         if !hint.warn.is_empty() {
             p.spawn(look.strong(&hint.warn, 16.0, BAD));

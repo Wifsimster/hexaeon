@@ -13,7 +13,7 @@ use crate::tactics::{Chief, power};
 use crate::temper::Temper;
 use crate::terrain::Biome;
 use crate::trade::Route;
-use crate::works::{GOODS, Good, Kind, Make, Stock};
+use crate::works::{GOODS, Good, Kind, Make, Stock, stock};
 use crate::world::{Building, Command, Target, Task, Unit, Walk, World};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -62,7 +62,7 @@ struct Skill {
 }
 
 /// Ce qu'il bâtit, dans l'ordre : quoi, combien en tout, et à partir de combien d'habitants.
-const WISHES: [(Make, usize, usize); 21] = [
+const WISHES: [(Make, usize, usize); 22] = [
     (Make::Store, 1, 8),
     (Make::Field, 1, 9),
     (Make::Camp, 1, 10),
@@ -75,6 +75,7 @@ const WISHES: [(Make, usize, usize); 21] = [
     (Make::Market, 1, 20),
     (Make::Store, 2, 20),
     (Make::Lore, 1, 20),
+    (Make::Factory, 1, 20),
     (Make::Tower, 2, 24),
     (Make::Field, 5, 26),
     (Make::Barracks, 2, 30),
@@ -87,7 +88,7 @@ const WISHES: [(Make, usize, usize); 21] = [
 ];
 
 /// Celui qui sait jouer va droit à la caserne : un guerrier vaut plus de trois chasseurs.
-const SHARP: [(Make, usize, usize); 28] = [
+const SHARP: [(Make, usize, usize); 29] = [
     (Make::Store, 1, 8),
     (Make::Field, 1, 9),
     (Make::Field, 2, 11),
@@ -100,6 +101,7 @@ const SHARP: [(Make, usize, usize); 28] = [
     (Make::Market, 1, 23),
     (Make::Field, 5, 24),
     (Make::Lore, 1, 23),
+    (Make::Factory, 1, 23),
     (Make::Smelter, 2, 25),
     (Make::Store, 2, 27),
     (Make::Workshop, 2, 28),
@@ -155,6 +157,8 @@ const REACH: i32 = 26 * HEX;
 /// Une récolte à cette distance de tout dépôt en mérite un, tant que l'on n'en a pas déjà trop.
 const REMOTE: i32 = 11 * HEX;
 const STORES: usize = 6;
+/// Ce que sa manufacture fait en une minute, en fournées.
+const BATCHES: i32 = 14;
 /// Des colons à cette distance de plus fort qu'eux courent au foyer, s'ils en sont loin.
 const RISK: i32 = 6 * HEX;
 /// Ce que l'on garde pour l'hiver, là où il arrête les champs.
@@ -375,7 +379,9 @@ impl<'a> Turn<'a> {
             return;
         }
         let (have, need) = self.w.peers(self.me);
-        if self.w.next_age(hearth).is_some() && have >= need {
+        // Sans manufacture, mettre de côté pour la suite empêcherait d'en bâtir une.
+        let plant = self.age() < Make::Factory.since() || self.count(Make::Factory) > 0;
+        if self.w.next_age(hearth).is_some() && have >= need && plant {
             let cost = self.passage();
             // Une fois que l'on en sait assez, le reste se met de côté.
             if self.have(Good::Lore) >= cost[Good::Lore as usize] {
@@ -479,12 +485,14 @@ impl<'a> Turn<'a> {
         }
         let cap = usize::from(self.w.rules.pop);
         let homes = sites.iter().any(|b| b.make == Make::Hut);
-        if !homes && room < cap && here + self.queued() + 3 + room / 12 >= room {
+        // Sans la matière de l'époque, il ne bâtirait plus rien d'autre.
+        let plant = self.missing().find(|(make, ..)| *make == Make::Factory && self.count(*make) == 0);
+        if plant.is_none() && !homes && room < cap && here + self.queued() + 3 + room / 12 >= room {
             self.raise(Make::Hut);
             return;
         }
         // La récolte s'est éloignée : un dépôt la rejoint, sinon tout le temps passe en trajets.
-        if self.count(Make::Store) < STORES && self.remote().is_some() && self.place(Make::Store).is_some() {
+        if plant.is_none() && self.count(Make::Store) < STORES && self.remote().is_some() && self.place(Make::Store).is_some() {
             self.raise(Make::Store);
             return;
         }
@@ -494,7 +502,7 @@ impl<'a> Turn<'a> {
         // Beaucoup trop d'une chose et pas des autres : même un petit village a de quoi remplir une caravane.
         let heavy = [Good::Food, Good::Wood, Good::Stone, Good::Ore].iter().any(|&g| self.have(g) > 500);
         let ready = |make: Make, from: usize| size >= from || heavy && make == Make::Market && self.count(make) == 0;
-        let wish = self.missing().find(|(make, _, from)| ready(*make, *from));
+        let wish = plant.or_else(|| self.missing().find(|(make, _, from)| ready(*make, *from)));
         if let Some((make, ..)) = wish {
             let need = make.plan().needs;
             // Ce qu'il faut avoir d'abord, si on l'a perdu.
@@ -517,7 +525,7 @@ impl<'a> Turn<'a> {
             _ => n,
         };
         let list: &'static [_] = if self.sharp { &SHARP } else { &WISHES };
-        list.iter().filter(move |(make, n, _)| self.count(*make) < most(*make, *n))
+        list.iter().filter(move |(make, n, _)| make.since() <= self.age() && self.count(*make) < most(*make, *n))
     }
 
     /// Les murs abîmés, une fois l'ennemi reparti.
@@ -615,6 +623,11 @@ impl<'a> Turn<'a> {
         far.min_by_key(|((cx, cz), c)| (length(cx - x, cz - z), *c)).map(|(center, _)| center)
     }
 
+    /// Ce que brûle ou raffine sa manufacture : le charbon, le pétrole ou le cristal de son époque.
+    fn fuel(&self) -> Option<Good> {
+        Good::ALL.into_iter().find(|&g| g.age() > 0 && !g.crafted() && self.w.useful(self.me, g))
+    }
+
     /// Ce que l'on ne trouve plus qu'à bonne distance de tous ses dépôts.
     fn remote(&self) -> Option<Good> {
         let hearth = self.hearth?;
@@ -623,7 +636,17 @@ impl<'a> Turn<'a> {
             let depots = self.buildings.iter().filter(|b| b.make.depot());
             depots.map(|b| length(b.x - x, b.z - z)).min().is_some_and(|d| d > REMOTE)
         };
-        [Good::Wood, Good::Stone, Good::Ore].into_iter().find(|&g| near(g).is_some_and(far))
+        // Trop loin, le reste s'achète.
+        let close = |(x, z): &(i32, i32)| length(x - hearth.x, z - hearth.z) < REACH;
+        let fuel = self.fuel().filter(|&g| near(g).filter(close).is_some_and(far));
+        [Good::Wood, Good::Stone, Good::Ore].into_iter().find(|&g| near(g).is_some_and(far)).or(fuel)
+    }
+
+    /// Il y en a à portée d'un dépôt.
+    fn handy(&self, good: Good) -> bool {
+        let mut depots = self.buildings.iter().filter(|b| b.make.depot() && b.done());
+        let near = |b: &Building| self.node(good, (b.x, b.z), 0).is_some_and(|(x, z)| length(x - b.x, z - b.z) < REACH);
+        depots.any(|b| near(b))
     }
 
     /// Chaque oisif trouve à faire, là où l'on en manque le plus.
@@ -648,9 +671,9 @@ impl<'a> Turn<'a> {
         // Qui vient de recevoir un ordre n'en reçoit pas un autre, sinon le second défait le premier.
         let mut sent: Vec<u32> = Vec::new();
         for shop in shops {
-            let Some(recipe) = shop.form().recipe.as_ref().filter(|_| !self.w.asleep(shop)) else { continue };
-            if self.w.full(self.me, recipe.gives.0) {
-                // La réserve est pleine : ses ouvriers ont mieux à faire.
+            let Some(recipe) = shop.recipe().filter(|_| !self.w.asleep(shop)) else { continue };
+            if self.w.full(self.me, recipe.gives.0) || !recipe.gives.0.current(self.age()) {
+                // La réserve est pleine, ou plus personne n'en veut : ses ouvriers ont mieux à faire.
                 let staff = self.settlers.iter().filter(|u| u.task == Task::Work(shop.id) && u.carried().is_none());
                 idle.extend(staff);
                 continue;
@@ -684,12 +707,15 @@ impl<'a> Turn<'a> {
         let forge = self.count(Make::Workshop) > 0;
         // Là où l'on bâtit en pierre, elle prend la place du bois.
         let (wood, stone) = if self.hearth.is_some_and(|b| b.ground.stony()) { (22, 25) } else { (36, 11) };
-        let shares: [i32; GOODS] =
-            if forge { [38, wood, stone + 2, 13, 0, 0, 0, 0] } else { [38, wood, stone - 2, 0, 0, 0, 0, 0] };
+        let (stone, ore) = if forge { (stone + 2, 13) } else { (stone - 2, 0) };
+        let mut shares = stock([(Good::Food, 38), (Good::Wood, wood), (Good::Stone, stone), (Good::Ore, ore)]);
+        if let Some(fuel) = self.fuel().filter(|g| self.handy(*g)) {
+            shares[fuel as usize] = 13;
+        }
         let stock: Stock = std::array::from_fn(|g| self.w.stock[self.me as usize][g] - self.keep[g]);
         // Trop de l'un et plus rien de l'autre : quelqu'un change de métier.
         // L'hiver, les baies ne donnent rien.
-        let used: Vec<usize> = (0..4).filter(|&g| shares[g] > 0 && !(g == 0 && self.w.winter())).collect();
+        let used: Vec<usize> = (0..GOODS).filter(|&g| shares[g] > 0 && !(g == 0 && self.w.winter())).collect();
         let short = used.iter().any(|&g| hands[g] < wants[g]);
         if self.sharp && short && idle.is_empty() {
             idle.extend(draft(&mut pool, &mut hands, &wants, farms, |_, over| over > 0));
@@ -785,7 +811,15 @@ impl Turn<'_> {
         let (next, learn) = (self.passage(), self.tuition());
         let soon = self.have(Good::Lore) * 2 > next[Good::Lore as usize];
         let aside = i32::from(soon || self.age() > 0);
-        for (good, most) in [(Good::Tools, 15 + 35 * schools), (Good::Metal, 45 + 45 * schools)] {
+        // Ce que la manufacture en refond.
+        let melted = self.buildings.iter().filter(|b| b.make == Make::Factory).filter_map(|b| b.recipe());
+        let melted = melted.map(|r| r.takes[Good::Metal as usize]).sum::<i32>() * BATCHES;
+        let mut goods = vec![(Good::Tools, 15 + 35 * schools), (Good::Metal, 45 + 45 * schools + melted)];
+        // De quoi transformer tout le village, et bâtir un peu.
+        if let Some(good) = Good::staple(self.age()) {
+            goods.push((good, 60 + self.w.stale(self.me).iter().map(|b| b.ascent(self.age())[good as usize]).sum::<i32>()));
+        }
+        for (good, most) in goods {
             let most = most + aside * next[good as usize] + learn[good as usize];
             if self.w.enough[self.me as usize][good as usize] != most {
                 self.orders.push(Command::Enough { good, most });
@@ -807,23 +841,25 @@ impl Turn<'_> {
         // Là où les champs gèlent, on engrange aux beaux jours.
         let larder = if home.freezes() && !self.w.year().winter() { LARDER } else { 0 };
         let learn = self.tuition();
-        let need = [
-            6 * people + 250 + 175 * schools + larder + learn[0],
-            coming(Good::Wood) + 50 * ovens + 25 * shops + learn[1],
-            coming(Good::Stone) + 25 * shops + learn[2],
-            140 * ovens,
-            0,
-            0,
-            0,
-            0,
-        ];
+        let mut need = stock([
+            (Good::Food, 6 * people + 250 + 175 * schools + larder + learn[Good::Food as usize]),
+            (Good::Wood, coming(Good::Wood) + 50 * ovens + 25 * shops + learn[Good::Wood as usize]),
+            (Good::Stone, coming(Good::Stone) + 25 * shops + learn[Good::Stone as usize]),
+            (Good::Ore, 140 * ovens),
+        ]);
+        let plants = self.buildings.iter().filter(|b| b.make == Make::Factory && b.done());
+        let busy = |b: &&&Building| b.recipe().is_some_and(|r| r.gives.0.current(self.age()) && !self.w.full(self.me, r.gives.0));
+        for recipe in plants.filter(busy).filter_map(|b| b.recipe()) {
+            let raw = |g: &Good| !g.crafted() && (g.age() == 0 || self.handy(*g));
+            Good::ALL.into_iter().filter(raw).for_each(|g| need[g as usize] += BATCHES * recipe.takes[g as usize]);
+        }
         let mut lack: Stock = std::array::from_fn(|g| (need[g] - self.stock[g]).max(0));
         // Des champs lents veulent plus de monde.
         let time = Make::Field.form(home).recipe.as_ref().map_or(120, |r| i32::from(r.time));
         lack[0] = lack[0] * (time + ERRAND) / 200;
         // Chacun sa part des bras qu'il y a.
         let all = lack.iter().sum::<i32>().max(1);
-        let hands = (self.settlers.len() as i32 - 2 * shops - 3 * ovens).max(4);
+        let hands = (self.settlers.len() as i32 - 2 * shops - 3 * (ovens + n(Make::Factory))).max(4);
         lack.map(|n| (n * hands + all / 2) / all)
     }
 

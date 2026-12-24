@@ -412,7 +412,37 @@ fn tread(a: f32, lift: f32) -> f32 {
 
 /// Ce qui se porte dans les bras ; le reste se charge sur l'épaule, d'où on le voit de tous les côtés.
 fn hugged(good: Good) -> bool {
-    matches!(good, Good::Food | Good::Tools | Good::Metal)
+    matches!(
+        good,
+        Good::Food | Good::Tools | Good::Metal | Good::Brick | Good::Coal | Good::Plastic | Good::Crystal | Good::Prism
+    )
+}
+
+/// Ce qui est long se porte dans le sens de la marche.
+fn long(good: Good) -> bool {
+    matches!(good, Good::Wood | Good::Cloth | Good::Steel | Good::Oil)
+}
+
+/// Le modèle de ce que porte quelqu'un.
+pub fn carried(good: Good) -> &'static str {
+    match good {
+        Good::Food => "carried:food",
+        Good::Wood => "carried:wood",
+        Good::Stone => "carried:stone",
+        Good::Ore => "carried:ore",
+        Good::Tools => "carried:tools",
+        Good::Metal => "carried:metal",
+        Good::Coin => "coin1",
+        Good::Lore => "carried:lore",
+        Good::Brick => "carried:brick",
+        Good::Cloth => "carried:cloth",
+        Good::Coal => "carried:coal",
+        Good::Steel => "carried:steel",
+        Good::Oil => "carried:oil",
+        Good::Plastic => "carried:plastic",
+        Good::Crystal => "carried:crystal",
+        Good::Prism => "carried:prism",
+    }
 }
 
 /// La foulée : les épaules répondent aux hanches, le poids passe d'un pied sur l'autre, la tête reste au calme.
@@ -563,22 +593,12 @@ pub fn person(library: &Library, kind: Kind, look: usize, pose: usize, light: bo
     }
     match load {
         Some(good) => {
-            let name = match good {
-                Good::Food => "carried:food",
-                Good::Wood => "carried:wood",
-                Good::Stone => "carried:stone",
-                Good::Ore => "carried:ore",
-                Good::Tools => "carried:tools",
-                Good::Metal => "carried:metal",
-                Good::Coin => "coin1",
-                Good::Lore => "carried:lore",
-            };
-            let name = if library.has(name) { name } else { "carried:stone" };
+            let name = carried(good);
             if hugged(good) {
                 let rest = Quat::from_rotation_x(-stance.trunk.y * 0.6);
                 put(name, trunk * at(vec3(0.0, 0.01, 0.255)).with_rotation(rest).with_scale(Vec3::splat(1.1)), None);
             } else {
-                let along = Quat::from_rotation_y(if good == Good::Wood { FRAC_PI_2 } else { 0.35 });
+                let along = Quat::from_rotation_y(if long(good) { FRAC_PI_2 } else { 0.35 });
                 let tilt = Quat::from_rotation_z(0.12) * along;
                 put(name, trunk * at(vec3(-0.3, 0.145, -0.1)).with_rotation(tilt).with_scale(Vec3::splat(1.15)), None);
             }
@@ -606,12 +626,13 @@ mod tests {
     fn nobody_is_too_heavy() {
         let library = Library::default();
         let weigh = |m: Model| m.mesh().indices().map_or(0, |i| i.len() / 3);
-        let loads = [Good::Food, Good::Wood, Good::Stone, Good::Ore, Good::Tools, Good::Metal].map(Gear::Load);
+        // La monnaie ne voyage qu'en caravane.
+        let loads = Good::ALL.into_iter().filter(|g| *g != Good::Coin).map(Gear::Load);
         let all = [Gear::Usual, Gear::Axe, Gear::Pick, Gear::Hoe, Gear::Hammer].into_iter().chain(loads);
         let folk = [Kind::Settler, Kind::Hunter, Kind::Warrior];
         for (gear, kind, look) in all.flat_map(|g| folk.into_iter().flat_map(move |k| (0..LOOKS).map(move |l| (g, k, l)))) {
             // Au repos, rien ne manque : ni l'arme lancée, ni ce qu'on porte.
-            for (light, most) in [(false, 9000), (true, 2500)] {
+            for (light, most) in [(false, 9000), (true, 2600)] {
                 let count = weigh(person(&library, kind, look, 0, light, gear));
                 assert!(count <= most, "{kind:?} {look} {gear:?} : {count} triangles");
             }

@@ -5,6 +5,7 @@
 //! `cargo run --release -p sim --example duels -- commerce [parties]` : avec des marchés contre sans marché.
 //! `cargo run --release -p sim --example duels -- savoir [parties] [niveau]` : qui étudie contre qui n'étudie pas.
 //! `cargo run --release -p sim --example duels -- traditions [parties]` : ce que l'on fait d'ordinaire entre deux époques.
+//! `cargo run --release -p sim --example duels -- époques [parties] [niveau]` : quand on y entre, si personne n'attaque.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -146,6 +147,41 @@ fn deeds(games: u32) {
     }
 }
 
+/// L'ordinateur seul face à un voisin qui ne fait rien : à quelle minute il entre dans chaque époque, terrain par terrain.
+fn epochs(games: u32, level: Level) {
+    let next = AtomicU32::new(0);
+    let all = Mutex::new(BTreeMap::<Biome, (u32, [Vec<u32>; AGES - 1])>::new());
+    std::thread::scope(|s| {
+        for _ in 0..threads() {
+            s.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if k >= games {
+                        return;
+                    }
+                    let mut world = World::new(&Setup::new(format!("SEUL{k}"), MapSize::ALL[k as usize % 3], 2));
+                    world.bots = vec![Bot::new(0, level)];
+                    let mut when = Vec::new();
+                    while world.tick < LONG && when.len() < AGES - 1 {
+                        world.step(&[]);
+                        when.extend(world.events.iter().filter(|e| **e == Event::Epoch(0)).map(|_| world.tick));
+                    }
+                    let mut all = all.lock().unwrap();
+                    let (n, ages) = all.entry(world.map.home(0)).or_default();
+                    *n += 1;
+                    ages.iter_mut().zip(when).for_each(|(all, tick)| all.push(tick));
+                }
+            });
+        }
+    });
+    println!("combien y arrivent, et à quelle minute en moyenne");
+    for (home, (n, ages)) in all.into_inner().unwrap() {
+        let minute = |all: Vec<u32>| (all.len(), all.iter().sum::<u32>() as f32 / 1200.0 / all.len().max(1) as f32);
+        let ages: Vec<String> = ages.into_iter().map(minute).map(|(n, at)| format!("{n:>3} à {at:>4.1}")).collect();
+        println!("{:<10}sur {n:>3} : {}", format!("{home:?}"), ages.join(" | "));
+    }
+}
+
 fn main() {
     let said = |k: usize| std::env::args().nth(k);
     let level = |k: usize| [Level::Easy, Level::Hard].into_iter().find(|l| said(k).is_some_and(|s| s == format!("{l:?}")));
@@ -154,6 +190,7 @@ fn main() {
         Some("commerce") => return versus(games, Level::Normal, |bot| bot.trades = false),
         Some("savoir") => return versus(games, level(3).unwrap_or(Level::Normal), |bot| bot.studies = false),
         Some("traditions") => return deeds(games),
+        Some("époques") => return epochs(games, level(3).unwrap_or(Level::Normal)),
         _ => {}
     }
     let wanted: u32 = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(6);

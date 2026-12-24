@@ -54,6 +54,8 @@ pub enum Spot {
 pub enum No {
     Poor,
     Needs(Make),
+    /// On n'apprend à le bâtir, ou à l'extraire, qu'à cette époque.
+    Later(u8),
     Water,
     Rock,
     Trees,
