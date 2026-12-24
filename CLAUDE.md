@@ -18,4 +18,5 @@
 - Une découverte ou une tradition a son objet : `find:plough`, `creed:hunt`, dans `tools/models/finds/` et `creeds.ts`. Ce qu'elles donnent se règle dans `crates/sim/src/lore.rs`, et `tests/lore.rs` refuse un don sans effet.
 - Trois langues, toujours complètes : `crates/client/src/text.rs`.
 - Chaque `feat:` ou `fix:` fusionné sur `main` publie une version, que les jeux installés prennent tout seuls. `Hexaeon.exe`, `Hexaeon.msi` et l'`UpgradeCode` ne changent jamais de nom ni de valeur.
+- Une PR que l'on remarque en jouant ajoute sa note en tête de `NOTES` (`crates/client/src/news.rs`), en trois langues, avec un film ou une image : `python tools/nouvelle.py nom captures/a-*.png --pas 4`. Le jeu les montre après la mise à jour ; `--nouveautes` ouvre la page dans un scénario. Huit notes suffisent : retirer les plus vieilles avec leur film.
 - README court, en français, fait de captures ; les refaire quand le jeu change.

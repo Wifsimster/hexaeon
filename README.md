@@ -250,6 +250,10 @@ Toutes les touches se changent dans les réglages, comme l'image, le son et la l
 
 ![La page des réglages](docs/reglages.jpg)
 
+Le jeu se met à jour seul, puis montre ce qui a changé, en petits films.
+
+![La page des nouveautés : la liste à gauche, un film à droite](docs/nouveautes.webp)
+
 ## Fabriquer
 
 `cargo run -p hexaeon` pour jouer, `cargo run -p relay` pour le relais des parties à plusieurs, à donner au jeu avec
