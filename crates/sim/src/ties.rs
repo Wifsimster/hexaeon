@@ -52,9 +52,9 @@ impl Make {
     pub fn boon(self, when: u8) -> Boon {
         match self {
             Self::Hut => Boon::Room(self.room(when) / 6),
-            Self::Field | Self::Workshop | Self::Smelter | Self::Factory | Self::Lore => Boon::Work(15),
+            Self::Field | Self::Workshop | Self::Smelter | Self::Factory | Self::Lore => Boon::Work(10),
             Self::Store => Boon::Keep(10),
-            Self::Hearth | Self::Camp | Self::Barracks => Boon::Drill(20),
+            Self::Hearth | Self::Camp | Self::Barracks => Boon::Drill(15),
             Self::Market => Boon::Cargo(15),
             Self::Tower => Boon::Reach(15),
         }

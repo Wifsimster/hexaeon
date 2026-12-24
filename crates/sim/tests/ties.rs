@@ -57,7 +57,7 @@ fn side_by_side_both_do_better() {
     rest(&mut world, 21);
     let (b, h) = (world.building(field).unwrap(), world.building(hut).unwrap());
     assert!(b.paired && h.paired && beside((Make::Hut, h.x, h.z), b));
-    assert_eq!(b.labor(), (i32::from(alone) * 100 / 115) as u16);
+    assert_eq!(b.labor(), (i32::from(alone) * 100 / 110) as u16);
     assert_eq!(world.people(0).2, room + Make::Hut.room(0) + 1);
     // L'un tombe, l'autre redevient comme avant.
     let i = world.buildings.iter().position(|b| b.id == hut).unwrap();

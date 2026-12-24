@@ -59,6 +59,13 @@ Ce qui manque s'achète aux comptoirs.
 | :-: | :-: |
 | le charbon, le pétrole et le cristal se ramassent quand leur époque est venue | la fiche dit ce qui entre, ce qui sort, et jusqu'où remplir la réserve |
 
+### Les bons voisins
+
+![Une hutte que l'on approche d'un champ : le champ se cercle de vert, et l'on lit ce que l'on y gagne](docs/voisins.webp)
+
+Chaque bâtiment a un compagnon : le champ aime les huttes, l'atelier son dépôt, la fonderie sa manufacture, la tour les anciens. Côte à
+côte, tous deux font mieux. On le voit en posant, et la fiche le rappelle.
+
 ### Ce que l'on apprend
 
 ![Le cercle des anciens étudie l'écriture ; les autres découvertes attendent leur tour](docs/savoir.jpg)
