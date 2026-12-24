@@ -14,6 +14,7 @@ use sim::{Fog, Homes, Level, Make, MapSize, Rules, Setup, Wealth};
 use crate::game::{Isle, Session, Status, new_seed};
 use crate::icons::Icon;
 use crate::look::studio::{Shot, Studio};
+use crate::news::{self, NOTES, Reel};
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::saves::{Shelf, now};
@@ -31,6 +32,8 @@ pub enum Page {
     Saves,
     Solo,
     Multi,
+    /// Ce qui a changé depuis la dernière fois.
+    News,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,6 +55,9 @@ pub struct Menu {
     copied: Option<f32>,
     /// La partie que l'on s'apprête à supprimer.
     sure: Option<usize>,
+    /// La nouveauté que l'on regarde, et la dernière que l'on connaissait.
+    note: usize,
+    known: Option<u16>,
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
@@ -60,6 +66,8 @@ enum Act {
     Resume(usize),
     Erase(usize),
     Go(Page),
+    /// Regarder cette nouveauté.
+    Note(usize),
     Options,
     Quit,
     Size(MapSize),
@@ -140,7 +148,7 @@ impl Menu {
         let known = last.is_some_and(|last| last.seed == isle.wanted.seed);
         let setup = settings.setup(if known { new_seed() } else { isle.wanted.seed.clone() });
         isle.wanted = match (page, last) {
-            (Page::Home | Page::Saves, Some(last)) => last.clone(),
+            (Page::Home | Page::Saves | Page::News, Some(last)) => last.clone(),
             (Page::Multi, _) => Setup { players: 2, ..setup },
             _ => setup,
         };
@@ -186,7 +194,11 @@ fn act(
             }
         }
         Act::Erase(k) => menu.sure = Some(k),
-        Act::Go(page) => menu.go(page, (&mut session, &shelf), &mut isle, &settings),
+        Act::Go(page) => {
+            (menu.note, menu.known) = (0, None);
+            menu.go(page, (&mut session, &shelf), &mut isle, &settings);
+        }
+        Act::Note(k) => menu.note = k,
         Act::Options => options.0 = true,
         Act::Quit => {
             exit.write(AppExit::Success);
@@ -304,6 +316,7 @@ fn typing(
                 // Entrée finit d'abord ce que l'on écrit. Le choix visé au clavier s'appuie tout seul, voir `Steered`.
                 let main: &[Act] = match was {
                     Some(Field::Code) if full => &[Act::Join],
+                    None if !focus.shown && menu.page == Page::News => &[Act::Go(Page::Home)],
                     None if !focus.shown => &[Act::Resume(last), Act::Launch, Act::Start],
                     _ => &[],
                 };
@@ -594,7 +607,8 @@ impl Draw<'_> {
             p.spawn(self.studio.photo(Shot::House(Make::Hearth, kept.home, kept.age), usize::from(kept.me), 84.0, 1.0));
             p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
                 p.spawn(self.look.strong(self.t(T::Continue), 27.0, INK));
-                let about = format!("{} · {} · {}", self.t(T::Stone), clock(kept.seconds), kept.setup.seed);
+                let about =
+                    format!("{} · {} · {}", self.t(T::AGES[usize::from(kept.age).min(5)]), clock(kept.seconds), kept.setup.seed);
                 p.spawn(self.look.text(&about, 17.0, SOFT));
             });
             p.spawn(self.look.icon(Icon::Next, 20.0, SOFT));
@@ -683,6 +697,38 @@ impl Draw<'_> {
             self.aside(p, Icon::Gear, T::Settings, Act::Options);
             self.aside(p, Icon::Power, T::Quit, Act::Quit);
         });
+    }
+
+    /// Les nouveautés, la plus récente d'abord. Celle que l'on regarde joue son film à droite.
+    fn news(&self, p: &mut ChildSpawnerCommands) {
+        self.head(p, T::News, Page::Home);
+        if self.menu.known.is_some() {
+            p.spawn(self.look.text(&self.lang.with(T::NewsSince, VERSION), 18.0, SOFT));
+        }
+        self.look.scroll(p, (9.0, self.at), Body, |p| {
+            for (k, note) in NOTES.iter().enumerate() {
+                let node = Node {
+                    justify_content: JustifyContent::FlexStart,
+                    column_gap: px(14),
+                    padding: UiRect::axes(px(14), px(7)),
+                    flex_shrink: 0.0,
+                    ..default()
+                };
+                let on = k == self.menu.note;
+                p.spawn(self.look.button(node, self.look.choice(on), Act::Note(k))).with_children(|p| {
+                    p.spawn(self.studio.photo(note.shot, 0, 56.0, 1.0));
+                    p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(0.0) }).with_children(|p| {
+                        p.spawn(self.look.strong(self.t(note.title), 20.0, INK));
+                        let (kind, color) = if note.fix { (T::NewsFix, GOOD) } else { (T::NewsNew, self.look.accent()) };
+                        p.spawn(self.look.text(self.t(kind), 15.0, color));
+                    });
+                    if self.menu.known.is_some_and(|known| note.id > known) {
+                        p.spawn(dot(self.look.accent(), 10.0));
+                    }
+                });
+            }
+        });
+        self.main(p, T::NewsGo, Act::Go(Page::Home), true);
     }
 
     fn solo(&self, p: &mut ChildSpawnerCommands) {
@@ -794,10 +840,10 @@ fn draw(
     settings: Res<Settings>,
     session: Res<Session>,
     isle: Res<Isle>,
-    fresh: Res<Fresher>,
+    (fresh, reel): (Res<Fresher>, Res<Reel>),
     mut focus: ResMut<Focus>,
     (old, bodies): (Query<Entity, With<Screen>>, Query<&ScrollPosition, With<Body>>),
-    (mut last, mut was): (Local<String>, Local<Option<(Page, bool)>>),
+    (mut last, mut was): (Local<String>, Local<Option<(Page, bool, usize)>>),
 ) {
     let copied = menu.copied.is_some_and(|t| time.elapsed_secs() - t < 1.6);
     if !copied && menu.copied.is_some() {
@@ -817,7 +863,7 @@ fn draw(
             session.error,
             isle.wanted,
             isle.ready().is_some(),
-            (&shelf.all, menu.sure)
+            (&shelf.all, menu.sure, menu.note)
         )
     };
     if now == *last {
@@ -828,8 +874,9 @@ fn draw(
         commands.entity(e).despawn();
     }
     // Une autre page arrive en glissant ; la même, refaite, ne bouge pas.
-    let here = (!last.is_empty()).then_some((menu.page, session.room.is_some()));
-    let turned = std::mem::replace(&mut *was, here) != here;
+    let here = (!last.is_empty()).then_some((menu.page, session.room.is_some(), menu.note));
+    let before = std::mem::replace(&mut *was, here);
+    let turned = before.map(|b| (b.0, b.1)) != here.map(|h| (h.0, h.1));
     if turned {
         focus.forget(0);
     }
@@ -891,17 +938,35 @@ fn draw(
                 Page::Solo => d.solo(p),
                 Page::Multi if session.room.is_some() => d.lobby(p),
                 Page::Multi => d.multi(p),
+                Page::News => d.news(p),
             }
         });
+        if menu.page == Page::News {
+            news::screen(p, (look, &studio, lang), (&NOTES[menu.note], &reel), before != here);
+        }
         if session.room.is_some() {
             let draft = (menu.field == Some(Field::Talk)).then_some(menu.draft.as_str());
             talk::panel(p, (look, lang), &session.said, Act::Edit(Field::Talk), draft);
         }
         p.spawn(Node { min_height: px(40), ..row(18.0) }).with_children(|p| {
             p.spawn(look.text(VERSION, 15.0, SOFT));
+            if menu.page == Page::Home {
+                let node = Node { padding: UiRect::axes(px(16), px(9)), column_gap: px(10), ..default() };
+                p.spawn(look.button(node, look.quiet(), Act::Go(Page::News))).with_children(|p| {
+                    p.spawn(look.strong(lang.get(T::News), 17.0, INK));
+                });
+            }
             update_chip(p, look, lang, &update);
         });
     });
+}
+
+/// Après une mise à jour, le jeu s'ouvre sur ce qu'elle apporte.
+fn welcome(mut menu: ResMut<Menu>, mut settings: ResMut<Settings>) {
+    menu.known = news::due(&mut settings);
+    if menu.known.is_some() {
+        menu.page = Page::News;
+    }
 }
 
 /// Derrière les réglages, on ne garde que l'île.
@@ -915,7 +980,7 @@ pub struct MenuPlugin;
 
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Menu>().add_observer(act).add_observer(refresh).add_systems(
+        app.init_resource::<Menu>().add_observer(act).add_observer(refresh).add_systems(Startup, welcome).add_systems(
             Update,
             // Échap qui ferme les réglages ne doit pas aussi faire changer de page.
             (typing.before(Listened), renew, draw, hide).chain().before(Steered),

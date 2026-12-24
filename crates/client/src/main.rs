@@ -22,6 +22,7 @@ mod marks;
 mod menu;
 mod mind;
 mod minimap;
+mod news;
 mod options;
 mod palette;
 mod pose;
@@ -70,7 +71,7 @@ fn main() {
         eye::EyePlugin,
         (units::UnitsPlugin, wild::WildPlugin, critters::CrittersPlugin),
         ui::UiPlugin,
-        menu::MenuPlugin,
+        (menu::MenuPlugin, news::NewsPlugin),
         hud::HudPlugin,
         minimap::MinimapPlugin,
         window::WindowPlugin,

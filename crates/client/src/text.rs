@@ -496,6 +496,26 @@ texts! {
     Updating: "Update: {}%", "Mise à jour : {} %", "Actualización: {} %";
     UpdateReady: "Version {} is ready. Restart", "La version {} est prête. Relancer", "La versión {} está lista. Reiniciar";
     UpdateManual: "Version {} is available. Download", "La version {} est disponible. Télécharger", "La versión {} está disponible. Descargar";
+    // Les nouveautés : voir `news`.
+    News: "What's new", "Nouveautés", "Novedades";
+    NewsSince: "Your game has been updated: {}", "Ton jeu s'est mis à jour : {}", "Tu juego se ha actualizado: {}";
+    NewsNew: "New", "Nouveau", "Nuevo";
+    NewsFix: "Fixed", "Corrigé", "Corregido";
+    NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteRenew: "Convert everything in one click", "Tout transformer d'un clic", "Transformar todo con un clic";
+    NoteRenewText: "Once your hearth has changed age, one button and the whole village follows, two buildings at a time. Your fighters take the name of their age too: archers, knights, riflemen…", "Quand ton foyer change d'époque, un bouton et tout le village suit, deux bâtiments à la fois. Tes combattants prennent aussi le nom de leur époque : archers, chevaliers, tirailleurs…", "Cuando tu hogar cambia de edad, un botón y toda la aldea lo sigue, de dos en dos edificios. Tus combatientes también toman el nombre de su edad: arqueros, caballeros, tiradores…";
+    NoteWonder: "The Wonder", "La Merveille", "La Maravilla";
+    NoteWonderText: "Among the stars, build the Wonder of your land and hold it for five minutes while it awakens: the game is yours. Everyone can see it, so guard it well.", "Aux étoiles, bâtis la Merveille de ton terrain et tiens cinq minutes, le temps qu'elle s'éveille : la partie est à toi. Tout le monde la voit, alors garde-la bien.", "En las estrellas, construye la Maravilla de tu tierra y aguanta cinco minutos mientras despierta: la partida es tuya. Todos la ven, así que protégela bien.";
+    NoteFoes: "Fairer opponents", "Des adversaires à ta mesure", "Rivales a tu medida";
+    NoteFoesText: "On Easy, nobody attacks before 15 minutes, then with 2 to 6 soldiers at most, and every assault is announced. On Normal, the first one comes later and smaller.", "En facile, personne n'attaque avant 15 minutes, puis à 6 soldats au plus, et chaque assaut s'annonce. En normale, le premier vient plus tard, avec moins de monde.", "En fácil, nadie ataca antes de 15 minutos, luego con 6 soldados como mucho, y cada asalto se anuncia. En normal, el primero llega más tarde y con menos gente.";
+    NoteBeasts: "Animals show in the snow", "Les bêtes se voient dans la neige", "Los animales se ven en la nieve";
+    NoteBeastsText: "In winter, only their shadows were left. They are back, and so are the birds and the crabs.", "L'hiver, il n'en restait que l'ombre. Les revoilà, avec les oiseaux et les crabes.", "En invierno solo quedaba su sombra. Ya están de vuelta, con los pájaros y los cangrejos.";
+    NoteSoil: "The land remembers you", "La terre garde ta trace", "La tierra te recuerda";
+    NoteSoilText: "Homes and fields tend the ground, the workshops of industry blacken it, and the buildings of the stars heal it. Fields give more on tended land, and a third less on spoiled land.", "Maisons et champs soignent le sol, les ateliers de l'industrie le noircissent, et les bâtiments des étoiles le réparent. Les champs donnent plus sur une terre soignée, un tiers de moins sur une terre salie.", "Casas y campos cuidan el suelo, los talleres de la industria lo ennegrecen y los edificios de las estrellas lo curan. Los campos dan más en tierra cuidada y un tercio menos en tierra sucia.";
+    NoteTies: "Good neighbours", "Les bons voisinages", "Buenos vecinos";
+    NoteTiesText: "Some buildings help each other when they stand side by side: a workshop next to a store, a hut next to a field. While you place one, a green ring shows where.", "Certains bâtiments s'entraident quand ils sont côte à côte : un atelier et un dépôt, une hutte et un champ. Quand tu en poses un, un cercle vert te montre où.", "Algunos edificios se ayudan cuando están juntos: un taller y un almacén, una choza y un campo. Al colocar uno, un círculo verde te muestra dónde.";
+    NoteFolk: "People of their age", "Des gens de leur époque", "Gente de su época";
+    NoteFolkText: "Settlers and fighters change clothes, hats, tools and weapons with every age, from flint to the stars.", "Colons et combattants changent de vêtements, de chapeau, d'outils et d'armes à chaque époque, du silex aux étoiles.", "Colonos y combatientes cambian de ropa, sombrero, herramientas y armas en cada edad, del sílex a las estrellas.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";
