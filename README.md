@@ -30,7 +30,10 @@ Un jeu de stratégie en temps réel, seul ou de 2 à 4 joueurs. Windows, en fran
 
 Au cercle des anciens, on apprend. Quand on en sait assez, et que le village a suivi, le foyer change d'époque : tout ce que l'on
 bâtit ensuite est de son temps, et ce que l'on avait se transforme sur place, en quelques secondes et sans colons. Murs, travail,
-armes et logements y gagnent à chaque fois. L'interface s'habille avec.
+armes et logements y gagnent à chaque fois. L'interface s'habille avec. Un clic sur « Tout transformer », et le village suit de
+lui-même, deux bâtiments à la fois, les plus utiles d'abord.
+
+![Le village passe seul du bronze au Moyen Âge, bâtiment après bâtiment](docs/transformer.webp)
 
 ![La frise des six époques : les bâtiments, les six découvertes et les forces de chacune, les traditions choisies, et ce qu'il faut pour la suivante](docs/frise.jpg)
 
