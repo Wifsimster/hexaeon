@@ -37,6 +37,14 @@ macro_rules! film {
 
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
+    Note {
+        id: 19,
+        fix: false,
+        title: T::NoteSounds,
+        text: T::NoteSoundsText,
+        shot: Shot::Folk(Kind::Caravan),
+        film: film!("sons"),
+    },
     Note { id: 18, fix: false, title: T::NoteNoel, text: T::NoteNoelText, shot: Shot::Token(Token::Merry), film: film!("noel") },
     Note {
         id: 17,
@@ -85,14 +93,6 @@ pub static NOTES: [Note; 8] = [
         text: T::NoteIdleText,
         shot: Shot::Folk(Kind::Settler),
         film: film!("colons"),
-    },
-    Note {
-        id: 11,
-        fix: true,
-        title: T::NoteFauna,
-        text: T::NoteFaunaText,
-        shot: Shot::Beast(Species::Hare),
-        film: film!("faune"),
     },
 ];
 

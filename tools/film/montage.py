@@ -169,7 +169,7 @@ def score():
         data = data[: total - i] * loud * np.array([1 - max(pan, 0), 1 + min(pan, 0)], np.float32)
         mix[i : i + len(data)] += data
 
-    song = sound("Song-0--0")[int(SONG_FROM * BEAT * RATE) :][:total] * 1.5
+    song = sound("Song-Some-0---0--0")[int(SONG_FROM * BEAT * RATE) :][:total] * 1.5
     song[:2000] *= np.linspace(0, 1, 2000)[:, None]
     mix[: len(song)] += song
     for k in range(1, 6):
