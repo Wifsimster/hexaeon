@@ -392,7 +392,7 @@ texts! {
     LandCoastHint: "Driftwood, hulls and nets: the sea feeds you.", "Bois flotté, coques et filets : la mer nourrit.", "Madera varada, cascos y redes: el mar alimenta.";
     // Le commerce.
     Market: "Market", "Marché", "Mercado";
-    MarketHint: "Its caravans sell what you have too much of and bring back what you lack.", "Ses caravanes vendent ce que tu as de trop et rapportent ce qui te manque.", "Sus caravanas venden lo que te sobra y traen lo que te falta.";
+    MarketHint: "Its caravans sell what you have too much of and bring back what you lack. By the sea, it is a port and has a ship too.", "Ses caravanes vendent ce que tu as de trop et rapportent ce qui te manque. Au bord de la mer, c'est un port : il a aussi son navire.", "Sus caravanas venden lo que te sobra y traen lo que te falta. Junto al mar es un puerto: también tiene su barco.";
     Caravan: "Caravan", "Caravane", "Caravana";
     CaravanHint: "Comes and goes by itself along its route. Needs no housing, cannot fight.", "Va et vient toute seule le long de sa route. Ne loge pas au village et ne se bat pas.", "Va y viene sola por su ruta. No necesita alojamiento y no lucha.";
     EnoughCaravans: "Two caravans per market at most", "Deux caravanes au plus par marché", "Dos caravanas por mercado como máximo";
@@ -442,6 +442,16 @@ texts! {
     BandTaken: "They serve another player", "Ils servent un autre joueur", "Sirven a otro jugador";
     BandResting: "They are not back yet", "Ils ne sont pas encore de retour", "Aún no han vuelto";
     NoCoins: "Not enough coins: your caravans earn some by selling", "Pas assez de pièces : tes caravanes en gagnent en vendant", "Faltan monedas: tus caravanas las ganan vendiendo";
+    Port: "Port", "Port", "Puerto";
+    PortHere: "A port: its ship will trade out at sea", "Un port : son navire ira commercer au large", "Un puerto: su barco comerciará mar adentro";
+    FromSea: "By ship", "Du large", "Del mar";
+    FromSeaHint: "What the ship comes back with. Auto: what you lack the most, or coins.", "Ce avec quoi le navire revient. Auto : ce qui te manque le plus, ou de la monnaie.", "Con qué vuelve el barco. Auto: lo que más te falta, o monedas.";
+    ShipBack: "At sea, back in {}", "En mer, de retour dans {}", "En el mar, vuelve en {}";
+    ShipLoads: "Loading", "Il charge", "Cargando";
+    ShipLands: "Unloading", "Il décharge", "Descargando";
+    ShipIdle: "Nothing to spare: it is waiting.", "Rien de trop à vendre : il attend.", "Nada que sobre: está esperando.";
+    ShipKept: "Enemy soldiers hold the shore: the ship is waiting", "Des soldats ennemis tiennent le rivage : le navire attend", "Soldados enemigos dominan la orilla: el barco espera";
+    Sunk: "Our ship went down with its port", "Notre navire a coulé avec son port", "Nuestro barco se ha hundido con su puerto";
     NothingToSell: "Nothing to spare: they are waiting.", "Rien de trop à vendre : elles attendent.", "Nada que sobre: están esperando.";
     Attack: "Attack", "Attaquer", "Atacar";
     AttackHint: "Go there, fighting everything on the way.", "Y aller en combattant tout ce que l'on croise.", "Ir allí luchando con todo lo que encuentren.";
@@ -607,6 +617,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteSea: "Ports and ships", "Des ports et des navires", "Puertos y barcos";
+    NoteSeaText: "Build your market by the water and it becomes a port: a green line shows its way out before you place it. Its ship sells out at sea what you have too much of and comes back with what you lack, or with what you ask for. From the dugout to the solar yacht, it changes with every age. Enemy soldiers by the pier keep it from docking, and it sinks with its port.", "Bâtis ton marché près de l'eau, et c'est un port : une ligne verte montre sa route avant même de le poser. Son navire vend au large ce que tu as de trop et revient avec ce qui te manque, ou avec ce que tu demandes. De la pirogue au voilier solaire, il change à chaque époque. Des soldats adverses près du ponton l'empêchent d'accoster, et il coule avec son port.", "Construye tu mercado junto al agua y será un puerto: una línea verde muestra su ruta antes de colocarlo. Su barco vende mar adentro lo que te sobra y vuelve con lo que te falta, o con lo que le pidas. De la piragua al velero solar, cambia en cada época. Los soldados enemigos junto al muelle no lo dejan atracar, y se hunde con su puerto.";
     NoteTeams: "Play as a team", "Joue en équipe", "Juega en equipo";
     NoteTeamsText: "On the game page, a click on a flag makes a friend or the computer your ally: two against two, or all together against the computer. Allies see through the same eyes, win together, and give each other what they lack, from the panel at the top right. In trouble? Press G and click the ground: whoever can will come. Fallen? Your allies fight on, and can still win for you.", "Sur la page de la partie, un clic sur un drapeau fait d'un ami ou de l'ordinateur ton allié : deux contre deux, ou tous ensemble contre l'ordinateur. Des alliés voient par les mêmes yeux, gagnent ensemble et se donnent ce qui leur manque, depuis le panneau en haut à droite. Un danger ? Touche G, un clic sur le sol, et qui le peut accourt. Ton village tombe ? Tes alliés continuent, et peuvent encore gagner pour toi.", "En la página de la partida, un clic en una bandera convierte a un amigo o al ordenador en tu aliado: dos contra dos, o todos juntos contra el ordenador. Los aliados ven con los mismos ojos, ganan juntos y se dan lo que les falta, desde el panel de arriba a la derecha. ¿Peligro? Pulsa G, haz clic en el suelo y acudirá quien pueda. ¿Cae tu aldea? Tus aliados siguen, y aún pueden ganar por ti.";
     NoteHire: "Hire mercenaries at the trading posts", "Engage les mercenaires des comptoirs", "Contrata a los mercenarios de los puestos";
@@ -621,8 +633,6 @@ texts! {
     NotePartyText: "One button on an open seat brings in an opponent. A click changes how strong they are, another sends them away, and the island grows if there are too many of you. The rules are pictures: click to see the next choice. Everything fits on one page.", "Un bouton, sur une place libre, fait venir un adversaire. Un clic change sa force, un autre le renvoie, et l'île s'agrandit si vous êtes trop nombreux. Les règles sont des images : un clic passe au choix suivant. Tout tient sur une page.", "Un botón, en una plaza libre, trae a un rival. Un clic cambia su fuerza, otro lo despide, y la isla crece si sois demasiados. Las reglas son imágenes: un clic pasa a la opción siguiente. Todo cabe en una página.";
     NoteArmy: "Riders and siege engines", "Des cavaliers et des engins de siège", "Jinetes y máquinas de asedio";
     NoteArmyText: "The paddock tames the beast of the land it stands on: aurochs, stag, moose, ibex, great lizard or giant crab. From bronze on, the arsenal builds the engine of its age, from the ram to the colossus. Smelters also forge blades and armour for the whole army.", "L'enclos dresse la bête du sol où il est bâti : aurochs, cerf, élan, bouquetin, grand lézard ou crabe géant. Dès le bronze, l'arsenal construit l'engin de son époque, du bélier au colosse. Et là où l'on fond le métal, on forge aussi des lames et des armures pour toute l'armée.", "El cercado doma a la bestia del suelo en que se alza: uro, ciervo, alce, íbice, gran lagarto o cangrejo gigante. Desde el bronce, el arsenal construye la máquina de su época, del ariete al coloso. Y donde se funde el metal también se forjan hojas y armaduras para todo el ejército.";
-    NoteNature: "Every land has its own plants and animals", "Chaque terrain a sa flore et ses bêtes", "Cada terreno tiene su flora y su fauna";
-    NoteNatureText: "Reeds, irises and willows in the marsh, heather and gentians on the mountain, umbrella pines and dune grass by the sea, ember ferns on the volcano. All the animals have been remade, down to the fawn that follows its mother.", "Des roseaux, des iris et des saules au marais, de la bruyère et des gentianes en montagne, des pins parasols et de l'oyat au bord de la mer, des fougères de braise au volcan. Toutes les bêtes ont été refaites, jusqu'au faon qui suit sa mère.", "Juncos, lirios y sauces en el pantano, brezo y gencianas en la montaña, pinos piñoneros y barrón junto al mar, helechos de brasa en el volcán. Todos los animales se han rehecho, hasta el cervatillo que sigue a su madre.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";

@@ -4,6 +4,7 @@
 //! Les gestes passent par les mêmes ressources que la souris et le clavier. Les places sont en centièmes de la fenêtre.
 
 use std::collections::VecDeque;
+use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -23,6 +24,8 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use bevy::winit::WinitSettings;
 use net::Door;
+use sim::grid::HEX;
+use sim::sea::{Harbor, Leg};
 use sim::wonder::AWAKEN;
 use sim::{Biome, Kind, Make, Mood, Task};
 
@@ -81,6 +84,8 @@ enum Step {
     Awaken(u16),
     /// Pose un bâtiment fini à cette distance du foyer, tourné de tant de 256e de tour ; et à qui.
     Raise(Make, Vec2, u8, u8),
+    /// Bâtit un port fini au plus près de ce foyer, et y place le repère de la caméra.
+    Quay(u8),
     /// Met des gens là : leur métier, la bête qu'ils monteraient, leur époque ; combien, où, et à qui.
     Enlist((Kind, Biome, u8), u8, Vec2, u8),
     /// Attend ce tour, puis note l'empreinte de la partie.
@@ -106,6 +111,8 @@ enum Scene {
     Bombs,
     /// Le comptoir le plus proche.
     Post,
+    /// Un de nos navires, à quelques encablures du quai : il part, ou il rentre.
+    Ship(bool),
 }
 
 /// Un regard : le point visé, à cette distance du repère (le foyer), puis le recul, et l'angle autour et au-dessus, en degrés.
@@ -213,6 +220,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
                 let owner = owner.first().copied().unwrap_or(0.0) as u8;
                 Step::Enlist((kind, ground, (age as u8).clamp(1, 6) - 1), many as u8, vec2(x, z), owner)
             }
+            "port" => Step::Quay(rest.parse().ok()?),
             "eveil" => Step::Awaken(rest.parse().ok().filter(|n| *n <= 100)?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
             "cache" => Step::Bare,
@@ -227,6 +235,8 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
                 ("caravane", _) => Scene::Caravan,
                 ("bombes", _) => Scene::Bombs,
                 ("comptoir", _) => Scene::Post,
+                ("navire", _) => Scene::Ship(false),
+                ("retour", _) => Scene::Ship(true),
                 _ => return None,
             }),
             _ => return None,
@@ -363,6 +373,12 @@ fn find(play: &Play, scene: Scene) -> Option<(Vec2, Option<u32>)> {
             let all = world.posts.iter().map(|p| place(&world.map, p.x, p.z));
             let gap = |p: &Vec2| p.distance(hearth(play));
             all.min_by(|a, b| gap(a).total_cmp(&gap(b))).map(|at| (at, None))
+        }
+        Scene::Ship(back) => {
+            let mine = world.buildings.iter().filter(|b| b.owner == play.me).filter_map(|b| b.harbor.as_ref());
+            let leg = if back { Leg::Back } else { Leg::Out };
+            let near = |h: &&Harbor| h.leg == leg && (5 * HEX..8 * HEX).contains(&h.gone);
+            mine.filter(near).find_map(|h| h.at()).map(|(x, z)| (place(&world.map, x, z), None))
         }
     }
 }
@@ -687,6 +703,23 @@ fn play(
             if let Some(play) = session.play.as_mut() {
                 let at = unplace(&play.world.map, hearth(play) + at);
                 play.world.erect(owner, make, at, turn);
+            }
+            true
+        }
+        Step::Quay(owner) => {
+            if let Some(play) = session.play.as_mut() {
+                let world = &play.world;
+                let home = world.buildings.iter().find(|b| b.owner == owner && b.make == Make::Hearth);
+                let home = home.map_or(hearth(play), |b| place(&world.map, b.x, b.z));
+                let around = (4..60).flat_map(|r| (0..48).map(move |k| Vec2::from_angle(k as f32 * TAU / 48.0) * r as f32));
+                let mut free = around.map(|p| unplace(&world.map, home + p));
+                let fits = |&(x, z): &(i32, i32)| world.land.fits(Make::Market, x, z).is_ok() && world.lane(x, z).is_some();
+                if let Some((x, z)) = free.find(fits) {
+                    let at = place(&world.map, x, z);
+                    info!("Un port à {:?} du foyer", at - hearth(play));
+                    (shot.around, shot.after) = (Some(at), None);
+                    play.world.erect(owner, Make::Market, (x, z), 0);
+                }
             }
             true
         }

@@ -40,7 +40,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **6. Finitions** : sons, équilibre, vitesse
 - [x] **7. Les mercenaires** : la monnaie et les comptoirs servent aussi à se battre
 - [x] **8. En équipe** : des camps, une vue commune, des dons et des appels à l'aide
-- [ ] **9. La mer** : un marché bâti au bord de l'eau devient un port, et ses navires vont commercer au large
+- [x] **9. La mer** : un marché bâti au bord de l'eau devient un port, et ses navires vont commercer au large
 
 ## Étape 2 : ce qui a été fait
 
@@ -293,6 +293,17 @@ Quatre places et une seule façon de jouer, chacun pour soi. On peut maintenant 
 - [x] **L'équilibre** : à deux contre deux, 77 victoires sur 160 avec le voisin et 81 avec celui d'en face, en 45 minutes. Un débutant qui ne fait rien contre deux ordinateurs normaux est encore debout à trente minutes 43 fois sur cent seul, 95 fois avec un allié ; à quarante, 22 et 75.
 - [x] **À l'écran** : un drapeau par place, un clic change de camp ; il n'apparaît qu'à partir de trois joueurs. En jeu, un petit panneau en haut à droite : « Appeler », et chaque allié avec sa réserve et de quoi lui donner (Maj : cinq fois plus). Anneaux sur le sol et sur la petite carte, nouvelles du héraut, bilan rangé par camp. Qui est tombé continue de regarder.
 - [x] Partie en ligne identique des deux côtés, l'hôte et l'invité alliés contre l'ordinateur (`tools/duo.py 6600`), partie enregistrée, trois langues.
+
+## 9. La mer : ce qui a été fait
+
+L'île est entourée d'eau, et personne ne s'en servait. Un marché bâti près du rivage est maintenant un port, sans rien de plus à
+construire ni à régler.
+
+- [x] **Les règles** (`feat/port`, `sea.rs`). Un marché à moins de six rayons de l'eau, avec la mer ouverte devant, a son ponton et son navire. Il part dès que l'on a de quoi le charger, passe le bord de la carte et revient avec ce qui manque, ou avec ce qu'on lui demande. Pas besoin de connaître un comptoir ; il porte autant que deux caravanes.
+  - Personne ne l'attaque en mer : ce serait un second jeu. Mais des soldats adverses près du ponton le font attendre au large, et il coule avec son port. Du quai et du pont, on voit alentour.
+- [x] **L'ordinateur** : ses marchés choisissent le rivage quand il n'est pas loin. Qui en bâtit gagne 60 fois sur cent en normal (240 parties), autant qu'avec les caravanes ou les mercenaires ; 50 en difficile, où l'on se bat trop tôt pour en profiter. Contre l'ordinateur facile, un village qui ne fait rien tient toujours : 97 fois sur cent à quarante minutes.
+- [x] **À l'écran** (`ships.rs`, `port.rs`, `sea.bin`) : six navires et leurs pontons, de la pirogue au voilier solaire ; houle, voiles, rames, sillage, naufrage. Il arrive, pivote devant le ponton et se range l'étrave vers le large. En posant un marché, une ligne verte montre s'il sera un port et par où il sortira. Un clic sur le navire ou le ponton ouvre le port : où en est le navire, et ce qu'il doit rapporter. Points sur la petite carte, nouvelles du héraut, trois langues.
+- [x] Partie en ligne identique des deux côtés (`tools/duo.py` et `duo.py 6600`), partie enregistrée, note des nouveautés, README.
 
 ## À décider en jouant
 

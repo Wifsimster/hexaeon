@@ -1,6 +1,6 @@
 //! Comment chaque chose se présente : son image, son nom, à quoi elle sert et la lettre qui l'appelle.
 
-use sim::{Beast, Biome, Boon, Good, Kind, Make, No, Species, Wait};
+use sim::{Beast, Biome, Boon, Building, Good, Kind, Make, No, Species, Wait};
 
 use crate::look::studio::{Shot, Token};
 use crate::text::{Lang, T};
@@ -118,6 +118,11 @@ fn later(make: Make) -> [T; 5] {
         Make::Den => [T::Den2, T::Den3, T::Den4, T::Den5, T::Den6],
         Make::Arsenal => [T::Arsenal2, T::Arsenal3, T::Arsenal4, T::Arsenal5, T::Arsenal6],
     }
+}
+
+/// Le nom de ce bâtiment : un marché du bord de mer est un port.
+pub fn name(b: &Building) -> T {
+    if b.harbor.is_some() { T::Port } else { make(b.make, b.ground, b.age).name }
 }
 
 /// À l'âge de pierre, le logement et de quoi manger changent de nom avec le terrain, tant ils changent d'allure. Les autres

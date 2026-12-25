@@ -25,6 +25,7 @@ use crate::keys::{Action, Keys};
 use crate::look::veil::{self, Veil};
 use crate::options::Options;
 use crate::palette::*;
+use crate::port;
 use crate::relief::{HIGH, Relief, place};
 use crate::settings::Settings;
 use crate::trade::{self, Roads};
@@ -321,6 +322,10 @@ fn draw(
     }
     for u in play.units() {
         sheet.dab(data, spot(u.x, u.z), 1.5 * k, TEAMS[usize::from(livery(u))]);
+    }
+    for (owner, (x, z)) in port::sailing(play) {
+        sheet.dab(data, spot(x, z), 2.6 * k, 0x1b2531);
+        sheet.dab(data, spot(x, z), 1.8 * k, TEAMS[usize::from(owner)]);
     }
     // Là où un allié nous appelle, un anneau à ses couleurs se resserre tant que l'appel tient.
     for call in world.calls.iter().filter(|c| play.ours(c.player)) {

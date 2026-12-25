@@ -793,8 +793,7 @@ fn portrait(play: &Play, on: Target) -> Option<Portrait> {
         }
         Target::Building(id) => {
             let (b, team) = play.building(id).map(|b| (b, usize::from(b.owner)))?;
-            let name = about::make(b.make, b.ground, b.age).name;
-            Portrait { sign: Sign::Photo(Shot::House(b.make, b.ground, b.age), team), name, team: Some(team) }
+            Portrait { sign: Sign::Photo(Shot::House(b.make, b.ground, b.age), team), name: about::name(b), team: Some(team) }
         }
         Target::Node(cell) => {
             let good = world.land.good(cell as usize)?;
@@ -1519,10 +1518,13 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Gu
                     .insert(TextLayout::new(Justify::Center, LineBreak::WordBoundary));
                 if s.what == Do::Repair {
                     // Son prix baisse à chaque coup de marteau : il vit sur place.
-                    p.spawn((row(5.0), Pickable::IGNORE)).with_children(|p| {
+                    let node = Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, ..row(4.0) };
+                    p.spawn((node, Pickable::IGNORE)).with_children(|p| {
                         for good in Good::ALL.into_iter().filter(|g| s.cost[*g as usize] > 0) {
-                            p.spawn(studio.good(good, 17.0));
-                            p.spawn((Live::Owed(good), look.strong("", 11.0, INK)));
+                            p.spawn((row(2.0), Pickable::IGNORE)).with_children(|p| {
+                                p.spawn(studio.good(good, 17.0));
+                                p.spawn((Live::Owed(good), look.strong("", 11.0, INK)));
+                            });
                         }
                     });
                 } else if s.cost.iter().any(|n| *n > 0) {
@@ -1629,7 +1631,13 @@ fn label(
             let text = if poor { Some((T::SmokyHere, POOR)) } else { (spoilt > 0).then_some((T::Smothers, spoilt as i32)) };
             text.map(|(text, n)| (lang.with(text, n), WARN))
         };
-        (g.no.map(|no| (about::no(no, lang, play.world.age(play.me)), BAD)).or_else(smoke).or_else(far), goods, tie)
+        // Près de l'eau, un marché est un port.
+        let port = || {
+            let lane = (g.make == Make::Market).then(|| play.world.lane(g.x, g.z)).flatten();
+            lane.map(|_| (lang.get(T::PortHere).to_string(), GOOD))
+        };
+        let no = g.no.map(|no| (about::no(no, lang, play.world.age(play.me)), BAD));
+        (no.or_else(smoke).or_else(far).or_else(port), goods, tie)
     });
     let ghost = ghost.filter(|(text, goods, tie)| text.is_some() || !goods.is_empty() || tie.is_some());
     // À droite de la souris, ou à gauche s'il n'y a plus la place.

@@ -41,7 +41,7 @@ const DROP: f32 = 0.325;
 /// Chacun tient sa droite, pour que deux convois se croisent sans se toucher.
 const ASIDE: f32 = 0.32;
 /// Plus loin que cela, on ne verrait plus ni poussière ni fumée.
-const CLOUDY: f32 = 32.0;
+pub(crate) const CLOUDY: f32 = 32.0;
 /// Une épave reste là un moment, puis la terre la reprend.
 const WRECK: (f32, f32) = (4.0, 6.0);
 
@@ -55,7 +55,7 @@ pub struct Legs {
 
 /// Le geste d'une pièce.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Way {
+pub(crate) enum Way {
     /// L'attelage, l'avant-train, la remorque : ils tournent avant ou après le reste.
     Lead,
     Steer,
@@ -179,40 +179,45 @@ const WAYS: [(&str, Way); 54] = {
 };
 
 /// Une pièce : son geste, celle qui la porte, son pivot dans le modèle, et deux nombres propres à ce geste. Le second est
-/// le plus souvent son retard sur les autres.
+/// le plus souvent son retard sur les autres. Les navires ont leurs propres gestes : voir `ships`.
 #[derive(Clone, PartialEq, Debug)]
-struct Joint {
-    way: Way,
-    on: Option<usize>,
-    at: Vec3,
-    much: f32,
-    when: f32,
+pub(crate) struct Joint<W = Way> {
+    pub way: W,
+    pub on: Option<usize>,
+    pub at: Vec3,
+    pub much: f32,
+    pub when: f32,
 }
 
 /// `03:shin:2:0.046,0.071,0.315:0:0.5`
-fn joint(name: &str) -> Option<Joint> {
+fn joint<W: Copy>(name: &str, ways: &[(&str, W)]) -> Option<Joint<W>> {
     let mut parts = name.split(':').skip(1);
     let way = parts.next()?;
-    let way = WAYS.iter().find(|(n, _)| *n == way)?.1;
+    let way = ways.iter().find(|(n, _)| *n == way)?.1;
     let on = usize::try_from(parts.next()?.parse::<i32>().ok()?).ok();
     let mut at = parts.next()?.split(',').map(|v| v.parse().ok());
     let at = vec3(at.next()??, at.next()??, at.next()??);
     Some(Joint { way, on, at, much: parts.next()?.parse().ok()?, when: parts.next()?.parse().ok()? })
 }
 
-/// Les pièces d'un convoi ou d'un engin, dans l'ordre : celle qui porte vient toujours avant ce qu'elle porte.
-fn joints(library: &Library, (war, age): (bool, usize), light: bool) -> Vec<(String, Joint)> {
-    // Personne n'a d'engin à l'âge de pierre : ce serait celui du bronze.
-    let (what, age) = if war { ("engine", age.max(1)) } else { ("convoy", age) };
-    let of = format!("{what}{}{}/", age + 1, if light { "~" } else { "" });
+/// Les pièces de ce modèle, dans l'ordre : celle qui porte vient toujours avant ce qu'elle porte.
+pub(crate) fn parts<W: Copy>(library: &Library, what: &str, light: bool, ways: &[(&str, W)]) -> Vec<(String, Joint<W>)> {
+    let of = format!("{what}{}/", if light { "~" } else { "" });
     let mut all: Vec<String> = library.names().filter(|n| n.starts_with(&of)).map(Into::into).collect();
     all.sort();
     all.into_iter()
         .map(|name| {
-            let joint = joint(&name[of.len()..]).unwrap_or_else(|| panic!("pièce illisible : {name}"));
+            let joint = joint(&name[of.len()..], ways).unwrap_or_else(|| panic!("pièce illisible : {name}"));
             (name, joint)
         })
         .collect()
+}
+
+/// Celles d'un convoi ou d'un engin.
+fn joints(library: &Library, (war, age): (bool, usize), light: bool) -> Vec<(String, Joint)> {
+    // Personne n'a d'engin à l'âge de pierre : ce serait celui du bronze.
+    let (what, age) = if war { ("engine", age.max(1)) } else { ("convoy", age) };
+    parts(library, &format!("{what}{}", age + 1), light, &WAYS)
 }
 
 /// Un convoi ou un engin au repos, d'un bloc : pour sa photo.
@@ -508,17 +513,17 @@ impl Gait {
 }
 
 /// Un tour complet par unité.
-fn wave(x: f32) -> f32 {
+pub(crate) fn wave(x: f32) -> f32 {
     (x * TAU).sin()
 }
 
 /// Un regard qui va d'un côté à l'autre, s'arrête, revient.
-fn glance(t: f32, when: f32) -> f32 {
+pub(crate) fn glance(t: f32, when: f32) -> f32 {
     (wave(t * 0.09 + when) + wave(t * 0.053 + when * 2.0) * 0.8).clamp(-1.0, 1.0)
 }
 
 /// Deux petits coups secs, puis plus rien pendant un moment.
-fn twitch(t: f32) -> f32 {
+pub(crate) fn twitch(t: f32) -> f32 {
     let t = t.fract() / 0.16;
     if t < 1.0 { (t * PI * 2.0).sin().abs() * (1.0 - t * 0.4) } else { 0.0 }
 }
@@ -537,12 +542,17 @@ impl Legs {
 }
 
 /// A-t-on passé un tour entre ces deux moments ?
-fn passed(was: f32, now: f32) -> bool {
+pub(crate) fn passed(was: f32, now: f32) -> bool {
     now.floor() > was.floor()
 }
 
 /// Les pièces d'un convoi, et le maillage de chacune.
-type Rig = Arc<Vec<(Joint, Handle<Mesh>)>>;
+pub(crate) type Rig<W = Way> = Arc<Vec<(Joint<W>, Handle<Mesh>)>>;
+
+/// Le maillage de chaque pièce, prêt à servir à tous ceux qui se ressemblent.
+pub(crate) fn meshed<W>(parts: Vec<(String, Joint<W>)>, library: &Library, meshes: &mut Assets<Mesh>) -> Rig<W> {
+    Arc::new(parts.into_iter().map(|(name, joint)| (joint, meshes.add(library.copy(&name).mesh()))).collect())
+}
 
 /// Ceux déjà montés : convois et engins, par époque, de près et de loin.
 #[derive(Resource, Default)]
@@ -550,11 +560,7 @@ pub struct Rigs(HashMap<((bool, usize), bool), Rig>);
 
 impl Rigs {
     fn get(&mut self, of: (bool, usize), light: bool, library: &Library, meshes: &mut Assets<Mesh>) -> Rig {
-        let make = || {
-            let mut put = |(name, joint): (String, Joint)| (joint, meshes.add(library.copy(&name).mesh()));
-            Arc::new(joints(library, of, light).into_iter().map(&mut put).collect())
-        };
-        self.0.entry((of, light)).or_insert_with(make).clone()
+        self.0.entry((of, light)).or_insert_with(|| meshed(joints(library, of, light), library, meshes)).clone()
     }
 }
 
@@ -603,7 +609,7 @@ pub fn spawn(
 }
 
 /// La place d'une pièce sur celle qui la porte.
-fn rest(rig: &Rig, joint: &Joint) -> Transform {
+pub(crate) fn rest<W>(rig: &Rig<W>, joint: &Joint<W>) -> Transform {
     Transform::from_translation(joint.at - joint.on.map_or(Vec3::ZERO, |k| rig[k].0.at))
 }
 

@@ -51,6 +51,9 @@ pub struct Bot {
     /// Il engage des mercenaires, s'il a de quoi.
     #[serde(default = "yes")]
     pub hires: bool,
+    /// Il bâtit ses marchés au bord de la mer, s'il n'en est pas loin.
+    #[serde(default = "yes")]
+    pub docks: bool,
     /// Il n'attaque jamais, et ne forme pas un soldat de plus. C'est ce que fait quelqu'un qui débute, et cela mesure ce
     /// que l'on tient face aux autres.
     #[serde(default)]
@@ -199,6 +202,8 @@ const REMOTE: i32 = 11 * HEX;
 /// Ce qui est à cette distance du foyer d'un allié est à lui : on n'y prend rien, et l'on n'y bâtit pas.
 pub const CLAIM: i32 = 18 * HEX;
 const STORES: usize = 6;
+/// Jusqu'où il cherche la mer pour son marché, en pas de 700.
+const HARBORS: i32 = 14;
 /// Ce que sa manufacture fait en une minute, en fournées.
 const BATCHES: i32 = 14;
 /// Des colons à cette distance de plus fort qu'eux courent au foyer, s'ils en sont loin.
@@ -244,6 +249,7 @@ impl Bot {
             trades: true,
             studies: true,
             hires: true,
+            docks: true,
             meek: false,
         }
     }
@@ -307,7 +313,7 @@ impl Bot {
             return vec![];
         }
         (turn.lessons, turn.works) = if self.studies { (skill.lessons, skill.works) } else { (0, 0) };
-        turn.humble = skill.gentle;
+        (turn.humble, turn.docks) = (skill.gentle, self.docks);
         turn.study();
         // Tant que personne n'attaque, une époque vaut mieux que quelques guerriers de plus.
         let calm = turn.calm();
@@ -551,6 +557,7 @@ struct Turn<'a> {
     humble: bool,
     /// Il met des pièces de côté pour des mercenaires, tant qu'il ne manque de rien.
     saves: bool,
+    docks: bool,
 }
 
 impl<'a> Turn<'a> {
@@ -575,6 +582,7 @@ impl<'a> Turn<'a> {
             works: 0,
             humble: false,
             saves: false,
+            docks: false,
         }
     }
 
@@ -853,6 +861,11 @@ impl<'a> Turn<'a> {
         let depots = self.buildings.iter().filter(|b| picky && b.make.depot());
         let hardy = depots.flat_map(|b| (0..7).flat_map(|k| ring((b.x, b.z), 2000 + k * 700)));
         let hardy = hardy.filter(|(x, z)| !self.w.land.ground(*x, *z).freezes()).find(fits);
+        // Au bord de la mer, un marché est un port : cela vaut un peu de chemin, mais pas de s'éloigner du village.
+        let harbor = |&(x, z): &(i32, i32)| self.w.explored(self.me, x, z) && self.w.lane(x, z).is_some() && !self.risky(x, z);
+        let quays =
+            (0..HARBORS).filter(|_| self.docks && make == Make::Market).flat_map(|k| ring((hearth.x, hearth.z), 3300 + k * 700));
+        let hardy = hardy.or_else(|| quays.filter(harbor).find(fits));
         let usual = || (0..14).flat_map(|k| ring((cx, cz), from + k * 700)).find(fits);
         let (x, z) = hardy.or_else(|| self.beside(make).find(fits)).or_else(usual)?;
         // Face au foyer, à peu près.

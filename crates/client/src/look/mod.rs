@@ -126,6 +126,8 @@ pub enum Kind {
     Fire,
     /// Les flocons, et la fumée des toits.
     Air,
+    /// L'écume que laisse un navire.
+    Wake,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
@@ -170,11 +172,20 @@ impl Material for Paint {
         ShaderRef::Handle(shader_of(Kind::Thing))
     }
     fn alpha_mode(&self) -> AlphaMode {
-        if matches!(self.kind, Kind::Water | Kind::Smoke | Kind::Fire | Kind::Air) { AlphaMode::Blend } else { AlphaMode::Opaque }
+        if matches!(self.kind, Kind::Water | Kind::Smoke | Kind::Fire | Kind::Air | Kind::Wake) {
+            AlphaMode::Blend
+        } else {
+            AlphaMode::Opaque
+        }
     }
     /// Feux, fumées et flocons se dessinent après la mer, dont le milieu est parfois plus près de l'œil.
     fn depth_bias(&self) -> f32 {
-        if matches!(self.kind, Kind::Smoke | Kind::Fire | Kind::Air) { 4000.0 } else { 0.0 }
+        match self.kind {
+            Kind::Smoke | Kind::Fire | Kind::Air => 4000.0,
+            // Sur l'eau, et sous tout ce qui fume.
+            Kind::Wake => 2000.0,
+            _ => 0.0,
+        }
     }
     fn specialize(
         _: &MaterialPipeline,
@@ -188,7 +199,7 @@ impl Material for Paint {
             if let Some(f) = &mut descriptor.fragment {
                 f.shader = shader_of(key.bind_group_data);
             }
-            if matches!(key.bind_group_data, Kind::Grass | Kind::Air) {
+            if matches!(key.bind_group_data, Kind::Grass | Kind::Air | Kind::Wake) {
                 descriptor.primitive.cull_mode = None;
             }
         }
@@ -242,6 +253,7 @@ pub struct Paints {
     pub smoke: Handle<Paint>,
     pub fire: Handle<Paint>,
     pub air: Handle<Paint>,
+    pub wake: Handle<Paint>,
     /// Le bâtiment que l'on s'apprête à poser : là où il tient, et là où il ne tient pas.
     pub ghost: [Handle<Paint>; 2],
     /// Celle des choses, sans vent ni nuages ni brouillard, où que l'on soit : pour les photos.
@@ -249,9 +261,9 @@ pub struct Paints {
 }
 
 impl Paints {
-    fn all(&self) -> [&Handle<Paint>; 9] {
+    fn all(&self) -> [&Handle<Paint>; 10] {
         let [good, bad] = &self.ghost;
-        [&self.thing, &self.ground, &self.grass, &self.water, &self.smoke, &self.fire, &self.air, good, bad]
+        [&self.thing, &self.ground, &self.grass, &self.water, &self.smoke, &self.fire, &self.air, &self.wake, good, bad]
     }
 
     /// Une autre île : toutes les matières lisent ses cartes.
@@ -275,10 +287,11 @@ fn mix(mut commands: Commands, sky: Res<Sky>, mut images: ResMut<Assets<Image>>,
         paints.add(Paint { sky, noise, shape, ways, cobble, trail, soil, kind })
     };
     let still = make(sky.still(), Kind::Thing);
-    let [thing, ground, grass, water, smoke, fire, air] =
-        [Kind::Thing, Kind::Ground, Kind::Grass, Kind::Water, Kind::Smoke, Kind::Fire, Kind::Air].map(|kind| make(*sky, kind));
+    let [thing, ground, grass, water, smoke, fire, air, wake] =
+        [Kind::Thing, Kind::Ground, Kind::Grass, Kind::Water, Kind::Smoke, Kind::Fire, Kind::Air, Kind::Wake]
+            .map(|kind| make(*sky, kind));
     let ghost = [vec4(0.72, 1.0, 0.76, 0.2), vec4(1.0, 0.13, 0.07, 0.8)].map(|wash| make(Sky { wash, ..*sky }, Kind::Thing));
-    commands.insert_resource(Paints { thing, ground, grass, water, smoke, fire, air, ghost, still });
+    commands.insert_resource(Paints { thing, ground, grass, water, smoke, fire, air, wake, ghost, still });
 }
 
 fn spread(sky: Res<Sky>, paints: Res<Paints>, mut all: ResMut<Assets<Paint>>) {
@@ -305,6 +318,7 @@ impl Plugin for LookPlugin {
             (Kind::Smoke, "smoke", include_str!("shaders/smoke.wesl")),
             (Kind::Fire, "fire", include_str!("shaders/fire.wesl")),
             (Kind::Air, "air", include_str!("shaders/air.wesl")),
+            (Kind::Wake, "wake", include_str!("shaders/wake.wesl")),
         ] {
             let source = format!("{}\n{own}", include_str!("shaders/common.wesl"));
             let _ = shaders.insert(&shader_of(kind), Shader::from_wesl(source, format!("embedded://hexaeon/{name}.wesl")));

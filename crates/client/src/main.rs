@@ -30,6 +30,7 @@ mod news;
 mod noel;
 mod options;
 mod palette;
+mod port;
 mod pose;
 mod puff;
 mod relief;
@@ -38,6 +39,7 @@ mod saves;
 mod script;
 mod season;
 mod settings;
+mod ships;
 mod sound;
 mod tale;
 mod talk;
@@ -96,7 +98,15 @@ fn main() {
             season::SeasonPlugin,
             bustle::BustlePlugin,
             temper::TemperPlugin,
-            (convoy::ConvoyPlugin, puff::PuffPlugin, epoch::EpochPlugin, mind::MindPlugin, lack::LackPlugin),
+            (
+                convoy::ConvoyPlugin,
+                ships::ShipsPlugin,
+                port::PortPlugin,
+                puff::PuffPlugin,
+                epoch::EpochPlugin,
+                mind::MindPlugin,
+                lack::LackPlugin,
+            ),
             noel::NoelPlugin,
         ),
     ));

@@ -87,6 +87,8 @@ pub struct Land {
     flooded: bool,
     /// De chaque case basse, la suivante vers la terre ferme.
     ashore: Vec<Option<u32>>,
+    /// De chaque case de mer, la suivante vers le large.
+    courses: Vec<Option<u32>>,
     all: BTreeMap<u32, Disc>,
     discs: Vec<Vec<Disc>>,
     /// Change avec les passages.
@@ -117,8 +119,10 @@ impl Land {
             _ => ROCK_CELL,
         });
         let (left, n) = (left.collect(), terrain.grid.len());
+        let courses = crate::sea::courses(&terrain);
         let mut land = Self {
             terrain,
+            courses,
             left,
             regions: vec![],
             main: (0, 0),
@@ -150,6 +154,11 @@ impl Land {
             }
             front = next;
         }
+    }
+
+    /// La case suivante vers le large : elle-même, au bord de la carte. `None` : on n'y navigue pas.
+    pub(crate) fn course(&self, cell: usize) -> Option<usize> {
+        self.courses[cell].map(|c| c as usize)
     }
 
     pub(crate) fn flooded(&self) -> bool {
