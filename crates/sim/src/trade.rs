@@ -225,13 +225,15 @@ impl World {
         market.queue.len() + self.caravans(market.id) < CARAVANS
     }
 
-    /// La route de ce marché mène-t-elle quelque part en ce moment ? Chez un autre joueur, il faut qu'il le veuille aussi.
+    /// La route de ce marché mène-t-elle quelque part en ce moment ? Chez un autre joueur, il faut qu'il le veuille aussi,
+    /// sauf entre alliés.
     pub fn open(&self, market: &Building) -> bool {
         match market.route.map(|r| r.to) {
             Some(Target::Post(_)) => true,
             Some(Target::Building(id)) => {
                 let back = |b: &Building| b.route.is_some_and(|r| r.to == Target::Building(market.id));
-                self.building(id).is_some_and(|b| b.owner != market.owner && b.done() && b.hp > 0 && back(b))
+                let agrees = |b: &Building| back(b) || self.allied(b.owner, market.owner);
+                self.building(id).is_some_and(|b| b.owner != market.owner && b.done() && b.hp > 0 && agrees(b))
             }
             _ => false,
         }

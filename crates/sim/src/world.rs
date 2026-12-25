@@ -12,6 +12,7 @@ use crate::lore::{Creed, GIFTS, Gift, Lesson, Mind, Study};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
 use crate::season::Home;
+use crate::sides::Call;
 use crate::sight::Sight;
 use crate::tale::Tale;
 use crate::temper::Sapling;
@@ -148,6 +149,17 @@ pub enum Command {
     /// Engager les mercenaires de ce comptoir, ou prolonger le contrat de ceux que l'on en a.
     Hire {
         post: u32,
+    },
+    /// Envoyer cela à un allié.
+    Send {
+        to: u8,
+        good: Good,
+        n: i32,
+    },
+    /// Appeler ses alliés là.
+    Call {
+        x: i32,
+        z: i32,
     },
     GiveUp,
 }
@@ -460,6 +472,19 @@ pub enum Event {
         player: u8,
         post: u32,
     },
+    /// Un allié en envoie à un autre.
+    Sent {
+        from: u8,
+        to: u8,
+        good: Good,
+        n: i32,
+    },
+    /// Ce joueur appelle les siens à cet endroit.
+    Called {
+        player: u8,
+        x: i32,
+        z: i32,
+    },
     /// Cette bête est touchée, ou à terre.
     Struck(u32),
     Downed(u32),
@@ -491,6 +516,9 @@ pub struct World {
     pub(crate) minds: Vec<Mind>,
     pub(crate) gifts: Vec<[i32; GIFTS]>,
     pub out: Vec<bool>,
+    /// Le premier joueur du camp de chacun : voir `sides`.
+    pub(crate) camps: Vec<u8>,
+    pub calls: Vec<Call>,
     pub trails: Trails,
     /// Ce qu'est devenue la terre de chaque case, de salie à soignée.
     pub(crate) soil: Vec<i8>,
@@ -529,6 +557,7 @@ impl World {
     /// L'île, avant que quiconque n'y arrive.
     pub(crate) fn bare(map: Arc<GameMap>, rules: Rules) -> Self {
         let players = map.starts.len();
+        let camps = Setup { rules, ..map.setup.clone() }.camps();
         let stock = START.map(|v| match rules.wealth {
             Wealth::Low => v * 2 / 3,
             Wealth::Normal => v,
@@ -558,6 +587,8 @@ impl World {
             minds: vec![Mind::default(); players],
             gifts: vec![[0; GIFTS]; players],
             out: vec![false; players],
+            camps,
+            calls: Vec::new(),
             bots: Vec::new(),
             events: Vec::new(),
             tales: vec![Tale::default(); players],
@@ -594,6 +625,7 @@ impl World {
         for order in orders {
             self.obey(order);
         }
+        self.calls.retain(|c| c.until > self.tick);
         let mut bots = std::mem::take(&mut self.bots);
         for bot in &mut bots {
             for command in bot.think(self) {
@@ -668,6 +700,9 @@ impl World {
             if post.rest > 0 {
                 add(&[post.rest as i32]);
             }
+        }
+        for c in &self.calls {
+            add(&[i32::from(c.player), c.x, c.z, c.until as i32]);
         }
         for a in &self.arrows {
             add(&a.on.digits());
@@ -747,14 +782,14 @@ impl World {
         self.units.iter().filter(|u| u.task == job || u.habit == Some(job)).count()
     }
 
-    /// Celui dont la Merveille s'est éveillée ; sinon, le dernier joueur debout.
+    /// Celui dont la Merveille s'est éveillée ; sinon, le premier de ceux qui restent, quand ils sont tous du même camp.
     pub fn winner(&self) -> Option<u8> {
         if self.crowned.is_some() {
             return self.crowned;
         }
         let mut left = (0..self.out.len()).filter(|&p| !self.out[p]);
         let first = left.next()?;
-        (self.out.len() > 1 && left.next().is_none()).then_some(first as u8)
+        (self.out.len() > 1 && left.all(|p| self.allied(first as u8, p as u8))).then_some(first as u8)
     }
 
     pub fn affords(&self, player: u8, cost: &Stock) -> bool {
@@ -1009,6 +1044,12 @@ impl World {
                 }
             }
             Command::Hire { post } => self.hire(p, *post),
+            Command::Send { to, good, n } => self.send_goods(p, *to, *good, *n),
+            Command::Call { x, z } => {
+                if self.on_map(*x, *z) {
+                    self.call(p, *x, *z);
+                }
+            }
             Command::GiveUp => self.leave(p),
         }
     }

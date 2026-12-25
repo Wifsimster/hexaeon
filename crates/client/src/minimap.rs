@@ -322,6 +322,14 @@ fn draw(
     for u in play.units() {
         sheet.dab(data, spot(u.x, u.z), 1.5 * k, TEAMS[usize::from(livery(u))]);
     }
+    // Là où un allié nous appelle, un anneau à ses couleurs se resserre tant que l'appel tient.
+    for call in world.calls.iter().filter(|c| play.ours(c.player)) {
+        let r = (1.0 - (play.time() * 0.8).fract()) * 13.0 * k + 3.0;
+        for turn in 0..90 {
+            let a = turn as f32 / 90.0 * TAU;
+            sheet.dab(data, spot(call.x, call.z) + vec2(a.sin(), a.cos()) * r, 1.4, TEAMS[usize::from(call.player)]);
+        }
+    }
     for (at, age) in &herald.pulses {
         // Deux ondes qui se resserrent sur l'endroit.
         let r = (1.0 - (age * 1.6).fract()) * 16.0 * k + 3.0;
@@ -379,7 +387,7 @@ fn point(
     let on = sheet.inside(p) > 0.0 && !over.0;
     let to = p * sheet.unit;
     if buttons.just_pressed(MouseButton::Left) && on {
-        if matches!(picked.mode, Mode::Aim(_) | Mode::Rally) {
+        if matches!(picked.mode, Mode::Aim(_) | Mode::Rally | Mode::Call) {
             taps.write(Tap(to));
         } else {
             *held = true;

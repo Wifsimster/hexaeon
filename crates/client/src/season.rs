@@ -165,7 +165,7 @@ fn announce(session: Res<Session>, settings: Res<Settings>, mut herald: ResMut<H
     }
     let was = std::mem::replace(&mut *told, now.clone());
     // Une partie que l'on reprend ne raconte pas ce qui est déjà passé.
-    if was.game != now.game || play.over() {
+    if was.game != now.game || !play.lives() {
         return;
     }
     if now.near && !was.near {
@@ -197,7 +197,7 @@ fn plead(
     old: Query<Entity, With<Plea>>,
     mut last: Local<Option<([bool; 2], Lang, usize)>>,
 ) {
-    let lacks = session.play.as_ref().filter(|play| !play.over()).map(|play| NEEDS.map(|good| play.world.lacks(play.me, good)));
+    let lacks = session.play.as_ref().filter(|play| play.lives()).map(|play| NEEDS.map(|good| play.world.lacks(play.me, good)));
     let state = lacks.filter(|all| all.contains(&true)).map(|all| (all, settings.lang, look.age));
     if *last == state {
         return;

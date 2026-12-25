@@ -163,13 +163,14 @@ impl Veil {
         self.aim.fill(if open { 1.0 } else { 0.0 });
         if !open {
             let first = place(&world.map, -BEFORE, -BEFORE);
-            for u in world.units.iter().filter(|u| u.owner == play.me) {
+            // Les siens, et ceux de ses alliés.
+            for u in world.units.iter().filter(|u| play.ours(u.owner)) {
                 let p = seen(play, u) - first;
-                self.look_from((p.x, p.y), world.eyes(play.me, u.kind.trade().view));
+                self.look_from((p.x, p.y), world.eyes(u.owner, u.kind.trade().view));
             }
-            for b in world.buildings.iter().filter(|b| b.owner == play.me) {
+            for b in world.buildings.iter().filter(|b| play.ours(b.owner)) {
                 let p = place(&world.map, b.x, b.z) - first;
-                self.look_from((p.x, p.y), world.eyes(play.me, b.view()));
+                self.look_from((p.x, p.y), world.eyes(b.owner, b.view()));
             }
             // Une Merveille qui s'éveille se voit de partout.
             for b in world.wonders() {

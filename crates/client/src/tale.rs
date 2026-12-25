@@ -11,7 +11,7 @@ use sim::{Mark, TICK_MS, Tale};
 
 use crate::game::{Play, Session};
 use crate::hud::Hint;
-use crate::look::studio::{Shot, Studio, Token};
+use crate::look::studio::{Order, Shot, Studio, Token};
 use crate::mind;
 use crate::palette::{TEAMS, rgb};
 use crate::text::{Lang, T, clock};
@@ -182,7 +182,10 @@ impl Show<'_> {
                     });
                 }
             });
-            for (k, tale) in world.tales.iter().enumerate() {
+            // Ceux d'un même camp se suivent, sous le même drapeau.
+            let mut all: Vec<(usize, &Tale)> = world.tales.iter().enumerate().collect();
+            all.sort_by_key(|(k, _)| (world.lead(*k as u8), *k));
+            for (k, tale) in all {
                 let node = Node { border_radius: look.theme().corners(0.5), ..line(7.0) };
                 let face = Color::WHITE.with_alpha(if k == usize::from(self.play.me) { 0.09 } else { 0.03 });
                 p.spawn((node, BackgroundColor(face), Pickable::IGNORE)).with_children(|p| {
@@ -191,7 +194,11 @@ impl Show<'_> {
                         p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
                             p.spawn(dot(TEAMS[k], 14.0));
                             p.spawn(look.strong(&self.name(k), 18.0, INK));
-                            if world.winner() == Some(k as u8) {
+                            if world.allies(k as u8).next().is_some() {
+                                let flag = Shot::Order(Order::Rally);
+                                p.spawn(self.studio.photo(flag, usize::from(world.lead(k as u8)), 26.0, 1.0));
+                            }
+                            if world.won(k as u8) == Some(true) {
                                 p.spawn(self.studio.token(Token::Crown, 34.0));
                             } else if let Some(fell) = tale.fell {
                                 p.spawn(look.text(&lang.with(T::FellAt, clock(seconds(fell) as u32)), 14.0, SOFT));

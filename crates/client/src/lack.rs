@@ -125,7 +125,7 @@ fn notice(session: Res<Session>, mut asks: MessageReader<Ask>, mut lacks: ResMut
             lacks.0.remove(id);
         }
     }
-    let Some(play) = session.play.as_ref().filter(|play| !play.over()) else {
+    let Some(play) = session.play.as_ref().filter(|play| play.lives()) else {
         if !lacks.0.is_empty() {
             lacks.0.clear();
         }

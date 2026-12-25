@@ -169,9 +169,34 @@ impl Play {
         self.world.map.home(usize::from(self.me))
     }
 
-    /// Tout est joué, au moins pour soi.
+    /// Du même camp que soi, ou soi.
+    pub fn ours(&self, owner: u8) -> bool {
+        self.world.allied(self.me, owner)
+    }
+
+    /// Ses alliés, encore en jeu ou non.
+    pub fn allies(&self) -> impl Iterator<Item = u8> {
+        self.world.allies(self.me)
+    }
+
+    /// Tout est joué, au moins pour son camp.
     pub fn over(&self) -> bool {
-        self.world.out[usize::from(self.me)] || self.world.winner().is_some()
+        !self.world.survives(self.me) || self.world.winner().is_some()
+    }
+
+    /// Son village est tombé, mais un allié tient encore : on voit par ses yeux.
+    pub fn fallen(&self) -> bool {
+        self.world.out[usize::from(self.me)] && !self.over()
+    }
+
+    /// Son village est encore de la partie.
+    pub fn lives(&self) -> bool {
+        !self.over() && !self.fallen()
+    }
+
+    /// Gagné ou perdu, seul ou avec les siens. `None` : rien n'est joué.
+    pub fn end(&self) -> Option<bool> {
+        if self.world.survives(self.me) { self.world.won(self.me) } else { Some(false) }
     }
 
     /// Plus rien ne se cache à qui a perdu, ni quand tout est joué.
@@ -256,6 +281,11 @@ impl Play {
     /// Combien de tours il reste à rattraper.
     pub fn behind(&self) -> usize {
         self.net.as_ref().map_or(0, |n| n.turns.len())
+    }
+
+    /// Le temps de l'île en secondes, entre deux pas aussi : en pause, il s'arrête.
+    pub fn time(&self) -> f32 {
+        (self.world.tick as f32 + self.part) * TICK_MS as f32 / 1000.0
     }
 
     pub fn seconds(&self) -> u32 {

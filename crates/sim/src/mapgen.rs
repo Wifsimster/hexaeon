@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::{Grid, STEP_X};
 use crate::math::{HASH, Rng, cos, fbm, hash_int, hash_text, length};
+use crate::sides::Sides;
 use crate::temper::{Temper, strand};
 use crate::terrain::{Biome, Deposit, FAR, MOUNTAIN, Terrain, Water};
 use crate::trade::outposts;
@@ -167,6 +168,9 @@ pub struct Rules {
     /// Combien de joueurs sont menés par l'ordinateur : les derniers. Les anciennes parties n'en disent rien.
     #[serde(default)]
     pub bots: u8,
+    /// Qui joue avec qui. Avant, chacun jouait pour soi.
+    #[serde(default)]
+    pub sides: Sides,
 }
 
 impl Rules {
@@ -175,7 +179,15 @@ impl Rules {
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { levels: Levels::default(), wealth: Wealth::Normal, pop: 150, fast: false, fog: Fog::Full, bots: 0 }
+        Self {
+            levels: Levels::default(),
+            wealth: Wealth::Normal,
+            pop: 150,
+            fast: false,
+            fog: Fog::Full,
+            bots: 0,
+            sides: Sides::default(),
+        }
     }
 }
 

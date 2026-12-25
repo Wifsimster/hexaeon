@@ -242,7 +242,7 @@ Rien ne s'annonce par un logo : la marée, l'éruption, le printemps, l'alarme o
 
 ## À chacun son adversaire
 
-![La page d'une partie : quatre places, trois adversaires chacun à son niveau, cinq règles en images, et l'île à côté](docs/adversaires.jpg)
+![La page d'une partie : quatre places, un drapeau pour le camp de chacun, cinq règles en images, et l'île à côté](docs/adversaires.jpg)
 
 Un bouton sur une place libre fait venir un adversaire, un clic change son niveau. Il en tient trois, et l'île s'agrandit s'il le
 faut. En facile, ils nous laissent un quart d'heure, préviennent, viennent chacun leur tour, et jamais plus forts que nous.
@@ -251,6 +251,15 @@ faut. En facile, ils nous laissent un quart d'heure, préviennent, viennent chac
 
 Ils ne trichent pas : ils partent en éclaireurs, ne récoltent que ce qu'ils ont vu, et ne peuvent pas attaquer un village
 qu'ils n'ont pas trouvé. Abattre leur éclaireur à temps, c'est gagner quelques minutes.
+
+## Ou à chacun ses alliés
+
+![L'armée bleue d'un allié accourt là où on l'appelle ; en haut à droite, sa réserve et de quoi lui donner](docs/equipes.jpg)
+
+Un clic sur un drapeau, avant de partir, fait d'un ami ou de l'ordinateur un allié : deux contre deux, ou tous ensemble contre
+l'ordinateur. Des alliés voient par les mêmes yeux, se donnent ce qui leur manque et gagnent ensemble, Merveille comprise. En danger,
+G puis un clic appelle à l'aide : l'ordinateur vient aussi, avec ce qu'il a de soldats. Qui tombe regarde les siens continuer, et peut
+encore gagner.
 
 ## Installer
 
@@ -285,6 +294,7 @@ ou d'un clic sur la croix ; les réglages les font revenir.
 | réparer | choisir le bâtiment abîmé, puis R ; ou R d'abord, puis le bâtiment |
 | commercer | choisir un marché, puis clic droit sur un comptoir ou sur le marché d'un autre joueur |
 | commander | A attaquer (Q sur un clavier QWERTY), M déplacer, P patrouiller, E explorer, C chasser, H tenir, X arrêter, Y point de ralliement |
+| appeler ses alliés | G, puis un clic sur l'île ou sur la petite carte |
 | retrouver ses gens | F1 un colon sans travail, F3 tous, F2 l'armée, F4 tout le monde |
 | former un groupe | Ctrl + chiffre, puis le chiffre ; deux fois pour y aller |
 | se déplacer sur l'île | Z Q S D (W A S D sur un clavier QWERTY) ou flèches, bords de l'écran, clic molette, molette pour le zoom, Espace pour la dernière alerte |

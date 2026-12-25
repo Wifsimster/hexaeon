@@ -9,6 +9,7 @@ use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
 use sim::fauna::NOBODY;
+use sim::sides::PARCEL;
 use sim::terrain::Water;
 use sim::works::QUEUE_MAX;
 use sim::{
@@ -67,6 +68,8 @@ pub enum Mode {
     Rally,
     /// On cherche où envoyer les caravanes.
     Route,
+    /// On montre un endroit à ses alliés.
+    Call,
     /// La liste des bâtiments est ouverte.
     Build,
     Place(Make),
@@ -119,6 +122,9 @@ pub enum Do {
     Home,
     LastAlert,
     Follow,
+    /// Appeler ses alliés quelque part ; envoyer de cette matière à l'un d'eux.
+    Call,
+    Send(u8, Good),
     /// Montrer où vont les caravanes ; en envoyer là ; choisir ce qu'elles vendent et ce qu'elles rapportent.
     Route,
     Trade(Target),
@@ -506,7 +512,7 @@ fn order(play: &Play, picked: &Picked, at: Vec2, on: Option<Target>, after: bool
         return (!buildings.is_empty()).then_some((Command::Rally { buildings, to: Rally { x, z, on } }, Ink::White));
     }
     let units = picked.units.clone();
-    let foe = on.and_then(|on| play.owner(on)).is_some_and(|owner| owner != play.me);
+    let foe = on.and_then(|on| play.owner(on)).is_some_and(|owner| !play.ours(owner));
     Some(match on.filter(|on| foe || !matches!(on, Target::Unit(_))) {
         Some(on) => (Command::Use { units, on, after }, if foe { Ink::Bad } else { Ink::Good }),
         None => (Command::Move { units, x, z, how: Walk::Go, after }, Ink::Good),
@@ -578,6 +584,7 @@ fn listen(
         (Action::Home, Do::Home),
         (Action::LastAlert, Do::LastAlert),
         (Action::Follow, Do::Follow),
+        (Action::Call, Do::Call),
     ] {
         if keys.just(action) {
             asks.write(Ask(what));
@@ -835,6 +842,15 @@ fn obey(
                 }
                 picked.choose(band, vec![]);
             }
+            Do::Call if play.allies().any(|p| !world.out[usize::from(p)]) => picked.mode = toggle(Mode::Call),
+            Do::Call => herald.refuse(lang.get(T::NoAlly).into()),
+            Do::Send(_, good) if world.stock[usize::from(me)][good as usize] <= 0 => {
+                herald.refuse(lang.get(T::NoneLeft).into());
+            }
+            Do::Send(to, good) => {
+                let n = PARCEL * if keys.shift() { 5 } else { 1 };
+                orders.push(Command::Send { to, good, n });
+            }
             Do::Follow => picked.follow = if picked.follow.is_some() || units.is_empty() { None } else { Some(eye.to) },
             _ => {}
         }
@@ -1007,7 +1023,7 @@ fn touch(
         let mut stay = shift;
         match picked.mode {
             Mode::Aim(how) => {
-                let foe = picked.over.filter(|on| play.owner(*on).is_some_and(|owner| owner != me));
+                let foe = picked.over.filter(|on| play.owner(*on).is_some_and(|owner| !play.ours(owner)));
                 let units = picked.units.clone();
                 let (x, z) = unplace(&world.map, at);
                 orders.push(match foe {
@@ -1035,6 +1051,11 @@ fn touch(
                 orders.extend(order(play, picked, at, picked.over, false).map(|o| o.0));
                 picked.ping(at, Ink::White);
             }
+            Mode::Call => {
+                let (x, z) = unplace(&world.map, at);
+                orders.push(Command::Call { x, z });
+                stay = false;
+            }
             Mode::Route => {
                 let to = picked.over.filter(|on| trade::trades(play, *on));
                 if let Some((market, to)) = trade::market(play, picked).zip(to) {
@@ -1051,7 +1072,7 @@ fn touch(
             picked.mode = Mode::None;
         }
     } else if right {
-        if matches!(picked.mode, Mode::Aim(_) | Mode::Repair | Mode::Rally | Mode::Route) {
+        if matches!(picked.mode, Mode::Aim(_) | Mode::Repair | Mode::Rally | Mode::Route | Mode::Call) {
             picked.mode = Mode::None;
         } else if let Some(good) = early(play, picked) {
             herald.refuse(about::no(No::Later(good.age()), settings.lang, world.age(me)));
@@ -1067,10 +1088,10 @@ fn touch(
     }
     for Tap(at) in taps.read() {
         let (x, z) = unplace(&world.map, *at);
-        if let Mode::Aim(how) = std::mem::take(&mut picked.mode) {
-            orders.push(Command::Move { units: picked.units.clone(), x, z, how, after: shift });
-        } else {
-            orders.extend(order(play, picked, *at, None, shift).map(|o| o.0));
+        match std::mem::take(&mut picked.mode) {
+            Mode::Aim(how) => orders.push(Command::Move { units: picked.units.clone(), x, z, how, after: shift }),
+            Mode::Call => orders.push(Command::Call { x, z }),
+            _ => orders.extend(order(play, picked, *at, None, shift).map(|o| o.0)),
         }
     }
 
@@ -1181,11 +1202,18 @@ fn trace(
         marks.ring(relief, *at, 0.75 * (1.0 - age), *ink);
     }
     let world = &play.world;
-    let aims = matches!(picked.mode, Mode::Aim(_) | Mode::Repair | Mode::Rally | Mode::Route);
+    // Là où l'on nous appelle, tant que l'appel tient : deux anneaux qui se resserrent, aux couleurs de qui appelle.
+    for call in world.calls.iter().filter(|c| play.ours(c.player)) {
+        let (at, ink) = (place(&world.map, call.x, call.z), Ink::Team(call.player));
+        let beat = (play.time() * 0.8).fract();
+        marks.circle(relief, at, 2.4 - 1.5 * beat, ink);
+        marks.circle(relief, at, 0.5, ink);
+    }
+    let aims = matches!(picked.mode, Mode::Aim(_) | Mode::Repair | Mode::Rally | Mode::Route | Mode::Call);
     if let Some(on) = picked.over.filter(|_| aims || !picked.units.is_empty())
         && let Some(at) = spot(play, on)
     {
-        let foe = play.owner(on).is_some_and(|owner| owner != play.me);
+        let foe = play.owner(on).is_some_and(|owner| !play.ours(owner));
         let ink = if foe { Ink::Bad } else { Ink::White };
         match on {
             Target::Unit(_) if foe => marks.ring(relief, at, 0.42, ink),
@@ -1202,7 +1230,7 @@ fn trace(
     if let Some(on) = picked.look
         && let Some(at) = spot(play, on)
     {
-        let foe = play.owner(on).is_some();
+        let foe = play.owner(on).is_some_and(|owner| !play.ours(owner));
         let far = match on {
             Target::Building(id) => play.building(id).map_or(1.0, |b| radius(b.make) + 0.12),
             Target::Unit(_) => 0.4,

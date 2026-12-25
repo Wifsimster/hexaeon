@@ -7,6 +7,8 @@
 //! `cargo run --release -p sim --example duels -- savoir [parties] [niveau]` : qui étudie contre qui n'étudie pas.
 //! `cargo run --release -p sim --example duels -- traditions [parties]` : ce que l'on fait d'ordinaire entre deux époques.
 //! `cargo run --release -p sim --example duels -- tenir [parties] [niveau]` : ce que tient un village sans armée.
+//! `cargo run --release -p sim --example duels -- équipes [parties] [niveau]` : à quatre, deux contre deux ; puis ce que
+//! tient un village sans armée qu'un ordinateur défend.
 //! `cargo run --release -p sim --example duels -- éclaireurs [parties] [niveau]` : quand on trouve les autres.
 //! `cargo run --release -p sim --example duels -- mêlée` : à prix égal, qui l'emporte sur qui, et qui abat quoi.
 //! `cargo run --release -p sim --example duels -- allure [parties]` : ce que coûte un pas de la partie, à quatre, au fil du temps.
@@ -21,7 +23,7 @@ use sim::lore::CREEDS;
 use sim::math::length;
 use sim::{
     AGES, Biome, Bot, Building, Command, Creed, Event, Fog, GameMap, Good, Kind, Lesson, Level, Make, MapSize, Order, Rules,
-    Setup, Target, Unit, Walk, World,
+    Setup, Side, Sides, Target, Unit, Walk, World,
 };
 
 /// Au bout de quarante minutes, personne n'a gagné.
@@ -294,6 +296,84 @@ fn hold(games: u32, level: Level) {
     }
 }
 
+/// Chaque façon de faire deux camps de deux, sur les mêmes îles : qui gagne, en combien de temps, et à quelle distance on est
+/// de son allié. Puis quelqu'un qui débute, contre deux ordinateurs, avec et sans un troisième à ses côtés.
+fn teams(games: u32, level: Level) {
+    let sides = |friends: &[usize]| {
+        let mut people = [Side::Second; 4];
+        friends.iter().for_each(|k| people[*k] = Side::First);
+        Sides { people, ..Sides::default() }
+    };
+    for friend in 1..4 {
+        let (next, all) = (AtomicU32::new(0), Mutex::new([0u64; 5]));
+        std::thread::scope(|s| {
+            for _ in 0..threads() {
+                s.spawn(|| {
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        if k >= games {
+                            return;
+                        }
+                        let setup = Setup::new(format!("CAMPS{k}"), MapSize::Large, 4);
+                        let rules = Rules { sides: sides(&[0, friend]), ..setup.rules };
+                        let mut world = World::on(Arc::new(GameMap::generate(&setup)), rules);
+                        world.bots = (0..4).map(|p| Bot::new(p, level)).collect();
+                        let at = |p: usize| world.land.grid().center(world.map.starts[p]);
+                        let far = length(at(0).0 - at(friend).0, at(0).1 - at(friend).1) / HEX;
+                        while world.winner().is_none() && world.tick < 2 * LONG {
+                            world.step(&[]);
+                        }
+                        let mut all = all.lock().unwrap();
+                        let k = world.won(0).map_or(2, |won| usize::from(!won));
+                        all[k] += 1;
+                        all[3] += u64::from(world.tick / 1200);
+                        all[4] += far as u64;
+                    }
+                });
+            }
+        });
+        let [won, lost, drawn, minutes, far] = all.into_inner().unwrap();
+        let n = u64::from(games);
+        println!(
+            "0 et {friend} : {won} gagnées, {lost} perdues, {drawn} sans fin ; {} min, alliés à {} rayons",
+            minutes / n,
+            far / n
+        );
+    }
+    for helped in [false, true] {
+        let (next, fell) = (AtomicU32::new(0), Mutex::new(Vec::new()));
+        std::thread::scope(|s| {
+            for _ in 0..threads() {
+                s.spawn(|| {
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        if k >= games {
+                            return;
+                        }
+                        let players = if helped { 4 } else { 3 };
+                        let setup = Setup::new(format!("AIDE{k}"), MapSize::Large, players);
+                        // Les deux autres ne sont pas alliés entre eux.
+                        let mut people = [Side::Alone; 4];
+                        (people[0], people[3]) = (Side::First, Side::First);
+                        let rules = Rules { sides: Sides { people, ..Sides::default() }, ..setup.rules };
+                        let mut world = World::on(Arc::new(GameMap::generate(&setup)), rules);
+                        world.bots = (0..players).map(|p| Bot::new(p, level)).collect();
+                        world.bots[0] = Bot::new(0, Level::Easy);
+                        world.bots[0].meek = true;
+                        while world.tick < LONG && !world.out[0] && world.winner().is_none() {
+                            world.step(&[]);
+                        }
+                        fell.lock().unwrap().push(if world.out[0] { world.tick / 1200 } else { u32::MAX });
+                    }
+                });
+            }
+        });
+        let fell = fell.into_inner().unwrap();
+        let held = [15, 20, 30, 40].map(|m| format!("{m} min {} %", fell.iter().filter(|f| **f >= m).count() * 100 / fell.len()));
+        println!("{} : tiennent encore {}", if helped { "aidé" } else { "seul" }, held.join(", "));
+    }
+}
+
 /// À quelle minute les éclaireurs trouvent le premier foyer, puis tous, selon la taille de l'île et le nombre de joueurs.
 fn find(games: u32, level: Level) {
     for (size, players) in MapSize::ALL.into_iter().flat_map(|size| [2, 4].map(|n| (size, n))) {
@@ -473,6 +553,7 @@ fn main() {
         Some("savoir") => return versus(games, level(3).unwrap_or(Level::Normal), |bot| bot.studies = false),
         Some("traditions") => return deeds(games),
         Some("tenir") => return hold(games, level(3).unwrap_or(Level::Normal)),
+        Some("équipes") => return teams(games, level(3).unwrap_or(Level::Normal)),
         Some("éclaireurs") => return find(games, level(3).unwrap_or(Level::Normal)),
         Some("mêlée") => return fray(),
         Some("allure") => return pace(said(2).and_then(|n| n.parse().ok()).unwrap_or(4)),

@@ -435,8 +435,9 @@ impl World {
             // Un guerrier ou un cavalier l'abat, mais ne la rapporte pas.
             return if u.kind.hunts() { Some(Task::Hunt(id)) } else { (!b.dead()).then_some(Task::Attack(on)) };
         }
-        if self.locate(on).is_some_and(|(whose, ..)| whose != owner) {
-            return Some(Task::Attack(on));
+        if let Some((whose, ..)) = self.locate(on).filter(|(whose, ..)| *whose != owner) {
+            // Chez un allié, on ne fait que venir.
+            return (!self.allied(whose, owner)).then_some(Task::Attack(on));
         }
         if soldier {
             return None;

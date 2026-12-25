@@ -91,12 +91,16 @@ impl World {
         }
         let grid = self.land.grid();
         let eyes: Vec<i32> = self.gifts.iter().map(|g| 100 + g[Gift::Sight as usize]).collect();
+        // Des alliés voient par les mêmes yeux.
+        let players = 0..self.out.len() as u8;
+        let team = |p: u8| players.clone().filter(|q| self.allied(p, *q)).fold(0, |all, q| all | 1 << q);
+        let teams: Vec<u8> = players.clone().map(team).collect();
         let Sight { now, ever, memory, .. } = &mut self.sight;
         now.fill(0);
         let folk = self.units.iter().map(|u| (u.owner, (u.x, u.z), u.view()));
         let houses = self.buildings.iter().map(|b| (b.owner, (b.x, b.z), b.view()));
         for (owner, at, r) in folk.chain(houses) {
-            disc(grid, at, r * eyes[usize::from(owner)] / 100, |cell| now[cell] |= 1 << owner);
+            disc(grid, at, r * eyes[usize::from(owner)] / 100, |cell| now[cell] |= teams[usize::from(owner)]);
         }
         // Une Merveille qui s'éveille se voit de partout.
         for b in self.buildings.iter().filter(|b| b.slumber().is_some()) {
@@ -167,10 +171,10 @@ impl World {
         &self.sight.memory[usize::from(player)]
     }
 
-    /// Les bâtiments des autres, pour ce qu'il en sait. Ceux d'un vaincu ne comptent plus : tout le monde l'a appris.
+    /// Les bâtiments de ses adversaires, pour ce qu'il en sait. Ceux d'un vaincu ne comptent plus : tout le monde l'a appris.
     pub(crate) fn rumored(&self, player: u8) -> impl Iterator<Item = &Building> {
         let all = if self.rules.fog == Fog::Clear { &self.buildings[..] } else { self.recalls(player) };
-        all.iter().filter(move |b| b.owner != player && !self.out[usize::from(b.owner)])
+        all.iter().filter(move |b| !self.allied(b.owner, player) && !self.out[usize::from(b.owner)])
     }
 
     pub fn recall(&self, player: u8, id: u32) -> Option<&Building> {

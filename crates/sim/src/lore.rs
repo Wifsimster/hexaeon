@@ -656,7 +656,7 @@ impl World {
             if u.hp <= 0 || u.hp >= full || u.foe.is_some() {
                 continue;
             }
-            let near = |b: &Building| b.owner == u.owner && b.done() && length(b.x - u.x, b.z - u.z) < BEDSIDE;
+            let near = |b: &Building| self.allied(b.owner, u.owner) && b.done() && length(b.x - u.x, b.z - u.z) < BEDSIDE;
             let care = self.gift(u.owner, Gift::Heal);
             let care = if care > 0 && self.buildings.iter().any(near) { care } else { 0 } + self.war(u, Gift::Medic);
             if care > 0 {

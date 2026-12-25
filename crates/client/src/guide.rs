@@ -394,11 +394,11 @@ fn follow(
     mut sound: Sound,
 ) {
     let school = |play: &Play| !play.online() && teaches(&play.world.map.setup);
-    if !settings.learned && session.play.as_ref().is_some_and(|play| school(play) && play.world.winner() == Some(play.me)) {
+    if !settings.learned && session.play.as_ref().is_some_and(|play| school(play) && play.end() == Some(true)) {
         settings.learned = true;
     }
     let (fresh, hidden) = (guide.game != session.games, guide.hidden == session.games);
-    let shown = |play: &&Play| !play.over() && if school(play) { !hidden } else { settings.guide };
+    let shown = |play: &&Play| play.lives() && if school(play) { !hidden } else { settings.guide };
     let Some(play) = session.play.as_ref().filter(shown) else {
         if guide.game != 0 {
             *guide = Guide { hidden: guide.hidden, ..default() };

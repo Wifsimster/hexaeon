@@ -13,6 +13,7 @@ use crate::fauna::Fauna;
 use crate::lore::Mind;
 use crate::mapgen::{GENERATOR, GameMap, Setup};
 use crate::season::Home;
+use crate::sides::Call;
 use crate::tale::Tale;
 use crate::temper::Sapling;
 use crate::works::{ENOUGH, GOODS, Good, Stock};
@@ -37,6 +38,8 @@ pub struct Save {
     #[serde(default)]
     renews: Vec<bool>,
     out: Vec<bool>,
+    #[serde(default)]
+    calls: Vec<Call>,
     pub bots: Vec<Bot>,
     /// Ce qu'il reste dans chaque case.
     left: Vec<u16>,
@@ -90,6 +93,7 @@ impl World {
             enough: self.enough.clone(),
             renews: self.renews.clone(),
             out: self.out.clone(),
+            calls: self.calls.clone(),
             bots: self.bots.clone(),
             left: self.land.left.clone(),
             worn: self.trails.worn.clone(),
@@ -133,6 +137,7 @@ impl World {
             world.land.flood(true);
         }
         (world.units, world.buildings, world.arrows) = (save.units, save.buildings, save.arrows);
+        world.calls = save.calls;
         (world.stock, world.enough, world.out, world.bots) = (save.stock, save.enough, save.out, save.bots);
         // Avant le savoir, personne ne disait qu'il en faut toujours plus.
         for most in &mut world.enough {
