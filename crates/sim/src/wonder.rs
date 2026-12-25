@@ -35,9 +35,9 @@ impl World {
         self.crowned
     }
 
-    /// Parmi celles des autres, celle qui presse le plus.
+    /// Parmi celles de ses adversaires, celle qui presse le plus.
     pub(crate) fn omen(&self, player: u8) -> Option<&Building> {
-        self.wonders().filter(|b| b.owner != player).min_by_key(|b| (b.slumber(), b.id))
+        self.wonders().filter(|b| !self.allied(b.owner, player)).min_by_key(|b| (b.slumber(), b.id))
     }
 
     /// Ce que demande la suite, vue de ce foyer : la prochaine époque, puis la Merveille.

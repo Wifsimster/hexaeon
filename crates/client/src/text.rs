@@ -113,7 +113,13 @@ texts! {
     You: "You", "Toi", "Tú";
     Free: "Open seat", "Place libre", "Plaza libre";
     AddBot: "Computer", "Ordinateur", "Ordenador";
-    AddBotHint: "One more opponent, played by the computer. The island grows if it has to.", "Un adversaire de plus, joué par l'ordinateur. L'île s'agrandit s'il le faut.", "Un adversario más, llevado por el ordenador. La isla crece si hace falta.";
+    AddBotHint: "One more player, led by the computer: foe or ally. The island grows if it has to.", "Un joueur de plus, mené par l'ordinateur : adversaire ou allié. L'île s'agrandit s'il le faut.", "Un jugador más, llevado por el ordenador: adversario o aliado. La isla crece si hace falta.";
+    Side: "Side", "Camp", "Bando";
+    SideHint: "Allies see through the same eyes, help each other and win together.", "Des alliés voient par les mêmes yeux, s'entraident et gagnent ensemble.", "Los aliados ven con los mismos ojos, se ayudan y ganan juntos.";
+    Lone: "Alone", "Seul", "Solo";
+    Ally: "Ally", "Allié", "Aliado";
+    League: "League", "Ligue", "Liga";
+    AllyBotHint: "Fights at your side, comes when called", "Se bat à tes côtés, vient quand on l'appelle", "Lucha a tu lado y acude si lo llaman";
     Invite: "Friend", "Ami", "Amigo";
     InviteHint: "Opens the game online and gives you a code to share.", "Ouvre la partie en ligne et te donne un code à partager.", "Abre la partida en línea y te da un código para compartir.";
     Remove: "Remove", "Retirer", "Quitar";
@@ -527,6 +533,21 @@ texts! {
     Mauled: "A wild beast is attacking!", "Une bête sauvage attaque !", "¡Ataca un animal salvaje!";
     Marching: "{} is marching on your village", "{} marche sur ton village", "{} marcha sobre tu aldea";
     Spotted: "A scout has found your village: {} knows where you are", "Un éclaireur a trouvé ton village : {} sait où tu es", "Un explorador ha encontrado tu aldea: {} sabe dónde estás";
+    AllyMarched: "{} is marching on your ally", "{} marche sur ton allié", "{} marcha sobre tu aliado";
+    AllyAttacked: "{} is under attack", "{} se fait attaquer", "Atacan a {}";
+    Call: "Call", "Appeler", "Llamar";
+    CallHint: "Show your allies where to come. The computer brings its army.", "Montre à tes alliés où venir. L'ordinateur arrive avec son armée.", "Muestra a tus aliados adónde ir. El ordenador acude con su ejército.";
+    PickCall: "Click where your allies should come", "Clique là où tes alliés doivent venir", "Haz clic donde deben acudir tus aliados";
+    NoAlly: "You have no ally to call", "Tu n'as pas d'allié à appeler", "No tienes aliados a los que llamar";
+    Called: "{} is calling you", "{} t'appelle", "{} te llama";
+    GiveHint: "Your ally. Click to send them goods.", "Ton allié. Clique pour lui envoyer des matières.", "Tu aliado. Haz clic para enviarle materiales.";
+    VisitHint: "Your ally. Click to see their village.", "Ton allié. Clique pour aller voir son village.", "Tu aliado. Haz clic para ver su aldea.";
+    SendHint: "One click sends 50, or 250 with Shift. The number is what your ally has.", "Un clic en envoie 50, ou 250 avec Maj. Le nombre est ce qu'a ton allié.", "Un clic envía 50, o 250 con Mayús. El número es lo que tiene tu aliado.";
+    NoneLeft: "You have none left", "Tu n'en as plus", "Ya no te queda";
+    Gave: "{} sends you help", "{} t'envoie de l'aide", "{} te envía ayuda";
+    Fallen: "Your village has fallen", "Ton village est tombé", "Tu aldea ha caído";
+    FallenHint: "Your ally holds on. You see through their eyes, and their victory will be yours.", "Ton allié tient encore. Tu vois par ses yeux, et sa victoire sera la tienne.", "Tu aliado resiste. Ves con sus ojos, y su victoria será la tuya.";
+    WonderGuard: "defend it for 5 minutes!", "défends-la 5 minutes !", "¡defiéndela 5 minutos!";
     Attacked: "We are under attack!", "On nous attaque !", "¡Nos atacan!";
     Finished: "{}: finished", "{} : terminé", "{}: terminado";
     Lost: "{}: destroyed", "{} : détruit", "{}: destruido";
@@ -534,9 +555,12 @@ texts! {
     Rival: "Player {}", "Joueur {}", "Jugador {}";
     Victory: "Victory", "Victoire", "Victoria";
     VictoryHint: "The island is yours.", "L'île est à toi.", "La isla es tuya.";
+    VictoryAllies: "The island is yours, all of you.", "L'île est à vous.", "La isla es vuestra.";
+    VictoryAlly: "{}: their Wonder has awakened. You win together.", "{} : sa Merveille s'est éveillée. Vous gagnez ensemble.", "{}: su Maravilla ha despertado. Ganáis juntos.";
     VictoryWonder: "Your Wonder has awakened.", "Ta Merveille s'est éveillée.", "Tu Maravilla ha despertado.";
     Defeat: "Defeat", "Défaite", "Derrota";
     DefeatHint: "Your hearth has fallen.", "Ton foyer est tombé.", "Tu hogar ha caído.";
+    DefeatAllies: "Your side has fallen.", "Ton camp est tombé.", "Tu bando ha caído.";
     DefeatWonder: "{}: their Wonder has awakened.", "{} : sa Merveille s'est éveillée.", "{}: su Maravilla ha despertado.";
     Tale: "Summary", "Bilan", "Resumen";
     FellAt: "fell at {}", "tombé à {}", "cayó a los {}";
@@ -583,6 +607,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteTeams: "Play as a team", "Joue en équipe", "Juega en equipo";
+    NoteTeamsText: "On the game page, a click on a flag makes a friend or the computer your ally: two against two, or all together against the computer. Allies see through the same eyes, win together, and give each other what they lack, from the panel at the top right. In trouble? Press G and click the ground: whoever can will come. Fallen? Your allies fight on, and can still win for you.", "Sur la page de la partie, un clic sur un drapeau fait d'un ami ou de l'ordinateur ton allié : deux contre deux, ou tous ensemble contre l'ordinateur. Des alliés voient par les mêmes yeux, gagnent ensemble et se donnent ce qui leur manque, depuis le panneau en haut à droite. Un danger ? Touche G, un clic sur le sol, et qui le peut accourt. Ton village tombe ? Tes alliés continuent, et peuvent encore gagner pour toi.", "En la página de la partida, un clic en una bandera convierte a un amigo o al ordenador en tu aliado: dos contra dos, o todos juntos contra el ordenador. Los aliados ven con los mismos ojos, ganan juntos y se dan lo que les falta, desde el panel de arriba a la derecha. ¿Peligro? Pulsa G, haz clic en el suelo y acudirá quien pueda. ¿Cae tu aldea? Tus aliados siguen, y aún pueden ganar por ti.";
     NoteHire: "Hire mercenaries at the trading posts", "Engage les mercenaires des comptoirs", "Contrata a los mercenarios de los puestos";
     NoteHireText: "A band camps by every trading post, and each land has its own: riders of the plains, hunters of the woods, a siege engine by the volcano. Pay them with the coins your caravans earn, and they fight for you for five minutes. They eat nothing and need no housing. But a rival can hire them before you.", "Une bande campe près de chaque comptoir, et chaque terrain a la sienne : cavaliers des prairies, chasseurs des bois, un engin de siège près du volcan. Paie-les avec les pièces que gagnent tes caravanes, et ils se battent pour toi cinq minutes. Ils ne mangent rien et ne prennent la place de personne. Mais un rival peut les engager avant toi.", "Una banda acampa junto a cada puesto comercial, y cada terreno tiene la suya: jinetes de la pradera, cazadores del bosque, una máquina de asedio junto al volcán. Págales con las monedas que ganan tus caravanas y lucharán por ti cinco minutos. No comen nada ni ocupan alojamiento. Pero un rival puede contratarlos antes que tú.";
     NoteOnline: "Play online with your friends", "Joue en ligne avec tes amis", "Juega en línea con tus amigos";
@@ -597,8 +623,6 @@ texts! {
     NoteArmyText: "The paddock tames the beast of the land it stands on: aurochs, stag, moose, ibex, great lizard or giant crab. From bronze on, the arsenal builds the engine of its age, from the ram to the colossus. Smelters also forge blades and armour for the whole army.", "L'enclos dresse la bête du sol où il est bâti : aurochs, cerf, élan, bouquetin, grand lézard ou crabe géant. Dès le bronze, l'arsenal construit l'engin de son époque, du bélier au colosse. Et là où l'on fond le métal, on forge aussi des lames et des armures pour toute l'armée.", "El cercado doma a la bestia del suelo en que se alza: uro, ciervo, alce, íbice, gran lagarto o cangrejo gigante. Desde el bronce, el arsenal construye la máquina de su época, del ariete al coloso. Y donde se funde el metal también se forjan hojas y armaduras para todo el ejército.";
     NoteNature: "Every land has its own plants and animals", "Chaque terrain a sa flore et ses bêtes", "Cada terreno tiene su flora y su fauna";
     NoteNatureText: "Reeds, irises and willows in the marsh, heather and gentians on the mountain, umbrella pines and dune grass by the sea, ember ferns on the volcano. All the animals have been remade, down to the fawn that follows its mother.", "Des roseaux, des iris et des saules au marais, de la bruyère et des gentianes en montagne, des pins parasols et de l'oyat au bord de la mer, des fougères de braise au volcan. Toutes les bêtes ont été refaites, jusqu'au faon qui suit sa mère.", "Juncos, lirios y sauces en el pantano, brezo y gencianas en la montaña, pinos piñoneros y barrón junto al mar, helechos de brasa en el volcán. Todos los animales se han rehecho, hasta el cervatillo que sigue a su madre.";
-    NoteSchool: "Learn to play in ten minutes", "Apprendre à jouer en dix minutes", "Aprende a jugar en diez minutos";
-    NoteSchoolText: "A first game that takes you by the hand, from the mouse to victory: the gestures, the village, winter, then the attack. Find it on the home page.", "Une première partie qui te prend par la main, de la souris à la victoire : les gestes, le village, l'hiver, puis l'attaque. Elle t'attend à l'accueil.", "Una primera partida que te lleva de la mano, del ratón a la victoria: los gestos, la aldea, el invierno y luego el ataque. Te espera en la página de inicio.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";
@@ -729,6 +753,7 @@ texts! {
     DoIdles: "All idle workers", "Ouvriers inactifs", "Obreros inactivos";
     DoNextKind: "Next kind in the group", "Type suivant du groupe", "Siguiente tipo";
     DoHome: "Back home", "Retour au foyer", "Volver al hogar";
+    DoCall: "Call your allies", "Appeler ses alliés", "Llamar a los aliados";
     DoAlert: "Last alert", "Dernière alerte", "Última alerta";
     DoLeft: "Move left", "Aller à gauche", "Ir a la izquierda";
     DoRight: "Move right", "Aller à droite", "Ir a la derecha";

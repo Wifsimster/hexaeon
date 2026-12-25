@@ -69,6 +69,10 @@ pub struct Paused(pub bool);
 #[derive(Resource, Default)]
 struct Watching(u32);
 
+/// L'allié dont on a ouvert la réserve pour lui envoyer des matières, et dans quelle partie.
+#[derive(Resource, Default)]
+struct Giving(Option<(u32, u8)>);
+
 /// Ce qui ne regarde que l'écran ; les ordres, eux, sont des `Do`.
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 enum Act {
@@ -87,6 +91,8 @@ enum Act {
     /// Sorti de l'école, préparer une vraie partie.
     Next,
     Visit(Vec2),
+    /// Ouvrir la réserve de cet allié, ou la refermer.
+    Give(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -138,6 +144,8 @@ pub enum Live {
     Owed(Good),
     /// Ce qu'il reste du contrat de cette bande, ou avant son retour.
     Contract(u32),
+    /// Ce que cet allié a de cette matière.
+    Kin(u8, Good),
 }
 
 /// Ce que dit la bulle au survol.
@@ -217,7 +225,7 @@ fn act(
     mut asks: MessageWriter<Ask>,
     mut session: ResMut<Session>,
     mut eye: ResMut<crate::eye::Eye>,
-    (mut paused, mut options, mut watching): (ResMut<Paused>, ResMut<Options>, ResMut<Watching>),
+    (mut paused, mut options, mut watching, mut giving): (ResMut<Paused>, ResMut<Options>, ResMut<Watching>, ResMut<Giving>),
     (mut shelf, picked): (ResMut<Shelf>, Res<Picked>),
     (mut menu, mut isle, settings): (ResMut<Menu>, ResMut<Isle>, Res<Settings>),
 ) {
@@ -252,6 +260,7 @@ fn act(
         }
         Act::Next => menu.go(Page::Party, (&mut session, &shelf), &mut isle, &settings),
         Act::Visit(at) => eye.go(at),
+        Act::Give(to) => giving.0 = Some((games, to)).filter(|new| giving.0 != Some(*new)),
     }
 }
 
@@ -451,6 +460,7 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
             let (text, left) = camp::left(play, post);
             (text, 0.0, Some(if camp::ours(play, post) && left <= camp::SOON { WARN } else { INK }))
         }
+        Live::Kin(who, good) => plain(world.stock[usize::from(who)][good as usize].to_string()),
         Live::Load => plain(unit.and_then(Unit::carried).map_or(String::new(), |(_, n)| n.to_string())),
         Live::Staff => {
             let seats = house.map_or(0, |b| b.form().seats);
@@ -692,8 +702,10 @@ fn game(mut canvas: Canvas) {
     let node = Node { padding: pad, column_gap: px(8), align_items: AlignItems::Center, ..corner(false, true) };
     commands.spawn((Part(Zone::Game), look.panel(node))).with_children(|p| {
         if play.online() {
-            // Deux par colonne, et les longs noms coupés : la barre des matières a besoin de la place.
-            let seats: Vec<_> = session.room.iter().flat_map(|r| r.seats.iter().enumerate()).collect();
+            // Deux par colonne, ceux d'un même camp ensemble, et les longs noms coupés : la barre des matières a besoin de la
+            // place.
+            let mut seats: Vec<_> = session.room.iter().flat_map(|r| r.seats.iter().enumerate()).collect();
+            seats.sort_by_key(|(k, _)| (play.world.lead(*k as u8), *k));
             for pair in seats.chunks(2) {
                 p.spawn(Node { padding: UiRect::axes(px(4), px(0)), ..column(1.0) }).with_children(|p| {
                     for (k, seat) in pair {
@@ -707,10 +719,27 @@ fn game(mut canvas: Canvas) {
                 });
             }
         } else {
-            for (k, out) in play.world.out.iter().enumerate() {
-                p.spawn(Node { width: px(18), justify_content: JustifyContent::Center, ..row(0.0) }).with_children(|p| {
-                    let size = if k == usize::from(play.me) { 14.0 } else { 11.0 };
-                    p.spawn(dot(TEAMS[k], size)).insert(if *out { Visibility::Hidden } else { Visibility::Inherited });
+            // Un camp par ligne, les siens dans le même médaillon ; deux par colonne, pour laisser sa place à la barre.
+            let world = &play.world;
+            let leads: Vec<u8> = (0..world.out.len() as u8).filter(|k| world.lead(*k) == *k).collect();
+            for pair in leads.chunks(2) {
+                p.spawn(column(2.0)).with_children(|p| {
+                    for lead in pair {
+                        let camp: Vec<u8> = (0..world.out.len() as u8).filter(|k| world.allied(*lead, *k)).collect();
+                        let face = Color::WHITE.with_alpha(if camp.len() > 1 { 0.12 } else { 0.0 });
+                        let pill = Node { height: px(20), border_radius: BorderRadius::MAX, ..row(0.0) };
+                        p.spawn((pill, BackgroundColor(face))).with_children(|p| {
+                            for k in camp {
+                                let node = Node { width: px(18), justify_content: JustifyContent::Center, ..row(0.0) };
+                                p.spawn(node).with_children(|p| {
+                                    let size = if k == play.me { 14.0 } else { 11.0 };
+                                    let out = world.out[usize::from(k)];
+                                    let seen = if out { Visibility::Hidden } else { Visibility::Inherited };
+                                    p.spawn(dot(TEAMS[usize::from(k)], size)).insert(seen);
+                                });
+                            }
+                        });
+                    }
                 });
             }
             square(p, look, if play.paused { Icon::Play } else { Icon::Pause }, play.paused, Act::Hold);
@@ -1538,6 +1567,7 @@ fn advice(mut canvas: Canvas, picked: Res<Picked>) {
             Mode::Repair => (Shot::Order(Order::Repair), T::RepairHint),
             Mode::Rally => (Shot::Order(Order::Rally), T::RallyHint),
             Mode::Route => (Shot::Stall(0), T::PickPost),
+            Mode::Call => (Shot::Order(Order::Rally), T::PickCall),
             Mode::Place(make) => {
                 let age = play.world.age(play.me);
                 (Shot::House(make, picked.ground, age), about::make(make, picked.ground, age).name)
@@ -1675,19 +1705,85 @@ fn news(mut canvas: Canvas, herald: Res<Herald>, guide: Res<Guide>) {
     });
 }
 
-/// Ce qui a une fin, en haut à droite : les Merveilles qui s'éveillent, à qui elles sont, et le temps qu'il reste ; puis nos
-/// mercenaires. Un clic y mène, ou les choisit.
-fn omen(mut canvas: Canvas) {
+/// Ses alliés, en haut à droite : de quoi les appeler, et leur réserve d'un clic.
+fn kin(
+    p: &mut ChildSpawnerCommands,
+    (look, studio, lang): (&Look, &Studio, Lang),
+    (session, play): (&Session, &Play),
+    (giving, map): (Option<u8>, &Keymap),
+) {
+    let world = &play.world;
+    if play.fallen() {
+        let node = Node { padding: UiRect::new(px(8), px(16), px(3), px(3)), ..row(9.0) };
+        p.spawn((look.theme().panel(node), Hovered::default(), Hint::new(T::Fallen, T::FallenHint))).with_children(|p| {
+            p.spawn(studio.token(Token::Fallen, 40.0));
+            p.spawn(look.strong(lang.get(T::Fallen), 15.0, INK));
+        });
+    }
+    let chip = |right: f32| Node { padding: UiRect::new(px(6), px(right), px(2), px(2)), column_gap: px(8), ..default() };
+    for (n, who) in play.allies().filter(|k| !world.out[usize::from(*k)]).enumerate() {
+        let team = usize::from(who);
+        p.spawn((row(6.0), Pickable::IGNORE)).with_children(|p| {
+            // Un seul appel vaut pour tous. Qui n'a plus de village n'a plus rien à demander ni à donner : il va voir.
+            if n == 0 && play.lives() {
+                let hint = Hint { key: map.label(Action::Call, lang), ..Hint::new(T::DoCall, T::CallHint) };
+                p.spawn((look.button(chip(12.0), look.quiet(), Do::Call), hint)).with_children(|p| {
+                    p.spawn(studio.photo(Shot::Order(Order::Rally), usize::from(play.me), 40.0, 1.0));
+                    p.spawn(look.strong(lang.get(T::Call), 15.0, INK));
+                });
+            }
+            let home = world.buildings.iter().find(|b| b.owner == who && b.make == Make::Hearth);
+            let (act, hint) = match home.filter(|_| play.fallen()) {
+                Some(b) => (Act::Visit(place(&world.map, b.x, b.z)), T::VisitHint),
+                None => (Act::Give(who), T::GiveHint),
+            };
+            let tone = look.choice(giving == Some(who) && play.lives());
+            p.spawn((look.button(chip(14.0), tone, act), Hint::new(T::Ally, hint))).with_children(|p| {
+                let hearth = Shot::House(Make::Hearth, world.map.home(team), world.age(who));
+                p.spawn(studio.photo(hearth, team, 40.0, 1.0));
+                p.spawn(dot(TEAMS[team], 11.0));
+                p.spawn(look.strong(&session.name(who, lang), 15.0, INK));
+            });
+        });
+        if giving != Some(who) || !play.lives() {
+            continue;
+        }
+        let node = Node { padding: px(6).all(), flex_wrap: FlexWrap::Wrap, max_width: px(330), ..row(4.0) };
+        p.spawn(look.panel(node)).with_children(|p| {
+            // Le savoir ne se donne pas.
+            for good in Good::ALL.into_iter().filter(|good| *good != Good::Lore && known(play, *good)) {
+                let node = Node { width: px(58), padding: UiRect::axes(px(2), px(4)), ..column(1.0) };
+                let hint = Hint::new(about::good(good), T::SendHint);
+                p.spawn((look.button(node, look.quiet(), Do::Send(who, good)), hint)).with_children(|p| {
+                    p.spawn(studio.good(good, 38.0));
+                    p.spawn((Live::Kin(who, good), look.strong("", 14.0, INK)));
+                });
+            }
+        });
+    }
+}
+
+/// En haut à droite : ses alliés ; puis ce qui a une fin, les Merveilles qui s'éveillent, à qui elles sont, et le temps qu'il
+/// reste, et nos mercenaires. Un clic y mène, ou les choisit.
+fn omen(mut canvas: Canvas, giving: Res<Giving>, map: Res<Keymap>) {
     let hired = |play: &Play| -> Vec<(u32, usize)> {
         let ours = |post: u32| mine(play).filter(|u| !u.leaving() && u.hire.is_some_and(|h| h.post == post)).count();
         (0..play.world.posts.len() as u32).map(|post| (post, ours(post))).filter(|(_, n)| *n > 0).collect()
     };
-    let (all, bands): (Vec<(u32, u8)>, _) = match canvas.session.play.as_ref().filter(|play| !play.over()) {
-        Some(play) => (play.world.wonders().map(|b| (b.id, b.owner)).collect(), hired(play)),
-        None => (vec![], vec![]),
+    // La réserve ouverte se refait quand une matière s'y ajoute.
+    let giving = giving.0.filter(|(game, _)| *game == canvas.session.games).map(|(_, who)| who);
+    let ties = |play: &Play| -> Option<String> {
+        let allies: Vec<_> = play.allies().map(|k| (k, play.world.out[usize::from(k)], play.world.age(k))).collect();
+        let goods = giving.map(|_| Good::ALL.map(|good| known(play, good)));
+        (!allies.is_empty())
+            .then(|| format!("{allies:?}{}{giving:?}{goods:?}{:?}", play.fallen(), map.label(Action::Call, Lang::En)))
     };
-    let some = !all.is_empty() || !bands.is_empty();
-    if !canvas.stale(Zone::Omen, some.then(|| format!("{all:?}{bands:?}"))) {
+    let (all, bands, allies): (Vec<(u32, u8)>, _, _) = match canvas.session.play.as_ref().filter(|play| !play.over()) {
+        Some(play) => (play.world.wonders().map(|b| (b.id, b.owner)).collect(), hired(play), ties(play)),
+        None => (vec![], vec![], None),
+    };
+    let some = !all.is_empty() || !bands.is_empty() || allies.is_some();
+    if !canvas.stale(Zone::Omen, some.then(|| format!("{all:?}{bands:?}{allies:?}"))) {
         return;
     }
     let lang = canvas.lang();
@@ -1701,6 +1797,12 @@ fn omen(mut canvas: Canvas) {
         ..column(6.0)
     };
     commands.spawn((Part(Zone::Omen), node, Pickable::IGNORE)).with_children(|p| {
+        if allies.is_some() {
+            // La bulle s'ouvre sous le tout : elle ne couvre pas la réserve.
+            let node = Node { align_items: AlignItems::FlexEnd, ..column(6.0) };
+            let kin = |p: &mut ChildSpawnerCommands| kin(p, (look, studio, lang), (session, play), (giving, &map));
+            p.spawn((node, Tray, Pickable::IGNORE)).with_children(kin);
+        }
         for b in play.world.wonders() {
             let team = usize::from(b.owner);
             let text = if b.owner == play.me {
@@ -1865,11 +1967,7 @@ fn overlay(
     mut told: Local<u32>,
 ) {
     let update = fresh.0.now();
-    let end = canvas.session.play.as_ref().filter(|_| watching.0 != canvas.session.games).and_then(|play| {
-        let world = &play.world;
-        let won = world.winner().map(|w| w == play.me);
-        if world.out[usize::from(play.me)] { Some(false) } else { won }
-    });
+    let end = canvas.session.play.as_ref().filter(|_| watching.0 != canvas.session.games).and_then(Play::end);
     if let Some(won) = end.filter(|_| *told != canvas.session.games) {
         *told = canvas.session.games;
         sound.play(if won { Noise::Victory } else { Noise::Defeat });
@@ -1917,11 +2015,15 @@ fn overlay(
                     if won { (T::Victory, T::VictoryHint, Token::Crown) } else { (T::Defeat, T::DefeatHint, Token::Cold) };
                 // Une Merveille s'est éveillée : c'est elle que l'on montre.
                 let learned = won && teaches(&play.world.map.setup);
-                let crown = play.world.crowned().filter(|_| !play.world.out[usize::from(play.me)]);
+                let crown = play.world.crowned().filter(|_| play.world.survives(play.me));
                 let hint = match crown {
-                    Some(_) if won => lang.get(T::VictoryWonder).into(),
-                    Some(who) => lang.with(T::DefeatWonder, session.name(who, lang)),
-                    None => lang.get(if learned { T::SchoolDone } else { hint }).to_string(),
+                    Some(who) if who == play.me => lang.get(T::VictoryWonder).into(),
+                    Some(who) => lang.with(if won { T::VictoryAlly } else { T::DefeatWonder }, session.name(who, lang)),
+                    None if learned => lang.get(T::SchoolDone).into(),
+                    None if play.allies().next().is_some() => {
+                        lang.get(if won { T::VictoryAllies } else { T::DefeatAllies }).into()
+                    }
+                    None => lang.get(hint).to_string(),
                 };
                 p.spawn((row(20.0), Pickable::IGNORE)).with_children(|p| {
                     if let Some(who) = crown {
@@ -1965,7 +2067,7 @@ fn overlay(
             if !play.online() && !play.over() {
                 choice(p, false, if kept { T::Saved } else { T::SaveGame }, Act::Save);
             }
-            if !play.over() {
+            if play.lives() {
                 choice(p, false, T::GiveUp, Act::GiveUp);
             }
             choice(p, false, T::Leave, Act::Leave);
@@ -2023,7 +2125,7 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         let zones = (age, goods, game, chosen, card, advice, label, news, omen, trouble, tip, overlay);
-        app.init_resource::<Paused>().init_resource::<Watching>().add_observer(act).add_systems(
+        app.init_resource::<Paused>().init_resource::<Watching>().init_resource::<Giving>().add_observer(act).add_systems(
             Update,
             (keys.before(Listened).before(Hand), (zones, tell).chain().after(Hand).before(Steered), band, glow),
         );

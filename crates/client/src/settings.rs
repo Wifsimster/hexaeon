@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sim::{Fog, Homes, Level, Levels, MapSize, Rules, Setup, Wealth};
+use sim::{Fog, Homes, Level, Levels, MapSize, Rules, Setup, Sides, Wealth};
 
 use crate::text::Lang;
 
@@ -164,6 +164,7 @@ pub struct Settings {
     /// Celle de chaque adversaire. Il n'y en avait qu'une pour tous.
     #[serde(alias = "level")]
     pub levels: Levels,
+    pub sides: Sides,
     pub wealth: Wealth,
     pub fog: Fog,
     pub pop: u8,
@@ -211,6 +212,7 @@ impl Default for Settings {
             homes: Homes::default(),
             // On apprend en jouant la première.
             levels: Level::Easy.into(),
+            sides: Sides::default(),
             wealth: rules.wealth,
             fog: rules.fog,
             pop: rules.pop,
@@ -308,8 +310,8 @@ impl Settings {
     /// La dernière partie préparée, sur cette île.
     pub fn setup(&self, seed: String) -> Setup {
         let players = self.players.clamp(2, self.size.max_players());
-        let Self { levels, wealth, pop, fast, fog, .. } = *self;
-        let rules = Rules { levels, wealth, pop, fast, fog, bots: self.players.saturating_sub(1).min(players - 1) };
+        let Self { levels, sides, wealth, pop, fast, fog, .. } = *self;
+        let rules = Rules { levels, sides, wealth, pop, fast, fog, bots: self.players.saturating_sub(1).min(players - 1) };
         Setup { rules, homes: self.homes, ..Setup::new(seed, self.size, players) }
     }
 }
@@ -353,6 +355,8 @@ fn save(settings: Res<Settings>, time: Res<Time<Real>>, quit: MessageReader<AppE
 
 #[cfg(test)]
 mod tests {
+    use sim::Side;
+
     use super::*;
 
     #[test]
@@ -411,9 +415,11 @@ mod tests {
             fast: true,
             fog: Fog::Charted,
             bots: 3,
+            sides: Sides { bots: [Side::First, Side::Second, Side::Second], ..default() },
         };
-        let Rules { levels, wealth, pop, fast, fog, .. } = rules;
-        let s = Settings { size: MapSize::Large, players: 4, homes: Homes::Same, levels, wealth, pop, fast, fog, ..default() };
+        let Rules { levels, sides, wealth, pop, fast, fog, .. } = rules;
+        let (size, homes) = (MapSize::Large, Homes::Same);
+        let s = Settings { size, players: 4, homes, levels, sides, wealth, pop, fast, fog, ..default() };
         let again = read(&serde_json::to_string(&s).unwrap()).unwrap();
         let setup = again.setup("ILE".into());
         assert_eq!((setup.size, setup.players, setup.homes, setup.rules), (MapSize::Large, 4, Homes::Same, rules));

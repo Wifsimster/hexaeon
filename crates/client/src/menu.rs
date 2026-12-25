@@ -3,19 +3,20 @@
 use bevy::clipboard::Clipboard;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 use bevy::ui_widgets::Activate;
 use net::update::{Update as Fresh, Updates, browse, relaunch, update};
 use net::{CODE_LEN, Door, Entry, NAME_MAX, ToHost, WORDS_MAX, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
-use sim::{Biome, Fog, Good, Homes, Kind, Level, Make, MapSize, Rules, Setup, Wealth};
+use sim::{Biome, Fog, Good, Homes, Kind, Level, Make, MapSize, Rules, Setup, Side, Wealth};
 
 use crate::game::{Isle, Session, Status, new_seed};
 use crate::guide::school;
 use crate::hud::{Hint, Tray, WARN};
 use crate::icons::Icon;
-use crate::look::studio::{Shot, Studio, Token};
+use crate::look::studio::{Order, Shot, Studio, Token};
 use crate::news::{self, NOTES, Reel};
 use crate::noel::Noel;
 use crate::options::{Listened, Options};
@@ -87,6 +88,8 @@ enum Act {
     Add,
     Drop(u8),
     Harder(u8),
+    /// Changer cette place de camp.
+    Side(u8),
     Roll,
     Edit(Field),
     CopySeed,
@@ -249,9 +252,10 @@ fn act(
         Act::Quit => {
             exit.write(AppExit::Success);
         }
-        Act::Size(_) | Act::Turn(_) | Act::Add | Act::Drop(_) | Act::Harder(_) | Act::Roll => {
+        Act::Size(_) | Act::Turn(_) | Act::Add | Act::Drop(_) | Act::Harder(_) | Act::Side(_) | Act::Roll => {
             let (people, mut bots) = heads(&session, &settings);
-            let levels = &mut settings.levels.0;
+            let settings = &mut *settings;
+            let (levels, sides) = (&mut settings.levels.0, &mut settings.sides);
             match act {
                 Act::Size(size) if size.max_players() < people + bots => return,
                 Act::Size(size) => settings.size = size,
@@ -267,20 +271,37 @@ fn act(
                     if bots > 0 {
                         levels[usize::from(bots)] = levels[usize::from(bots) - 1];
                     }
+                    sides.bots[usize::from(bots)] = Side::Alone;
                     bots += 1;
                 }
                 Act::Drop(k) if k < bots => {
                     levels[usize::from(k)..].rotate_left(1);
+                    sides.bots[usize::from(k)..].rotate_left(1);
                     bots -= 1;
                 }
                 Act::Harder(k) if k < bots => {
                     let level = &mut levels[usize::from(k)];
                     *level = next(&Level::ALL, *level);
                 }
+                Act::Side(k) if k > 0 && k < people + bots => {
+                    let mut setup = isle.wanted.clone();
+                    // Tous du même camp, il n'y aurait personne à battre : ce choix-là se saute.
+                    loop {
+                        let side = match k.checked_sub(people) {
+                            Some(bot) => &mut sides.bots[usize::from(bot)],
+                            None => &mut sides.people[usize::from(k)],
+                        };
+                        *side = next(&Side::ALL, *side);
+                        setup.rules.sides = *sides;
+                        if !setup.united() {
+                            break;
+                        }
+                    }
+                }
                 _ => {}
             }
             let seed = if act == Act::Roll { new_seed() } else { isle.wanted.seed.clone() };
-            reshape(&session, &mut isle, &mut settings, bots, seed);
+            reshape(&session, &mut isle, settings, bots, seed);
         }
         Act::Edit(field) => menu.edit(Some(field), &settings, &isle),
         Act::CopySeed => copy(&isle.wanted.seed),
@@ -583,6 +604,46 @@ impl Draw<'_> {
         });
     }
 
+    /// Sa place à la table.
+    fn me(&self) -> u8 {
+        self.session.room.as_ref().map_or(0, |room| room.you)
+    }
+
+    /// Le camp de cette place : le drapeau de celui qui le mène, et d'un clic le suivant. À deux, il n'y a pas à choisir.
+    fn side(&self, p: &mut ChildSpawnerCommands, k: u8, open: bool) {
+        let (setup, camps, me) = (&self.isle.wanted, self.isle.wanted.camps(), self.me());
+        if camps.len() < 3 || usize::from(k) >= camps.len() {
+            return;
+        }
+        let lead = camps[usize::from(k)];
+        let word = match setup.side(k) {
+            _ if k == me => None,
+            _ if lead == camps[usize::from(me)] => Some(T::Ally),
+            Side::Alone => Some(T::Lone),
+            _ if setup.united() => Some(T::Lone),
+            _ => Some(T::League),
+        };
+        let flag = |size: f32| self.studio.photo(Shot::Order(Order::Rally), usize::from(lead), size, 1.0);
+        let node = Node { width: px(62), height: px(62), flex_shrink: 0.0, ..column(0.0) };
+        let hint = Hint::new(T::Side, T::SideHint);
+        let Some(word) = word else {
+            let node = Node { justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..node };
+            p.spawn((node, Hovered::default(), hint)).with_child(flag(48.0));
+            return;
+        };
+        let open = open && k > 0;
+        let tone = if open { self.look.quiet() } else { self.look.quiet().still() };
+        let mut chip = p.spawn((self.look.button(node, tone, Act::Side(k)), hint));
+        if !open {
+            chip.remove::<(Act, bevy::ui_widgets::Button)>();
+        }
+        chip.with_children(|p| {
+            p.spawn(flag(38.0));
+            let ink = if word == T::Ally { INK } else { SOFT };
+            p.spawn(self.look.strong(self.t(word), 13.0, ink)).insert(TextLayout::new(Justify::Center, LineBreak::NoWrap));
+        });
+    }
+
     /// Qui joue : soi, ses amis, les ordinateurs, et ce que l'on peut faire de chaque place libre.
     fn table(&self, p: &mut ChildSpawnerCommands, open: bool) {
         let (people, bots) = heads(self.session, self.settings);
@@ -594,6 +655,7 @@ impl Draw<'_> {
                     let Some(room) = room else {
                         p.spawn(dot(TEAMS[0], 13.0));
                         self.field(p, Field::Name, &self.settings.name, self.t(T::DefaultName));
+                        self.side(p, k, open);
                         return;
                     };
                     let about = match k {
@@ -602,6 +664,7 @@ impl Draw<'_> {
                         _ => None,
                     };
                     self.who(p, k, &room.seats[usize::from(k)].name, about);
+                    self.side(p, k, open);
                 });
             } else if k < people + bots {
                 self.place(p, true, |p| self.rival(p, (k, k - people), open));
@@ -616,8 +679,11 @@ impl Draw<'_> {
         let level = self.isle.wanted.rules.levels.0[usize::from(bot)];
         let (name, hint) = LEVELS[level as usize];
         self.hearth(p, k);
-        self.who(p, k, &self.lang.with(T::Rival, k + 1), Some((self.t(hint), SOFT)));
-        let node = Node { width: px(230), height: px(52), column_gap: px(2), flex_shrink: 0.0, ..default() };
+        let camps = self.isle.wanted.camps();
+        let ally = camps.get(usize::from(k)) == camps.get(usize::from(self.me()));
+        self.who(p, k, &self.lang.with(T::Rival, k + 1), Some((self.t(if ally { T::AllyBotHint } else { hint }), SOFT)));
+        self.side(p, k, open);
+        let node = Node { width: px(188), height: px(52), column_gap: px(1), flex_shrink: 0.0, ..default() };
         let tone = if open { self.look.quiet() } else { self.look.quiet().still() };
         let mut chip = p.spawn((self.look.button(node, tone, Act::Harder(bot)), Hint::new(T::Level, hint)));
         if !open {
@@ -626,10 +692,10 @@ impl Draw<'_> {
         chip.with_children(|p| {
             for l in Level::ALL {
                 let light = if l as u8 <= level as u8 { 1.0 } else { 0.24 };
-                p.spawn(self.studio.photo(Shot::Token(Token::Blade), usize::from(k), 34.0, light));
+                p.spawn(self.studio.photo(Shot::Token(Token::Blade), usize::from(k), 28.0, light));
             }
             // Toujours la même largeur : les épées ne bougent pas quand le mot change.
-            p.spawn(Node { width: px(86), margin: UiRect::left(px(8)), ..default() }).with_children(|p| {
+            p.spawn(Node { width: px(74), margin: UiRect::left(px(6)), ..default() }).with_children(|p| {
                 p.spawn(self.look.strong(self.t(name), 17.0, INK)).insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
             });
         });

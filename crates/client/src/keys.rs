@@ -44,6 +44,8 @@ pub enum Action {
     CameraUp,
     CameraDown,
     Follow,
+    /// Montrer un endroit à ses alliés.
+    Call,
     // Bâtir.
     Turn,
     // La partie.
@@ -110,7 +112,7 @@ impl Layout {
 }
 
 impl Action {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Attack,
         Self::Move,
         Self::Stop,
@@ -135,6 +137,7 @@ impl Action {
         Self::CameraUp,
         Self::CameraDown,
         Self::Follow,
+        Self::Call,
         Self::Turn,
         Self::Menu,
         Self::Save,
@@ -174,6 +177,7 @@ impl Action {
             Self::CameraUp => Letter(up),
             Self::CameraDown => Letter(down),
             Self::Follow => Letter('f'),
+            Self::Call => Letter('g'),
             Self::Turn => Letter('t'),
             Self::Menu => Place(KeyCode::F10),
             Self::Save => Place(KeyCode::F5),
@@ -213,6 +217,7 @@ impl Action {
             Self::CameraUp => (T::KeysCamera, T::DoUp),
             Self::CameraDown => (T::KeysCamera, T::DoDown),
             Self::Follow => (T::KeysCamera, T::DoFollow),
+            Self::Call => (T::KeysGame, T::DoCall),
             Self::Menu => (T::KeysGame, T::DoMenu),
             Self::Save => (T::KeysGame, T::SaveGame),
             Self::Pause => (T::KeysGame, T::Pause),

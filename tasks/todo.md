@@ -38,6 +38,9 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **4 ter. Le militaire** : plus de choix, avec des bâtiments dédiés et atypiques à chaque époque, des unités qui tiennent du terrain et de l'époque ; le savoir et la forge améliorent les unités et les bâtiments
 - [x] **5. Ensemble** : jouer par Internet sans rien régler, et l'ordinateur qui reprend le village d'un joueur parti
 - [x] **6. Finitions** : sons, équilibre, vitesse
+- [x] **7. Les mercenaires** : la monnaie et les comptoirs servent aussi à se battre
+- [x] **8. En équipe** : des camps, une vue commune, des dons et des appels à l'aide
+- [ ] **9. La mer** : un marché bâti au bord de l'eau devient un port, et ses navires vont commercer au large
 
 ## Étape 2 : ce qui a été fait
 
@@ -279,6 +282,17 @@ La monnaie devait les payer ; la voilà utile du début à la fin, et les compto
 - [x] **L'ordinateur** : jamais en facile ; en normal et en difficile, pour un assaut ou une défense, avec les pièces dont la suite n'a pas besoin. En normal, il n'attaque avec eux qu'après cinq vagues : un village qui ne fait rien tient presque aussi longtemps que sans eux (à vingt minutes, 34 % debout au lieu de 40 ; à trente, 2 au lieu de 5, sur 240 parties). Qui en engage gagne 59 fois sur cent en normal (1,6 contrat par partie), 50 en difficile. Les terrains restent entre 45 et 53 %.
 - [x] **À l'écran** (`camp.rs`) : la bande attend autour de son feu, ses armes au râtelier ; crème tant qu'elle n'est à personne, elle prend la couleur de qui la paie. Chacun porte dans le dos un étendard à la pièce de son époque. Portraits, prix et bouton sur la carte du comptoir ; temps qu'il reste en haut à droite, où un clic les choisit ; bouton « Prolonger » ; nouvelles du héraut ; trois langues.
 - [x] Partie en ligne identique des deux côtés (`tools/duo.py`), partie enregistrée, note des nouveautés, README.
+
+## 8. En équipe : ce qui a été fait
+
+Quatre places et une seule façon de jouer, chacun pour soi. On peut maintenant jouer avec quelqu'un, ami ou ordinateur.
+
+- [x] **Les règles** (`feat/equipes`, `sides.rs`). Deux camps au plus, ou chacun seul. Des alliés voient tout ce que voient les autres, ne se frappent pas, guérissent les uns chez les autres, et la Merveille de l'un fait gagner tout le camp. Un camp tombe avec son dernier foyer.
+  - **Donner** : cinquante d'une matière à la fois, qui arrivent aussitôt. **Appeler** : un point de l'île, pendant une minute.
+  - L'ordinateur vient défendre son allié et répond à l'appel, donne de quoi manger et se chauffer à qui en manque, et ne s'installe pas devant sa porte.
+- [x] **L'équilibre** : à deux contre deux, 77 victoires sur 160 avec le voisin et 81 avec celui d'en face, en 45 minutes. Un débutant qui ne fait rien contre deux ordinateurs normaux est encore debout à trente minutes 43 fois sur cent seul, 95 fois avec un allié ; à quarante, 22 et 75.
+- [x] **À l'écran** : un drapeau par place, un clic change de camp ; il n'apparaît qu'à partir de trois joueurs. En jeu, un petit panneau en haut à droite : « Appeler », et chaque allié avec sa réserve et de quoi lui donner (Maj : cinq fois plus). Anneaux sur le sol et sur la petite carte, nouvelles du héraut, bilan rangé par camp. Qui est tombé continue de regarder.
+- [x] Partie en ligne identique des deux côtés, l'hôte et l'invité alliés contre l'ordinateur (`tools/duo.py 6600`), partie enregistrée, trois langues.
 
 ## À décider en jouant
 

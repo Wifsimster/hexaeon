@@ -87,6 +87,20 @@ fn walls<'a>(all: impl Iterator<Item = &'a Building>, x: i32, z: i32) -> i32 {
     near.map(|b| if b.make == Make::Tower { 60 } else { 20 }).sum()
 }
 
+/// Là où un allié a besoin d'aide, avec ceux-là. Arrivés, et s'il n'y a plus personne à combattre, ils s'en prennent aux murs
+/// adverses les plus proches.
+pub(crate) fn answer<'a>(w: &World, me: u8, ready: impl Iterator<Item = &'a Unit>) -> Option<Command> {
+    let (x, z) = w.plea(me)?;
+    let far = |u: &Unit| length(u.x - x, u.z - z) > CAMP;
+    let (away, there): (Vec<&Unit>, Vec<&Unit>) = ready.partition(|u| far(u));
+    if !away.is_empty() {
+        return go(away, (x, z), Walk::March);
+    }
+    let near = w.rumored(me).map(|b| (length(b.x - x, b.z - z), b.id)).filter(|(d, _)| *d < FRAY).min();
+    let units: Vec<u32> = there.into_iter().filter(|u| u.idle()).map(|u| u.id).collect();
+    near.filter(|_| !units.is_empty()).map(|(_, id)| Command::Use { units, on: Target::Building(id), after: false })
+}
+
 /// Le point à cette distance du premier, vers le second.
 pub(crate) fn toward(a: (i32, i32), b: (i32, i32), far: i32) -> (i32, i32) {
     let whole = i64::from(length(b.0 - a.0, b.1 - a.1).max(1));
@@ -122,7 +136,7 @@ impl Chief {
             (self.aim, self.charge, self.since) = (Some(b.id), false, w.tick);
         }
         let army: Vec<&Unit> = troops(w, me).collect();
-        let seen = |u: &&Unit| u.owner != me && u.armed() && w.sees(me, u.x, u.z);
+        let seen = |u: &&Unit| !w.allied(u.owner, me) && u.armed() && w.sees(me, u.x, u.z);
         let foes: Vec<&Unit> = w.units.iter().filter(seen).collect();
         let from = |(x, z): (i32, i32), u: &Unit| length(u.x - x, u.z - z);
 
@@ -148,6 +162,8 @@ impl Chief {
                 // Trop nombreux : on les attend au pied de ses murs.
                 orders.extend(go(here.iter().copied().filter(|u| from(home, u) > CAMP), home, Walk::Go));
             }
+        } else if w.plea(me).is_some() {
+            orders.extend(answer(w, me, here.iter().copied().filter(|u| !fights(u))));
         } else {
             // On ne court pas après les fuyards : ils mènent sous leurs tours.
             let stray = |u: &&Unit| from(post, u) > CAMP && !hunts(u) && (!fights(u) || near(u) > LEASH);

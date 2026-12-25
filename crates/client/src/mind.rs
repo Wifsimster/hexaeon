@@ -187,7 +187,7 @@ fn choose(
     old: Query<Entity, With<Crossroads>>,
     (mut last, mut since): (Local<Option<String>>, Local<f32>),
 ) {
-    let play = session.play.as_ref().filter(|play| !play.over());
+    let play = session.play.as_ref().filter(|play| play.lives());
     if play.is_none_or(|play| play.events.contains(&Event::Offered(play.me))) && frieze.later {
         frieze.later = false;
     }

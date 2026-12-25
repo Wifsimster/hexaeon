@@ -11,8 +11,9 @@ use crate::land::LANE;
 use crate::lore::{Gift, Lesson};
 use crate::mapgen::{Fog, Level};
 use crate::math::{HASH, around, hash_int, length};
-use crate::season::ERRAND;
-use crate::tactics::{ARMY, Chief, nearest, power, toward, troops};
+use crate::season::{ERRAND, NEEDS};
+use crate::sides::PARCEL;
+use crate::tactics::{ARMY, Chief, answer, nearest, power, toward, troops};
 use crate::temper::Temper;
 use crate::terrain::Biome;
 use crate::trade::{Post, Route};
@@ -195,6 +196,8 @@ const THEIRS: i32 = 14 * HEX;
 const CLOSE: i32 = 12 * HEX;
 /// Une récolte à cette distance de tout dépôt en mérite un, tant que l'on n'en a pas déjà trop.
 const REMOTE: i32 = 11 * HEX;
+/// Ce qui est à cette distance du foyer d'un allié est à lui : on n'y prend rien, et l'on n'y bâtit pas.
+pub const CLAIM: i32 = 18 * HEX;
 const STORES: usize = 6;
 /// Ce que sa manufacture fait en une minute, en fournées.
 const BATCHES: i32 = 14;
@@ -217,6 +220,9 @@ const DANGER: i32 = 140;
 const SAVING: u32 = 3600;
 const SPARE: i32 = 120;
 const TRIAL: usize = 5;
+/// Tous les combien il regarde si ses alliés manquent de quelque chose, et ce qu'il en a quand il partage.
+const HELP: u32 = 600;
+const AMPLE: i32 = 300;
 const LATE: u32 = 200;
 /// Le plus petit assaut.
 const FEWEST: usize = 2;
@@ -329,6 +335,7 @@ impl Bot {
             let ready = skill.sharp || self.wave > TRIAL;
             turn.hire(prey.filter(|_| ready).map(|b| (b.x, b.z)));
         }
+        turn.aid(skill.every);
         if self.raid.is_none() {
             turn.hunt();
         }
@@ -354,7 +361,7 @@ impl Bot {
         }
         let home = w.buildings.iter().find(|b| b.owner == me && b.make == Make::Hearth)?;
         let found = |p: u8| w.rumored(me).any(|b| b.owner == p && b.make == Make::Hearth);
-        let hidden = (0..w.out.len() as u8).find(|&p| p != me && !w.out[usize::from(p)] && !found(p));
+        let hidden = (0..w.out.len() as u8).find(|&p| !w.allied(p, me) && !w.out[usize::from(p)] && !found(p));
         let trades = w.posts.is_empty() || w.posts.iter().any(|p| w.explored(me, p.x, p.z));
         let wanted = if hidden.is_some() { most.min(1 + ((w.tick - from) / SEEK) as usize) } else { usize::from(!trades) };
         let away = |u: &&Unit| u.owner == me && matches!(u.task, Task::Scout(_));
@@ -431,7 +438,7 @@ impl Bot {
         };
         let mine: Vec<&Building> = w.buildings.iter().filter(|b| b.owner == me).collect();
         // Un colon qui coupe du bois à côté ne menace personne.
-        let foes = w.units.iter().filter(|u| u.owner != me && u.armed() && w.sees(me, u.x, u.z));
+        let foes = w.units.iter().filter(|u| !w.allied(u.owner, me) && u.armed() && w.sees(me, u.x, u.z));
         let threat = foes.filter_map(|u| {
             let near = mine.iter().map(|b| length(b.x - u.x, b.z - u.z)).min()?;
             (near < ALARM).then_some((near, u.id, u.x, u.z))
@@ -443,6 +450,10 @@ impl Bot {
             if !near.is_empty() {
                 return march(near, x, z);
             }
+        }
+        let spare = army.iter().copied().filter(|u| u.task == Task::Idle && u.foe.is_none() || matches!(u.task, Task::Hunt(_)));
+        if let Some(help) = answer(w, me, spare) {
+            return Some(help);
         }
         let home = mine.iter().find(|b| b.make == Make::Hearth)?;
         // Une Merveille s'éveille ailleurs : tout le reste attendra. Sauf en facile, où l'on ne s'y met pas à trois.
@@ -459,7 +470,8 @@ impl Bot {
             });
             let Some((target, spell, band)) = ready else {
                 let gang = if skill.gentle { None } else { self.ambush(w, &army, home) };
-                return gang.or_else(|| stray(w, &army, &mine, home));
+                // Ceux qui sont allés aider un allié y restent tant qu'il en a besoin.
+                return gang.or_else(|| if w.plea(me).is_some() { None } else { stray(w, &army, &mine, home) });
             };
             self.raid = Some(target.id);
             (self.spell, self.wave) = (spell, self.wave + 1);
@@ -493,7 +505,7 @@ impl Bot {
         }
         let near = |u: &Unit| length(u.x - home.x, u.z - home.z);
         let prey = w.units.iter().filter(|u| {
-            let theirs = u.owner != self.player && u.kind == Kind::Caravan && u.hp > 0;
+            let theirs = !w.allied(u.owner, self.player) && u.kind == Kind::Caravan && u.hp > 0;
             theirs && near(u) < AMBUSH && w.sees(self.player, u.x, u.z) && !w.pact(self.player, u.owner)
         });
         let prey = prey.min_by_key(|u| (near(u), u.id))?;
@@ -546,7 +558,7 @@ impl<'a> Turn<'a> {
         let buildings: Vec<&Building> = w.buildings.iter().filter(|b| b.owner == me).collect();
         let keep = w.larder(me);
         let stock = std::array::from_fn(|g| w.stock[me as usize][g] - keep[g]);
-        let foe = |u: &&Unit| sharp && u.owner != me && u.armed() && w.sees(me, u.x, u.z);
+        let foe = |u: &&Unit| sharp && !w.allied(u.owner, me) && u.armed() && w.sees(me, u.x, u.z);
         Self {
             me,
             w,
@@ -767,7 +779,7 @@ impl<'a> Turn<'a> {
     fn mend(&mut self) {
         let manned = |b: &Building| self.settlers.iter().any(|u| u.task == Task::Mend(b.id));
         let calm = |b: &Building| {
-            let foes = self.w.units.iter().filter(|u| u.owner != self.me && self.w.sees(self.me, u.x, u.z));
+            let foes = self.w.units.iter().filter(|u| !self.w.allied(u.owner, self.me) && self.w.sees(self.me, u.x, u.z));
             foes.map(|u| length(u.x - b.x, u.z - b.z)).all(|far| far > ALARM)
         };
         let worst = self.buildings.iter().filter(|b| b.hurt()).min_by_key(|b| (b.hp * 100 / b.full(), b.id));
@@ -872,7 +884,10 @@ impl<'a> Turn<'a> {
         let depots: Vec<&&Building> = self.buildings.iter().filter(|b| b.make.depot()).collect();
         let cells = (0..grid.len()).filter(|&c| self.w.land.good(c) == Some(good) && !self.w.awash(c));
         let cells = cells.map(|c| (grid.center(c), c));
-        let cells = cells.filter(|((x, z), _)| self.w.explored(self.me, *x, *z) && !self.risky(*x, *z));
+        let friends = |b: &&Building| b.make == Make::Hearth && b.owner != self.me && self.w.allied(b.owner, self.me);
+        let friends: Vec<&Building> = self.w.buildings.iter().filter(friends).collect();
+        let theirs = |x: i32, z: i32| friends.iter().any(|b| length(b.x - x, b.z - z) < CLAIM);
+        let cells = cells.filter(|((x, z), _)| self.w.explored(self.me, *x, *z) && !theirs(*x, *z) && !self.risky(*x, *z));
         let far = cells.filter(|((cx, cz), _)| depots.iter().all(|d| length(d.x - cx, d.z - cz) > beyond));
         far.min_by_key(|((cx, cz), c)| (length(cx - x, cz - z), *c)).map(|(center, _)| center)
     }
@@ -1037,6 +1052,21 @@ impl<'a> Turn<'a> {
         }
     }
 
+    /// Un allié a faim ou froid : on lui en envoie, si l'on en a de reste.
+    fn aid(&mut self, every: u32) {
+        if self.w.tick % HELP >= every {
+            return;
+        }
+        for to in self.w.allies(self.me).filter(|p| !self.w.out[usize::from(*p)]) {
+            for good in NEEDS.into_iter().filter(|g| self.w.lacks(to, *g)) {
+                if self.have(good) >= AMPLE {
+                    self.stock[good as usize] -= 2 * PARCEL;
+                    self.orders.push(Command::Send { to, good, n: 2 * PARCEL });
+                }
+            }
+        }
+    }
+
     /// Ses caravanes rapportent des pièces plutôt que des vivres, le temps d'avoir de quoi engager.
     fn savings(&self) -> Option<Good> {
         let fed = [Good::Food, Good::Wood, Good::Stone].iter().all(|g| self.have(*g) >= if self.sharp { 0 } else { SPARE });
@@ -1049,7 +1079,7 @@ impl<'a> Turn<'a> {
     fn hire(&mut self, goal: Option<(i32, i32)>) {
         let w = self.w;
         let near = |u: &&Unit| self.buildings.iter().any(|b| length(u.x - b.x, u.z - b.z) < ALARM);
-        let foes = w.units.iter().filter(|u| u.owner != self.me && u.armed() && w.sees(self.me, u.x, u.z)).filter(near);
+        let foes = w.units.iter().filter(|u| !w.allied(u.owner, self.me) && u.armed() && w.sees(self.me, u.x, u.z)).filter(near);
         let (sum, first) = foes.fold((0, None), |(sum, first), u| (sum + power(u), first.or(Some((u.x, u.z)))));
         let Some((x, z)) = first.filter(|_| sum >= DANGER).or(goal) else { return };
         let offers = (0..).zip(&w.posts).filter(|(_, p)| w.explored(self.me, p.x, p.z)).filter_map(|(k, p)| {
@@ -1180,7 +1210,7 @@ impl Turn<'_> {
     fn risky(&self, x: i32, z: i32) -> bool {
         let near = |u: &&Unit| length(u.x - x, u.z - z) < RISK;
         let theirs: i32 = self.foes.iter().copied().filter(near).map(power).sum();
-        theirs > 0 && theirs > self.w.units.iter().filter(|u| u.owner == self.me).filter(near).map(power).sum()
+        theirs > 0 && theirs > self.w.units.iter().filter(|u| self.w.allied(u.owner, self.me)).filter(near).map(power).sum()
     }
 
     /// Ceux que l'on menace loin du foyer courent s'y mettre à l'abri ; ils y trouveront à faire.

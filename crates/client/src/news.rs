@@ -11,9 +11,9 @@ use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use image_webp::{DecodingError, WebPDecoder};
-use sim::{Kind, Make, Species, terrain::Biome};
+use sim::{Kind, Species, terrain::Biome};
 
-use crate::look::studio::{Shot, Studio, Token};
+use crate::look::studio::{Order, Shot, Studio, Token};
 use crate::settings::{Settings, option};
 use crate::text::{Lang, T};
 use crate::ui::*;
@@ -37,6 +37,14 @@ macro_rules! film {
 
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
+    Note {
+        id: 22,
+        fix: false,
+        title: T::NoteTeams,
+        text: T::NoteTeamsText,
+        shot: Shot::Order(Order::Rally),
+        film: film!("equipes"),
+    },
     Note { id: 21, fix: false, title: T::NoteHire, text: T::NoteHireText, shot: Shot::Stall(0), film: film!("mercenaires") },
     Note {
         id: 20,
@@ -78,14 +86,6 @@ pub static NOTES: [Note; 8] = [
         text: T::NoteNatureText,
         shot: Shot::Beast(Species::Deer),
         film: film!("nature"),
-    },
-    Note {
-        id: 14,
-        fix: false,
-        title: T::NoteSchool,
-        text: T::NoteSchoolText,
-        shot: Shot::House(Make::Lore, Biome::Meadow, 0),
-        film: film!("ecole"),
     },
 ];
 

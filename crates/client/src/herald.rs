@@ -27,6 +27,8 @@ const AGAIN: f32 = 12.0;
 const SAME: f32 = 14.0;
 /// La dernière minute d'une Merveille, en pas de simulation.
 const SOON: u16 = 1200;
+/// Jusqu'où, autour d'un de ses bâtiments, on est encore chez soi.
+const HOME: f32 = 9.0;
 /// Le temps que l'endroit clignote sur la petite carte.
 pub const PULSE: f32 = 4.0;
 
@@ -88,7 +90,8 @@ impl Herald {
         self.say(Sign::Photo(Shot::Order(Order::Stop), 0), text, BAD, None);
     }
 
-    fn alarm(&mut self, at: Vec2, text: &str, sound: &mut Sound) {
+    /// On nous frappe, ou l'on frappe un allié.
+    fn alarm(&mut self, at: Vec2, (text, color): (String, u32), sound: &mut Sound) {
         if let Some((_, age)) = self.alarms.iter_mut().find(|(p, age)| p.distance(at) < SAME && *age < AGAIN) {
             // Un combat qui dure repousse sa propre alarme.
             *age = age.min(AGAIN / 2.0);
@@ -97,7 +100,7 @@ impl Herald {
         self.alarms.push((at, 0.0));
         self.pulses.push((at, 0.0));
         sound.play(Noise::Alert);
-        self.say(Token::Bell, text.into(), BAD, Some(at));
+        self.say(Token::Bell, text, color, Some(at));
     }
 
     fn hear(&mut self, (session, play): (&Session, &Play), event: &Event, lang: Lang, sound: &mut Sound) {
@@ -131,7 +134,14 @@ impl Herald {
                         Some(Target::Beast(_)) => T::Mauled,
                         _ => T::Attacked,
                     };
-                    self.alarm(at(*x, *z), lang.get(text), sound);
+                    self.alarm(at(*x, *z), (lang.get(text).into(), BAD), sound);
+                } else if play.ours(*owner) && matches!(by, Some(Target::Unit(_) | Target::Building(_))) {
+                    // D'un allié, on n'annonce que ce qui touche à son village.
+                    let near = |b: &Building| b.owner == *owner && at(b.x, b.z).distance(at(*x, *z)) < HOME;
+                    if world.buildings.iter().any(near) {
+                        let text = lang.with(T::AllyAttacked, session.name(*owner, lang));
+                        self.alarm(at(*x, *z), (text, WARN), sound);
+                    }
                 }
             }
             Event::Loosed { age, heavy, x, z } if play.sees(*x, *z) => sound.play_at(Noise::shot(*age, *heavy), at(*x, *z)),
@@ -155,12 +165,12 @@ impl Herald {
             // Celle-là, tout le monde l'apprend.
             Event::Built(id) if world.building(*id).is_some_and(|b| b.make == Make::Wonder) => {
                 let Some(b) = world.building(*id) else { return };
-                let ours = b.owner == me;
-                let (noise, color) = if ours { (Noise::Epoch, GOOD) } else { (Noise::Alert, BAD) };
-                let (text, then) = if ours {
-                    (lang.get(T::WonderMine).into(), T::WonderHold)
-                } else {
-                    (lang.with(T::WonderTheirs, session.name(b.owner, lang)), T::WonderRaze)
+                let (noise, color) = if play.ours(b.owner) { (Noise::Epoch, GOOD) } else { (Noise::Alert, BAD) };
+                let theirs = || lang.with(T::WonderTheirs, session.name(b.owner, lang));
+                let (text, then) = match b.owner {
+                    who if who == me => (lang.get(T::WonderMine).into(), T::WonderHold),
+                    who if play.ours(who) => (theirs(), T::WonderGuard),
+                    _ => (theirs(), T::WonderRaze),
                 };
                 sound.play(noise);
                 self.pulses.push((at(b.x, b.z), 0.0));
@@ -260,8 +270,9 @@ impl Herald {
                 self.say(Sign::Good(*good), lang.with(T::NewWares, name), GOOD, None);
             }
             Event::Fell(b) if b.owner != me && b.make == Make::Wonder && b.done() => {
-                sound.play(Noise::Triumph);
-                self.say(photo(b), lang.with(T::WonderFell, session.name(b.owner, lang)), GOOD, Some(at(b.x, b.z)));
+                let (noise, color) = if play.ours(b.owner) { (Noise::Alert, BAD) } else { (Noise::Triumph, GOOD) };
+                sound.play(noise);
+                self.say(photo(b), lang.with(T::WonderFell, session.name(b.owner, lang)), color, Some(at(b.x, b.z)));
             }
             // Celui que l'on démolit soi-même n'est pas une nouvelle.
             Event::Fell(b) if b.owner == me && b.done() && self.near_fight(at(b.x, b.z)) => {
@@ -270,7 +281,25 @@ impl Herald {
             }
             Event::Out(who) if *who != me => {
                 let name = session.name(*who, lang);
-                self.say(Token::Banner, lang.with(T::Defeated, name), INK, None);
+                self.say(Token::Banner, lang.with(T::Defeated, name), if play.ours(*who) { BAD } else { INK }, None);
+            }
+            Event::Out(who) if *who == me && play.fallen() => {
+                sound.play(Noise::Defeat);
+                self.say(Token::Fallen, lang.get(T::Fallen).into(), BAD, None);
+            }
+            Event::Sent { from, to, good, n } if *to == me || *from == me => {
+                sound.play(Noise::Coin);
+                if *to == me {
+                    let name = lang.get(about::good(*good));
+                    let text = lang.with(T::Gave, session.name(*from, lang));
+                    self.say(Sign::Good(*good), format!("{text} · +{n} {name}"), GOOD, None);
+                }
+            }
+            Event::Called { player, x, z } if *player == me => sound.play_at(Noise::Offer, at(*x, *z)),
+            Event::Called { player, x, z } if play.ours(*player) => {
+                sound.play(Noise::Alert);
+                let sign = Sign::Photo(Shot::Order(Order::Rally), usize::from(*player));
+                self.say(sign, lang.with(T::Called, session.name(*player, lang)), WARN, Some(at(*x, *z)));
             }
             Event::Led { player, on } if *player != me => {
                 let name = session.name(*player, lang);
@@ -303,7 +332,8 @@ impl Herald {
                     self.say(sign, lang.with(text, camp::left(play, *post).0), GOOD, Some(at));
                     self.offered = true;
                 } else if !more {
-                    self.say(sign, lang.with(T::BandTheirs, session.name(*player, lang)), WARN, Some(at));
+                    let color = if play.ours(*player) { INK } else { WARN };
+                    self.say(sign, lang.with(T::BandTheirs, session.name(*player, lang)), color, Some(at));
                 }
             }
             Event::Dismissed { player, post } if *player == me => {
@@ -326,13 +356,17 @@ impl Herald {
         }
     }
 
-    /// Un assaut qui se met en route contre nous, d'un adversaire qui prévient. L'endroit d'où il part clignote.
+    /// Un assaut qui se met en route contre nous ou un allié, d'un adversaire qui prévient. L'endroit d'où il part clignote.
     fn warn(&mut self, (session, play): (&Session, &Play), lang: Lang, sound: &mut Sound) {
         let world = &play.world;
-        let us = |id: u32| world.building(id).is_some_and(|b| b.owner == play.me);
-        let coming = world.bots.iter().filter_map(|bot| Some((bot.player, bot.heralded().filter(|(id, _)| us(*id))?.1)));
+        let whose = |id: u32| world.building(id).map(|b| b.owner).filter(|owner| play.ours(*owner));
+        let foes = world.bots.iter().filter(|bot| !play.ours(bot.player));
+        let coming = foes.filter_map(|bot| {
+            let (target, squad) = bot.heralded()?;
+            Some((bot.player, whose(target)?, squad))
+        });
         let mut now = Vec::new();
-        for (player, squad) in coming {
+        for (player, whose, squad) in coming {
             now.push(player);
             let Some(first) = squad.iter().find_map(|id| world.unit(*id)).filter(|_| !self.marching.contains(&player)) else {
                 continue;
@@ -341,7 +375,8 @@ impl Herald {
             self.pulses.push((at, 0.0));
             sound.play(Noise::Alert);
             let sign = Sign::Photo(Shot::of(first.kind, first.ground), usize::from(player));
-            self.say(sign, lang.with(T::Marching, session.name(player, lang)), BAD, None);
+            let (text, color) = if whose == play.me { (T::Marching, BAD) } else { (T::AllyMarched, WARN) };
+            self.say(sign, lang.with(text, session.name(player, lang)), color, None);
         }
         self.marching = now;
     }
@@ -351,10 +386,12 @@ impl Herald {
     fn spot(&mut self, (session, play): (&Session, &Play), lang: Lang, sound: &mut Sound) {
         let world = &play.world;
         let us = |b: &&Building| b.owner == play.me && b.make == Make::Hearth;
-        let knows = |p: &u8| *p != play.me && world.recalls(*p).iter().any(|b| us(&b));
+        let knows = |p: &u8| !play.ours(*p) && world.recalls(*p).iter().any(|b| us(&b));
         let now: Vec<u8> = world.bots.iter().map(|bot| bot.player).filter(knows).collect();
         let was = self.found.replace(now.clone()).unwrap_or_else(|| now.clone());
-        for player in now.into_iter().filter(|p| !was.contains(p)) {
+        // Des alliés l'apprennent ensemble : on ne le dit qu'une fois.
+        let told = |p: u8| was.iter().chain(now.iter().take_while(|q| **q < p)).any(|q| world.allied(*q, p));
+        for player in now.iter().copied().filter(|p| !told(*p)) {
             let scout = play.units().find(|u| u.owner == player && matches!(u.task, Task::Scout(_)));
             let at = scout.map(|u| place(&world.map, u.x, u.z));
             self.pulses.extend(at.map(|at| (at, 0.0)));
@@ -371,7 +408,7 @@ impl Herald {
                 continue;
             }
             self.soon.push(b.id);
-            let (at, ours) = (place(&play.world.map, b.x, b.z), b.owner == play.me);
+            let (at, ours) = (place(&play.world.map, b.x, b.z), play.ours(b.owner));
             let text = lang.with(T::WonderSoon, lang.get(about::make(b.make, b.ground, b.age).name));
             sound.play(if ours { Noise::Soon } else { Noise::Alert });
             self.pulses.push((at, 0.0));
@@ -424,8 +461,6 @@ fn band(play: &Play, post: u32, player: u8) -> Option<(Sign, Vec2)> {
 
 /// Un coup entre joueurs, à l'écran ou près de chez soi. Une chasse n'en est pas un, ni le feu du volcan.
 fn fought(play: &Play, eye: &Eye, event: &Event) -> bool {
-    /// Jusqu'où, autour d'un de nos bâtiments, on est encore chez soi.
-    const HOME: f32 = 9.0;
     let Event::Hurt { owner, x, z, by: Some(Target::Unit(_) | Target::Building(_)), .. } = event else { return false };
     let at = place(&play.world.map, *x, *z);
     let ours = |b: &&Building| b.owner == play.me && b.done();

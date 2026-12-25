@@ -27,7 +27,7 @@ impl World {
 
     /// Celui que l'on attaque de soi-même : on laisse passer les caravanes de qui commerce avec nous.
     fn hostile(&self, me: u8, v: &Unit) -> bool {
-        v.owner != me && v.hp > 0 && !v.leaving() && !(v.kind == Kind::Caravan && self.pact(me, v.owner))
+        !self.allied(me, v.owner) && v.hp > 0 && !v.leaving() && !(v.kind == Kind::Caravan && self.pact(me, v.owner))
     }
 
     /// L'ennemi qui presse le plus : d'abord ceux qui se battent, puis les autres, puis les murs.
@@ -41,7 +41,7 @@ impl World {
         let calm = |v: &Unit| if siege { 3 } else { u8::from(!v.kind.soldier()) };
         let foes = foes.map(|v| (calm(v), seen(v.x, v.z, v.kind.girth()), Target::Unit(v.id)));
         let raids = matches!(u.task, Task::March(_) | Task::Patrol(..));
-        let walls = self.buildings.iter().filter(|b| raids && b.owner != u.owner && b.hp > 0);
+        let walls = self.buildings.iter().filter(|b| raids && !self.allied(b.owner, u.owner) && b.hp > 0);
         let walls = walls.map(|b| {
             let armed = b.open() && b.guard().is_some();
             (if armed { 1 } else { 2 }, seen(b.x, b.z, b.make.plan().radius), Target::Building(b.id))
