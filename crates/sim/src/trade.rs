@@ -79,6 +79,8 @@ pub struct Post {
     pub rates: Stock,
     /// La plus haute époque que l'île ait vue : ce qui commence à y manquer arrive alors d'ailleurs.
     pub age: u8,
+    /// Le pas de simulation où ses mercenaires seront de retour, ou l'ont été : voir `hire`.
+    pub rest: u32,
 }
 
 /// Là où un marché envoie ses caravanes. Sans rien préciser, elles vendent ce que l'on a de trop et achètent ce qui
@@ -109,6 +111,11 @@ pub struct Deal {
 /// Le numéro sous lequel un comptoir occupe le sol : aucun bâtiment n'ira jusque-là.
 pub(crate) fn ground_id(post: u32) -> u32 {
     u32::MAX - 1 - post
+}
+
+/// Ce que valent toutes ces matières, en dixièmes de pièce, là où elles ne sont ni rares ni courantes.
+pub(crate) fn value(goods: &Stock) -> i32 {
+    goods.iter().zip(&WORTH).map(|(n, w)| n * w).sum()
 }
 
 fn heavy(good: Good) -> usize {
@@ -143,7 +150,7 @@ fn bonus(far: i32) -> i32 {
 
 impl Post {
     pub(crate) fn new((x, z): (i32, i32), ground: Biome) -> Self {
-        let mut post = Self { x, z, ground, rates: [100; GOODS], age: 0 };
+        let mut post = Self { x, z, ground, rates: [100; GOODS], age: 0, rest: 0 };
         post.rates = Good::ALL.map(|g| post.usual(g));
         post
     }
@@ -518,8 +525,7 @@ impl World {
         let (host, owner, far) = (b.owner, home.owner, length(b.x - home.x, b.z - home.z));
         let mut load = self.units[k].load;
         let purse = std::mem::take(&mut load[Good::Coin as usize]);
-        let worth: i32 = load.iter().zip(&WORTH).map(|(n, w)| n * w).sum();
-        let won = self.more(owner, Gift::Price, worth * PACT / 100 * bonus(far) / 1000);
+        let won = self.more(owner, Gift::Price, value(&load) * PACT / 100 * bonus(far) / 1000);
         self.earn(host, &load);
         self.bring(host, &load);
         self.units[k].load = [0; GOODS];

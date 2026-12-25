@@ -3,6 +3,7 @@
 mod about;
 mod beasts;
 mod bustle;
+mod camp;
 mod convoy;
 mod critters;
 mod earth;
@@ -89,7 +90,7 @@ fn main() {
             guide::GuidePlugin,
             tale::TalePlugin,
             town::TownPlugin,
-            trade::TradePlugin,
+            (trade::TradePlugin, camp::CampPlugin),
             herald::HeraldPlugin,
             talk::TalkPlugin,
             season::SeasonPlugin,

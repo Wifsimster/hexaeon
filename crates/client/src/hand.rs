@@ -8,14 +8,17 @@ use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
+use sim::fauna::NOBODY;
 use sim::terrain::Water;
 use sim::works::QUEUE_MAX;
 use sim::{
-    Biome, Building, Command, Creed, Fog, Good, Kind, Lesson, Make, No, Rally, Target, Task, Unit, Wait, Walk, World as Sim,
+    Biome, Building, Command, Creed, Event, Fog, Good, Kind, Lesson, Make, No, Rally, Target, Task, Unit, Wait, Walk,
+    World as Sim,
 };
 
 use crate::about;
 use crate::bustle::{matter, voice};
+use crate::camp;
 use crate::epoch::{self, Frieze};
 use crate::eye::{Eye, Lens, Posed, notches};
 use crate::game::{Isle, Play, Session};
@@ -121,6 +124,10 @@ pub enum Do {
     Trade(Target),
     Sell(Option<Good>),
     Buy(Option<Good>),
+    /// Engager les mercenaires de ce comptoir, ou les garder un contrat de plus.
+    Hire(u32),
+    /// Choisir ceux que l'on en a ; une seconde fois, aller les voir.
+    Band(u32),
 }
 
 #[derive(Message)]
@@ -263,7 +270,7 @@ impl Picked {
     /// Ceux de ce groupe qui sont encore là : des unités, ou des bâtiments s'il n'y a qu'eux.
     fn alive(&self, play: &Play, g: usize) -> (Vec<u32>, Vec<u32>) {
         let (units, buildings) = &self.groups[g];
-        let units: Vec<u32> = units.iter().filter(|id| play.world.unit(**id).is_some()).copied().collect();
+        let units: Vec<u32> = units.iter().filter(|id| play.world.unit(**id).is_some_and(|u| play.leads(u))).copied().collect();
         let standing = buildings.iter().filter(|id| play.world.building(**id).is_some()).copied();
         let buildings = if units.is_empty() { standing.collect() } else { vec![] };
         (units, buildings)
@@ -307,13 +314,14 @@ impl Picked {
 
     fn tidy(&mut self, play: &Play) {
         let world = &play.world;
-        self.units.retain(|id| world.unit(*id).is_some());
+        self.units.retain(|id| world.unit(*id).is_some_and(|u| play.leads(u)));
         self.buildings.retain(|id| world.building(*id).is_some());
         let there = |on| match on {
             Target::Node(cell) => world.land.left[cell as usize] > 0,
             Target::Beast(id) => play.beast(id).is_some(),
+            Target::Unit(id) => play.unit(id).is_some(),
             Target::Post(_) => true,
-            _ => play.owner(on).is_some(),
+            Target::Building(_) => play.owner(on).is_some(),
         };
         self.look = self.look.filter(|on| there(*on));
         let folk = |kind: fn(Kind) -> bool| self.units.iter().any(|id| world.unit(*id).is_some_and(|u| kind(u.kind)));
@@ -361,7 +369,7 @@ pub fn turn_to(way: Vec2) -> u8 {
 fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
     let (world, from, way) = (&play.world, ray.origin, *ray.direction);
     let far = |p: Vec3| (p - from).cross(way).length();
-    let near = play.units().filter_map(|u| {
+    let near = play.crowd().filter_map(|u| {
         let p = seen(play, u);
         let foot = relief.floor(p);
         let (wide, high) = match u.kind {
@@ -370,10 +378,12 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
             _ => (0.34, 1.0),
         };
         let gap = (1..5).map(|k| far(vec3(p.x, foot + k as f32 * 0.2 * high, p.y))).fold(f32::MAX, f32::min);
-        (gap < wide).then_some((gap / wide, u.id))
+        // Qui attend devant son feu mène à son comptoir : c'est là qu'on l'engage.
+        let camp = u.hire.filter(|_| u.owner == NOBODY).map(|h| Target::Post(h.post));
+        (gap < wide).then_some((gap / wide, camp.unwrap_or(Target::Unit(u.id))))
     });
-    if let Some((_, id)) = near.min_by(|a, b| a.0.total_cmp(&b.0)) {
-        return Some(Target::Unit(id));
+    if let Some((_, on)) = near.min_by(|a, b| a.0.total_cmp(&b.0)) {
+        return Some(on);
     }
     // Une bête est une boule, un peu plus large qu'elle : elle bouge.
     let near = play.beasts().filter_map(|b| {
@@ -591,7 +601,7 @@ fn obey(
         let (world, me) = (&play.world, play.me);
         let units = picked.units.clone();
         let mine = |test: &dyn Fn(&Unit) -> bool| -> Vec<u32> {
-            world.units.iter().filter(|u| u.owner == me && test(u)).map(|u| u.id).collect()
+            world.units.iter().filter(|u| play.leads(u) && test(u)).map(|u| u.id).collect()
         };
         let idle = |u: &Unit| u.kind == Kind::Settler && u.idle();
         let mut orders = Vec::new();
@@ -812,6 +822,19 @@ fn obey(
                 }
             }
             Do::Sell(_) | Do::Buy(_) => orders.extend(trade::choose(play, &picked, what)),
+            Do::Hire(post) => match camp::refusal(play, post, lang) {
+                no if no.is_empty() => orders.push(Command::Hire { post }),
+                no => herald.refuse(no),
+            },
+            Do::Band(post) => {
+                let band = mine(&|u| u.hire.is_some_and(|h| h.post == post));
+                if band == picked.units
+                    && let Some(middle) = middle(play, &picked)
+                {
+                    eye.go(middle);
+                }
+                picked.choose(band, vec![]);
+            }
             Do::Follow => picked.follow = if picked.follow.is_some() || units.is_empty() { None } else { Some(eye.to) },
             _ => {}
         }
@@ -891,6 +914,16 @@ fn touch(
     let Some(relief) = &view.isle.relief else { return };
     let picked = &mut *picked;
     picked.tidy(play);
+    // Ceux que l'on vient d'engager attendent des ordres, si l'on regarde encore leur comptoir.
+    for event in &play.events {
+        if let Event::Hired { player, post, more: false } = event
+            && *player == play.me
+            && picked.look == Some(Target::Post(*post))
+        {
+            let band = play.world.units.iter().filter(|u| play.leads(u) && u.hire.is_some_and(|h| h.post == *post));
+            picked.choose(band.map(|u| u.id).collect(), vec![]);
+        }
+    }
     let (world, me, now) = (&play.world, play.me, time.elapsed_secs());
     let (shift, ctrl) = (keys.shift(), keys.ctrl());
     let cursor = view.cursor().filter(|_| !paused.0 && !options.0);
@@ -1054,7 +1087,7 @@ fn touch(
         let end = cursor.unwrap_or(start);
         let screen = view.screen_area();
         let folk = |area: Rect, kind: Option<Kind>| -> Vec<u32> {
-            let mine = world.units.iter().filter(|u| u.owner == me && kind.is_none_or(|k| u.kind == k));
+            let mine = world.units.iter().filter(|u| play.leads(u) && kind.is_none_or(|k| u.kind == k));
             let inside = |u: &&Unit| view.screen(seen(play, u), 0.45).is_some_and(|p| area.contains(p));
             mine.filter(inside).map(|u| u.id).collect()
         };
@@ -1081,8 +1114,8 @@ fn touch(
             picked.last = on.map(|on| (now, on));
             match on {
                 Some(Target::Unit(id)) => match world.unit(id) {
-                    Some(u) if u.owner == me && twice => units = folk(screen, Some(u.kind)),
-                    Some(u) if u.owner == me => units = vec![id],
+                    Some(u) if play.leads(u) && twice => units = folk(screen, Some(u.kind)),
+                    Some(u) if play.leads(u) => units = vec![id],
                     _ => look = on,
                 },
                 Some(Target::Building(id)) => match world.building(id) {

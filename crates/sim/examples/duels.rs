@@ -3,6 +3,7 @@
 //! `cargo run --release -p sim --example duels -- [parties par paire] [niveau, par exemple Hard]
 //! [caractère, par exemple Tides]`
 //! `cargo run --release -p sim --example duels -- commerce [parties]` : avec des marchés contre sans marché.
+//! `cargo run --release -p sim --example duels -- mercenaires [parties] [niveau]` : qui en engage contre qui n'en engage pas.
 //! `cargo run --release -p sim --example duels -- savoir [parties] [niveau]` : qui étudie contre qui n'étudie pas.
 //! `cargo run --release -p sim --example duels -- traditions [parties]` : ce que l'on fait d'ordinaire entre deux époques.
 //! `cargo run --release -p sim --example duels -- tenir [parties] [niveau]` : ce que tient un village sans armée.
@@ -34,9 +35,9 @@ struct Score {
     minutes: u32,
 }
 
-/// Celui qui commerce, ou qui étudie, contre celui qui ne le fait pas, une fois de chaque côté de chaque île.
+/// Celui qui commerce, étudie ou engage des mercenaires, contre celui qui ne le fait pas, une fois de chaque côté de chaque île.
 fn versus(games: u32, level: Level, without: fn(&mut Bot)) {
-    let (next, all) = (AtomicU32::new(0), Mutex::new((Score::default(), BTreeMap::<Biome, [u32; 2]>::new(), [0i64; 5])));
+    let (next, all) = (AtomicU32::new(0), Mutex::new((Score::default(), BTreeMap::<Biome, [u32; 2]>::new(), [0i64; 6])));
     std::thread::scope(|s| {
         for _ in 0..threads() {
             s.spawn(|| {
@@ -50,9 +51,10 @@ fn versus(games: u32, level: Level, without: fn(&mut Bot)) {
                     let trader = (k % 2) as usize;
                     world.bots = (0..2).map(|p| Bot::new(p, level)).collect();
                     without(&mut world.bots[1 - trader]);
-                    let mut first = 0;
+                    let (mut first, mut hired) = (0, 0);
                     while world.winner().is_none() && world.tick < LONG {
                         world.step(&[]);
+                        hired += world.events.iter().filter(|e| matches!(e, Event::Hired { .. })).count();
                         if first == 0 && world.units.iter().any(|u| u.kind == Kind::Caravan) {
                             first = world.tick;
                         }
@@ -75,6 +77,7 @@ fn versus(games: u32, level: Level, without: fn(&mut Bot)) {
                         tale[trader].traded.into(),
                         tale[trader].gathered.into(),
                         tale[1 - trader].gathered.into(),
+                        hired as i64,
                     ];
                     sums.iter_mut().zip(more).for_each(|(a, b)| *a += b);
                 }
@@ -91,6 +94,7 @@ fn versus(games: u32, level: Level, without: fn(&mut Bot)) {
         sums[0] / n / 1200
     );
     println!("pièces gagnées {}, récolté {} contre {}", sums[2] / n, sums[3] / n, sums[4] / n);
+    println!("contrats de mercenaires : {:.1} par partie", sums[5] as f32 / n as f32);
     for (home, [won, all]) in homes {
         println!("  {home:?} : {won} sur {all}");
     }
@@ -465,6 +469,7 @@ fn main() {
     let games = said(2).and_then(|n| n.parse().ok()).unwrap_or(240);
     match said(1).as_deref() {
         Some("commerce") => return versus(games, Level::Normal, |bot| bot.trades = false),
+        Some("mercenaires") => return versus(games, level(3).unwrap_or(Level::Normal), |bot| bot.hires = false),
         Some("savoir") => return versus(games, level(3).unwrap_or(Level::Normal), |bot| bot.studies = false),
         Some("traditions") => return deeds(games),
         Some("tenir") => return hold(games, level(3).unwrap_or(Level::Normal)),

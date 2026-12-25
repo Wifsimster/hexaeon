@@ -173,7 +173,7 @@ texts! {
     NewStaple: "New material: {}", "Nouvelle matière : {}", "Nuevo material: {}";
     Knowledge: "Knowledge", "Savoir", "Saber";
     KnowledgeHint: "Your scholars bring it in. It pays for discoveries, and the hearth needs it to change age.", "Tes savants en rapportent. Il paie les découvertes, et le foyer en a besoin pour changer d'âge.", "Lo traen tus sabios. Paga los descubrimientos, y el hogar lo necesita para cambiar de edad.";
-    CoinHint: "Your caravans earn it by selling, and spend it on what you lack. In small: how many there are.", "Tes caravanes en gagnent en vendant, et la dépensent pour ce qui te manque. En petit : combien elles sont.", "Tus caravanas la ganan vendiendo y la gastan en lo que te falta. En pequeño: cuántas hay.";
+    CoinHint: "Your caravans earn it by selling, and spend it on what you lack. It also hires mercenaries at the trading posts. In small: how many caravans you have.", "Tes caravanes en gagnent en vendant, et la dépensent pour ce qui te manque. Elle paie aussi les mercenaires des comptoirs. En petit : combien tu as de caravanes.", "Tus caravanas la ganan vendiendo y la gastan en lo que te falta. También paga a los mercenarios de los puestos. En pequeño: cuántas caravanas tienes.";
     People: "Population", "Habitants", "Población";
     PeopleHint: "Build homes to house more people.", "Bâtis des logements pour accueillir plus de monde.", "Construye viviendas para alojar a más gente.";
     Idle: "Idle settlers", "Colons sans travail", "Colonos sin trabajo";
@@ -415,6 +415,27 @@ texts! {
     ToBuy: "Bring back", "Rapporter", "Traer";
     ToBuyHint: "What they come back with. Auto: what you lack the most, or coins.", "Ce avec quoi elles reviennent. Auto : ce qui te manque le plus, ou de la monnaie.", "Con qué vuelven. Auto: lo que más te falta, o monedas.";
     Auto: "Auto", "Auto", "Auto";
+    // Les mercenaires.
+    Mercenaries: "Mercenaries", "Mercenaires", "Mercenarios";
+    Mercenary: "Mercenary", "Mercenaire", "Mercenario";
+    Hire: "Hire", "Engager", "Contratar";
+    HireHint: "They fight for you for five minutes, then go home. They eat nothing and need no housing.", "Ils se battent pour toi cinq minutes, puis rentrent chez eux. Ils ne mangent rien et ne prennent la place de personne.", "Luchan por ti cinco minutos y luego vuelven a casa. No comen nada ni ocupan alojamiento.";
+    Extend: "Keep them", "Prolonger", "Prolongar";
+    ExtendHint: "Five more minutes, for those who are left.", "Cinq minutes de plus, pour ceux qui restent.", "Cinco minutos más, para los que quedan.";
+    BandHint: "Click to select them; once more to go and see them.", "Clique pour les choisir ; encore une fois pour aller les voir.", "Haz clic para elegirlos; otra vez para ir a verlos.";
+    BandStays: "yours for", "à toi encore", "tuyos aún";
+    BandBack: "back in", "de retour dans", "de vuelta en";
+    BandGoesHome: "Contract over: going home", "Contrat fini : il rentre chez lui", "Contrato terminado: vuelve a casa";
+    BandWaits: "You can afford mercenaries: they are waiting by a trading post", "Tu as de quoi engager des mercenaires : ils attendent près d'un comptoir", "Puedes contratar mercenarios: esperan junto a un puesto comercial";
+    BandHired: "Mercenaries: they are yours for {}", "Mercenaires : ils sont à toi pour {}", "Mercenarios: son tuyos durante {}";
+    BandStay: "Your mercenaries stay for another {}", "Tes mercenaires restent encore {}", "Tus mercenarios se quedan {} más";
+    BandTheirs: "{} hires mercenaries", "{} engage des mercenaires", "{} contrata mercenarios";
+    BandSoon: "Your mercenaries leave in {}", "Tes mercenaires partent dans {}", "Tus mercenarios se van en {}";
+    BandLeft: "Contract over: your mercenaries go home", "Contrat fini : tes mercenaires rentrent chez eux", "Contrato terminado: tus mercenarios vuelven a casa";
+    BandLonger: "Already paid ahead", "Déjà payés d'avance", "Ya pagados por adelantado";
+    BandTaken: "They serve another player", "Ils servent un autre joueur", "Sirven a otro jugador";
+    BandResting: "They are not back yet", "Ils ne sont pas encore de retour", "Aún no han vuelto";
+    NoCoins: "Not enough coins: your caravans earn some by selling", "Pas assez de pièces : tes caravanes en gagnent en vendant", "Faltan monedas: tus caravanas las ganan vendiendo";
     NothingToSell: "Nothing to spare: they are waiting.", "Rien de trop à vendre : elles attendent.", "Nada que sobre: están esperando.";
     Attack: "Attack", "Attaquer", "Atacar";
     AttackHint: "Go there, fighting everything on the way.", "Y aller en combattant tout ce que l'on croise.", "Ir allí luchando con todo lo que encuentren.";
@@ -562,6 +583,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteHire: "Hire mercenaries at the trading posts", "Engage les mercenaires des comptoirs", "Contrata a los mercenarios de los puestos";
+    NoteHireText: "A band camps by every trading post, and each land has its own: riders of the plains, hunters of the woods, a siege engine by the volcano. Pay them with the coins your caravans earn, and they fight for you for five minutes. They eat nothing and need no housing. But a rival can hire them before you.", "Une bande campe près de chaque comptoir, et chaque terrain a la sienne : cavaliers des prairies, chasseurs des bois, un engin de siège près du volcan. Paie-les avec les pièces que gagnent tes caravanes, et ils se battent pour toi cinq minutes. Ils ne mangent rien et ne prennent la place de personne. Mais un rival peut les engager avant toi.", "Una banda acampa junto a cada puesto comercial, y cada terreno tiene la suya: jinetes de la pradera, cazadores del bosque, una máquina de asedio junto al volcán. Págales con las monedas que ganan tus caravanas y lucharán por ti cinco minutos. No comen nada ni ocupan alojamiento. Pero un rival puede contratarlos antes que tú.";
     NoteOnline: "Play online with your friends", "Joue en ligne avec tes amis", "Juega en línea con tus amigos";
     NoteOnlineText: "Open a seat to a friend, give them the code, and that's all: nothing to set up, no account. If someone leaves, the computer runs their village until they return. And if the host closes the game, everyone can go on alone.", "Ouvre une place à un ami, donne-lui le code, et c'est tout : rien à régler, pas de compte. Si quelqu'un s'en va, l'ordinateur mène son village jusqu'à son retour. Et si l'hôte ferme la partie, chacun peut la continuer seul.", "Abre una plaza a un amigo, dale el código y ya está: nada que configurar, sin cuenta. Si alguien se va, el ordenador lleva su aldea hasta que vuelva. Y si el anfitrión cierra la partida, cada uno puede seguirla solo.";
     NoteSounds: "Listen to your village", "Écoute ton village", "Escucha tu aldea";
@@ -576,8 +599,6 @@ texts! {
     NoteNatureText: "Reeds, irises and willows in the marsh, heather and gentians on the mountain, umbrella pines and dune grass by the sea, ember ferns on the volcano. All the animals have been remade, down to the fawn that follows its mother.", "Des roseaux, des iris et des saules au marais, de la bruyère et des gentianes en montagne, des pins parasols et de l'oyat au bord de la mer, des fougères de braise au volcan. Toutes les bêtes ont été refaites, jusqu'au faon qui suit sa mère.", "Juncos, lirios y sauces en el pantano, brezo y gencianas en la montaña, pinos piñoneros y barrón junto al mar, helechos de brasa en el volcán. Todos los animales se han rehecho, hasta el cervatillo que sigue a su madre.";
     NoteSchool: "Learn to play in ten minutes", "Apprendre à jouer en dix minutes", "Aprende a jugar en diez minutos";
     NoteSchoolText: "A first game that takes you by the hand, from the mouse to victory: the gestures, the village, winter, then the attack. Find it on the home page.", "Une première partie qui te prend par la main, de la souris à la victoire : les gestes, le village, l'hiver, puis l'attaque. Elle t'attend à l'accueil.", "Una primera partida que te lleva de la mano, del ratón a la victoria: los gestos, la aldea, el invierno y luego el ataque. Te espera en la página de inicio.";
-    NoteScouts: "Your opponents scout the island", "Tes adversaires partent en éclaireurs", "Tus rivales exploran la isla";
-    NoteScoutsText: "They no longer know where you are: they must find you first, and gather only what they have seen. Shoot their scouts before they reach you and you buy yourself time.", "Ils ne savent plus où tu es : il leur faut d'abord te trouver, et ils ne récoltent que ce qu'ils ont vu. Abats leurs éclaireurs avant qu'ils n'arrivent chez toi, et tu gagnes du temps.", "Ya no saben dónde estás: primero tienen que encontrarte, y solo recogen lo que han visto. Abate a sus exploradores antes de que lleguen y ganarás tiempo.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";

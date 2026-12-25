@@ -76,6 +76,7 @@ impl World {
                 Task::Gather(cell, good) => self.gather(k, cell, good),
                 Task::Work(shop) => self.craft(k, shop),
                 Task::Trade(market, away) => self.trade(k, market, away),
+                Task::Leave(post) => self.go_home(k, post),
                 Task::Haul => {
                     if self.deliver(k) != Step::Walking {
                         self.finish(k);

@@ -6,6 +6,7 @@ use crate::ages::{Rise, padded};
 use crate::bot::Bot;
 use crate::fauna::{Fauna, NOBODY};
 use crate::grid::HEX;
+use crate::hire::Hire;
 use crate::land::{Land, No, Spot};
 use crate::lore::{Creed, GIFTS, Gift, Lesson, Mind, Study};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
@@ -144,6 +145,10 @@ pub enum Command {
         units: Vec<u32>,
         after: bool,
     },
+    /// Engager les mercenaires de ce comptoir, ou prolonger le contrat de ceux que l'on en a.
+    Hire {
+        post: u32,
+    },
     GiveUp,
 }
 
@@ -185,6 +190,8 @@ pub enum Task {
     Hunt(u32),
     /// Commercer pour ce marché. `true` : en route vers l'autre bout.
     Trade(u32, bool),
+    /// Son contrat est fini : rentrer à ce comptoir. Plus personne ne lui commande.
+    Leave(u32),
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -222,9 +229,37 @@ pub struct Unit {
     /// Depuis combien de pas on court : une monture lancée charge.
     #[serde(default)]
     pub run: u8,
+    /// Un mercenaire : d'où il vient, et jusqu'à quand il reste.
+    #[serde(default)]
+    pub hire: Option<Hire>,
 }
 
 impl Unit {
+    pub(crate) fn new((id, owner): (u32, u8), kind: Kind, (x, z): (i32, i32)) -> Self {
+        Self {
+            id,
+            owner,
+            kind,
+            x,
+            z,
+            hp: kind.trade().hp,
+            age: 0,
+            ground: Biome::default(),
+            goal: None,
+            task: Task::Idle,
+            next: Vec::new(),
+            habit: None,
+            load: [0; GOODS],
+            wait: 0,
+            cool: 0,
+            foe: None,
+            lost: 0,
+            busy: false,
+            run: 0,
+            hire: None,
+        }
+    }
+
     /// Ce que l'on porte le plus, et combien en tout.
     pub fn carried(&self) -> Option<(Good, i32)> {
         let best = Good::ALL.into_iter().rev().max_by_key(|&g| self.load[g as usize])?;
@@ -233,6 +268,11 @@ impl Unit {
 
     pub fn idle(&self) -> bool {
         self.task == Task::Idle && self.goal.is_none() && self.foe.is_none()
+    }
+
+    /// Il vit au village : il y mange et y prend une place. Une caravane et un mercenaire se débrouillent.
+    pub fn dwells(&self) -> bool {
+        self.kind != Kind::Caravan && self.hire.is_none()
     }
 }
 
@@ -409,6 +449,17 @@ pub enum Event {
     },
     /// Un éclaireur de ce joueur n'a plus rien à découvrir.
     Charted(u8),
+    /// Ce joueur engage les mercenaires de ce comptoir, ou les garde un contrat de plus.
+    Hired {
+        player: u8,
+        post: u32,
+        more: bool,
+    },
+    /// Leur contrat est fini.
+    Dismissed {
+        player: u8,
+        post: u32,
+    },
     /// Cette bête est touchée, ou à terre.
     Struck(u32),
     Downed(u32),
@@ -553,6 +604,7 @@ impl World {
         self.land.refresh(self.tick);
         self.pair();
         self.live();
+        self.dismiss();
         self.toil();
         self.produce();
         self.follow_up();
@@ -584,6 +636,9 @@ impl World {
             add(&u.load);
             add(&[i32::from(u.age), u.ground as i32, i32::from(u.run)]);
             add(&[i32::from(u.lost), i32::from(u.busy), u.next.len() as i32]);
+            if let Some(hire) = u.hire {
+                add(&[hire.post as i32, hire.until as i32]);
+            }
             add(&u.task.digits());
             add(&u.habit.map_or([0; 4], Task::digits));
             add(&u.foe.map_or([0; 2], Target::digits));
@@ -610,6 +665,9 @@ impl World {
         }
         for post in &self.posts {
             add(&post.rates);
+            if post.rest > 0 {
+                add(&[post.rest as i32]);
+            }
         }
         for a in &self.arrows {
             add(&a.on.digits());
@@ -651,24 +709,24 @@ impl World {
         self.buildings.binary_search_by_key(&id, |b| b.id).ok().map(|k| &mut self.buildings[k])
     }
 
-    /// Le propriétaire, la place et la taille de ce que l'on vise.
+    /// Le propriétaire, la place et la taille de ce que l'on vise. On ne vise pas un mercenaire qui rentre chez lui.
     pub fn locate(&self, target: Target) -> Option<(u8, i32, i32, i32)> {
         match target {
-            Target::Unit(id) => self.unit(id).filter(|u| u.hp > 0).map(|u| (u.owner, u.x, u.z, u.kind.girth())),
+            Target::Unit(id) => self.unit(id).filter(|u| u.hp > 0 && !u.leaving()).map(|u| (u.owner, u.x, u.z, u.kind.girth())),
             Target::Building(id) => self.building(id).filter(|b| b.hp > 0).map(|b| (b.owner, b.x, b.z, b.make.plan().radius)),
             Target::Node(_) | Target::Post(_) => None,
             Target::Beast(id) => self.beast(id).filter(|b| !b.dead()).map(|b| (NOBODY, b.x, b.z, b.species.nature().radius)),
         }
     }
 
-    /// Les habitants, ceux que l'on forme, et la place pour les loger.
+    /// Les habitants, ceux que l'on forme, et la place pour les loger. Un mercenaire dort dehors.
     pub fn people(&self, player: u8) -> (usize, usize, usize) {
         let (mut coming, mut room) = (0, 0);
         for b in self.buildings.iter().filter(|b| b.owner == player && b.done()) {
             coming += usize::from(b.made > 0 && b.make != Make::Market);
             room += self.room(b);
         }
-        let here = self.units.iter().filter(|u| u.owner == player && u.kind != Kind::Caravan).count();
+        let here = self.units.iter().filter(|u| u.owner == player && u.dwells()).count();
         (here, coming, room.min(POP_MAX).min(usize::from(self.rules.pop)))
     }
 
@@ -817,34 +875,14 @@ impl World {
 
     pub(crate) fn born(&mut self, owner: u8, kind: Kind, x: i32, z: i32) -> usize {
         let id = self.new_id();
-        self.units.push(Unit {
-            id,
-            owner,
-            kind,
-            x,
-            z,
-            hp: kind.trade().hp,
-            age: 0,
-            ground: Biome::default(),
-            goal: None,
-            task: Task::Idle,
-            next: Vec::new(),
-            habit: None,
-            load: [0; GOODS],
-            wait: 0,
-            cool: 0,
-            foe: None,
-            lost: 0,
-            busy: false,
-            run: 0,
-        });
+        self.units.push(Unit::new((id, owner), kind, (x, z)));
         self.units.len() - 1
     }
 
-    /// Les unités de ce joueur parmi celles demandées, sans doublon.
+    /// Les unités de ce joueur parmi celles demandées, sans doublon, ni ceux dont le contrat est fini.
     fn owned(&self, player: u8, ids: &[u32]) -> Vec<usize> {
         let known = ids.iter().take(GROUP_MAX).filter_map(|id| self.units.binary_search_by_key(id, |u| u.id).ok());
-        let mut found: Vec<usize> = known.filter(|&k| self.units[k].owner == player).collect();
+        let mut found: Vec<usize> = known.filter(|&k| self.units[k].owner == player && !self.units[k].leaving()).collect();
         found.sort_unstable();
         found.dedup();
         found
@@ -970,6 +1008,7 @@ impl World {
                     self.give(k, Task::Scout(here), *after);
                 }
             }
+            Command::Hire { post } => self.hire(p, *post),
             Command::GiveUp => self.leave(p),
         }
     }
@@ -1062,7 +1101,7 @@ impl World {
         }
     }
 
-    /// Enlève les morts et les ruines.
+    /// Enlève les morts et les ruines, et sans bruit les mercenaires rentrés chez eux.
     fn bury(&mut self) {
         for p in 0..self.out.len() {
             let stands = |b: &Building| b.owner == p as u8 && b.make == Make::Hearth && b.hp > 0;
@@ -1073,7 +1112,7 @@ impl World {
         if self.units.iter().any(|u| u.hp <= 0) {
             let (alive, dead) = std::mem::take(&mut self.units).into_iter().partition(|u| u.hp > 0);
             self.units = alive;
-            self.events.extend(Vec::into_iter(dead).map(Event::Died));
+            self.events.extend(Vec::into_iter(dead).filter(|u| !u.leaving()).map(Event::Died));
         }
         if self.buildings.iter().any(|b| b.hp <= 0) {
             let (up, down) = std::mem::take(&mut self.buildings).into_iter().partition(|b| b.hp > 0);
@@ -1121,6 +1160,7 @@ impl Task {
             Self::Scout(p) => [11, p.x, p.z, p.cell as i32],
             Self::Hunt(id) => [12, id as i32, 0, 0],
             Self::Trade(market, away) => [13, market as i32, i32::from(away), 0],
+            Self::Leave(post) => [14, post as i32, 0, 0],
         }
     }
 }

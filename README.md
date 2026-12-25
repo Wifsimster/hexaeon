@@ -213,6 +213,14 @@ ouvrir une route entre leurs marchés. Une caravane ne se bat pas : qui l'abat p
 
 ![Le même trajet aux six époques : traîneau et renne, char à bœuf, chariot et chevaux, locomotive routière, camion, porteur volant](docs/convois.webp)
 
+## Des mercenaires près des comptoirs
+
+![Six bandes autour de leur feu : aurochs en prairie, chasseurs en forêt, engin au volcan, crabes sur la côte](docs/mercenaires.jpg)
+
+Une bande campe près de chaque comptoir, et chaque terrain a la sienne. Paie-la en pièces, et elle se bat pour toi cinq minutes ; un
+clic la garde cinq minutes de plus. Elle ne mange rien et ne prend la place de personne. Le contrat fini, elle rentre à son camp, et
+un rival peut l'engager avant toi.
+
 ## Chaque île a son caractère
 
 Une règle tirée de la graine change la partie, la même pour tout le monde. Une carte la présente au départ, avec le nom de l'île, et

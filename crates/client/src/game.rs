@@ -12,6 +12,7 @@ use sim::{
     Beast, Biome, Bot, Building, Command, Event, Fog, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World,
 };
 
+use crate::camp::Camp;
 use crate::guide::teaches;
 use crate::relief::Relief;
 use crate::saves::{About, Desk, Kept, Shelf, now};
@@ -90,6 +91,8 @@ pub struct Play {
     pub astray: BTreeMap<u32, Vec2>,
     /// Ce que l'on contourne, à l'écran seulement, et de combien : voir `noel`.
     pub posts: Vec<(Vec2, f32)>,
+    /// Les mercenaires qui attendent près des comptoirs, à l'écran seulement : voir `camp`.
+    pub camps: Vec<Camp>,
     pub speed: u8,
     pub paused: bool,
     pending: Vec<Order>,
@@ -142,6 +145,7 @@ impl Play {
             before: Vec::new(),
             astray: BTreeMap::new(),
             posts: Vec::new(),
+            camps: Vec::new(),
             events: Vec::new(),
             part: 0.0,
             speed: 1,
@@ -202,6 +206,20 @@ impl Play {
         self.world.unit(id).filter(|u| self.meets(u))
     }
 
+    /// Tous ceux que l'on montre : avec eux, ceux qui attendent qu'on les engage.
+    pub fn crowd(&self) -> impl Iterator<Item = &Unit> {
+        self.units().chain(self.camps.iter().flat_map(|c| &c.band))
+    }
+
+    pub fn someone(&self, id: u32) -> Option<&Unit> {
+        self.unit(id).or_else(|| self.camps.iter().flat_map(|c| &c.band).find(|u| u.id == id))
+    }
+
+    /// Lui commande-t-on ? Plus à celui dont le contrat est fini.
+    pub fn leads(&self, u: &Unit) -> bool {
+        u.owner == self.me && !u.leaving()
+    }
+
     /// Les bâtiments que l'on voit, puis ceux que l'on a vus, tels qu'on les a quittés.
     pub fn buildings(&self) -> impl Iterator<Item = &Building> {
         let here = self.world.buildings.iter().filter(|b| self.watches(b));
@@ -216,7 +234,7 @@ impl Play {
     /// À qui est ce que l'on vise, pour ce que l'on en sait.
     pub fn owner(&self, on: Target) -> Option<u8> {
         match on {
-            Target::Unit(id) => self.unit(id).map(|u| u.owner),
+            Target::Unit(id) => self.unit(id).filter(|u| !u.leaving()).map(|u| u.owner),
             Target::Building(id) => self.building(id).map(|b| b.owner),
             Target::Node(_) | Target::Beast(_) | Target::Post(_) => None,
         }

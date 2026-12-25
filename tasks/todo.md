@@ -269,6 +269,17 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
 - [x] **Les sons** : ceux que l'on choisit ou commande répondent, un seul à la fois, chaque métier avec sa voix et chaque maison avec sa matière. On entend rouler les convois, se poser les sabots et s'écrouler les tours, de leur côté de l'écran. La bataille a ses tambours, chaque époque deux airs. Tout est toujours calculé au lancement, sans un seul fichier.
 - [x] **La vitesse**, mesurée étape par étape (`--features bevy/trace_chrome`) au plus fort d'une partie à quatre sur une grande île, chaque village autour de cinquante habitants : tout ce que fait le jeu lui-même prend une milliseconde par image, et un pas de simulation trois au pire. Le reste est le moteur et la carte graphique, dont les ombres d'abord. 231 images par seconde avec la mesure en marche : rien à reprendre.
 
+## 7. Les mercenaires : ce qui a été fait
+
+La monnaie devait les payer ; la voilà utile du début à la fin, et les comptoirs deviennent des endroits que l'on se dispute.
+
+- [x] **Les règles** (`feat/mercenaires`, `hire.rs`). Chaque comptoir abrite une bande, faite de ce que son terrain sait donner : cavaliers d'aurochs en prairie, chasseurs et cerf en forêt, élans au marais, guerriers et bouquetin en montagne, engin et guerriers au volcan, crabes sur la côte. Elle est de l'époque la plus avancée de l'île.
+  - On l'engage avec des pièces, de n'importe où, dès que l'on connaît le comptoir : cinq minutes de contrat, à prolonger une fois d'avance. Un seul joueur à la fois. Le prix est le quart de ce que coûterait de les former.
+  - Ils ne mangent pas et ne prennent la place de personne. Le contrat fini, ils posent les armes et rentrent d'eux-mêmes ; on ne peut plus ni leur commander ni les frapper. La bande revient, au complet, une minute après la fin du contrat.
+- [x] **L'ordinateur** : jamais en facile ; en normal et en difficile, pour un assaut ou une défense, avec les pièces dont la suite n'a pas besoin. En normal, il n'attaque avec eux qu'après cinq vagues : un village qui ne fait rien tient presque aussi longtemps que sans eux (à vingt minutes, 34 % debout au lieu de 40 ; à trente, 2 au lieu de 5, sur 240 parties). Qui en engage gagne 59 fois sur cent en normal (1,6 contrat par partie), 50 en difficile. Les terrains restent entre 45 et 53 %.
+- [x] **À l'écran** (`camp.rs`) : la bande attend autour de son feu, ses armes au râtelier ; crème tant qu'elle n'est à personne, elle prend la couleur de qui la paie. Chacun porte dans le dos un étendard à la pièce de son époque. Portraits, prix et bouton sur la carte du comptoir ; temps qu'il reste en haut à droite, où un clic les choisit ; bouton « Prolonger » ; nouvelles du héraut ; trois langues.
+- [x] Partie en ligne identique des deux côtés (`tools/duo.py`), partie enregistrée, note des nouveautés, README.
+
 ## À décider en jouant
 
 - La chaîne du minerai à l'arme est-elle amusante ? À juger souris en main avant les 122 formes de l'étape 3.

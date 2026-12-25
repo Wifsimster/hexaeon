@@ -4,8 +4,10 @@ use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::prelude::*;
+use sim::fauna::NOBODY;
 use sim::{Event, Good, Kind, Make, Target, Task, Unit};
 
+use crate::camp::{self, Bearer, livery};
 use crate::eye::{Eye, Lens, Posed};
 use crate::folk::{Gear, LOOKS, Role, SKINS, WALK, WORK, person};
 use crate::game::{Isle, Play, Session};
@@ -36,6 +38,9 @@ struct Body {
     walked: f32,
 }
 
+/// Où part la bannière d'un mercenaire, dans son dos.
+pub const BACK: Vec3 = Vec3::new(0.0, 0.36, -0.19);
+
 /// Quelqu'un qui vient de tomber.
 #[derive(Component)]
 struct Fallen(f32);
@@ -59,6 +64,10 @@ pub fn to_turn(from: f32, to: f32) -> f32 {
 /// Ce qu'il reste de vie à cette unité, si l'on veut le savoir.
 pub fn health_bar(marks: &mut Marks, (camera, settings, play): (&Transform, &Settings, &Play), u: &Unit, chosen: bool, at: Vec3) {
     let part = u.hp as f32 / u.full() as f32;
+    // Celui qui attend ou qui rentre ne se bat pas.
+    if livery(u) == NOBODY {
+        return;
+    }
     let bar = match settings.bars {
         Bars::Always => true,
         Bars::Hurt => part < 1.0,
@@ -165,9 +174,11 @@ fn show(
     let (dt, now) = (time.delta_secs().min(0.1), time.elapsed_secs());
     let light = eye.far > DETAIL;
     let mut known = Vec::with_capacity(play.world.units.len());
+    let mut turns = Vec::new();
     for (e, mut body, mut mesh, mut at) in &mut bodies {
-        // Une autre partie a pu commencer avec les mêmes numéros.
-        let Some(u) = play.unit(body.id).filter(|u| (u.owner, u.kind) == (body.owner, body.cast.0.kind)) else {
+        // Une autre partie a pu commencer avec les mêmes numéros, et un mercenaire change de couleur.
+        let Some(u) = play.someone(body.id).filter(|u| (livery(u), u.kind) == (body.owner, body.cast.0.kind)) else {
+            turns.push((body.id, body.turn));
             commands.entity(e).despawn();
             continue;
         };
@@ -180,6 +191,7 @@ fn show(
         let moving = (u.goal.is_some() || strays) && gone > 0.0005 && gone < 2.0;
         // Sans travail, il fait autre chose.
         let ease = leisure.of(u.id).filter(|_| !moving).map(|e| e.pose(play, (u.id, to), (now, camera.translation.xz())));
+        let ease = ease.or_else(|| camp::pose(play, u, now));
         let toward = toward.or(ease.and_then(|e| e.1));
         let want = match toward {
             Some(p) if p.distance_squared(to) > 1e-4 => Some((p.x - to.x).atan2(p.y - to.y)),
@@ -217,16 +229,19 @@ fn show(
         }
         health_bar(&mut marks, (camera, &settings, play), u, chosen, vec3(to.x, y + 1.02, to.y));
     }
-    for u in play.units().filter(|u| walks(u.kind) && !known.contains(&u.id)) {
-        let to = seen(play, u);
+    for u in play.crowd().filter(|u| walks(u.kind) && !known.contains(&u.id)) {
+        let (to, owner) = (seen(play, u), livery(u));
         let cast = (role(u, &noel), 0, light);
         let skin = SKINS[(u.id as usize * 7 + 1) % SKINS.len()];
-        let turn = u.id as f32 * 2.4;
-        commands.spawn((
-            Body { id: u.id, owner: u.owner, cast, turn, walked: 0.0 },
-            piece(&paints, casts.get(cast, &library, &mut meshes), TEAMS[usize::from(u.owner)], skin),
+        let turn = turns.iter().find(|t| t.0 == u.id).map_or_else(|| camp::stance(play, u), |t| t.1);
+        let mut body = commands.spawn((
+            Body { id: u.id, owner, cast, turn, walked: 0.0 },
+            piece(&paints, casts.get(cast, &library, &mut meshes), TEAMS[usize::from(owner)], skin),
             Transform::from_xyz(to.x, relief.floor(to), to.y).with_rotation(Quat::from_rotation_y(turn)),
         ));
+        if let Some(bearer) = Bearer::of(u, BACK, 1.0) {
+            body.insert(bearer);
+        }
     }
     for event in &play.events {
         let Event::Died(u) = event else { continue };
@@ -236,11 +251,14 @@ fn show(
         let to = place(&play.world.map, u.x, u.z);
         let cast = (role(u, &noel), 0, light);
         let skin = SKINS[(u.id as usize * 7 + 1) % SKINS.len()];
-        commands.spawn((
+        let mut body = commands.spawn((
             Fallen(0.0),
-            piece(&paints, casts.get(cast, &library, &mut meshes), TEAMS[usize::from(u.owner)], skin),
+            piece(&paints, casts.get(cast, &library, &mut meshes), TEAMS[usize::from(livery(u))], skin),
             Transform::from_xyz(to.x, relief.floor(to), to.y).with_rotation(Quat::from_rotation_y(u.id as f32 * 2.4)),
         ));
+        if let Some(bearer) = Bearer::of(u, BACK, 1.0) {
+            body.insert(bearer);
+        }
     }
 }
 

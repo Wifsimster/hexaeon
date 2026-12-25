@@ -30,3 +30,5 @@
 - **Ce qui grandit à l'écran doit grandir dans les règles.** Une monture et un engin occupaient presque la place d'une personne : beaux un par un, emmêlés dès que l'on en choisissait trois. Photographier toujours un groupe à l'arrêt après un vrai ordre, pas seulement chaque modèle seul.
 - **Filmer aussi la fin des choses.** Une tour abattue disparaissait d'une image à l'autre depuis la 0.2 ; personne ne l'avait vu tant qu'aucun engin n'était fait pour cela.
 - **Un nouveau soldat ne sert à rien si l'adversaire ne le forme pas.** L'ordinateur savait mener des engins et n'en bâtissait que deux parties sur six. Un essai compte maintenant ce qu'il aligne vraiment.
+- **Tout lancement du jeu ouvre un profil.** Il ne connaît pas `--help` : l'essayer a ouvert une vraie fenêtre sur le profil du joueur. Rien n'y a été écrit, mais le jeu de développement ne se lance qu'avec un `APPDATA` d'essai.
+- **Un numéro inventé reste loin des bords.** Ceux qui attendent d'être engagés étaient numérotés depuis la fin des entiers : le premier `+ 1` faisait tomber le jeu, au volcan seulement. Regarder chaque terrain à chaque époque l'a montré.
