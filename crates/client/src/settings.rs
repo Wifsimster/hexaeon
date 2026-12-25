@@ -262,14 +262,14 @@ fn read(text: &str) -> Option<Settings> {
 }
 
 impl Settings {
-    fn load() -> Self {
-        let Some((file, text)) = file(NAME).and_then(|f| fs::read_to_string(&f).ok().map(|t| (f, t))) else {
+    fn load(file: Option<&Path>) -> Self {
+        let Some((file, text)) = file.and_then(|f| Some((f, fs::read_to_string(f).ok()?))) else {
             return Self { first: true, ..Self::default() };
         };
         read(&text).unwrap_or_else(|| {
             // Illisible : on en garde une copie avant d'écrire par-dessus.
             let kept = file.with_extension("abime.json");
-            warn!("réglages illisibles, copiés dans {} : {:?}", kept.display(), fs::copy(&file, &kept).err());
+            warn!("réglages illisibles, copiés dans {} : {:?}", kept.display(), fs::copy(file, &kept).err());
             Self::default()
         })
     }
@@ -320,21 +320,29 @@ pub struct SettingsPlugin;
 
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Settings::load()).add_systems(Last, save);
+        keep(app, file(NAME));
     }
 }
 
+/// Lit les réglages dans ce fichier, puis y range ce qui change. Ce qui est sur le disque se retient dès la lecture : ce que le
+/// jeu change en s'ouvrant, comme la dernière nouveauté vue, est à écrire aussi.
+fn keep(app: &mut App, file: Option<PathBuf>) {
+    let settings = Settings::load(file.as_deref());
+    app.insert_resource(Saved { file, disk: settings.clone(), next: settings.clone(), calm: 0.0 });
+    app.insert_resource(settings).add_systems(Last, save);
+}
+
 /// Ce qui est sur le disque, ce que l'on s'apprête à y mettre, et depuis quand cela n'a plus bougé.
+#[derive(Resource)]
 struct Saved {
+    file: Option<PathBuf>,
     disk: Settings,
     next: Settings,
     calm: f32,
 }
 
 /// Un curseur que l'on tire n'écrit qu'une fois, quand il s'arrête.
-fn save(settings: Res<Settings>, time: Res<Time<Real>>, quit: MessageReader<AppExit>, mut saved: Local<Option<Saved>>) {
-    let new = || Saved { disk: settings.clone(), next: settings.clone(), calm: 0.0 };
-    let saved = saved.get_or_insert_with(new);
+fn save(settings: Res<Settings>, time: Res<Time<Real>>, quit: MessageReader<AppExit>, mut saved: ResMut<Saved>) {
     if saved.disk == *settings {
         return;
     }
@@ -346,9 +354,9 @@ fn save(settings: Res<Settings>, time: Res<Time<Real>>, quit: MessageReader<AppE
         return;
     }
     saved.disk = settings.clone();
-    let Some(file) = file(NAME) else { return };
+    let Some(file) = &saved.file else { return };
     let text = serde_json::to_vec_pretty(&*settings);
-    if let Err(e) = text.map_err(Into::into).and_then(|text| write(&file, &text)) {
+    if let Err(e) = text.map_err(Into::into).and_then(|text| write(file, &text)) {
         warn!("réglages non enregistrés : {e}");
     }
 }
@@ -358,6 +366,37 @@ mod tests {
     use sim::Side;
 
     use super::*;
+
+    /// Ouvre le jeu sur ce fichier, regarde les nouveautés et quitte. Rend ce qu'il y avait de neuf.
+    fn open(file: &Path) -> Option<u16> {
+        #[derive(Resource)]
+        struct Known(Option<u16>);
+        let mut app = App::new();
+        app.init_resource::<Time<Real>>().add_message::<AppExit>();
+        keep(&mut app, Some(file.into()));
+        app.add_systems(Startup, |mut settings: ResMut<Settings>, mut commands: Commands| {
+            commands.insert_resource(Known(crate::news::due(&mut settings)));
+        });
+        app.update();
+        app.world_mut().write_message(AppExit::Success);
+        app.update();
+        app.world().resource::<Known>().0
+    }
+
+    #[test]
+    fn what_changes_while_opening_is_saved_too() {
+        let home = std::env::temp_dir().join(format!("hexaeon-settings-{}", std::process::id()));
+        let file = home.join(NAME);
+        write(&file, br#"{ "name": "Lila", "news": 8 }"#).unwrap();
+        // Après une mise à jour, les nouveautés s'ouvrent une fois, et une seule.
+        assert_eq!((open(&file), open(&file)), (Some(8), None));
+        assert_eq!(read(&fs::read_to_string(&file).unwrap()).unwrap().name, "Lila");
+        // Qui installe le jeu n'a rien manqué, mais verra la mise à jour d'après.
+        fs::remove_file(&file).unwrap();
+        assert_eq!(open(&file), None);
+        assert!(read(&fs::read_to_string(&file).unwrap()).unwrap().news > 8);
+        fs::remove_dir_all(home).unwrap();
+    }
 
     #[test]
     fn an_older_file_still_reads() {
