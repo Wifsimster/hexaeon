@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::HEX;
 use crate::labor::Step;
-use crate::land::{Spot, UNIT_RADIUS};
+use crate::land::Spot;
 use crate::lore::Gift;
 use crate::math::{HASH, Rng, around, hash_int, hash_text, length};
 use crate::terrain::Biome;
@@ -335,7 +335,7 @@ impl World {
                     return None;
                 };
                 b.way = (u.x, u.z);
-                if length(u.x - b.x, u.z - b.z) < nature.radius + UNIT_RADIUS + 200 {
+                if length(u.x - b.x, u.z - b.z) < nature.radius + u.kind.girth() + 200 {
                     if b.cool == 0 {
                         b.cool = BLOW;
                         return Some((id, b.id, nature.damage));
@@ -487,7 +487,7 @@ impl World {
         let u = &self.units[k];
         let held = u.load[Good::Food as usize];
         let kind = u.kind;
-        let prey = self.beast(id).filter(|b| b.dead() && b.meat > 0 && kind != Kind::Warrior).map(|b| (b.x, b.z));
+        let prey = self.beast(id).filter(|b| b.dead() && b.meat > 0 && kind.hunts()).map(|b| (b.x, b.z));
         if held >= self.game(u.owner) || prey.is_none() && held > 0 {
             if self.deliver(k) == Step::Lost {
                 self.abandon(k);

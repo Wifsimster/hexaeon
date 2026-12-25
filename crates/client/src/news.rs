@@ -38,6 +38,14 @@ macro_rules! film {
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
     Note {
+        id: 16,
+        fix: false,
+        title: T::NoteArmy,
+        text: T::NoteArmyText,
+        shot: Shot::Rider(Biome::Meadow),
+        film: film!("armee"),
+    },
+    Note {
         id: 15,
         fix: false,
         title: T::NoteNature,
@@ -86,14 +94,6 @@ pub static NOTES: [Note; 8] = [
         film: film!("objets"),
     },
     Note { id: 9, fix: false, title: T::NoteLack, text: T::NoteLackText, shot: Shot::Folk(Kind::Settler), film: film!("bulles") },
-    Note {
-        id: 8,
-        fix: false,
-        title: T::NoteFire,
-        text: T::NoteFireText,
-        shot: Shot::House(Make::Hearth, Biome::Meadow, 0),
-        film: film!("feu"),
-    },
 ];
 
 /// Retient que tout est vu, et rend la dernière note que l'on connaissait s'il y a du neuf à montrer. Qui vient d'installer le

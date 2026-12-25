@@ -10,7 +10,9 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use sim::season::{FAIR, NOTICE};
 use sim::works::GOODS;
-use sim::{Beast, Building, Fog, Good, Kind, Lesson, Level, Make, MapSize, Rules, Setup, Species, Stock, Task, Unit, Wealth};
+use sim::{
+    Beast, Biome, Building, Fog, Good, Kind, Lesson, Level, Make, MapSize, Rules, Setup, Species, Stock, Task, Unit, Wealth,
+};
 
 use crate::about::{self, Sign};
 use crate::eye::{Eye, Lens};
@@ -266,7 +268,7 @@ impl Step {
         let label = |a: Action| map.label(a, settings.lang);
         match self {
             Self::Look => [Action::CameraUp, Action::CameraLeft, Action::CameraDown, Action::CameraRight].map(label).into(),
-            Self::Train(kind, _) => vec![about::kind(kind, 0).letter.into()],
+            Self::Train(kind, _) => vec![about::kind(kind, 0, Biome::Meadow).letter.into()],
             Self::Build(make) => vec![label(Action::Build), about::letter(make).into()],
             Self::Scout => vec![label(Action::Army), label(Action::Explore)],
             Self::Hunt => vec![label(Action::Hunt)],
@@ -368,7 +370,7 @@ impl Guide {
                 let out = mine(play).any(|u| matches!(u.task, Task::Scout(_)));
                 army(Do::Explore).filter(|_| !out)
             }
-            (Step::Hunt, Mode::None) if face == Some(Face::Folk(Kind::Hunter)) => Some(Do::Hunt),
+            (Step::Hunt, Mode::None) if face == Some(Face::Folk(Kind::Hunter, None)) => Some(Do::Hunt),
             (Step::Build(_), Mode::None) => Some(Do::Build),
             (Step::Build(make), Mode::Build) => Some(Do::Place(make)),
             (Step::Train(kind, _), Mode::None) => Some(Do::Train(kind)),

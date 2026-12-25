@@ -1,6 +1,7 @@
 //! Les bâtiments à l'écran : leurs chantiers, leurs ruines, celui que l'on s'apprête à poser, et les traits qui volent.
 
 use std::collections::HashMap;
+use std::f32::consts::TAU;
 
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
@@ -8,8 +9,9 @@ use bevy::prelude::*;
 use sim::grid::HEX;
 use sim::ties::{NEAR, beside};
 use sim::wonder::AWAKEN;
-use sim::{AGES, Biome, Building, Event, Make, Target};
+use sim::{AGES, Biome, Building, Event, Make, TICK_MS, Target};
 
+use crate::convoy::engines;
 use crate::eye::{Eye, Lens, Posed};
 use crate::fire::{self, BLAZE, Fire, Tinder};
 use crate::folk::dart;
@@ -64,6 +66,8 @@ pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
         Make::Lore => [1.6, 2.0, 2.0, 2.0, 1.8],
         Make::Factory => [1.9, 2.1, 1.7, 2.0, 1.8],
         Make::Wonder => return [6.0, 6.0, 6.0, 6.0, 6.0, 6.3][ground as usize],
+        Make::Den => [1.7, 1.9, 2.4, 1.8, 2.3],
+        Make::Arsenal => [2.0, 2.4, 2.4, 2.6, 2.5],
     };
     if age > 0 {
         return later[usize::from(age).min(later.len()) - 1];
@@ -80,7 +84,8 @@ pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
         Make::Tower => [3.1, 4.1, 3.5, 3.5, 3.3, 3.5],
         Make::Market => [1.6, 1.9, 1.5, 1.5, 1.5, 1.7],
         Make::Lore => [1.6, 2.0, 1.6, 1.3, 1.3, 1.6],
-        Make::Factory | Make::Wonder => return later[0],
+        Make::Den => [1.5, 1.5, 1.6, 1.9, 1.5, 1.8],
+        Make::Factory | Make::Wonder | Make::Arsenal => return later[0],
     };
     all[ground as usize]
 }
@@ -100,6 +105,8 @@ fn name(make: Make) -> &'static str {
         Make::Lore => "lore",
         Make::Factory => "factory",
         Make::Wonder => "wonder",
+        Make::Den => "den",
+        Make::Arsenal => "arsenal",
     }
 }
 
@@ -218,6 +225,31 @@ struct Heart {
 #[derive(Component)]
 struct Ruin(f32);
 
+/// Un bâtiment qui s'écroule : depuis combien de temps, d'où, vers où il penche, sa hauteur et son rayon.
+#[derive(Component)]
+struct Falling {
+    age: f32,
+    from: Transform,
+    lean: Vec3,
+    high: f32,
+    wide: f32,
+}
+
+impl Falling {
+    fn of(b: &Building, from: Transform) -> Self {
+        let (high, wide) = (tall(b.make, b.ground, b.age), radius(b.make));
+        let side = dice(b.id * 17) * TAU;
+        // Une tour verse, une maison s'affaisse.
+        let much = (high / wide * 0.12).clamp(0.08, 0.4);
+        Self { age: 0.0, from, lean: vec3(side.sin(), 0.0, side.cos()) * much, high, wide }
+    }
+
+    /// Le temps d'une chute : plus c'est haut, plus elle est longue.
+    fn lasts(&self) -> f32 {
+        0.6 + 0.25 * self.high.sqrt()
+    }
+}
+
 #[derive(Component)]
 struct Preview(Make, Biome, u8);
 
@@ -227,11 +259,11 @@ const SEEN: f32 = 14.0;
 #[derive(Component)]
 struct RallyFlag;
 
-/// Un trait, et l'époque de l'arme.
+/// Un trait : l'époque de l'arme, puis, après toutes celles-là, ce que lancent les engins.
 #[derive(Component)]
-struct Shaft(u8);
+struct Shaft(usize);
 
-fn stand(relief: &Relief, play: &Play, (x, z): (i32, i32), turn: u8) -> Transform {
+pub fn stand(relief: &Relief, play: &Play, (x, z): (i32, i32), turn: u8) -> Transform {
     upright(relief, place(&play.world.map, x, z), facing(turn))
 }
 
@@ -251,7 +283,7 @@ fn raise(
     mut meshes: ResMut<Assets<Mesh>>,
     mut houses: Query<(Entity, &mut House, &mut Mesh3d, &mut Transform, &mut MeshTag)>,
     mut blazes: Query<(Entity, &Blaze, &ChildOf, &mut Fire)>,
-    remains: Query<Entity, Or<(With<Ruin>, With<Puff>)>>,
+    remains: Query<Entity, Or<(With<Ruin>, With<Falling>, With<Puff>)>>,
     mut game: Local<u32>,
 ) {
     let (Some(play), Some(relief)) = (&session.play, &isle.relief) else {
@@ -269,7 +301,14 @@ fn raise(
     let mut known = Vec::with_capacity(world.buildings.len());
     for (e, mut house, mut shape, mut at, mut dye) in &mut houses {
         let Some(b) = play.building(house.id) else {
-            commands.entity(e).despawn();
+            let fell = play.events.iter().find_map(|event| match event {
+                Event::Fell(b) if b.id == house.id && b.done() && play.watches(b) => Some(b),
+                _ => None,
+            });
+            match fell {
+                Some(b) => _ = commands.entity(e).remove::<House>().insert(Falling::of(b, *at)),
+                None => commands.entity(e).despawn(),
+            }
             continue;
         };
         known.push(b.id);
@@ -348,7 +387,7 @@ fn raise(
             commands.spawn((
                 Ruin(0.0),
                 piece(&paints, shape, TEAMS[usize::from(b.owner)], WHITE),
-                at.with_scale(Vec3::splat(size)),
+                at.with_scale(vec3(size, 0.0, size)),
             ));
         }
     }
@@ -447,10 +486,43 @@ fn raised(b: &Building, age: u8) -> Vec3 {
     vec3(wide, SIZE * high.max(1.2) * SCAFFOLD.1, wide)
 }
 
-/// La terre reprend les ruines.
+/// Ce qui n'a plus de murs tremble, verse et s'enfonce dans sa poussière.
+fn fall(
+    mut commands: Commands,
+    time: Res<Time>,
+    stuff: Res<Puffs>,
+    mut all: Query<(Entity, &mut Falling, &mut Transform)>,
+    mut puffs: Local<u32>,
+) {
+    for (e, mut fall, mut at) in &mut all {
+        let was = fall.age;
+        fall.age += time.delta_secs();
+        let t = fall.age / fall.lasts();
+        if t >= 1.0 {
+            commands.entity(e).despawn();
+            continue;
+        }
+        let shake = (fall.age * 70.0).sin() * 0.02 * (1.0 - t);
+        at.rotation = Quat::from_scaled_axis(fall.lean * (t * t + shake)) * fall.from.rotation;
+        at.translation = fall.from.translation - Vec3::Y * fall.high * t * t;
+        // La poussière monte tant qu'il tombe.
+        if (was / 0.07) as u32 != (fall.age / 0.07) as u32 {
+            for _ in 0..2 {
+                *puffs = puffs.wrapping_add(1);
+                let (a, up) = (dice(*puffs * 13) * TAU, dice(*puffs * 29));
+                let way = vec3(a.sin(), 0.0, a.cos());
+                let from = fall.from.translation + way * fall.wide * 0.8 + Vec3::Y * (0.1 + up * fall.high * (1.0 - t) * 0.5);
+                stuff.one(&mut commands, Fluff::Dust, from, way * 0.9 + Vec3::Y * 0.5, (0.45 + 0.3 * fall.wide, 1.0));
+            }
+        }
+    }
+}
+
+/// Les ruines sortent de la poussière, puis la terre les reprend.
 fn crumble(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut Ruin, &mut Transform)>) {
     for (e, mut ruin, mut at) in &mut all {
         ruin.0 += time.delta_secs();
+        at.scale.y = at.scale.x * (ruin.0 / 0.8).min(1.0);
         if ruin.0 > RUIN - 4.0 {
             at.translation.y -= time.delta_secs() * 0.16;
         }
@@ -629,8 +701,29 @@ fn rally(
     }
 }
 
-/// La bosse que fait un trait en vol, par époque : un javelot se lance en l'air, un rayon va tout droit.
-const ARC: [f32; AGES] = [0.5, 0.42, 0.15, 0.02, 0.01, 0.0];
+/// La bosse que fait un trait en vol, par époque : un javelot se lance en l'air, un rayon va tout droit. Puis celle de ce que
+/// lancent les engins : la pierre monte haut, les fusées aussi.
+const ARC: [f32; 2 * AGES] = [0.5, 0.42, 0.15, 0.02, 0.01, 0.0, 0.0, 0.0, 0.45, 0.1, 0.35, 0.0];
+
+/// D'où part ce que lance un engin de cette époque, vu de lui, et au bout de combien de temps. Trois fusées pour un coup.
+fn mouths(age: usize) -> &'static [(Vec3, f32)] {
+    const RACK: [(Vec3, f32); 3] = [
+        (vec3(0.0, 0.66, -0.145), 0.0),
+        (vec3(-0.125, 0.66, -0.145), engines::VOLLEY),
+        (vec3(0.125, 0.66, -0.145), 2.0 * engines::VOLLEY),
+    ];
+    const ONES: [(Vec3, f32); 3] =
+        [(vec3(0.0, 1.57, -0.64), engines::RELEASE), (vec3(0.0, 0.46, 0.6), 0.0), (vec3(0.0, 1.03, 0.66), 0.0)];
+    match age {
+        2 => &ONES[..1],
+        3 => &ONES[1..2],
+        4 => &RACK,
+        _ => &ONES[2..],
+    }
+}
+
+/// Ce que lance un engin : d'où il est parti et quand, où il va, et l'époque.
+type Bomb = ((i32, i32), u32, Vec3, usize);
 
 /// Les traits en vol, du bras ou de la tour jusqu'à leur cible.
 #[allow(clippy::too_many_arguments)]
@@ -642,9 +735,10 @@ fn fly(
     mut meshes: ResMut<Assets<Mesh>>,
     mut shafts: Query<(&Shaft, &mut Transform, &mut Visibility)>,
     mut ends: Local<HashMap<Target, Vec2>>,
-    mut last: Local<u32>,
+    (mut last, mut bombs): (Local<u32>, Local<Vec<Bomb>>),
 ) {
-    let mut flying: [Vec<Transform>; AGES] = default();
+    let mut flying: [Vec<Transform>; 2 * AGES] = default();
+    let mut now = Vec::new();
     if let (Some(play), Some(relief)) = (&session.play, &isle.relief) {
         let world = &play.world;
         // Une autre partie commence plus tôt.
@@ -656,6 +750,34 @@ fn fly(
             }
             let Some(&to) = ends.get(&a.on) else { continue };
             let (from, age) = (place(&world.map, a.from.0, a.from.1), usize::from(a.age));
+            let ticks = world.tick.saturating_sub(a.start) as f32 - 1.0 + play.part;
+            let long = (a.land - a.start).max(1) as f32;
+            if a.heavy {
+                let end = vec3(to.x, relief.floor(to) + if let Target::Building(_) = a.on { 0.7 } else { 0.3 }, to.y);
+                let turn = Quat::from_rotation_y((to.x - from.x).atan2(to.y - from.y));
+                now.push((a.from, a.start, end, age));
+                for (k, (mouth, wait)) in mouths(age).iter().enumerate() {
+                    // Il part un peu après le coup, et arrive avec lui.
+                    let wait = (wait * 1000.0 / TICK_MS as f32).min(long * 0.6);
+                    let t = ((ticks - wait) / (long - wait)).min(1.0);
+                    let from = vec3(from.x, relief.floor(from), from.y) + turn * *mouth * SIZE;
+                    let end = end + turn * Vec3::X * [0.0, -0.3, 0.3][k];
+                    let far = from.distance(end);
+                    let point = |t: f32| from.lerp(end, t) + Vec3::Y * far * ARC[AGES + age] * t * (1.0 - t);
+                    let (x, z) = unplace(&world.map, point(t).xz());
+                    if t < 0.0 || !play.sees(x, z) {
+                        continue;
+                    }
+                    let way = (point(t + 0.02) - point(t - 0.02)).normalize_or(Vec3::Y);
+                    if age == 4 && world.tick != *last {
+                        puffs.one(&mut commands, Fluff::White, point(t) - way * 0.25, -way * 0.4, (0.16, 0.8));
+                    }
+                    let turn = Quat::from_rotation_arc(Vec3::Z, way);
+                    flying[AGES + age]
+                        .push(Transform::from_translation(point(t)).with_rotation(turn).with_scale(Vec3::splat(SIZE)));
+                }
+                continue;
+            }
             // Une arme d'épaule tire du bout de son canon.
             let muzzle = if age < 2 { 0.0 } else { 0.45_f32.min(from.distance(to) / 2.0) };
             let from = from + (to - from).normalize_or_zero() * muzzle;
@@ -673,8 +795,7 @@ fn fly(
                 let y = (relief.floor(from) + high).lerp(relief.floor(to) + deep, t);
                 vec3(p.x, y + from.distance(to) * ARC[age] * t * (1.0 - t), p.y)
             };
-            let long = (a.land - a.start).max(1) as f32;
-            let t = ((world.tick.saturating_sub(a.start) as f32 - 1.0 + play.part) / long).clamp(0.0, 1.0);
+            let t = (ticks / long).clamp(0.0, 1.0);
             let (x, z) = unplace(&world.map, point(t).xz());
             if !play.sees(x, z) {
                 continue;
@@ -689,24 +810,37 @@ fn fly(
             let at = Transform::from_translation(point(t)).with_rotation(turn);
             flying[age].push(at.with_scale(Vec3::splat(SIZE * 0.8)));
         }
+        // Celles qui ne volent plus viennent d'arriver : la terre ou les murs sautent.
+        for (.., end, age) in bombs.iter().filter(|b| world.tick >= *last && !now.iter().any(|n| (n.0, n.1) == (b.0, b.1))) {
+            let (x, z) = unplace(&world.map, end.xz());
+            if play.sees(x, z) {
+                puffs.ring(&mut commands, Fluff::Dust, *end, 0.15, if *age == 5 { 5 } else { 10 });
+                for k in 0..if matches!(age, 3 | 4) { 5 } else { 0 } {
+                    let push = vec3(dice(k) - 0.5, 0.9 + dice(k + 9), dice(k + 20) - 0.5) * 1.3;
+                    puffs.one(&mut commands, Fluff::Soot, *end, push, (0.34 + 0.2 * dice(k + 30), 1.2));
+                }
+            }
+        }
         *last = world.tick;
         if world.arrows.is_empty() {
             ends.clear();
         }
     }
+    *bombs = now;
     let mut left = flying.map(Vec::into_iter);
     for (Shaft(age), mut at, mut seen) in &mut shafts {
-        if let Some(place) = left[usize::from(*age)].next() {
+        if let Some(place) = left[*age].next() {
             *at = place;
             seen.set_if_neq(Visibility::Inherited);
         } else {
             seen.set_if_neq(Visibility::Hidden);
         }
     }
-    for (age, places) in (0..).zip(left) {
+    for (k, places) in left.into_iter().enumerate() {
         for place in places {
-            let look = piece(&paints, library.mesh(&dart(age), &mut meshes), WHITE, WHITE);
-            commands.spawn((Shaft(age), look, place, NotShadowCaster));
+            let name = if k < AGES { dart(k as u8) } else { format!("shot:engine@{}", k - AGES + 1).into() };
+            let look = piece(&paints, library.mesh(&name, &mut meshes), WHITE, WHITE);
+            commands.spawn((Shaft(k), look, place, NotShadowCaster));
         }
     }
 }
@@ -715,7 +849,7 @@ pub struct TownPlugin;
 
 impl Plugin for TownPlugin {
     fn build(&self, app: &mut App) {
-        let after = (raise, prop, beat, crumble, mark, haunt, rally, fly).after(Hand).after(Posed);
+        let after = (raise, prop, beat, (fall, crumble), mark, haunt, rally, fly).after(Hand).after(Posed);
         app.add_systems(Update, after);
     }
 }

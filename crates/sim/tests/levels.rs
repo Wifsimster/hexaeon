@@ -2,7 +2,7 @@
 
 use sim::grid::HEX;
 use sim::math::length;
-use sim::{Bot, Level, Make, MapSize, Setup, Unit, World};
+use sim::{Bot, Kind, Level, Make, MapSize, Setup, Unit, World};
 
 const STEPS: [(Level, Level); 2] = [(Level::Normal, Level::Easy), (Level::Hard, Level::Normal)];
 
@@ -50,6 +50,30 @@ fn the_stronger_level_wins() {
         let (won, _) = duels("NIVEAU", 5, step);
         assert!(won >= 7, "{step:?} : {won} sur 10");
     }
+}
+
+/// L'ordinateur dresse des bêtes et mène des engins devant les murs, pourvu que la partie dure.
+#[test]
+fn the_computer_rides_and_lays_siege() {
+    let army = |k: usize| {
+        let mut world = World::new(&Setup::new(format!("SELLE{k}"), MapSize::Small, 2));
+        world.bots = (0..2).map(|p| Bot::new(p, Level::Normal)).collect();
+        let mut most = [0; 2];
+        while world.winner().is_none() && world.tick < 30 * 1200 {
+            world.step(&[]);
+            for (most, kind) in most.iter_mut().zip([Kind::Rider, Kind::Engine]) {
+                *most = world.units.iter().filter(|u| u.kind == kind).count().max(*most);
+            }
+        }
+        most
+    };
+    let all: Vec<[usize; 2]> = std::thread::scope(|s| {
+        let games: Vec<_> = (0..6).map(|k| s.spawn(move || army(k))).collect();
+        games.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    println!("cavaliers et engins au plus fort de chaque partie : {all:?}");
+    assert!(all.iter().filter(|most| most[0] >= 2).count() >= 4, "{all:?}");
+    assert!(all.iter().filter(|most| most[1] >= 1).count() >= 4, "{all:?}");
 }
 
 /// En facile, un village qui ne forme pas un soldat de plus tient une demi-heure, quel que soit leur nombre. En duel, le

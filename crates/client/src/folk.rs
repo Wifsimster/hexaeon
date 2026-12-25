@@ -27,6 +27,13 @@ pub const SQUAT: usize = SIT + LEISURE;
 /// Combien d'allures différentes par métier.
 pub const LOOKS: usize = 4;
 
+/// Les poses de qui est en selle : arrêté, en route, lancé la lance en avant, puis les images du coup, et à terre.
+pub const SEATED: usize = 0;
+pub const RIDING: usize = 1;
+pub const COUCHED: usize = 2;
+pub const THRUST: usize = 3;
+pub const THROWN: usize = THRUST + WORK;
+
 pub const SKINS: [u32; 4] = [0xffd9b8, 0xf3c29b, 0xd9a074, 0xa8744f];
 const NECK: f32 = 0.25;
 const SHOULDER: f32 = 0.2;
@@ -72,7 +79,7 @@ const SETTLER: Someone =
 const HUNTER: Someone = Someone { hair: &["fringe"], back: "javelins", wide: 0.95, ..SETTLER };
 const WARRIOR: Someone = Someone { hair: &["mane"], back: "cape", wide: 1.18, tall: 1.05, ..SETTLER };
 
-/// Une caravane n'est pas quelqu'un : elle n'a pas de ligne ici.
+/// Une caravane ou un engin n'est pas quelqu'un, et un cavalier s'habille autrement : ils n'ont pas de ligne ici.
 const CAST: [[Someone; LOOKS]; 3] = [
     [
         Someone { wide: 1.06, ..SETTLER },
@@ -493,6 +500,45 @@ const AIM: [Stance; 3] = [
         ..SHOULDERED
     },
 ];
+/// La lance debout contre l'étrier, une main aux rênes.
+const MOUNTED: Stance = Stance {
+    trunk: vec3(0.0, 0.04, 0.0),
+    head: vec3(0.0, 0.0, 0.03),
+    legs: Vec2::ZERO,
+    right: vec3(-0.26, 0.08, 0.1),
+    left: REINS,
+    tip: vec3(-0.1, 0.98, 0.16),
+    ..Stance::REST
+};
+/// En selle : on lève la lance au-dessus de l'épaule, puis tout le poids passe dedans. Elle reste à côté de la bête.
+const LUNGE: [Stance; 3] = [
+    Stance {
+        trunk: vec3(-0.05, 0.16, 0.0),
+        head: vec3(0.05, -0.1, 0.0),
+        right: vec3(-0.29, 0.11, 0.08),
+        tip: vec3(-0.06, 0.34, 0.95),
+        edge: Vec3::Y,
+        ..MOUNTED
+    },
+    Stance {
+        trunk: vec3(-0.42, -0.12, 0.06),
+        head: vec3(0.38, 0.12, 0.0),
+        right: vec3(-0.29, 0.33, -0.03),
+        tip: vec3(0.18, 0.02, 0.95),
+        edge: Vec3::Y,
+        ..MOUNTED
+    },
+    Stance {
+        trunk: vec3(0.2, 0.34, -0.04),
+        head: vec3(-0.18, -0.24, 0.0),
+        right: vec3(-0.3, 0.3, 0.13),
+        tip: vec3(-0.38, -0.05, 0.95),
+        edge: Vec3::Y,
+        ..MOUNTED
+    },
+];
+/// Là où une main tient les rênes, devant qui est en selle.
+const REINS: Vec3 = Vec3::new(0.05, 0.05, 0.2);
 const GUARD: Stance = Stance {
     trunk: vec3(-0.14, 0.05, 0.0),
     head: vec3(0.14, 0.0, 0.0),
@@ -675,6 +721,96 @@ pub fn dart(age: u8) -> Cow<'static, str> {
     if age == 0 { "spear".into() } else { format!("dart@{}", age + 1).into() }
 }
 
+/// Ce que l'on assemble, et si c'est la version légère.
+struct Cast<'a> {
+    library: &'a Library,
+    light: bool,
+    all: Model,
+}
+
+impl Cast<'_> {
+    fn put(&mut self, name: &str, at: Transform, dye: Option<u32>) {
+        let name = if self.light { format!("{name}~") } else { name.to_string() };
+        self.all.add(self.library.model(&name), at, dye);
+    }
+
+    /// Le buste, les bras et la tête, dans la tenue et la coiffe données ; et où sont ses mains, la droite puis la gauche.
+    fn bust(&mut self, who: &Someone, age: u8, trunk: Transform, stance: &Stance, [garb, hat, sleeve]: [&str; 3]) -> [Vec3; 2] {
+        self.put(garb, trunk * Transform::from_scale(vec3(who.wide, 1.0, who.wide)), None);
+        let shoulder = vec3(0.125 * who.wide, SHOULDER, 0.0);
+        let right = arm(shoulder * vec3(-1.0, 1.0, 1.0), stance.right, who.wide.sqrt());
+        let left = arm(shoulder, stance.left, who.wide.sqrt());
+        self.put(sleeve, trunk * right, None);
+        self.put(sleeve, trunk * left, None);
+
+        let head = trunk * at(vec3(0.0, NECK, 0.006)) * Transform::from_rotation(turned(stance.head));
+        self.put("head", head, None);
+        self.put(if self.light { "dots" } else { "eyes" }, head, None);
+        self.put("mouth:smile", head, None);
+        self.put(hat, head, None);
+        // De loin, des cils ne se voient pas, et plus personne ne se peint les joues après le bronze.
+        let light = self.light;
+        let worn = |name: &&&str| (!light || **name != "lashes") && (age < 2 || **name != "paint");
+        who.face[1..].iter().filter(worn).for_each(|name| self.put(name, head, None));
+        // Les coiffes d'après couvrent tout le crâne : seules la nuque et les tempes dépassent.
+        let grown = |name: &'static str| if age > 0 && matches!(name, "hair0" | "fringe") { "mane" } else { name };
+        who.hair.iter().for_each(|name| self.put(grown(name), head, Some(who.hue)));
+        [right, left].map(|arm| arm.transform_point(HAND))
+    }
+}
+
+/// Comment se tient qui est en selle.
+fn astride(pose: usize) -> Stance {
+    match pose {
+        SEATED => MOUNTED,
+        RIDING => Stance { trunk: vec3(0.0, 0.13, 0.0), head: vec3(0.0, -0.08, 0.0), tip: vec3(-0.12, 0.8, 0.5), ..MOUNTED },
+        COUCHED => Stance { trunk: vec3(-0.04, 0.26, 0.0), head: vec3(0.04, -0.2, 0.0), ..LUNGE[0] },
+        THROWN => Stance { trunk: Vec3::ZERO, head: vec3(0.5, -0.1, 0.1), left: vec3(0.27, 0.16, 0.05), ..MOUNTED },
+        p => gesture(LUNGE, (p - THRUST) as f32 / WORK as f32),
+    }
+}
+
+/// La main qui tient les rênes, comptée depuis les hanches.
+pub fn reins(pose: usize) -> Vec3 {
+    let stance = astride(pose);
+    let left = arm(vec3(0.125, SHOULDER, 0.0), stance.left, 1.0).transform_point(HAND);
+    turned(stance.trunk) * left
+}
+
+/// Quelqu'un en selle, ses hanches à l'origine. `legs` : de combien chaque cuisse, puis chaque mollet, part vers le dehors et
+/// vers l'avant, selon la largeur de la bête.
+pub fn rider(library: &Library, (age, look): (u8, usize), legs: [Vec2; 2], pose: usize, light: bool) -> Model {
+    // Les visages des chasseurs, à leur carrure près : la selle, elle, ne change pas de taille.
+    let who = &CAST[Kind::Hunter as usize][look % LOOKS];
+    let who = &Someone { wide: 1.0, ..*who };
+    let stance = astride(pose);
+    let piece = |name: &str| format!("{name}@{}", age + 1);
+    let mut cast = Cast { library, light, all: Model::default() };
+    let trunk = Transform::from_rotation(turned(stance.trunk));
+    let sleeve = if age == 0 { "arm:bronze".into() } else { piece("arm:warrior") };
+    let [right, _] = cast.bust(who, age, trunk, &stance, [&piece("garb:rider"), &piece("hat:rider"), &sleeve]);
+    for side in [-1.0, 1.0] {
+        let bent = |v: Vec2| Quat::from_rotation_z(side * v.x) * Quat::from_rotation_x(-v.y);
+        let thigh = at(vec3(side * 0.066, 0.0, 0.0)).with_rotation(bent(legs[0]));
+        cast.put(&piece("thigh:rider"), thigh, None);
+        cast.put(&piece("shin:rider"), at(thigh * vec3(0.0, -0.125, 0.0)).with_rotation(bent(legs[1])), None);
+    }
+    if pose != THROWN {
+        cast.put(&piece("lance"), trunk * at(right).with_rotation(aim(stance.tip, stance.edge)), None);
+    }
+    // Ce qu'il a dans le dos vole un peu quand il se penche.
+    let flown = Quat::from_rotation_x(0.1 + 0.6 * stance.trunk.y.max(0.0));
+    cast.put(&piece("back:rider"), trunk * at(vec3(0.0, 0.2, -0.135)).with_rotation(flown), None);
+    cast.all
+}
+
+/// Une rêne, de la main de qui est en selle au mors, dans le repère où l'on donne ces deux points.
+pub fn rein(age: u8, hand: Vec3, bit: Vec3) -> (String, Transform) {
+    let way = bit - hand;
+    let turn = aim(way, vec3(0.0, 1.0, 0.01));
+    (format!("rein@{}", age + 1), at(hand).with_rotation(turn).with_scale(vec3(1.0, way.length(), 1.0)))
+}
+
 /// Une personne au moment `pose` de sa marche ou de son geste. La tunique prend la couleur du joueur, la peau celle de
 /// l'instance.
 pub fn person(library: &Library, role: Role, pose: usize, light: bool) -> Model {
@@ -754,11 +890,7 @@ pub fn person(library: &Library, role: Role, pose: usize, light: bool) -> Model 
         }
     };
 
-    let mut all = Model::default();
-    let mut put = |name: &str, at: Transform, dye: Option<u32>| {
-        let name = if light { format!("{name}~") } else { name.to_string() };
-        all.add(library.model(&name), at, dye);
-    };
+    let mut cast = Cast { library, light, all: Model::default() };
     let girth = Transform::from_scale(vec3(who.wide, 1.0, who.wide));
     let hip = tread(stance.legs.x, stance.lift.x).max(tread(stance.legs.y, stance.lift.y));
     // Penché en avant, on recule les hanches pour ne pas tomber.
@@ -766,33 +898,15 @@ pub fn person(library: &Library, role: Role, pose: usize, light: bool) -> Model 
     let body = Transform::from_scale(Vec3::splat(who.tall)) * at(stand);
     let trunk = body * Transform::from_rotation(turned(stance.trunk));
     let [garb, hat, back] = role.dress(who);
-    put(&garb, trunk * girth, None);
+    let sleeve = role.part(["arm", "arm:hide", "arm:bronze"][kind as usize], "arm");
+    let [right, left] = cast.bust(who, age, trunk, &stance, [&garb, &hat, &sleeve]);
+    let mut put = |name: &str, at: Transform, dye: Option<u32>| cast.put(name, at, dye);
     let leg = role.part(["leg", "leg:fur", "leg:bronze"][kind as usize], "leg");
     for (side, angle, lift) in [(-1.0, stance.legs.x, stance.lift.x), (1.0, stance.legs.y, stance.lift.y)] {
         let joint = at(vec3(side * 0.066 * who.wide, lift, 0.0)).with_rotation(Quat::from_rotation_x(-angle));
         put(&leg, body * joint * girth, None);
     }
 
-    let shoulder = vec3(0.125 * who.wide, SHOULDER, 0.0);
-    let right = arm(shoulder * vec3(-1.0, 1.0, 1.0), stance.right, who.wide.sqrt());
-    let left = arm(shoulder, stance.left, who.wide.sqrt());
-    let sleeve = role.part(["arm", "arm:hide", "arm:bronze"][kind as usize], "arm");
-    put(&sleeve, trunk * right, None);
-    put(&sleeve, trunk * left, None);
-
-    let head = trunk * at(vec3(0.0, NECK, 0.006)) * Transform::from_rotation(turned(stance.head));
-    put("head", head, None);
-    put(if light { "dots" } else { "eyes" }, head, None);
-    put("mouth:smile", head, None);
-    put(&hat, head, None);
-    // De loin, des cils ne se voient pas, et plus personne ne se peint les joues après le bronze.
-    let worn = |name: &&&str| (!light || **name != "lashes") && (age < 2 || **name != "paint");
-    who.face[1..].iter().filter(worn).for_each(|name| put(name, head, None));
-    // Les coiffes d'après couvrent tout le crâne : seules la nuque et les tempes dépassent.
-    let grown = |name: &'static str| if age > 0 && matches!(name, "hair0" | "fringe") { "mane" } else { name };
-    who.hair.iter().for_each(|name| put(grown(name), head, Some(who.hue)));
-
-    let (right, left) = (right.transform_point(HAND), left.transform_point(HAND));
     if !tool.is_empty() && !thrown {
         let (hand, turn) = match () {
             () if bends => (left, level(stance.tip, stance.edge)),
@@ -837,7 +951,7 @@ pub fn person(library: &Library, role: Role, pose: usize, light: bool) -> Model 
         None if !back.is_empty() => put(&back, trunk * at(vec3(0.0, 0.12, -0.165)), None),
         None => {}
     }
-    all
+    cast.all
 }
 
 #[cfg(test)]

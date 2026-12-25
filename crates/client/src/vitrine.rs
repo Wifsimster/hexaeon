@@ -2,11 +2,13 @@
 //!
 //! `hexaeon --vitrine "hut0 forge person:warrior:1:14:axe" [--loin 9] [--tourne 40] [--ecart 2.6] [--rang 6] [--teinte 0] [--photo nom]`
 //! enregistre `captures/nom.png` puis se ferme. `person:métier:allure:pose:outil@époque` assemble quelqu'un, et
-//! `beast:deer:0:walk:3` une bête : l'animal, l'allure, le mouvement, l'image.
+//! `beast:deer:0:walk:3` une bête : l'animal, l'allure, le mouvement, l'image. `rider:marsh:walk:3:0@4` la fait monter :
+//! le terrain, le mouvement, l'image, le visage.
 //!
 //! `--ile BRAISE` choisit l'île, `--saute 330` avance de tant de secondes : l'hiver commence à la trois centième.
 //!
-//! `convoy1` à `convoy6` sont montés et marchent sur place ; `--geste route|virage|quai|arret|chute|tour` dit ce qu'ils font, et
+//! `convoy1` à `convoy6`, et les engins `engine2` à `engine6`, sont montés et marchent sur place ;
+//! `--geste route|virage|quai|arret|tir|chute|tour` dit ce qu'ils font, et
 //! `--film 90` enregistre autant d'images de suite, `captures/nom-000.png` et les suivantes, à trente par seconde.
 
 use std::sync::Arc;
@@ -27,6 +29,7 @@ use crate::look::library::{Library, Model, SIZE, piece};
 use crate::palette::TEAMS;
 use crate::puff::Puff;
 use crate::relief::place;
+use crate::riders;
 use crate::script::{FILM, snap};
 use crate::settings::option;
 use crate::units::DETAIL;
@@ -72,13 +75,8 @@ fn someone(library: &Library, what: &str, light: bool) -> Model {
     person(library, Role { kind, age, look, gear }, pose, light)
 }
 
-/// `None` si ce n'est pas une bête entière : ses pièces se montrent aussi, sous leur propre nom.
-fn creature(library: &Library, what: &str, light: bool) -> Option<Model> {
-    let mut parts = what.strip_prefix("beast:")?.split(':');
-    let animal = parts.next()?;
-    let who = Beast::ALL.into_iter().find(|b| format!("{b:?}").eq_ignore_ascii_case(animal))?;
-    let look = parts.next().map_or(Some(0), |n| n.parse().ok())?;
-    let gait = match parts.next() {
+fn moves(name: Option<&str>) -> beasts::Gait {
+    match name {
         Some("graze") => beasts::Gait::Graze,
         Some("walk") => beasts::Gait::Walk,
         Some("run") => beasts::Gait::Run,
@@ -87,7 +85,27 @@ fn creature(library: &Library, what: &str, light: bool) -> Option<Model> {
         Some("fly") => beasts::Gait::Fly,
         Some("glide") => beasts::Gait::Glide,
         _ => beasts::Gait::Rest,
-    };
+    }
+}
+
+fn mounted(library: &Library, what: &str, light: bool) -> Option<Model> {
+    let (what, age) = what.strip_prefix("rider:")?.split_once('@')?;
+    let mut parts = what.split(':');
+    let land = parts.next()?;
+    let ground = Biome::ALL.into_iter().find(|b| format!("{b:?}").eq_ignore_ascii_case(land))?;
+    let gait = moves(parts.next());
+    let mut number = || parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    let (frame, look) = (number(), number());
+    Some(riders::posed(library, (ground, age.parse::<u8>().ok()?.clamp(1, 6) - 1, look), gait, frame, light))
+}
+
+/// `None` si ce n'est pas une bête entière : ses pièces se montrent aussi, sous leur propre nom.
+fn creature(library: &Library, what: &str, light: bool) -> Option<Model> {
+    let mut parts = what.strip_prefix("beast:")?.split(':');
+    let animal = parts.next()?;
+    let who = Beast::ALL.into_iter().find(|b| format!("{b:?}").eq_ignore_ascii_case(animal))?;
+    let look = parts.next().map_or(Some(0), |n| n.parse().ok())?;
+    let gait = moves(parts.next());
     Some(beast(library, who, look, gait, parts.next().and_then(|n| n.parse().ok()).unwrap_or(0), light))
 }
 
@@ -131,14 +149,18 @@ fn show(
                 let (i, j) = ((k % across) as f32, (k / across) as f32);
                 let at = middle + (vec2(i, j) - vec2(across as f32 - 1.0, 0.0) / 2.0) * gap;
                 let spot = Transform::from_xyz(at.x, relief.height(at), at.y).with_rotation(Quat::from_rotation_y(turn));
-                if let Some(age) = name.strip_prefix("convoy").and_then(|age| age.parse::<usize>().ok()) {
-                    let (kit, gait) = ((&*library, &mut *meshes, &*paints), Gait::new(age - 1, k as u32));
+                let rig = [("convoy", false), ("engine", true)].into_iter().find_map(|(what, war)| {
+                    let age = name.strip_prefix(what)?.parse::<usize>().ok()?;
+                    Some((war, age - 1))
+                });
+                if let Some(of) = rig {
+                    let (kit, gait) = ((&*library, &mut *meshes, &*paints), Gait::new(of, k as u32));
                     convoy::spawn(&mut commands, kit, &mut rigs, (gait, light), team, spot);
                     continue;
                 }
                 let (model, size) = if name.starts_with("person") {
                     (someone(&library, name, light), 1.0)
-                } else if let Some(model) = creature(&library, name, light) {
+                } else if let Some(model) = creature(&library, name, light).or_else(|| mounted(&library, name, light)) {
                     (model, 1.0)
                 } else {
                     (library.copy(name), SIZE)
@@ -190,6 +212,9 @@ fn tread(
     for mut convoy in &mut all {
         if now != "chute" || *spent < 0.5 {
             convoy.gait.go(dt, if now == "chute" { 1.72 * dt } else { speed * dt }, gap, now == "quai");
+            // Un coup toutes les trois secondes, et le premier au bout d'une.
+            let left = (4.0 - *spent % 3.0) % 3.0;
+            convoy.gait.shoot(dt, (now == "tir").then_some(gap), (left, 3.0));
         } else if convoy.gait.wreck == 0.0 {
             convoy.gait.wreck = 0.001;
         }

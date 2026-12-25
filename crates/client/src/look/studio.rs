@@ -25,15 +25,16 @@ use crate::game::{Play, Session};
 use crate::palette::TEAMS;
 use crate::trade::{self, STALLS};
 use crate::ui::Look;
-use crate::{convoy, town, wild};
+use crate::{convoy, riders, town, wild};
 
 /// Le côté d'une photo, en points.
 const CELL: usize = 192;
-const ACROSS: usize = 22;
+const ACROSS: usize = 26;
 /// Un bâtiment a une photo par terrain à l'époque du moment, puis une par époque sur le terrain de chez soi.
 const EACH: usize = Biome::ALL.len() + AGES;
 const HOUSES: usize = Make::ALL.len() * EACH;
-const PEOPLE: usize = HOUSES + Kind::ALL.len();
+const RIDERS: usize = HOUSES + Kind::ALL.len();
+const PEOPLE: usize = RIDERS + Biome::ALL.len();
 /// Ceux qui portent les couleurs d'un joueur. Les autres attendent la rangée suivante.
 const OWNED: usize = PEOPLE + Order::ALL.len();
 const COMMON: usize = OWNED.next_multiple_of(ACROSS);
@@ -59,7 +60,7 @@ const FILL: f32 = 0.95;
 /// L'appareil regarde un peu de haut, et chacun lui montre deux côtés.
 const PITCH: f32 = 0.5;
 const TURN: f32 = 0.62;
-const AWAY: f32 = 84.0;
+const AWAY: f32 = 92.0;
 /// Sous l'île : en altitude, les toits se couvrent de neige.
 const PLACE: Vec3 = Vec3::new(0.0, -100.0, 0.0);
 /// Ce que l'on garde du sol sous un bâtiment, en tuiles. Le reste de ses fondations est fait pour les pentes.
@@ -106,7 +107,10 @@ struct Scene {
 pub enum Shot {
     /// Un bâtiment, tel qu'on le fait sur ce terrain à cette époque.
     House(Make, Biome, u8),
+    /// Quelqu'un de ce métier. Un cavalier monte la bête de chez soi.
     Folk(Kind),
+    /// Un cavalier, sur la monture de ce sol.
+    Rider(Biome),
     Good(Good),
     Order(Order),
     Beast(Species),
@@ -116,6 +120,13 @@ pub enum Shot {
     Lesson(Lesson),
     Creed(Creed),
     Token(Token),
+}
+
+impl Shot {
+    /// Quelqu'un de ce métier, formé sur ce sol.
+    pub fn of(kind: Kind, ground: Biome) -> Self {
+        if kind == Kind::Rider { Self::Rider(ground) } else { Self::Folk(kind) }
+    }
 }
 
 /// Un ordre, par ce que l'on prend en main pour le donner.
@@ -263,6 +274,7 @@ fn shots(now: Scene) -> impl Iterator<Item = Shot> {
     });
     houses
         .chain(Kind::ALL.map(Shot::Folk))
+        .chain(Biome::ALL.map(Shot::Rider))
         .chain(Order::ALL.map(Shot::Order))
         .chain(Good::ALL.map(Shot::Good))
         .chain(Species::ALL.map(Shot::Beast))
@@ -284,6 +296,7 @@ fn rank(shot: Shot, now: Scene) -> usize {
         Shot::House(make, ground, age) if usize::from(age) == now.age => make as usize * EACH + ground as usize,
         Shot::House(make, _, age) => make as usize * EACH + Biome::ALL.len() + usize::from(age),
         Shot::Folk(kind) => HOUSES + kind as usize,
+        Shot::Rider(ground) => RIDERS + ground as usize,
         Shot::Order(order) => PEOPLE + order as usize,
         Shot::Good(good) => COMMON + good as usize,
         Shot::Beast(species) => GOODS + species as usize,
@@ -337,7 +350,10 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
         Shot::Lesson(lesson) => (library.copy(&format!("find:{}", lesson.find(home).key)), SIZE, TURN),
         Shot::Creed(creed) => (library.copy(&format!("creed:{}", creed.key())), SIZE, TURN),
         Shot::Token(token) => (library.copy(token.key()), SIZE, TURN),
-        Shot::Folk(Kind::Caravan) => (convoy::whole(library, age), SIZE, TURN),
+        Shot::Folk(Kind::Caravan) => (convoy::whole(library, false, age), SIZE, TURN),
+        Shot::Folk(Kind::Engine) => (convoy::whole(library, true, age), SIZE, TURN),
+        Shot::Folk(Kind::Rider) => (riders::whole(library, home, age), 1.0, TURN),
+        Shot::Rider(ground) => (riders::whole(library, ground, age), 1.0, TURN),
         Shot::Good(Good::Coin) => (library.copy(&trade::coin(age)), SIZE, TURN),
         Shot::Stall(k) => {
             let mut model = library.copy(&format!("outpost{k}"));

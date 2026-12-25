@@ -23,6 +23,7 @@ pub mod ties;
 pub mod trade;
 pub mod trails;
 mod walk;
+pub mod war;
 pub mod wonder;
 pub mod works;
 pub mod world;
@@ -43,6 +44,7 @@ pub use terrain::Biome;
 pub use ties::Boon;
 pub use trade::{Deal, Post, Route};
 pub use trails::Trails;
+pub use war::Knack;
 pub use works::{Good, Kind, Make, Stock};
 pub use world::{Arrow, Building, Command, Event, Order, Rally, Target, Task, Unit, Walk, World};
 

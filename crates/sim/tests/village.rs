@@ -373,8 +373,8 @@ fn bots_play_whole_games() {
                     let mine = |k: Kind| world.units.iter().filter(|u| u.owner == p && u.kind == k).count();
                     let homes = world.buildings.iter().filter(|b| b.owner == p).count();
                     let idle = world.units.iter().filter(|u| u.owner == p && u.kind == Kind::Settler && u.idle()).count();
-                    let [s, h, w, c] = Kind::ALL.map(mine);
-                    format!("{s}+{h}+{w}+{c}/{homes}({idle}) {:?}", world.stock[p as usize])
+                    let [s, h, w, c, r, e] = Kind::ALL.map(mine);
+                    format!("{s}+{h}+{w}+{r}+{e}+{c}/{homes}({idle}) {:?}", world.stock[p as usize])
                 };
                 let all: Vec<String> = (0..players).map(line).collect();
                 told += &format!("{seed} {} min : {}\n", world.tick / 1200, all.join(" | "));

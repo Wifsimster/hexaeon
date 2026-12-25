@@ -93,7 +93,7 @@ impl World {
         let eyes: Vec<i32> = self.gifts.iter().map(|g| 100 + g[Gift::Sight as usize]).collect();
         let Sight { now, ever, memory, .. } = &mut self.sight;
         now.fill(0);
-        let folk = self.units.iter().map(|u| (u.owner, (u.x, u.z), u.kind.trade().view));
+        let folk = self.units.iter().map(|u| (u.owner, (u.x, u.z), u.view()));
         let houses = self.buildings.iter().map(|b| (b.owner, (b.x, b.z), b.view()));
         for (owner, at, r) in folk.chain(houses) {
             disc(grid, at, r * eyes[usize::from(owner)] / 100, |cell| now[cell] |= 1 << owner);

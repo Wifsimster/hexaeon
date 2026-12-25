@@ -2,7 +2,7 @@
 
 use std::f32::consts::TAU;
 
-use bevy::light::NotShadowCaster;
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 
@@ -57,7 +57,9 @@ impl Puffs {
 
     fn spawn(&self, commands: &mut Commands, at: Vec3, puff: Puff) {
         let look = (Mesh3d(self.ball.clone()), MeshMaterial3d(self.stuff[puff.fluff as usize][0].clone()));
-        commands.spawn((puff, look, Transform::from_translation(at).with_scale(Vec3::ZERO), NotShadowCaster));
+        // Une ombre nette sur de la poussière y ferait une tache d'encre.
+        let light = (NotShadowCaster, NotShadowReceiver);
+        commands.spawn((puff, look, Transform::from_translation(at).with_scale(Vec3::ZERO), light));
     }
 }
 

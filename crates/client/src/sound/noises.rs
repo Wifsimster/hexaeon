@@ -51,10 +51,16 @@ pub enum Noise {
     /// Le fer sur le fer, puis une lame de lumière.
     Clash,
     Zap,
+    /// Les engins : une charpente qui fouette, un canon, une fusée, un grand rayon, et le bois du bélier contre un mur.
+    Heave,
+    Cannon,
+    Rocket,
+    Lance,
+    Ram,
 }
 
 impl Noise {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 31] = [
         Self::Click,
         Self::Tick,
         Self::Refused,
@@ -81,10 +87,18 @@ impl Noise {
         Self::Beam,
         Self::Clash,
         Self::Zap,
+        Self::Heave,
+        Self::Cannon,
+        Self::Rocket,
+        Self::Lance,
+        Self::Ram,
     ];
 
     /// Ce que fait une arme de cette époque quand on tire.
-    pub fn shot(age: u8) -> Self {
+    pub fn shot(age: u8, heavy: bool) -> Self {
+        if heavy {
+            return [Self::Ram, Self::Ram, Self::Heave, Self::Cannon, Self::Rocket, Self::Lance][usize::from(age)];
+        }
         [Self::Arrow, Self::Arrow, Self::Bolt, Self::Shot, Self::Rifle, Self::Beam][usize::from(age)]
     }
 
@@ -103,6 +117,7 @@ impl Noise {
             Self::Click | Self::Order | Self::Placed | Self::Coin | Self::Blast => 3,
             Self::Hit | Self::Fall | Self::Arrow | Self::Bolt | Self::Shot | Self::Rifle | Self::Beam => 4,
             Self::Clash | Self::Zap => 4,
+            Self::Heave | Self::Cannon | Self::Rocket | Self::Lance | Self::Ram => 3,
             _ => 1,
         };
         (0..count).map(|take| wav(&self.make(take).data, 1)).collect()
@@ -254,6 +269,60 @@ impl Noise {
                     .tone((0.0, 0.12), 0.6, Sine, slide(180.0, 70.0), ping)
                     .dark(4600.0),
                 0.3,
+            ),
+            // Le contrepoids tombe, le bois gémit, la fronde siffle.
+            Self::Heave => (
+                c(1.1)
+                    .tone((0.0, 0.3), 0.35, Reed, slide(96.0, 150.0), swell)
+                    .hiss((0.1, 0.36), 0.8, move |u| (500.0 * k + 1300.0 * u, 1.2), |u| swell(u) * u)
+                    .tone((0.36, 0.3), 1.2, Sine, slide(120.0, 44.0), ping)
+                    .hiss((0.36, 0.08), 0.8, |_| (420.0, 0.9), ping)
+                    .grains((0.38, 0.4), 0.3, 18, 0.03, (300.0, 1200.0))
+                    .dark(3000.0)
+                    .room(0.2, 0.7),
+                0.42,
+            ),
+            // Un coup sourd qui roule sur la plaine, et la vapeur qui s'échappe.
+            Self::Cannon => (
+                c(1.6)
+                    .hiss((0.0, 0.07), 1.5, move |u| (900.0 * k * (1.0 - 0.6 * u), 0.6), ping)
+                    .tone((0.0, 0.45), 1.4, Sine, slide(130.0, 36.0), ping)
+                    .hiss((0.04, 0.8), 0.45, |u| (330.0 - 160.0 * u, 0.7), ping)
+                    .hiss((0.2, 0.7), 0.16, |u| (3200.0 - 900.0 * u, 0.8), swell)
+                    .dark(3600.0)
+                    .room(0.3, 1.3),
+                0.5,
+            ),
+            // Trois départs qui se suivent, comme trois fusées.
+            Self::Rocket => {
+                let mut r = c(1.5);
+                for (k, at) in [0.0, 0.12, 0.24].into_iter().enumerate() {
+                    let high = 1500.0 - 160.0 * k as f32;
+                    r = r
+                        .hiss((at, 0.05), 0.8, |_| (700.0, 0.8), ping)
+                        .hiss((at, 0.8), 0.7, move |u| (high * (1.0 - 0.55 * u), 0.8), |u| (1.0 - u) * swell(u.sqrt()))
+                        .tone((at, 0.25), 0.5, Sine, slide(150.0, 60.0), ping);
+                }
+                (r.dark(3800.0).room(0.22, 0.9), 0.4)
+            }
+            Self::Lance => (
+                c(0.9)
+                    .tone((0.0, 0.4), 0.7, Tri, slide(980.0, 190.0), ping)
+                    .tone((0.0, 0.5), 0.8, Sine, slide(150.0, 58.0), ping)
+                    .tone((0.0, 0.3), 0.25, Sine, slide(1960.0, 520.0), ping)
+                    .hiss((0.0, 0.1), 0.35, |_| (2600.0, 1.0), ping)
+                    .dark(3600.0)
+                    .room(0.28, 0.8),
+                0.36,
+            ),
+            Self::Ram => (
+                c(0.8)
+                    .tone((0.0, 0.32), 1.3, Sine, slide(112.0, 42.0), ping)
+                    .tone((0.0, 0.1), 0.7, Tri, slide(240.0, 130.0), ping)
+                    .hiss((0.0, 0.07), 0.9, |_| (520.0, 0.8), ping)
+                    .grains((0.04, 0.4), 0.45, 20, 0.03, (400.0, 1700.0))
+                    .room(0.16, 0.5),
+                0.48,
             ),
             // Un corps qui touche l'herbe, sans cri.
             Self::Fall => (

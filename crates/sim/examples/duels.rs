@@ -7,16 +7,20 @@
 //! `cargo run --release -p sim --example duels -- traditions [parties]` : ce que l'on fait d'ordinaire entre deux époques.
 //! `cargo run --release -p sim --example duels -- tenir [parties] [niveau]` : ce que tient un village sans armée.
 //! `cargo run --release -p sim --example duels -- éclaireurs [parties] [niveau]` : quand on trouve les autres.
+//! `cargo run --release -p sim --example duels -- mêlée` : à prix égal, qui l'emporte sur qui, et qui abat quoi.
 //! `cargo run --release -p sim --example duels -- époques [parties] [niveau]` : quand on y entre, si personne n'attaque.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use sim::grid::HEX;
 use sim::lore::CREEDS;
 use sim::math::length;
-use sim::{AGES, Biome, Bot, Creed, Event, Good, Kind, Lesson, Level, Make, MapSize, Setup, Unit, World};
+use sim::{
+    AGES, Biome, Bot, Building, Command, Creed, Event, Fog, GameMap, Good, Kind, Lesson, Level, Make, MapSize, Order, Rules,
+    Setup, Target, Unit, Walk, World,
+};
 
 /// Au bout de quarante minutes, personne n'a gagné.
 const LONG: u32 = 48_000;
@@ -297,6 +301,129 @@ fn find(games: u32, level: Level) {
     }
 }
 
+/// Une sorte de soldats, et la monture des cavaliers.
+type Troop = (Kind, Biome);
+
+/// Ce que coûte ce soldat, un outil comptant pour trois et le métal pour quatre.
+fn worth(kind: Kind) -> i32 {
+    let weigh = [(Good::Food, 1), (Good::Wood, 1), (Good::Tools, 3), (Good::Metal, 4)];
+    weigh.iter().map(|(g, n)| kind.trade().cost[*g as usize] * n).sum()
+}
+
+/// Une île et, loin des foyers, le milieu d'un pré assez grand pour s'y battre.
+struct Pitch(Arc<GameMap>, i32, i32);
+
+fn pitch(seed: String) -> Pitch {
+    let map = Arc::new(GameMap::generate(&Setup::new(seed, MapSize::Medium, 2)));
+    let world = World::on(map.clone(), Rules::default());
+    let t = &world.land.terrain;
+    let region = |c: usize| {
+        world.land.region(t.grid.center(c).0, t.grid.center(c).1).filter(|_| !t.forest[c] && t.biome[c] != Biome::Marsh)
+    };
+    // D'un seul tenant, et sans rien qui ralentisse.
+    let whole = |c: usize| t.grid.within(c, 11).iter().filter(|o| region(c).is_some() && region(**o) == region(c)).count();
+    let homes: Vec<(i32, i32)> = world.buildings.iter().map(|b| (b.x, b.z)).collect();
+    let away = |(x, z): (i32, i32)| homes.iter().map(|h| length(h.0 - x, h.1 - z)).min().unwrap() > 14 * HEX;
+    let fields = (0..t.grid.len()).filter(|&c| away(t.grid.center(c)));
+    let (x, z) = t.grid.center(fields.max_by_key(|&c| whole(c)).unwrap());
+    Pitch(map, x, z)
+}
+
+/// Des troupes de même prix, de chaque côté de ce pré.
+fn ring(Pitch(map, x, z): &Pitch, age: u8, troops: &[(u8, Troop, i32)], price: i32) -> World {
+    let mut world = World::on(map.clone(), Rules { fog: Fog::Clear, ..Rules::default() });
+    let someone = world.units[0].clone();
+    world.units.clear();
+    let mut id = 90_000;
+    for (owner, (kind, ground), side) in troops {
+        for k in 0..(price + worth(*kind) / 2) / worth(*kind) {
+            let at = (x + side * 5 * HEX + side * (k / 6) * 540, z + (k % 6 - 3) * 540);
+            let u = Unit { id, owner: *owner, kind: *kind, age, ground: *ground, x: at.0, z: at.1, ..someone.clone() };
+            world.units.push(Unit { hp: u.full(), ..u });
+            id += 1;
+        }
+    }
+    world
+}
+
+/// Ce qu'il reste de la troupe de ce joueur, en centièmes.
+fn left(world: &World, owner: u8, whole: i32) -> i32 {
+    world.units.iter().filter(|u| u.owner == owner).map(|u| u.hp).sum::<i32>() * 100 / whole
+}
+
+/// Ces deux troupes marchent l'une sur l'autre : ce qu'il reste à la première, moins ce qu'il reste à la seconde.
+fn clash(on: &Pitch, age: u8, mine: Troop, theirs: Troop) -> i32 {
+    let mut world = ring(on, age, &[(0, mine, -1), (1, theirs, 1)], 1500);
+    let whole = [0, 1].map(|p| world.units.iter().filter(|u| u.owner == p).map(|u| u.hp).sum::<i32>());
+    let middle = |w: &World, p: u8| {
+        let all: Vec<&Unit> = w.units.iter().filter(|u| u.owner == p).collect();
+        let n = all.len().max(1) as i32;
+        (all.iter().map(|u| u.x).sum::<i32>() / n, all.iter().map(|u| u.z).sum::<i32>() / n)
+    };
+    for beat in 0..60 {
+        let orders: Vec<Order> = (0..2)
+            .map(|p| {
+                let units = world.units.iter().filter(|u| u.owner == p && u.foe.is_none()).map(|u| u.id).collect();
+                let (x, z) = middle(&world, 1 - p);
+                Order { player: p, command: Command::Move { units, x, z, how: Walk::March, after: false } }
+            })
+            .collect();
+        world.step(&orders);
+        (0..39).for_each(|_| world.step(&[]));
+        if beat > 0 && (0..2).any(|p| world.units.iter().all(|u| u.owner != p)) {
+            break;
+        }
+    }
+    left(&world, 0, whole[0]) - left(&world, 1, whole[1])
+}
+
+/// À prix égal, ce qu'il reste au vainqueur ; puis en combien de secondes on abat une tour, et ce que l'on y laisse.
+fn fray() {
+    let fields = [1, 2, 3, 4, 5, 6].map(|k| pitch(format!("MÊLÉE{k}")));
+    let plain = [Kind::Hunter, Kind::Warrior, Kind::Rider, Kind::Engine].map(|k| (k, Biome::Meadow));
+    let mounts = Biome::ALL.map(|b| (Kind::Rider, b));
+    let name = |(kind, ground): Troop| if kind == Kind::Rider { format!("{ground:?}") } else { format!("{kind:?}") };
+    for age in 0..AGES as u8 {
+        println!(
+            "époque {} : la ligne contre la colonne, ce qu'il en reste, en centièmes (moins : ce qui reste en face)",
+            age + 1
+        );
+        print!("{:10}", "");
+        plain.iter().for_each(|t| print!("{:>9}", name(*t)));
+        println!("{:>14}", "tour (s)");
+        for mine in [plain[0], plain[1], plain[3]].into_iter().chain(mounts) {
+            if age == 0 && mine.0 == Kind::Engine {
+                continue;
+            }
+            print!("{:<10}", name(mine));
+            for theirs in plain {
+                let all: i32 = std::thread::scope(|s| {
+                    let runs: Vec<_> = fields.iter().map(|on| s.spawn(move || clash(on, age, mine, theirs))).collect();
+                    runs.into_iter().map(|r| r.join().unwrap()).sum()
+                });
+                print!("{:>9}", all / fields.len() as i32);
+            }
+            // La tour de l'adversaire, et ce qu'elle nous coûte.
+            let mut world = ring(&fields[0], age, &[(0, mine, -1)], 1500);
+            let whole: i32 = world.units.iter().map(|u| u.hp).sum();
+            let (x, z) = (world.units[0].x + 8 * HEX, world.units[0].z);
+            let hearth = world.buildings.iter().find(|b| b.owner == 1).unwrap().clone();
+            let id = 80_000;
+            let tower = Building { id, age, make: Make::Tower, x, z, ..hearth };
+            world.land.add(id, Make::Tower, x, z);
+            world.buildings.push(Building { hp: tower.full(), built: tower.whole(), ..tower });
+            let units = world.units.iter().map(|u| u.id).collect();
+            world.step(&[Order { player: 0, command: Command::Use { units, on: Target::Building(id), after: false } }]);
+            let mut steps = 1;
+            while world.building(id).is_some() && !world.units.is_empty() && steps < 6000 {
+                world.step(&[]);
+                steps += 1;
+            }
+            println!("{:>7} ({:>3})", steps / 20, left(&world, 0, whole));
+        }
+    }
+}
+
 fn main() {
     let said = |k: usize| std::env::args().nth(k);
     let level = |k: usize| [Level::Easy, Level::Hard].into_iter().find(|l| said(k).is_some_and(|s| s == format!("{l:?}")));
@@ -307,6 +434,7 @@ fn main() {
         Some("traditions") => return deeds(games),
         Some("tenir") => return hold(games, level(3).unwrap_or(Level::Normal)),
         Some("éclaireurs") => return find(games, level(3).unwrap_or(Level::Normal)),
+        Some("mêlée") => return fray(),
         Some("époques") => return epochs(games, level(3).unwrap_or(Level::Normal)),
         _ => {}
     }

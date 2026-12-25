@@ -98,7 +98,12 @@ impl Herald {
             Event::Hurt { owner, x, z, by, .. } => {
                 if *owner == me || play.sees(*x, *z) {
                     let by = by.and_then(|by| if let Target::Unit(id) = by { world.unit(id) } else { None });
-                    let noise = by.filter(|u| u.kind == Kind::Warrior).map_or(Noise::Hit, |u| Noise::blow(u.age));
+                    let noise = by.map_or(Noise::Hit, |u| match u.kind {
+                        Kind::Warrior | Kind::Rider => Noise::blow(u.age),
+                        Kind::Engine if u.shoots() => Noise::Blast,
+                        Kind::Engine => Noise::Ram,
+                        _ => Noise::Hit,
+                    });
                     sound.play_at(noise, at(*x, *z));
                 }
                 if *owner == me {
@@ -112,7 +117,7 @@ impl Herald {
                     self.alarm(at(*x, *z), lang.get(text), sound);
                 }
             }
-            Event::Loosed { age, x, z } if play.sees(*x, *z) => sound.play_at(Noise::shot(*age), at(*x, *z)),
+            Event::Loosed { age, heavy, x, z } if play.sees(*x, *z) => sound.play_at(Noise::shot(*age, *heavy), at(*x, *z)),
             Event::Died(u) if u.owner == me || play.sees(u.x, u.z) => sound.play_at(Noise::Fall, at(u.x, u.z)),
             Event::Struck(id) | Event::Downed(id) => {
                 if let Some(b) = play.beast(*id) {
@@ -291,7 +296,7 @@ impl Herald {
             let at = place(&world.map, first.x, first.z);
             self.pulses.push((at, 0.0));
             sound.play(Noise::Alert);
-            let sign = Sign::Photo(Shot::Folk(first.kind), usize::from(player));
+            let sign = Sign::Photo(Shot::of(first.kind, first.ground), usize::from(player));
             self.say(sign, lang.with(T::Marching, session.name(player, lang)), BAD, None);
         }
         self.marching = now;

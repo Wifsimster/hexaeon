@@ -9,7 +9,7 @@ use crate::lore::Gift;
 use crate::terrain::Biome;
 use crate::ties::Boon;
 use crate::works::{Form, GOODS, Good, Guard, Kind, Make, Recipe, Stock, stock};
-use crate::world::{Building, Event, Unit, World};
+use crate::world::{Building, Event, World};
 
 pub const AGES: usize = 6;
 
@@ -78,10 +78,12 @@ const SORTED: i32 = 10;
 
 /// Ce qu'il vaut mieux transformer d'abord : la manufacture, dont tout le reste attend la matière, puis de quoi se battre
 /// et de quoi produire.
-const FIRST: [Make; 11] = [
+const FIRST: [Make; 13] = [
     Make::Factory,
     Make::Barracks,
     Make::Camp,
+    Make::Den,
+    Make::Arsenal,
     Make::Field,
     Make::Smelter,
     Make::Workshop,
@@ -232,17 +234,6 @@ impl Building {
         }
         let (now, then) = (self.make.price(self.ground, self.age), self.make.price(self.ground, to));
         std::array::from_fn(|g| (then[g] - now[g]).max(0))
-    }
-}
-
-impl Unit {
-    /// Ses points quand il va bien.
-    pub fn full(&self) -> i32 {
-        self.kind.trade().hp * arms(self.age) / 100
-    }
-
-    pub fn damage(&self) -> i32 {
-        self.kind.trade().damage * arms(self.age) / 100
     }
 }
 

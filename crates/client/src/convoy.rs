@@ -2,14 +2,17 @@
 //! volant. Aucun n'est d'un bloc. Chaque pièce a son pivot et son geste : les pattes plient, les roues roulent sans
 //! glisser, la bielle suit le volant, la remorque tourne après la machine, et la caisse descend au bout de ses filins.
 //!
-//! Le dessin dit ce qui bouge et autour de quoi (voir `tools/models/rig.ts`) ; ici, on ne dit que comment.
+//! Le dessin dit ce qui bouge et autour de quoi (voir `tools/models/rig.ts`) ; ici, on ne dit que comment. Les engins de
+//! siège se montent de la même façon : voir `engines`.
+
+pub mod engines;
 
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use sim::{Event, Kind};
+use sim::{Event, Kind, TICK_MS, Unit};
 
 use crate::eye::{Eye, Lens, Posed};
 use crate::folk::SKINS;
@@ -23,16 +26,15 @@ use crate::palette::TEAMS;
 use crate::puff::{Fluff, Puffs};
 use crate::relief::{Relief, dice, smooth};
 use crate::settings::Settings;
-use crate::units::{DETAIL, health_bar, seen, to_turn};
+use crate::units::{DETAIL, health_bar, seen, spot, to_turn};
+use engines::Shot;
 
 /// La vitesse à partir de laquelle un convoi est tout à fait lancé, en rayons d'hexagone par seconde.
 const CRUISE: f32 = 1.2;
 /// Une foulée, ou un cahot de la route, selon l'époque.
 const STRIDE: [f32; 6] = [0.62, 0.54, 0.7, 0.55, 0.62, 1.0];
-/// La part de la foulée où le sabot est posé, de combien la patte s'ouvre, et de combien le genou plie en l'air.
-const STAND: f32 = 0.45;
-const OPEN: f32 = 0.55;
-const FOLD: f32 = 1.4;
+/// Celles des bêtes.
+const HOOVES: Legs = Legs { stand: 0.45, open: 0.55, fold: 1.4 };
 /// De combien descend la caisse d'un porteur que l'on décharge.
 const DROP: f32 = 0.325;
 /// Chacun tient sa droite, pour que deux convois se croisent sans se toucher.
@@ -41,6 +43,14 @@ const ASIDE: f32 = 0.32;
 const CLOUDY: f32 = 32.0;
 /// Une épave reste là un moment, puis la terre la reprend.
 const WRECK: (f32, f32) = (4.0, 6.0);
+
+/// Comment on marche : la part de la foulée où le pied est posé, de combien la patte s'ouvre, et de combien le genou plie en
+/// l'air.
+pub struct Legs {
+    stand: f32,
+    open: f32,
+    fold: f32,
+}
 
 /// Le geste d'une pièce.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -85,9 +95,29 @@ enum Way {
     Rotor,
     Cable,
     Crate,
+    /// Les engins de siège.
+    Still,
+    Ram,
+    Rope,
+    Arm,
+    Weight,
+    Sling,
+    Stone,
+    Winch,
+    Barrel,
+    Needle,
+    Lever,
+    Tread,
+    Turret,
+    Rack,
+    Rocket,
+    Radar,
+    Foot,
+    Lid,
+    Prism,
 }
 
-const WAYS: [(&str, Way); 34] = {
+const WAYS: [(&str, Way); 54] = {
     use Way::*;
     [
         ("lead", Lead),
@@ -124,6 +154,26 @@ const WAYS: [(&str, Way); 34] = {
         ("rotor", Rotor),
         ("cable", Cable),
         ("crate", Crate),
+        ("belt", Still),
+        ("cog", Wheel),
+        ("ram", Ram),
+        ("rope", Rope),
+        ("arm", Arm),
+        ("weight", Weight),
+        ("sling", Sling),
+        ("stone", Stone),
+        ("winch", Winch),
+        ("barrel", Barrel),
+        ("needle", Needle),
+        ("lever", Lever),
+        ("tread", Tread),
+        ("turret", Turret),
+        ("rack", Rack),
+        ("rocket", Rocket),
+        ("radar", Radar),
+        ("foot", Foot),
+        ("lid", Lid),
+        ("prism", Prism),
     ]
 };
 
@@ -149,9 +199,11 @@ fn joint(name: &str) -> Option<Joint> {
     Some(Joint { way, on, at, much: parts.next()?.parse().ok()?, when: parts.next()?.parse().ok()? })
 }
 
-/// Les pièces d'un convoi, dans l'ordre : celle qui porte vient toujours avant ce qu'elle porte.
-fn joints(library: &Library, age: usize, light: bool) -> Vec<(String, Joint)> {
-    let of = format!("convoy{}{}/", age + 1, if light { "~" } else { "" });
+/// Les pièces d'un convoi ou d'un engin, dans l'ordre : celle qui porte vient toujours avant ce qu'elle porte.
+fn joints(library: &Library, (war, age): (bool, usize), light: bool) -> Vec<(String, Joint)> {
+    // Personne n'a d'engin à l'âge de pierre : ce serait celui du bronze.
+    let (what, age) = if war { ("engine", age.max(1)) } else { ("convoy", age) };
+    let of = format!("{what}{}{}/", age + 1, if light { "~" } else { "" });
     let mut all: Vec<String> = library.names().filter(|n| n.starts_with(&of)).map(Into::into).collect();
     all.sort();
     all.into_iter()
@@ -162,10 +214,10 @@ fn joints(library: &Library, age: usize, light: bool) -> Vec<(String, Joint)> {
         .collect()
 }
 
-/// Un convoi au repos, d'un bloc : pour sa photo.
-pub fn whole(library: &Library, age: usize) -> Model {
+/// Un convoi ou un engin au repos, d'un bloc : pour sa photo.
+pub fn whole(library: &Library, war: bool, age: usize) -> Model {
     let mut model = Model::default();
-    for (name, joint) in joints(library, age, false) {
+    for (name, joint) in joints(library, (war, age), false) {
         model.add(&library.copy(&name), Transform::from_translation(joint.at), None);
     }
     model
@@ -174,6 +226,8 @@ pub fn whole(library: &Library, age: usize) -> Model {
 /// Ce que fait un convoi en ce moment. Le geste de chaque pièce s'en déduit.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Gait {
+    /// Un engin de siège, et non un convoi.
+    war: bool,
     age: usize,
     time: f32,
     /// Le chemin parcouru, en rayons d'hexagone.
@@ -191,12 +245,13 @@ pub struct Gait {
     crank: f32,
     /// Depuis combien de temps il est tombé.
     pub wreck: f32,
+    shot: Shot,
 }
 
 impl Gait {
-    pub fn new(age: usize, seed: u32) -> Self {
+    pub fn new((war, age): (bool, usize), seed: u32) -> Self {
         // Deux convois côte à côte ne remuent jamais l'oreille ensemble.
-        Self { age, time: dice(seed) * 60.0, crank: dice(seed + 1) * TAU, ..default() }
+        Self { war, age, time: dice(seed) * 60.0, crank: dice(seed + 1) * TAU, ..default() }
     }
 
     /// Un instant passe : tant de chemin fait, et tant qu'il reste à tourner.
@@ -216,6 +271,12 @@ impl Gait {
         self.crank += dt * (3.2 + 8.5 * self.pace);
     }
 
+    /// Un instant de plus devant sa cible, s'il en a une : voir `Shot::go`.
+    pub fn shoot(&mut self, dt: f32, aim: Option<f32>, when: (f32, f32)) {
+        let ram = self.war && self.age < 2;
+        self.shot.go(dt, ram, aim, when);
+    }
+
     /// Renversé, les roues tournent encore dans le vide.
     fn fall(&mut self, dt: f32) {
         let on = (-1.3 * self.wreck).exp();
@@ -231,11 +292,28 @@ impl Gait {
 
     /// Les foulées, ou les cahots, depuis le départ.
     fn step(&self) -> f32 {
-        self.walked / STRIDE[self.age]
+        self.walked / if self.walks() { engines::STRIDE } else { STRIDE[self.age] }
+    }
+
+    /// Le colosse va sur ses jambes.
+    fn walks(&self) -> bool {
+        self.war && self.age == 5
+    }
+
+    /// Le porteur, lui, ne touche pas le sol.
+    fn flies(&self) -> bool {
+        !self.war && self.age == 5
+    }
+
+    fn legs(&self) -> &'static Legs {
+        if self.walks() { &engines::LEGS } else { &HOOVES }
     }
 
     /// Où est cette pièce, à partir de sa place au repos.
     fn pose(&self, j: &Joint) -> Transform {
+        if let Some(at) = engines::pose(self, j).filter(|_| self.war) {
+            return at;
+        }
         let (much, when, t) = (j.much, j.when, self.time);
         let (pace, idle, push, bend, work) = (self.pace, 1.0 - self.pace, self.push(), self.bend, self.work);
         let step = self.step();
@@ -325,8 +403,8 @@ impl Gait {
                 0.0,
                 bend * 0.7 + 0.14 * pace * wave(step * 0.45 + 0.2),
             ),
-            Way::Thigh => turned(leg(step + when).0 * pace, 0.0, 0.0),
-            Way::Shin => turned(leg(step + when).1 * pace, 0.0, 0.0),
+            Way::Thigh => turned(self.legs().at(step + when).0 * pace, 0.0, 0.0),
+            Way::Shin => turned(self.legs().at(step + when).1 * pace, 0.0, 0.0),
             Way::Trunk => {
                 let beat = step + when;
                 let mut at = turned(
@@ -412,6 +490,7 @@ impl Gait {
                 at.translation.y = -DROP * self.lowered();
                 at
             }
+            _ => Transform::IDENTITY,
         }
     }
 
@@ -443,15 +522,17 @@ fn twitch(t: f32) -> f32 {
     if t < 1.0 { (t * PI * 2.0).sin().abs() * (1.0 - t * 0.4) } else { 0.0 }
 }
 
-/// Une patte à ce moment de la foulée : l'angle de la cuisse, et celui du genou. Posée, elle recule avec le sol ; levée,
-/// elle plie et revient devant.
-fn leg(at: f32) -> (f32, f32) {
-    let at = at.rem_euclid(1.0);
-    if at < STAND {
-        return (OPEN * (at / STAND * 2.0 - 1.0), 0.0);
+impl Legs {
+    /// Une patte à ce moment de la foulée : l'angle de la cuisse, et celui du genou. Posée, elle recule avec le sol ; levée,
+    /// elle plie et revient devant.
+    fn at(&self, at: f32) -> (f32, f32) {
+        let (at, Self { stand, open, fold }) = (at.rem_euclid(1.0), self);
+        if at < *stand {
+            return (open * (at / stand * 2.0 - 1.0), 0.0);
+        }
+        let t = (at - stand) / (1.0 - stand);
+        (open * (1.0 - 2.0 * smooth(0.0, 1.0, t)) - 0.25 * (t * PI).sin(), fold * (t * PI).sin())
     }
-    let t = (at - STAND) / (1.0 - STAND);
-    (OPEN * (1.0 - 2.0 * smooth(0.0, 1.0, t)) - 0.25 * (t * PI).sin(), FOLD * (t * PI).sin())
 }
 
 /// A-t-on passé un tour entre ces deux moments ?
@@ -462,17 +543,17 @@ fn passed(was: f32, now: f32) -> bool {
 /// Les pièces d'un convoi, et le maillage de chacune.
 type Rig = Arc<Vec<(Joint, Handle<Mesh>)>>;
 
-/// Ceux déjà montés, par époque, de près et de loin.
+/// Ceux déjà montés : convois et engins, par époque, de près et de loin.
 #[derive(Resource, Default)]
-pub struct Rigs(HashMap<(usize, bool), Rig>);
+pub struct Rigs(HashMap<((bool, usize), bool), Rig>);
 
 impl Rigs {
-    fn get(&mut self, age: usize, light: bool, library: &Library, meshes: &mut Assets<Mesh>) -> Rig {
+    fn get(&mut self, of: (bool, usize), light: bool, library: &Library, meshes: &mut Assets<Mesh>) -> Rig {
         let make = || {
             let mut put = |(name, joint): (String, Joint)| (joint, meshes.add(library.copy(&name).mesh()));
-            Arc::new(joints(library, age, light).into_iter().map(&mut put).collect())
+            Arc::new(joints(library, of, light).into_iter().map(&mut put).collect())
         };
-        self.0.entry((age, light)).or_insert_with(make).clone()
+        self.0.entry((of, light)).or_insert_with(make).clone()
     }
 }
 
@@ -487,11 +568,12 @@ pub struct Convoy {
     pieces: Vec<Entity>,
 }
 
-/// La caravane qu'il montre, et comment elle est posée au sol.
+/// La caravane ou l'engin qu'il montre, et comment il est posé au sol.
 #[derive(Component)]
-struct Caravan {
+struct Driven {
     id: u32,
     owner: u8,
+    kind: Kind,
     /// Au milieu de la route, sans son écart.
     spot: Vec2,
     turn: f32,
@@ -507,7 +589,7 @@ pub fn spawn(
     team: u32,
     at: Transform,
 ) -> Entity {
-    let rig = rigs.get(gait.age, light, library, meshes);
+    let rig = rigs.get((gait.war, gait.age), light, library, meshes);
     let root = commands.spawn((at.with_scale(Vec3::splat(SIZE)), Visibility::default())).id();
     let mut pieces: Vec<Entity> = Vec::with_capacity(rig.len());
     for (joint, mesh) in rig.iter() {
@@ -524,7 +606,17 @@ fn rest(rig: &Rig, joint: &Joint) -> Transform {
     Transform::from_translation(joint.at - joint.on.map_or(Vec3::ZERO, |k| rig[k].0.at))
 }
 
-/// Fait suivre à chaque convoi sa caravane, et couche ceux que l'on vient de perdre.
+/// Ce qui se montre pièce par pièce.
+pub fn rolls(kind: Kind) -> bool {
+    matches!(kind, Kind::Caravan | Kind::Engine)
+}
+
+/// La hauteur d'un convoi ou d'un engin : sa jauge de vie passe au-dessus.
+fn high(u: &Unit) -> f32 {
+    if u.kind == Kind::Engine { [1.5, 1.5, 1.85, 1.3, 1.4, 1.9][usize::from(u.age).min(5)] } else { 1.02 }
+}
+
+/// Fait suivre à chaque convoi sa caravane ou son engin, et couche ceux que l'on vient de perdre.
 #[allow(clippy::too_many_arguments)]
 fn follow(
     mut commands: Commands,
@@ -533,7 +625,7 @@ fn follow(
     (isle, eye, settings): (Res<Isle>, Res<Eye>, Res<Settings>),
     (picked, paints, library, puffs): (Res<Picked>, Res<Paints>, Res<Library>, Res<Puffs>),
     (mut rigs, mut meshes, mut marks): (ResMut<Rigs>, ResMut<Assets<Mesh>>, ResMut<Marks>),
-    mut all: Query<(Entity, &mut Caravan, &mut Convoy, &mut Transform), Without<Lens>>,
+    mut all: Query<(Entity, &mut Driven, &mut Convoy, &mut Transform), Without<Lens>>,
     camera: Query<&Transform, With<Lens>>,
 ) {
     let (Some(play), Some(relief), Ok(camera)) = (&session.play, &isle.relief, camera.single()) else {
@@ -547,12 +639,14 @@ fn follow(
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
     let mut known = Vec::new();
     for (e, mut c, mut convoy, mut at) in &mut all {
-        let Some(u) = play.unit(c.id).filter(|u| (u.owner, u.kind) == (c.owner, Kind::Caravan)) else {
+        // Un engin que l'on refait à la mode d'une autre époque se monte autrement.
+        let same = |u: &&Unit| (u.owner, u.kind, usize::from(u.age)) == (c.owner, c.kind, convoy.gait.age);
+        let Some(u) = play.unit(c.id).filter(same) else {
             let fell = play.events.iter().any(|event| matches!(event, Event::Died(u) if u.id == c.id));
             if fell {
                 puffs.ring(&mut commands, Fluff::Dust, at.translation, 0.3, 10);
                 convoy.gait.wreck = 0.001;
-                commands.entity(e).remove::<Caravan>();
+                commands.entity(e).remove::<Driven>();
             } else {
                 commands.entity(e).despawn();
             }
@@ -565,20 +659,31 @@ fn follow(
         let gone = step.length();
         let jumped = gone > 2.0;
         let moving = u.goal.is_some() && gone > 0.0005 && !jumped;
-        let gap = if moving { to_turn(c.turn, step.x.atan2(step.y)) } else { 0.0 };
+        // Devant sa cible, un engin se tourne vers elle.
+        let foe = u.foe.filter(|_| u.busy && c.kind == Kind::Engine).and_then(|on| spot(play, on)).map(|p| p - to);
+        let gap = match foe {
+            Some(way) => to_turn(c.turn, way.x.atan2(way.y)),
+            None if moving => to_turn(c.turn, step.x.atan2(step.y)),
+            None => 0.0,
+        };
         c.turn += gap * ease(5.0);
-        convoy.gait.go(dt, if moving { gone } else { 0.0 }, gap, u.busy);
+        convoy.gait.go(dt, if moving { gone } else { 0.0 }, gap, u.busy && c.kind == Kind::Caravan);
+        if c.kind == Kind::Engine {
+            let left = |n: u16| f32::from(n) * TICK_MS as f32 / 1000.0;
+            convoy.gait.shoot(dt, foe.map(|_| gap), (left(u.cool), left(u.rest())));
+        }
         if convoy.light != light {
-            let rig = rigs.get(convoy.gait.age, light, &library, &mut meshes);
+            let rig = rigs.get((convoy.gait.war, convoy.gait.age), light, &library, &mut meshes);
             for (piece, (_, mesh)) in convoy.pieces.iter().zip(rig.iter()) {
                 commands.entity(*piece).insert(Mesh3d(mesh.clone()));
             }
             (convoy.light, convoy.rig) = (light, rig);
         }
-        let to = to - Vec2::from_angle(-c.turn) * ASIDE * convoy.gait.slow;
-        // Il suit la pente ; un porteur vole, et ne suit que la hauteur du sol, de plus loin.
-        let flies = convoy.gait.age == 5;
-        let up = if flies { Vec3::Y } else { relief.normal(to) };
+        let aside = if c.kind == Kind::Caravan { ASIDE } else { 0.0 };
+        let to = to - Vec2::from_angle(-c.turn) * aside * convoy.gait.slow;
+        // Il suit la pente ; un porteur vole, et ne suit que la hauteur du sol, de plus loin. Un colosse se tient droit.
+        let flies = convoy.gait.flies();
+        let up = if flies || convoy.gait.walks() { Vec3::Y } else { relief.normal(to) };
         c.up = c.up.lerp(up, ease(9.0)).normalize();
         let floor = relief.floor(to);
         let y = if jumped { floor } else { at.translation.y + (floor - at.translation.y) * ease(if flies { 5.0 } else { 16.0 }) };
@@ -589,15 +694,22 @@ fn follow(
         if chosen {
             marks.ring(relief, to, 0.72, Ink::White);
         }
-        health_bar(&mut marks, (camera, &settings, play), u, chosen, vec3(to.x, y + 1.02, to.y));
+        health_bar(&mut marks, (camera, &settings, play), u, chosen, vec3(to.x, y + high(u), to.y));
     }
-    for u in play.units().filter(|u| u.kind == Kind::Caravan && !known.contains(&u.id)) {
+    for u in play.units().filter(|u| rolls(u.kind) && !known.contains(&u.id)) {
         let to = seen(play, u);
         let turn = u.id as f32 * 2.4;
         let at = Transform::from_xyz(to.x, relief.floor(to), to.y).with_rotation(Quat::from_rotation_y(turn));
         let (kit, team) = ((&*library, &mut *meshes, &*paints), TEAMS[usize::from(u.owner)]);
-        let e = spawn(&mut commands, kit, &mut rigs, (Gait::new(usize::from(u.age), u.id), light), team, at);
-        commands.entity(e).insert(Caravan { id: u.id, owner: u.owner, spot: to, turn, up: Vec3::Y });
+        let e = spawn(
+            &mut commands,
+            kit,
+            &mut rigs,
+            (Gait::new((u.kind == Kind::Engine, usize::from(u.age)), u.id), light),
+            team,
+            at,
+        );
+        commands.entity(e).insert(Driven { id: u.id, owner: u.owner, kind: u.kind, spot: to, turn, up: Vec3::Y });
     }
 }
 
@@ -607,7 +719,7 @@ fn topple(
     time: Res<Time>,
     session: Res<Session>,
     puffs: Res<Puffs>,
-    mut all: Query<(Entity, &mut Convoy, &mut Transform), Without<Caravan>>,
+    mut all: Query<(Entity, &mut Convoy, &mut Transform), Without<Driven>>,
 ) {
     let dt = time.delta_secs().min(0.05);
     for (e, mut convoy, mut at) in &mut all {
@@ -617,7 +729,7 @@ fn topple(
         }
         convoy.gait.fall(dt);
         let now = convoy.gait.wreck;
-        if convoy.gait.age != 5 {
+        if !convoy.gait.flies() {
             let lean = |t: f32| {
                 let bounce = if t > 0.5 { 0.12 * (-5.0 * (t - 0.5)).exp() * ((t - 0.5) * 14.0).sin().abs() } else { 0.0 };
                 (t / 0.5).min(1.0).powi(2) * 1.4 - bounce
@@ -663,7 +775,12 @@ fn stir(
         }
         if let (true, Some(relief), true) = (near, &isle.relief, gait.wreck == 0.0) {
             let trail = Trail { gait, was, root: *root, relief, snowy, puffs: &puffs };
-            convoy.rig.iter().zip(&world).for_each(|((joint, _), at)| trail.leave(&mut commands, joint, at));
+            for ((joint, _), at) in convoy.rig.iter().zip(&world) {
+                trail.leave(&mut commands, joint, at);
+                if gait.war {
+                    trail.fire(&mut commands, joint, at);
+                }
+            }
         }
     }
 }
@@ -784,9 +901,24 @@ mod tests {
         all
     }
 
+    /// Les convois de chaque époque, puis les engins.
+    const EVERY: [(bool, usize); 11] = [
+        (false, 0),
+        (false, 1),
+        (false, 2),
+        (false, 3),
+        (false, 4),
+        (false, 5),
+        (true, 1),
+        (true, 2),
+        (true, 3),
+        (true, 4),
+        (true, 5),
+    ];
+
     /// Lancé depuis assez longtemps pour que plus rien ne change que sa foulée.
-    fn cruising(age: usize) -> Gait {
-        let mut gait = Gait::new(age, 3);
+    fn cruising(of: (bool, usize)) -> Gait {
+        let mut gait = Gait::new(of, 3);
         (0..240).for_each(|_| gait.go(1.0 / 60.0, 1.7 / 60.0, 0.0, false));
         gait
     }
@@ -794,28 +926,32 @@ mod tests {
     #[test]
     fn every_convoy_comes_apart_and_back_together() {
         let library = Library::default();
-        for age in 0..6 {
-            let (near, far) = (joints(&library, age, false), joints(&library, age, true));
-            assert!(near.len() > 12, "{age}");
+        for (war, age) in EVERY {
+            let of = (war, age);
+            let (near, far) = (joints(&library, of, false), joints(&library, of, true));
+            assert!(near.len() > if war { 8 } else { 12 }, "{of:?}");
             // De près et de loin, ce sont les mêmes pièces dans le même ordre.
-            assert!(near.iter().map(|(_, j)| j).eq(far.iter().map(|(_, j)| j)), "{age}");
+            assert!(near.iter().map(|(_, j)| j).eq(far.iter().map(|(_, j)| j)), "{of:?}");
             for (k, (name, joint)) in near.iter().enumerate() {
                 assert!(joint.on.is_none_or(|on| on < k), "{name} : ce qui la porte vient après elle");
             }
-            let model = whole(&library, age);
+            let model = whole(&library, war, age);
             let (low, high) = model.points().fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(p), b.max(p)));
-            assert!(low.y > -0.03 && high.y < 0.9 && high.z < 0.6 && low.z > -0.6, "{age} : {low} {high}");
+            // Un engin est plus haut qu'un convoi, et le bras armé d'un trébuchet dépasse derrière lui.
+            let (top, long) = if war { (1.35, 0.9) } else { (0.9, 0.6) };
+            assert!(low.y > -0.03 && high.y < top && high.z < long && low.z > -long, "{of:?} : {low} {high}");
         }
-        let used: Vec<Way> = (0..6).flat_map(|age| joints(&library, age, false)).map(|(_, j)| j.way).collect();
+        let used: Vec<Way> = EVERY.into_iter().flat_map(|of| joints(&library, of, false)).map(|(_, j)| j.way).collect();
         assert!(WAYS.iter().all(|(name, way)| used.contains(way) || panic!("aucune pièce ne fait « {name} »")));
     }
 
     #[test]
     fn hooves_hold_the_ground_and_never_dig_into_it() {
         let library = Library::default();
-        for age in 0..3 {
-            let rig = joints(&library, age, false);
-            let mut gait = cruising(age);
+        for of in [(false, 0), (false, 1), (false, 2), (true, 5)] {
+            let rig = joints(&library, of, false);
+            let mut gait = cruising(of);
+            let planted = gait.legs().stand;
             let mut slips = Vec::new();
             for _ in 0..180 {
                 let was = (gait, stand(&rig, &gait));
@@ -823,29 +959,29 @@ mod tests {
                 let now = stand(&rig, &gait);
                 for (k, (_, j)) in rig.iter().enumerate().filter(|(_, (_, j))| j.way == Way::Shin) {
                     let foot = |all: &[Transform]| all[k] * vec3(0.0, -j.at.y, 0.0);
-                    assert!(foot(&now).y > -0.012, "{age} : {}", foot(&now).y);
+                    assert!(foot(&now).y > -0.012, "{of:?} : {}", foot(&now).y);
                     let phase = (was.0.step() + j.when).rem_euclid(1.0);
-                    if phase < STAND * 0.9 {
+                    if phase < planted * 0.9 {
                         // Le sol défile sous lui : posé, il devrait reculer d'autant.
                         slips.push((foot(&now).z - foot(&was.1).z) * SIZE / (1.7 / 60.0));
-                    } else if (STAND + 0.15..0.75).contains(&phase) {
-                        assert!(foot(&now).y > 0.02, "{age} : il traîne la patte, {} à {phase}", foot(&now).y);
+                    } else if (planted + 0.15..0.75).contains(&phase) {
+                        assert!(foot(&now).y > 0.02, "{of:?} : il traîne la patte, {} à {phase}", foot(&now).y);
                     }
                 }
             }
             let mean = slips.iter().sum::<f32>() / slips.len() as f32;
-            assert!((-1.15..-0.8).contains(&mean), "époque {age} : le sabot recule de {mean:.2} fois le chemin");
+            assert!((-1.15..-0.8).contains(&mean), "{of:?} : le pied recule de {mean:.2} fois le chemin");
         }
     }
 
     #[test]
     fn the_crank_drives_the_rod_and_the_rod_the_piston() {
         let library = Library::default();
-        let rig = joints(&library, 3, false);
+        let rig = joints(&library, (false, 3), false);
         let find = |way: Way| rig.iter().position(|(_, j)| j.way == way).unwrap();
         let (rod, slide, crank) = (find(Way::Rod), find(Way::Slide), find(Way::Crank));
         let long = rig[rod].1.when;
-        let mut gait = cruising(3);
+        let mut gait = cruising((false, 3));
         for _ in 0..60 {
             gait.go(1.0 / 60.0, 0.02, 0.0, false);
             let all = stand(&rig, &gait);
@@ -859,11 +995,11 @@ mod tests {
     #[test]
     fn a_carrier_sets_its_crate_down_and_takes_it_back() {
         let library = Library::default();
-        let rig = joints(&library, 5, false);
+        let rig = joints(&library, (false, 5), false);
         let box_ = rig.iter().position(|(_, j)| j.way == Way::Crate).unwrap();
         let low = library.copy(&rig[box_].0).points().map(|p| p.y).fold(0.0, f32::min);
         let foot = |gait: &Gait| stand(&rig, gait)[box_].translation.y + low;
-        let mut gait = Gait::new(5, 1);
+        let mut gait = Gait::new((false, 5), 1);
         let wait = |gait: &mut Gait, busy| (0..180).for_each(|_| gait.go(1.0 / 60.0, 0.0, 0.0, busy));
         wait(&mut gait, false);
         assert!(foot(&gait) > 0.3);
@@ -876,9 +1012,9 @@ mod tests {
     #[test]
     fn nothing_jumps_from_one_image_to_the_next() {
         let library = Library::default();
-        for age in 0..6 {
-            let rig = joints(&library, age, false);
-            let mut gait = Gait::new(age, 9);
+        for of in EVERY {
+            let rig = joints(&library, of, false);
+            let mut gait = Gait::new(of, 9);
             let mut last = stand(&rig, &gait);
             for k in 0..900 {
                 // Il attend, part, tourne, freine, décharge.
@@ -889,7 +1025,7 @@ mod tests {
                 for ((name, j), (a, b)) in rig.iter().zip(last.iter().zip(&now)) {
                     assert!(b.translation.is_finite() && b.rotation.is_finite(), "{name}");
                     let far = a.translation.distance(b.translation);
-                    assert!(far < 0.045 || j.way == Way::Blink, "{name} saute de {far} à l'image {k}");
+                    assert!(far < 0.045 || matches!(j.way, Way::Blink | Way::Tread), "{name} saute de {far} à l'image {k}");
                 }
                 last = now;
             }

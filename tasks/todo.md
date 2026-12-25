@@ -35,7 +35,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
   - [x] l'adversaire part en éclaireur au lieu de tout savoir
   - [x] tutoriel : une partie d'école, toujours la même île, des gestes à la première victoire
 - [x] **4 bis. La finition des modèles** : la faune et la flore, en profondeur
-- [ ] **4 ter. Le militaire** : plus de choix, avec des bâtiments dédiés et atypiques à chaque époque, des unités qui tiennent du terrain et de l'époque ; le savoir et la forge améliorent les unités et les bâtiments
+- [x] **4 ter. Le militaire** : plus de choix, avec des bâtiments dédiés et atypiques à chaque époque, des unités qui tiennent du terrain et de l'époque ; le savoir et la forge améliorent les unités et les bâtiments
 - [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
 - [ ] **6. Finitions** : sons, équilibre, vitesse
 
@@ -226,6 +226,18 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
 - [x] **La flore** (`feat/nature`) : cent treize modèles de plantes, d'arbres et de pierres, refaits ou nouveaux, chacun chez lui. `land.rs` tient une table par terrain, à découvert et sous les arbres, avec la part de chaque espèce ; elles poussent par nappes. La plage a son sable sec et sa laisse de mer, les mares leurs iris et leurs lentilles d'eau.
 - [x] **La faune** : les dix-neuf bêtes refaites, du bouquetin au papillon (robes, bois, crinières, faons tachetés). Les grandes broutent enfin le museau dans l'herbe, un essai le vérifie.
 - Au plus lourd, le marais passe d'environ 320 à 240 images par seconde ; ailleurs, la différence se perd dans la mesure.
+
+## 4 ter. Le militaire : ce qui a été fait
+
+- [x] **L'enclos et ses cavaliers** (`feat/militaire`) : la bête est celle du sol où l'enclos est bâti, et non celle du pays où l'on est né. Six montures, chacune avec un don : l'aurochs lancé frappe double, le cerf traverse la forêt, l'élan la vase et les gués, le bouquetin voit de loin, le lézard a des écailles, le crabe abat les murs. Tout est dans `war.rs`.
+- [x] **L'arsenal et ses engins** : un par époque à partir du bronze (bélier, trébuchet, canon à vapeur, lance-missiles, colosse). Du trébuchet au lance-missiles, ils tirent de plus loin que les tours ; contre des gens, ils ne valent presque rien.
+- [x] **Qui craint qui** : le chasseur use le guerrier, le guerrier arrête le cavalier, le cavalier rattrape le chasseur et l'engin. Une ligne sur la fiche de chacun le dit, avec leurs photos.
+- [x] **La forge et le savoir** : à chaque époque, trois ouvrages là où l'on fond le métal (coups, protection, puis tours ou murs), et une découverte d'armée au cercle des anciens (montures, engins, marche, portée, blessés, formation).
+- À prix égal, sur six champs ouverts : les cavaliers battent les chasseurs et il leur reste de 53 à 90 % de leurs forces ; les guerriers battent les cavaliers et en gardent de 58 à 80 %. Une tour tombe en 4 à 11 secondes devant les engins, en 10 devant les crabes, en 15 devant les guerriers.
+- L'ordinateur s'en sert, et les parties n'ont pas basculé : en difficile, prairie 43 %, forêt 42, marais 48, montagne 57, volcan 57 ; en normale (60 par paire), 48, 53, 55, 52 et 39. Le volcan aime toujours les parties courtes. En facile, il ne dresse ni bête ni engin. En facile, un village sans armée tient encore à 40 minutes 98 fois sur 100.
+- Une monture et un engin prennent leur vraie place : on compte leurs coups depuis leur bord, et un groupe à l'arrêt ne s'emmêle plus.
+- Un bâtiment abattu verse et s'enfonce dans sa poussière au lieu de disparaître d'une image à l'autre.
+- Les modèles : trente-six cavaliers, leur harnais à chaque époque, six enclos, cinq arsenaux, cinq engins et ce qu'ils tirent, vingt-quatre ouvrages.
 
 ## 3 bis. Ce que les joueurs en disent
 

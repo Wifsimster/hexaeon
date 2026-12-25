@@ -2,7 +2,7 @@
 //! choisit en entrant dans un nouvel âge.
 
 use bevy::prelude::*;
-use sim::lore::EACH;
+use sim::lore::{EACH, WORKS};
 use sim::{AGES, Biome, Building, Creed, Event, Gift, Lesson, Make, Snag};
 
 use crate::about;
@@ -31,14 +31,27 @@ const NATIVE: [[T; AGES]; Biome::INLAND.len()] = [
     [T::FindAntler, T::FindTerrace, T::FindCheese, T::FindCablecar, T::FindBunker, T::FindLaser],
     [T::FindObsidian, T::FindMould, T::FindBath, T::FindConcrete, T::FindGeothermal, T::FindCeramic],
 ];
-/// Combien on en montre à la fois dans une maison du savoir.
-const SHELF: usize = 6;
+/// Les travaux de guerre de chaque époque : trois à la forge, puis celui de la maison du savoir.
+const WAR: [[T; WORKS]; AGES] = [
+    [T::FindHardened, T::FindRawhide, T::FindJoinery, T::FindWhistle],
+    [T::FindHammered, T::FindScales, T::FindBallista, T::FindAxle],
+    [T::FindQuench, T::FindRiveted, T::FindPortcullis, T::FindDrum],
+    [T::FindCrucible, T::FindBreastplate, T::FindRepeater, T::FindRangefinder],
+    [T::FindTungsten, T::FindComposite, T::FindRebar, T::FindFieldkit],
+    [T::FindMonoblade, T::FindForcefield, T::FindRailgun, T::FindSimulator],
+];
+/// Combien on en montre à la fois dans une maison du savoir, et dans une forge.
+const SHELF: (usize, usize) = (7, 3);
 /// Le choix d'une tradition arrive sans prévenir, et l'on ne revient pas dessus : on n'écoute pas un clic parti avant lui.
 const GRACE: f32 = 0.8;
 
 pub fn name(lesson: Lesson, home: Biome) -> T {
     let age = usize::from(lesson.age());
-    if lesson.native() { NATIVE[home as usize % NATIVE.len()][age] } else { COMMON[age][lesson.rank()] }
+    match lesson.rank() {
+        k if k >= EACH => WAR[age][k - EACH],
+        _ if lesson.native() => NATIVE[home as usize % NATIVE.len()][age],
+        k => COMMON[age][k],
+    }
 }
 
 /// Ce que change un don, en une ligne.
@@ -68,6 +81,12 @@ pub fn gift((gift, by): (Gift, i32), lang: Lang) -> String {
         Gift::Heal => T::GiftHeal,
         Gift::Trail => T::GiftTrail,
         Gift::Frost => T::GiftFrost,
+        Gift::Arms => T::GiftArms,
+        Gift::Plate => T::GiftPlate,
+        Gift::Mount => T::GiftMount,
+        Gift::Siege => T::GiftSiege,
+        Gift::Reach => T::GiftReach,
+        Gift::Medic => T::GiftMedic,
     };
     lang.with(text, by)
 }
@@ -102,9 +121,10 @@ fn deed(creed: Creed, n: i32, lang: Lang) -> String {
     lang.with(told(creed).1, if timed { clock(n.max(0) as u32) } else { n.to_string() })
 }
 
-/// La maison où étudier : une de celles que l'on a choisies, sinon n'importe laquelle.
-pub fn desk<'a>(play: &'a Play, picked: &[u32]) -> Option<&'a Building> {
-    let free = || play.world.buildings.iter().filter(|b| b.owner == play.me && play.world.studious(b));
+/// Où l'étudier : une des maisons que l'on a choisies si elle convient, sinon n'importe laquelle.
+pub fn desk<'a>(play: &'a Play, lesson: Lesson, picked: &[u32]) -> Option<&'a Building> {
+    let fits = move |b: &&Building| b.owner == play.me && b.make == lesson.house() && play.world.studious(b);
+    let free = || play.world.buildings.iter().filter(fits);
     free().find(|b| picked.contains(&b.id)).or_else(|| free().next())
 }
 
@@ -115,11 +135,11 @@ pub fn hold(play: &Play, lesson: Lesson, lang: Lang) -> String {
         Some(Snag::Known) => T::Known,
         Some(Snag::Later(age)) => return lang.with(T::AgeFirst, lang.get(T::AGES[usize::from(age)])),
         Some(Snag::Underway) => T::Underway,
-        _ if !play.world.buildings.iter().any(|b| b.owner == play.me && b.make == Make::Lore && b.done()) => {
-            let lore = about::make(Make::Lore, play.home(), play.world.age(play.me)).name;
-            return lang.with(T::NeedsFirst, lang.get(lore).to_lowercase());
+        _ if !play.world.buildings.iter().any(|b| b.owner == play.me && b.make == lesson.house() && b.done()) => {
+            let house = about::make(lesson.house(), play.home(), play.world.age(play.me)).name;
+            return lang.with(T::NeedsFirst, lang.get(house).to_lowercase());
         }
-        _ if desk(play, &[]).is_none() => T::StudyBusy,
+        _ if desk(play, lesson, &[]).is_none() => T::StudyBusy,
         Some(Snag::Poor) => T::TooPoor,
         None => return String::new(),
     };
@@ -131,23 +151,28 @@ pub fn hint(play: &Play, lesson: Lesson, lang: Lang) -> Hint {
     let home = play.home();
     let paid = play.world.mind(play.me).knows(lesson) || play.world.studied(play.me, lesson).is_some();
     let (cost, warn) = if paid { default() } else { (lesson.price(home), hold(play, lesson, lang)) };
-    let text = if lesson.native() { T::NativeHint } else { T::FindHint };
+    let text = match lesson.house() {
+        Make::Smelter => T::ForgeHint,
+        _ if lesson.native() => T::NativeHint,
+        _ => T::FindHint,
+    };
     Hint { gives: vec![lesson.find(home).gift], cost, warn, ..Hint::new(name(lesson, home), text) }
 }
 
-/// Ce que propose une maison du savoir : ce que l'on ignore encore, l'époque du moment d'abord.
-pub fn shelf(play: &Play) -> Vec<Lesson> {
+/// Ce que propose une maison du savoir ou une forge : ce que l'on ignore encore, l'époque du moment d'abord.
+pub fn shelf(play: &Play, house: Make) -> Vec<Lesson> {
     let (mind, age) = (play.world.mind(play.me), play.world.age(play.me));
-    let mut all: Vec<Lesson> = Lesson::all().filter(|l| l.age() <= age && !mind.knows(*l)).collect();
+    let mut all: Vec<Lesson> = Lesson::all().filter(|l| l.house() == house && l.age() <= age && !mind.knows(*l)).collect();
     all.sort_by_key(|l| (age - l.age(), *l));
-    all.truncate(SHELF);
+    all.truncate(if house == Make::Smelter { SHELF.1 } else { SHELF.0 });
     all
 }
 
 /// Celle que l'on montrerait à quelqu'un qui n'a encore rien étudié.
 pub fn first(play: &Play, picked: &Picked) -> Option<Do> {
-    let here = picked.buildings.iter().filter_map(|id| play.world.building(*id)).any(|b| play.world.studious(b));
-    shelf(play).into_iter().find(|l| here && play.world.may_learn(play.me, *l).is_ok()).map(Do::Study)
+    let mut here = picked.buildings.iter().filter_map(|id| play.world.building(*id));
+    let desk = here.find(|b| b.make == Make::Lore && play.world.studious(b))?;
+    shelf(play, desk.make).into_iter().find(|l| play.world.may_learn(play.me, *l).is_ok()).map(Do::Study)
 }
 
 #[derive(Component)]
