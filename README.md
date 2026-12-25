@@ -222,10 +222,10 @@ Rien ne s'annonce par un logo : la marée, l'éruption, le printemps, l'alarme o
 
 ## À chacun son adversaire
 
-![La page d'une partie seul : trois adversaires, chacun à son niveau](docs/adversaires.jpg)
+![La page d'une partie : quatre places, trois adversaires chacun à son niveau, cinq règles en images, et l'île à côté](docs/adversaires.jpg)
 
-Jusqu'à trois adversaires, et trois niveaux : on choisit celui de chacun. En facile, ils nous laissent un quart d'heure,
-préviennent, viennent chacun leur tour, et jamais plus forts que nous.
+Un bouton sur une place libre fait venir un adversaire, un clic change son niveau. Il en tient trois, et l'île s'agrandit s'il le
+faut. En facile, ils nous laissent un quart d'heure, préviennent, viennent chacun leur tour, et jamais plus forts que nous.
 
 ![Un éclaireur bleu sort du brouillard et découvre notre village](docs/eclaireur.webp)
 
@@ -293,8 +293,8 @@ a grandi ou fondu.
 
 ![Le bilan d'une partie : les totems de chacun sous son nom, et la courbe des habitants, où l'un des deux villages tombe](docs/bilan.jpg)
 
-À plusieurs, on peut se parler au salon en attendant le
-départ ; un mot, ou un numéro…
+À plusieurs, c'est la même page : on donne le code à ses amis, l'ordinateur complète la table si l'on veut, et l'on peut se parler
+en attendant le départ ; un mot, ou un numéro…
 
 ![Le salon, en attendant le départ](docs/salon.jpg)
 

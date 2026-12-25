@@ -111,18 +111,21 @@ impl Isleland<'_> {
 }
 
 /// Au menu et dans la pause : tout, en petit. Sa place reste prise pendant que l'île se dessine.
-pub fn plate(p: &mut ChildSpawnerCommands, look: &Look, studio: &Studio, lang: Lang, isle: Option<Isleland>) {
-    let node = Node {
-        min_height: px(178),
-        padding: UiRect::axes(px(14), px(9)),
-        border_radius: look.theme().corners(0.6),
-        flex_shrink: 0.0,
-        ..column(5.0)
-    };
+pub fn story(p: &mut ChildSpawnerCommands, look: &Look, studio: &Studio, lang: Lang, isle: Option<Isleland>) {
+    p.spawn((Node { min_height: px(130), flex_shrink: 0.0, ..column(5.0) }, Pickable::IGNORE)).with_children(|p| {
+        if let Some(isle) = isle {
+            isle.lines(p, (look, studio), lang, (58.0, 17.0, 15.0));
+        }
+    });
+}
+
+/// La même chose dans son cadre, sous le nom de l'île.
+pub fn plate(p: &mut ChildSpawnerCommands, look: &Look, studio: &Studio, lang: Lang, isle: Isleland) {
+    let node =
+        Node { padding: UiRect::axes(px(14), px(9)), border_radius: look.theme().corners(0.6), flex_shrink: 0.0, ..column(5.0) };
     p.spawn((node, BackgroundColor(rgb(NIGHT).with_alpha(0.55)), Pickable::IGNORE)).with_children(|p| {
-        let Some(isle) = isle else { return };
         p.spawn(look.title(&christen(&isle.map.setup.seed), 23.0));
-        isle.lines(p, (look, studio), lang, (58.0, 17.0, 15.0));
+        story(p, look, studio, lang, Some(isle));
     });
 }
 

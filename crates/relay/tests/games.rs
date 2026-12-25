@@ -166,6 +166,42 @@ fn a_disagreement_is_noticed() {
     until(&mut [&mut a, &mut b], "l'alerte", |b| b.iter().all(|b| b.desync));
 }
 
+/// Avec tant d'ordinateurs. Le relais corrige le nombre de joueurs et la taille de l'île.
+fn with_bots(bots: u8) -> Setup {
+    let mut setup = setup();
+    setup.rules.bots = bots;
+    setup
+}
+
+#[test]
+fn computers_fill_the_table() {
+    let url = relay();
+    let (mut a, mut b, code) = pair(&url);
+    let seen = |b: &[&mut Bot], players: u8, bots: u8, size| {
+        b.iter().all(|b| {
+            let setup = &b.room.as_ref().unwrap().setup;
+            (setup.players, setup.rules.bots, setup.size) == (players, bots, size)
+        })
+    };
+    // Trois ne tiennent pas sur la petite île : elle s'agrandit. Un seul des deux règle la partie.
+    b.link.send(ToRelay::Setup(with_bots(2)));
+    a.link.send(ToRelay::Setup(with_bots(1)));
+    until(&mut [&mut a, &mut b], "un ordinateur", |b| seen(b, 3, 1, MapSize::Medium));
+    // Un ami arrive : l'ordinateur se pousse. Trop demander n'en donne que ce qui tient.
+    let mut c = Bot::new(&url, "1", Entry::Join(code));
+    until(&mut [&mut a, &mut b, &mut c], "un ami de plus", |b| b[2].room.is_some() && seen(b, 4, 1, MapSize::Large));
+    a.link.send(ToRelay::Setup(Setup { seed: "TISON".into(), ..with_bots(200) }));
+    until(&mut [&mut a, &mut b, &mut c], "une autre île", |b| {
+        b[2].room.as_ref().unwrap().setup.seed == "TISON" && seen(b, 4, 1, MapSize::Large)
+    });
+    drop(c);
+    until(&mut [&mut a, &mut b], "son départ", |b| seen(b, 3, 1, MapSize::Large));
+    a.link.send(ToRelay::Start);
+    until(&mut [&mut a, &mut b], "le départ", |b| b.iter().all(|b| b.turn > 3));
+    let map = &a.world.as_ref().unwrap().map;
+    assert_eq!((map.starts.len(), map.setup.first_bot()), (3, 2));
+}
+
 #[test]
 fn doors_stay_closed_when_they_should() {
     let url = relay();
@@ -176,6 +212,8 @@ fn doors_stay_closed_when_they_should() {
     };
     assert_eq!(refused("1", Entry::Join("ZZZZZ".into())), Refusal::Unknown);
     let (mut a, mut b, code) = pair(&url);
+    a.link.send(ToRelay::Setup(with_bots(2)));
+    until(&mut [&mut a, &mut b], "la table pleine", |b| b[1].room.as_ref().unwrap().setup.players == 4);
     assert_eq!(refused("1", Entry::Join(code.clone())), Refusal::Full);
     let forged = Ticket { code: code.clone(), secret: 1, from: 0 };
     assert_eq!(refused("1", Entry::Back(forged)), Refusal::Unknown);

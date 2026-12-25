@@ -106,10 +106,11 @@ fn demo() -> bool {
 impl Play {
     pub fn new(map: Arc<GameMap>, me: u8, online: bool) -> Self {
         let rules = map.setup.rules;
-        let mut world = World::on(map, rules);
-        if !online {
-            world.bots = (u8::from(!demo())..world.out.len() as u8).map(|p| Bot::new(p, rules.levels.of(p))).collect();
-        }
+        let mut world = World::on(map.clone(), rules);
+        // À plusieurs, chaque ordinateur calcule aussi ceux que personne ne mène : partout, ils pensent la même chose.
+        let players = map.setup.players;
+        let first = if online { map.setup.first_bot() } else { u8::from(!demo()) };
+        world.bots = (first..players).map(|p| Bot::new(p, map.setup.level(p))).collect();
         if !online && teaches(&world.map.setup) {
             // Le voisin de l'école ne fait rien, et n'a pas de chasseurs : on va le voir sans risque.
             world.bots.retain(|bot| bot.player == me);

@@ -124,12 +124,13 @@ const SEEN: usize = 40;
 
 /// L'école : une île calme, un pré où tout est à portée, et derrière le bois un voisin qui ne fait rien.
 pub fn school() -> Setup {
-    let rules = Rules { wealth: Wealth::High, fast: true, levels: Level::Easy.into(), ..Rules::default() };
+    let rules = Rules { wealth: Wealth::High, fast: true, levels: Level::Easy.into(), bots: 1, ..Rules::default() };
     Setup { rules, ..Setup::new("ECOLE47", MapSize::Small, 2) }
 }
 
 pub fn teaches(setup: &Setup) -> bool {
-    *setup == school()
+    // Les parties d'école d'avant ne comptaient pas les ordinateurs.
+    Setup { rules: Rules { bots: 1, ..setup.rules }, ..setup.clone() } == school()
 }
 
 #[derive(Resource, Default)]

@@ -174,7 +174,7 @@ impl Hint {
 
 /// Le panneau au-dessus duquel la bulle se pose, pour ne rien cacher.
 #[derive(Component)]
-struct Tray;
+pub struct Tray;
 
 /// De quoi dessiner une zone, et savoir s'il le faut.
 #[derive(SystemParam)]
@@ -247,7 +247,7 @@ fn act(
             let map = play.world.map.clone();
             session.solo(map);
         }
-        Act::Next => menu.go(Page::Solo, (&mut session, &shelf), &mut isle, &settings),
+        Act::Next => menu.go(Page::Party, (&mut session, &shelf), &mut isle, &settings),
         Act::Visit(at) => eye.go(at),
     }
 }
@@ -1727,7 +1727,7 @@ fn tip(
         *since = (what.clone(), if warm { 0.36 } else { 0.0 });
     }
     since.1 += time.delta_secs();
-    let over = over.filter(|_| since.1 > 0.35 && canvas.session.play.is_some());
+    let over = over.filter(|_| since.1 > 0.35);
     let state = over.map(|(e, h, ..)| format!("{e:?}{what}{}", h.warn));
     if !canvas.stale(Zone::Tip, state) {
         return;
@@ -1740,14 +1740,21 @@ fn tip(
     let near = rect(node, at);
     let tray = parents.iter_ancestors(e).find_map(|e| trays.get(e).ok()).map_or(near, |(n, t)| rect(n, t));
     let size = window.size() / ui.0;
-    let left = (near.center().x - TIP / 2.0).clamp(20.0, (size.x - TIP - 20.0).max(20.0));
     let above = near.center().y > size.y / 2.0;
+    // En jeu, la bulle s'ouvre au-dessus ou au-dessous ; au menu, à côté : rien n'y couvre ce que l'on règle.
+    let (left, y) = match session.play {
+        Some(_) => (near.center().x - TIP / 2.0, if above { tray.min.y - 10.0 } else { tray.max.y + 10.0 }),
+        None => {
+            let left = if tray.center().x < size.x / 2.0 { tray.max.x + 14.0 } else { tray.min.x - TIP - 14.0 };
+            (left, if above { near.max.y } else { near.min.y })
+        }
+    };
     let node = Node {
         position_type: PositionType::Absolute,
-        left: px(left),
+        left: px(left.clamp(20.0, (size.x - TIP - 20.0).max(20.0))),
         width: px(TIP),
-        top: if above { auto() } else { px(tray.max.y + 10.0) },
-        bottom: if above { px(size.y - tray.min.y + 10.0) } else { auto() },
+        top: if above { auto() } else { px(y) },
+        bottom: if above { px(size.y - y) } else { auto() },
         padding: UiRect::axes(px(16), px(12)),
         ..column(6.0)
     };
@@ -1896,7 +1903,7 @@ fn overlay(
             p.spawn(look.title(lang.get(if play.online() { T::Menu } else { T::Pause }), 34.0));
             let world = &play.world;
             let isle = Isleland { map: &world.map, fog: world.rules.fog, me: usize::from(play.me) };
-            plate(p, look, studio, lang, Some(isle));
+            plate(p, look, studio, lang, isle);
             choice(p, true, T::Resume, Act::Resume);
             choice(p, false, T::Settings, Act::Settings);
             if play.over() {

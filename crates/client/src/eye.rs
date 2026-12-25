@@ -12,6 +12,7 @@ use crate::game::{Isle, Session};
 use crate::hand::{Mode, Picked};
 use crate::keys::Keys;
 use crate::look::{self, Grade, Sky};
+use crate::menu::{Menu, Page};
 use crate::options::Options;
 use crate::relief::place;
 use crate::settings::Settings;
@@ -141,12 +142,12 @@ fn drive(
 #[allow(clippy::too_many_arguments)]
 fn pose(
     time: Res<Time<Real>>,
-    (isle, settings): (Res<Isle>, Res<Settings>),
+    (isle, settings, session, menu): (Res<Isle>, Res<Settings>, Res<Session>, Res<Menu>),
     mut eye: ResMut<Eye>,
     mut camera: Query<&mut Transform, With<Lens>>,
     mut sun: Query<&mut CascadeShadowConfig, With<Sun>>,
     mut sky: ResMut<Sky>,
-    mut last: Local<Reach>,
+    (mut last, mut frame): (Local<Reach>, Local<Vec3>),
 ) {
     let Ok(mut at) = camera.single_mut() else { return };
     let mut reach = FAR;
@@ -162,11 +163,18 @@ fn pose(
         *at = Transform::from_translation(look + vec3(0.0, pitch.sin(), pitch.cos()) * eye.far).looking_at(look, Vec3::Y);
     } else if let Some(map) = &isle.map {
         let wide = half(map).max_element();
-        reach = wide * 3.2;
         let turn = Quat::from_rotation_y(time.elapsed_secs() * 0.035);
-        // L'île est à droite, le menu à gauche.
-        let look = turn * vec3(-wide * 0.62, 0.0, wide * 0.1);
-        let from = look + turn * vec3(0.0, 0.62f32.sin(), 0.62f32.cos()) * wide * 2.75;
+        // L'île reste là où aucun panneau ne la cache : on vise d'autant à côté d'elle, en travers et en profondeur, de plus
+        // ou moins loin.
+        let to = match menu.page {
+            _ if session.room.is_some() => vec3(-0.24, -0.08, 3.6),
+            Page::Party => vec3(-0.55, -0.2, 2.8),
+            _ => vec3(-0.62, 0.1, 2.75),
+        };
+        reach = wide * (to.z + 0.45);
+        *frame = if *frame == Vec3::ZERO { to } else { frame.lerp(to, 1.0 - (-4.0 * time.delta_secs()).exp()) };
+        let look = turn * vec3(frame.x, 0.0, frame.y) * wide;
+        let from = look + turn * vec3(0.0, 0.62f32.sin(), 0.62f32.cos()) * wide * frame.z;
         *at = Transform::from_translation(from).looking_at(look, Vec3::Y);
     }
     let fine = settings.details.shadows;
