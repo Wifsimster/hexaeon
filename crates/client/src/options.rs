@@ -18,7 +18,7 @@ use crate::icons::Icon;
 use crate::keys::{Action, Bind, Keymap};
 use crate::look::studio::{Studio, Token};
 use crate::palette::{TEAMS, rgb};
-use crate::settings::{Bars, Confine, Details, Display, LIMITS, RELAY, RENDERS, SCALES, Settings, Smooth};
+use crate::settings::{Bars, Confine, Details, Display, Festive, LIMITS, RELAY, RENDERS, SCALES, Settings, Smooth};
 use crate::sound::{Noise, Sound};
 use crate::text::{Lang, T};
 use crate::ui::*;
@@ -138,7 +138,7 @@ fn restore(s: &mut Settings, tab: Tab) {
             (s.keys, s.pan_keys, s.edges, s.pan_edges) = (usual.keys, usual.pan_keys, usual.edges, usual.pan_edges);
             (s.wheel, s.flip_zoom, s.confine) = (usual.wheel, usual.flip_zoom, usual.confine);
         }
-        Tab::Interface => s.scale = usual.scale,
+        Tab::Interface => (s.scale, s.festive) = (usual.scale, usual.festive),
     }
 }
 
@@ -428,6 +428,16 @@ impl Draw<'_> {
         self.line(p, T::OwnRelay, Some(T::OwnRelayHint), |p| self.field(p, Field::Relay, &self.settings.relay, RELAY));
     }
 
+    fn interface(&self, p: &mut ChildSpawnerCommands) {
+        self.line(p, T::InterfaceSize, None, |p| {
+            self.choices(p, SCALES.map(|n| (format!("{n} %"), pick(move |s| s.scale = n))));
+        });
+        self.line(p, T::FestiveTheme, Some(T::FestiveThemeHint), |p| {
+            let all = [(T::Automatic, Festive::Auto), (T::Always, Festive::Always), (T::Never, Festive::Never)];
+            self.named(p, all.map(|(name, festive)| (name, pick(move |s| s.festive = festive))));
+        });
+    }
+
     fn image(&self, p: &mut ChildSpawnerCommands, screens: &[(String, String)]) {
         self.line(p, T::Display, None, |p| {
             let all = [(T::Windowed, Display::Window), (T::Borderless, Display::Borderless), (T::FullScreen, Display::Full)];
@@ -577,9 +587,7 @@ impl Draw<'_> {
                         Tab::Image => self.image(p, screens),
                         Tab::Sound => self.sound(p),
                         Tab::Keys => self.keys(p),
-                        Tab::Interface => self.line(p, T::InterfaceSize, None, |p| {
-                            self.choices(p, SCALES.map(|n| (format!("{n} %"), pick(move |s| s.scale = n))));
-                        }),
+                        Tab::Interface => self.interface(p),
                     });
                 });
             },

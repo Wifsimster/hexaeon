@@ -6,6 +6,7 @@
 - Un changement visible se regarde : `tools/tour.sh "attend 3; photo menu"` range ses images dans `captures/`. `--age 1..6` montre une époque.
 - La bande-annonce se tourne dans le jeu (`tools/film/tournage.sh`) et se monte sur sa musique (`tools/film/montage.py`). Dans un scénario, `cache` masque l'interface, `camera x,z,recul,tour,hauteur` (deux fois, puis une durée) fait un travelling, `cherche bataille 18|chasse|caravane|bombes` avance jusqu'à la scène.
 - Les modèles sont dessinés en TypeScript et rangés dans `models.bin` : `node tools/models/export.ts`. `tools/models/lib` vient de Petit Peuple, ne pas le retoucher ; ajouter dans `extra.ts`. Le fichier pèse 54 Mo et GitHub refuse au-delà de 100 : ne le valider qu'une fois par branche.
+- Noël a ses modèles à part, dans `noel.bin` : `node tools/models/export.ts --noel` (`tools/models/noel.ts`). Tout le reste du thème est dans `noel.rs`, et ne touche jamais à la partie.
 - Ce qui bouge pièce par pièce se dessine avec `tools/models/rig.ts` (chaque pièce a son pivot et son geste) et s'anime dans `convoy.rs`. À regarder image par image : `--vitrine convoy1 --geste route|virage|quai|chute --film 60`, ou l'étape `film nom 5` d'un scénario.
 - Deux horloges dans `crates/client` : ce qui bouge sur l'île suit `Time`, que la pause arrête (les shaders aussi, par `globals.time`) ; l'écran et la caméra suivent `Time<Real>`.
 - Un bâtiment a un modèle par terrain, chantiers compris : `make:hut0` en prairie, `make:hut.marsh0` et `site:hut.marsh0` au marais. Matières et formes : `docs/terrains.md`.

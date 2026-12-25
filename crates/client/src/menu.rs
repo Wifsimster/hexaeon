@@ -13,10 +13,11 @@ use sim::{Biome, Fog, Good, Homes, Kind, Level, Make, MapSize, Rules, Setup, Wea
 
 use crate::game::{Isle, Session, Status, new_seed};
 use crate::guide::school;
-use crate::hud::{Hint, Tray};
+use crate::hud::{Hint, Tray, WARN};
 use crate::icons::Icon;
 use crate::look::studio::{Shot, Studio, Token};
 use crate::news::{self, NOTES, Reel};
+use crate::noel::Noel;
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::saves::{Shelf, now};
@@ -1000,7 +1001,7 @@ fn draw(
     time: Res<Time<Real>>,
     (look, studio, shelf): (Res<Look>, Res<Studio>, Res<Shelf>),
     mut menu: ResMut<Menu>,
-    settings: Res<Settings>,
+    (settings, noel): (Res<Settings>, Res<Noel>),
     session: Res<Session>,
     isle: Res<Isle>,
     (fresh, reel): (Res<Fresher>, Res<Reel>),
@@ -1017,7 +1018,7 @@ fn draw(
     let now = if session.play.is_some() {
         String::new()
     } else {
-        let shown = (menu.page, menu.field, &menu.draft, &menu.code, copied, settings.lang, &settings.name);
+        let shown = (menu.page, menu.field, &menu.draft, &menu.code, copied, settings.lang, &settings.name, noel.wish());
         format!(
             "{shown:?}{:?}{}{:?}{:?}{:?}{}{update:?}{:?}",
             session.room,
@@ -1077,11 +1078,16 @@ fn draw(
     commands.spawn((Screen, Modal(0), screen, BackgroundGradient(vec![shade.into()]), Pickable::IGNORE)).with_children(|p| {
         p.spawn(column(0.0)).with_children(|p| {
             p.spawn(row(20.0)).with_children(|p| {
-                p.spawn(studio.token(Token::Eon, 104.0));
+                p.spawn(studio.token(if noel.on { Token::Merry } else { Token::Eon }, 104.0));
                 p.spawn((look.title("HEXAEON", 82.0), LetterSpacing::Px(5.0)));
             });
             if menu.page == Page::Home {
-                p.spawn(look.text(lang.get(T::Tagline), 23.0, SOFT));
+                p.spawn(row(10.0)).with_children(|p| {
+                    if let Some(wish) = noel.wish() {
+                        p.spawn(look.strong(lang.get(wish), 24.0, WARN));
+                    }
+                    p.spawn(look.text(lang.get(T::Tagline), 23.0, SOFT));
+                });
             }
         });
         let mut page = p.spawn((Node { width: px(620), min_height: px(0), ..column(12.0) }, Tray));

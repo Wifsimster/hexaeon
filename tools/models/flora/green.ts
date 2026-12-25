@@ -375,7 +375,7 @@ const birchTrunk = (v: number): MeshData => {
 
 // --------------------------------------------------------------- pins
 
-interface Spruce {
+export interface Spruce {
   seed: number;
   tall: number;
   /** Où commencent les branches, et jusqu'où elles vont. */
@@ -388,7 +388,7 @@ interface Spruce {
 }
 
 /** Un épicéa : des étages de branches dentelées, qui retombent puis relèvent la pointe. */
-function spruce(b: Builder, o: Spruce): void {
+export function spruce(b: Builder, o: Spruce): void {
   const { tall, low, reach, tiers, boughs, hues, tint } = o;
   const r = dice(o.seed);
   const lite = far();
@@ -416,7 +416,7 @@ function spruce(b: Builder, o: Spruce): void {
   for (let k = 0; k < 4; k++) petal(b, [0, tall - 0.13, 0], [Math.sin(k * 1.6) * 0.26, 1, Math.cos(k * 1.6) * 0.26], 0.15, 0.07, polar(k * 1.6, 1, 0.3), { both: true, light: 0.95 });
 }
 /** Éclaire un épicéa : chaque branche regarde vers le dehors et vers le ciel. */
-const lofty = (m: MeshData): MeshData => retouch(m, ([x, , z], _, n) => {
+export const lofty = (m: MeshData): MeshData => retouch(m, ([x, , z], _, n) => {
   const l = Math.hypot(x, z) || 1;
   return { n: unit(blend(n, unit([(x / l) * 0.62, 0.78, (z / l) * 0.62]), 0.6)) };
 });

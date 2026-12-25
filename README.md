@@ -191,6 +191,18 @@ Cinq minutes de belle saison, deux d'hiver. Chacun mange toute l'année ; l'hive
 brûle du bois. Le marais, la montagne, le volcan et la côte nourrissent même sous la neige. Quand on manque, on travaille deux fois
 moins vite et le village cesse de grandir, mais personne n'en meurt.
 
+### Et Noël aussi
+
+![Autour du sapin, les colons en bonnet font signe et sautent de joie ; un traîneau passe dans le ciel](docs/noel.webp)
+
+Du 1er décembre au 6 janvier, chaque village a son sapin, son bonhomme de neige et ses guirlandes d'un toit à l'autre. Chacun sort
+son bonnet, et un traîneau passe de temps en temps. Rien ne change dans les règles. Le thème se coupe ou se garde toute l'année dans
+les réglages.
+
+| Sous le menu | À l'âge industriel | Aux étoiles |
+|---|---|---|
+| ![L'île blanche, un sapin géant et le traîneau qui en fait le tour](docs/noel-menu.jpg) | ![Un sapin à boules dorées au milieu des ateliers](docs/noel-industrie.jpg) | ![Un sapin cerclé de néons et des guirlandes de planètes](docs/noel-etoiles.jpg) |
+
 ## Ce qui manque s'achète
 
 ![Un marché dans la prairie, un comptoir sur la plage, et deux caravanes entre les deux](docs/commerce.jpg)

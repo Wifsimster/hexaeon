@@ -14,6 +14,7 @@ use crate::leisure::Leisure;
 use crate::look::Paints;
 use crate::look::library::{Library, piece};
 use crate::marks::{Ink, Marks, health};
+use crate::noel::{Noel, around};
 use crate::palette::TEAMS;
 use crate::relief::place;
 use crate::settings::{Bars, Settings};
@@ -71,7 +72,8 @@ pub fn health_bar(marks: &mut Marks, (camera, settings, play): (&Transform, &Set
 
 /// Là où une unité est vue, entre deux pas de simulation.
 pub fn seen(play: &Play, u: &Unit) -> Vec2 {
-    between(play, u.id, (u.x, u.z)) + play.astray.get(&u.id).copied().unwrap_or_default()
+    let at = between(play, u.id, (u.x, u.z)) + play.astray.get(&u.id).copied().unwrap_or_default();
+    around(&play.posts, at)
 }
 
 pub fn between(play: &Play, id: u32, (x, z): (i32, i32)) -> Vec2 {
@@ -128,9 +130,9 @@ fn walks(kind: Kind) -> bool {
     matches!(kind, Kind::Settler | Kind::Hunter | Kind::Warrior)
 }
 
-/// Son métier, l'époque de son équipement et son allure, sans rien de particulier en main.
-fn role(u: &Unit) -> Role {
-    Role::new(u.kind, u.age, u.id as usize % LOOKS)
+/// Son métier, l'époque de son équipement et son allure, sans rien de particulier en main. À Noël, il change de coiffe.
+fn role(u: &Unit, noel: &Noel) -> Role {
+    Role { merry: noel.on, ..Role::new(u.kind, u.age, u.id as usize % LOOKS) }
 }
 
 /// Où en est le geste, de 0 à 1.
@@ -148,7 +150,7 @@ fn show(
     mut commands: Commands,
     time: Res<Time>,
     session: Res<Session>,
-    (isle, eye, settings): (Res<Isle>, Res<Eye>, Res<Settings>),
+    (isle, eye, settings, noel): (Res<Isle>, Res<Eye>, Res<Settings>, Res<Noel>),
     (picked, leisure, paints, library): (Res<Picked>, Res<Leisure>, Res<Paints>, Res<Library>),
     (mut casts, mut meshes, mut marks): (ResMut<Casts>, ResMut<Assets<Mesh>>, ResMut<Marks>),
     mut bodies: Query<(Entity, &mut Body, &mut Mesh3d, &mut Transform), Without<Lens>>,
@@ -200,7 +202,7 @@ fn show(
         } else {
             ease.map_or(0, |e| e.0)
         };
-        let cast = (Role { gear, ..role(u) }, pose, light);
+        let cast = (Role { gear, ..role(u, &noel) }, pose, light);
         if cast != body.cast {
             body.cast = cast;
             mesh.0 = casts.get(cast, &library, &mut meshes);
@@ -217,7 +219,7 @@ fn show(
     }
     for u in play.units().filter(|u| walks(u.kind) && !known.contains(&u.id)) {
         let to = seen(play, u);
-        let cast = (role(u), 0, light);
+        let cast = (role(u, &noel), 0, light);
         let skin = SKINS[(u.id as usize * 7 + 1) % SKINS.len()];
         let turn = u.id as f32 * 2.4;
         commands.spawn((
@@ -232,7 +234,7 @@ fn show(
             continue;
         }
         let to = place(&play.world.map, u.x, u.z);
-        let cast = (role(u), 0, light);
+        let cast = (role(u, &noel), 0, light);
         let skin = SKINS[(u.id as usize * 7 + 1) % SKINS.len()];
         commands.spawn((
             Fallen(0.0),

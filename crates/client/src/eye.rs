@@ -58,7 +58,8 @@ pub struct Sun;
 #[derive(Default)]
 struct Reach(f32, u8);
 
-fn half(map: &GameMap) -> Vec2 {
+/// La moitié de l'île, en largeur et en profondeur.
+pub fn half(map: &GameMap) -> Vec2 {
     let (w, h) = map.terrain.grid.span();
     vec2(w as f32, h as f32) / sim::grid::HEX as f32 / 2.0
 }

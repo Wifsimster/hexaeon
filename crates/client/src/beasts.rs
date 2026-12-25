@@ -1350,6 +1350,12 @@ pub fn beast(library: &Library, who: Beast, look: usize, gait: Gait, frame: usiz
     all
 }
 
+/// Où sont le cou et la tête d'une bête à cette image : de quoi l'atteler.
+pub fn bridle(who: Beast, look: usize, gait: Gait, frame: usize) -> [Transform; 2] {
+    let parts = who.parts(look, gait, frame as f32 / who.frames(gait).max(1) as f32);
+    ["neck", "head"].map(|name| parts.iter().find(|(piece, _)| *piece == name).map_or(Transform::IDENTITY, |(_, at)| *at))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

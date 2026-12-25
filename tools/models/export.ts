@@ -48,6 +48,7 @@ import { MODELS } from './lib/assets/index.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
 import { CRAG_TACK } from './mounts/crag.ts';
 import { HERD_TACK } from './mounts/herd.ts';
+import { NOEL } from './noel.ts';
 import { ORDERS } from './orders.ts';
 import { pack } from './pack.ts';
 import { RESOURCES } from './resources.ts';
@@ -65,13 +66,15 @@ import { WILDS } from './wilds.ts';
  */
 
 const parts: Buffer[] = [];
+/** `--noel` ne refait que les modèles de Noël, dans leur propre fichier. */
+const noel = process.argv.includes('--noel');
 const put = (name: string, m: MeshData): void => {
   parts.push(pack(name, m));
   if (process.argv.includes('--list')) console.log(name.padEnd(24), String(m.idx.length / 3).padStart(6), 'triangles');
 };
 
 // Un nom repris plus bas remplace le précédent.
-const all = Object.entries({
+const all = Object.entries(noel ? NOEL : {
   ...MODELS,
   ...EXTRA,
   ...FOLK,
@@ -124,13 +127,13 @@ for (const [name, make] of all) {
   put(name, make());
   if (!name.startsWith('speck')) put(`${name}~`, sketch(make));
 }
-const shown = Object.entries({ ...FIRST_FINDS, ...LAST_FINDS, ...GREEN_FINDS, ...HIGH_FINDS, ...FORGE_WORKS, ...CREEDS, ...TOKENS });
+const shown = Object.entries(noel ? {} : { ...FIRST_FINDS, ...LAST_FINDS, ...GREEN_FINDS, ...HIGH_FINDS, ...FORGE_WORKS, ...CREEDS, ...TOKENS });
 for (const [name, make] of shown) put(name, make());
-for (const [name, make] of Object.entries({ ...CONVOYS, ...ENGINES })) {
+for (const [name, make] of Object.entries(noel ? {} : { ...CONVOYS, ...ENGINES })) {
   for (const [piece, mesh] of make().pieces()) put(`${name}/${piece}`, mesh);
   for (const [piece, mesh] of sketched(make).pieces()) put(`${name}~/${piece}`, mesh);
 }
 const file = Buffer.concat(parts);
 const out = process.argv.indexOf('--out');
-writeFileSync(out > 0 ? process.argv[out + 1] : new URL('../../crates/client/models.bin', import.meta.url), file);
+writeFileSync(out > 0 ? process.argv[out + 1] : new URL(`../../crates/client/${noel ? 'noel' : 'models'}.bin`, import.meta.url), file);
 console.log(`${all.length + shown.length} modèles, ${(file.length / 1e6).toFixed(1)} Mo`);

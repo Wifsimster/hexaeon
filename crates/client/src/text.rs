@@ -61,6 +61,8 @@ macro_rules! texts {
 }
 
 texts! {
+    MerryChristmas: "Merry Christmas!", "Joyeux Noël !", "¡Feliz Navidad!";
+    HappyNewYear: "Happy New Year!", "Bonne année !", "¡Feliz Año Nuevo!";
     Tagline: "Six ages. One island. From flint to the stars.", "Six époques. Une île. Du silex aux étoiles.", "Seis eras. Una isla. Del sílex a las estrellas.";
     Continue: "Continue", "Continuer", "Continuar";
     Party: "New game", "Nouvelle partie", "Partida nueva";
@@ -555,6 +557,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteNoel: "Christmas on the island", "Noël sur l'île", "Navidad en la isla";
+    NoteNoelText: "Every village has its decorated tree, a different one in each age, with a snowman and garlands from roof to roof. Everyone wears a hat and jumps for joy, and a sleigh flies by. From 1 December to 6 January, or whenever you like: Settings, Interface.", "Chaque village a son sapin décoré, différent à chaque époque, avec un bonhomme de neige et des guirlandes d'un toit à l'autre. Chacun porte un bonnet et saute de joie, et un traîneau passe dans le ciel. Du 1er décembre au 6 janvier, ou quand tu veux : Réglages, Interface.", "Cada aldea tiene su árbol decorado, distinto en cada era, con un muñeco de nieve y guirnaldas de tejado en tejado. Todos llevan gorro y saltan de alegría, y un trineo cruza el cielo. Del 1 de diciembre al 6 de enero, o cuando quieras: Ajustes, Interfaz.";
     NoteParty: "A game in a few clicks", "Une partie en quelques clics", "Una partida en unos clics";
     NotePartyText: "One button on an open seat brings in an opponent. A click changes how strong they are, another sends them away, and the island grows if there are too many of you. The rules are pictures: click to see the next choice. Everything fits on one page.", "Un bouton, sur une place libre, fait venir un adversaire. Un clic change sa force, un autre le renvoie, et l'île s'agrandit si vous êtes trop nombreux. Les règles sont des images : un clic passe au choix suivant. Tout tient sur une page.", "Un botón, en una plaza libre, trae a un rival. Un clic cambia su fuerza, otro lo despide, y la isla crece si sois demasiados. Las reglas son imágenes: un clic pasa a la opción siguiente. Todo cabe en una página.";
     NoteArmy: "Riders and siege engines", "Des cavaliers et des engins de siège", "Jinetes y máquinas de asedio";
@@ -569,8 +573,6 @@ texts! {
     NoteIdleText: "They wave at you, then sit down, stroll or chat in pairs. Give them something to do and they get going at once.", "Ils te font signe, puis s'assoient, flânent ou bavardent à deux. Donne-leur quelque chose à faire et ils s'y mettent aussitôt.", "Te hacen señas y luego se sientan, pasean o charlan en parejas. Dales algo que hacer y se ponen en marcha al momento.";
     NoteFauna: "Calmer wildlife", "Une faune plus discrète", "Una fauna más discreta";
     NoteFaunaText: "Half as many animals to hunt, but each one feeds more people, and far fewer butterflies, birds and crabs around the village.", "Deux fois moins de bêtes à chasser, mais chacune nourrit plus de monde, et bien moins de papillons, d'oiseaux et de crabes autour du village.", "La mitad de animales para cazar, pero cada uno alimenta a más gente, y muchas menos mariposas, pájaros y cangrejos alrededor de la aldea.";
-    NoteThings: "Real objects everywhere", "De vrais objets partout", "Objetos de verdad por todas partes";
-    NoteThingsText: "The island's character, the tides, the volcano, the seasons, the alarms and the menus had plain icons. They are now small models from the game.", "Le caractère de l'île, les marées, le volcan, les saisons, les alertes et les menus n'avaient que des logos. Ce sont maintenant de petits modèles du jeu.", "El carácter de la isla, las mareas, el volcán, las estaciones, las alertas y los menús solo tenían iconos. Ahora son pequeños modelos del juego.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";
@@ -732,6 +734,8 @@ texts! {
     KeyMenu: "Menu key", "Menu", "Menú";
     KeyEscape: "Esc", "Échap", "Esc";
     InterfaceSize: "Interface size", "Taille de l'interface", "Tamaño de la interfaz";
+    FestiveTheme: "Christmas theme", "Thème de Noël", "Tema de Navidad";
+    FestiveThemeHint: "Automatic: from 1 December to 6 January", "Automatique : du 1er décembre au 6 janvier", "Automático: del 1 de diciembre al 6 de enero";
     // La préparation d'une partie.
     Level: "Difficulty", "Difficulté", "Dificultad";
     LevelEasy: "Easy", "Facile", "Fácil";

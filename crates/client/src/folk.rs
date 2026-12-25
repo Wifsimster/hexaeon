@@ -17,13 +17,14 @@ use crate::look::library::{Library, Model};
 pub const WALK: usize = 12;
 pub const WORK: usize = 8;
 /// Après la marche et le travail, ce que l'on fait quand on n'a rien à faire, chaque geste en autant d'images : appeler,
-/// parler, écouter, rester assis ; puis l'instant où l'on s'assied.
+/// parler, écouter, rester assis ; puis l'instant où l'on s'assied, et la joie des jours de fête.
 pub const LEISURE: usize = 8;
 pub const WAVE: usize = 1 + WALK + WORK;
 pub const TALK: usize = WAVE + LEISURE;
 pub const HEED: usize = TALK + LEISURE;
 pub const SIT: usize = HEED + LEISURE;
 pub const SQUAT: usize = SIT + LEISURE;
+pub const CHEER: usize = SQUAT + 1;
 /// Combien d'allures différentes par métier.
 pub const LOOKS: usize = 4;
 
@@ -159,6 +160,10 @@ const CAST: [[Someone; LOOKS]; 3] = [
 /// L'arme du guerrier, selon son allure.
 const ARMS: [&str; LOOKS] = ["sword", "broadaxe", "club", "sword"];
 
+/// Ce que portent les colons à Noël, selon leur allure. Le dernier, un serre-tête, laisse voir les cheveux.
+const FEAST: [&str; LOOKS] = ["noel:hat0", "noel:hat1", "noel:hat2", ANTLERS];
+const ANTLERS: &str = "noel:hat3";
+
 /// Le corps à un instant. Tout se lit dans le repère du buste : y monte, z va devant, et la droite est du côté des x
 /// négatifs.
 #[derive(Clone, Copy)]
@@ -217,9 +222,15 @@ fn gesture([ready, armed, struck]: [Stance; 3], f: f32) -> Stance {
     }
 }
 
+/// Où en est un saut de joie, de 0 à 1 : à quelle hauteur sont les pieds.
+fn leap(pose: usize) -> f32 {
+    if pose < CHEER { 0.0 } else { (((pose - CHEER) % LEISURE) as f32 / LEISURE as f32 * TAU).sin().max(0.0) }
+}
+
 /// Les gestes de qui n'a rien à faire, à cet instant de leur boucle. `hold` : comment il se tient d'ordinaire.
 fn idling(pose: usize, hold: Stance) -> Stance {
-    let a = ((pose - WAVE) % LEISURE) as f32 / LEISURE as f32 * TAU;
+    let first = if pose < CHEER { WAVE } else { CHEER };
+    let a = ((pose - first) % LEISURE) as f32 / LEISURE as f32 * TAU;
     let (s, c) = a.sin_cos();
     match pose {
         SQUAT => Stance {
@@ -229,6 +240,19 @@ fn idling(pose: usize, hold: Stance) -> Stance {
             right: vec3(-0.2, 0.0, 0.1),
             ..hold
         },
+        // Il plie les genoux, puis saute les deux bras en l'air.
+        p if p >= CHEER => {
+            let (up, dip) = (leap(p), (-s).max(0.0));
+            Stance {
+                trunk: vec3(0.1 * c, 0.2 * dip - 0.08 * up, 0.05 * c),
+                head: vec3(-0.06 * c, -0.14 - 0.08 * up, 0.08 * c),
+                legs: vec2(0.34 * up + 0.3 * dip, -0.3 * up + 0.3 * dip),
+                right: vec3(-0.25 - 0.05 * up, 0.3 + 0.09 * up - 0.06 * dip, 0.06),
+                left: vec3(0.25 + 0.05 * up, 0.3 + 0.09 * up - 0.06 * dip, 0.06),
+                lift: Vec2::ZERO,
+                ..hold
+            }
+        }
         // Le bras en l'air, à côté de la tête pour qu'on le voie, et un petit saut à chaque balancement.
         p if p < TALK => Stance {
             trunk: vec3(0.05 * s, -0.05, -0.09 * s),
@@ -660,11 +684,13 @@ pub struct Role {
     pub age: u8,
     pub look: usize,
     pub gear: Gear,
+    /// C'est Noël : les colons ont mis leur bonnet.
+    pub merry: bool,
 }
 
 impl Role {
     pub fn new(kind: Kind, age: u8, look: usize) -> Self {
-        Self { kind, age, look, gear: Gear::Usual }
+        Self { kind, age, look, gear: Gear::Usual, merry: false }
     }
 
     /// Une pièce de cette époque : `name`, puis son numéro si elle a deux formes.
@@ -683,6 +709,12 @@ impl Role {
 
     /// Sa tenue, sa coiffe et ce qu'il a dans le dos. Il y a deux tenues et deux coiffes par époque, qui se croisent.
     fn dress(self, who: &'static Someone) -> [Cow<'static, str>; 3] {
+        let [garb, hat, back] = self.usual(who);
+        // Un chasseur et un guerrier gardent leur coiffe : c'est elle qui dit ce qu'ils sont.
+        [garb, if self.merry && self.kind == Kind::Settler { FEAST[self.look % LOOKS].into() } else { hat }, back]
+    }
+
+    fn usual(self, who: &'static Someone) -> [Cow<'static, str>; 3] {
         if self.age == 0 {
             return [who.garb.into(), who.face[0].into(), who.back.into()];
         }
@@ -753,7 +785,8 @@ impl Cast<'_> {
         let worn = |name: &&&str| (!light || **name != "lashes") && (age < 2 || **name != "paint");
         who.face[1..].iter().filter(worn).for_each(|name| self.put(name, head, None));
         // Les coiffes d'après couvrent tout le crâne : seules la nuque et les tempes dépassent.
-        let grown = |name: &'static str| if age > 0 && matches!(name, "hair0" | "fringe") { "mane" } else { name };
+        let covered = age > 0 && hat != ANTLERS;
+        let grown = |name: &'static str| if covered && matches!(name, "hair0" | "fringe") { "mane" } else { name };
         who.hair.iter().for_each(|name| self.put(grown(name), head, Some(who.hue)));
         [right, left].map(|arm| arm.transform_point(HAND))
     }
@@ -814,7 +847,7 @@ pub fn rein(age: u8, hand: Vec3, bit: Vec3) -> (String, Transform) {
 /// Une personne au moment `pose` de sa marche ou de son geste. La tunique prend la couleur du joueur, la peau celle de
 /// l'instance.
 pub fn person(library: &Library, role: Role, pose: usize, light: bool) -> Model {
-    let Role { kind, age, look, gear } = role;
+    let Role { kind, age, look, gear, .. } = role;
     let who = &CAST[kind as usize][look % LOOKS];
     let load = if let Gear::Load(good) = gear { Some(good) } else { None };
     let fights = gear == Gear::Usual && kind == Kind::Warrior;
@@ -895,7 +928,7 @@ pub fn person(library: &Library, role: Role, pose: usize, light: bool) -> Model 
     let hip = tread(stance.legs.x, stance.lift.x).max(tread(stance.legs.y, stance.lift.y));
     // Penché en avant, on recule les hanches pour ne pas tomber.
     let stand = vec3(stance.trunk.z * -0.3, hip, -0.09 * stance.trunk.y);
-    let body = Transform::from_scale(Vec3::splat(who.tall)) * at(stand);
+    let body = Transform::from_scale(Vec3::splat(who.tall)) * at(stand + Vec3::Y * 0.14 * leap(pose));
     let trunk = body * Transform::from_rotation(turned(stance.trunk));
     let [garb, hat, back] = role.dress(who);
     let sleeve = role.part(["arm", "arm:hide", "arm:bronze"][kind as usize], "arm");
@@ -978,10 +1011,11 @@ mod tests {
             }
         }
         // Personne ne s'enfonce dans le sol, ni ne flotte.
-        for pose in WAVE..=SQUAT {
+        for pose in WAVE..CHEER + LEISURE {
             for age in 0..AGES as u8 {
                 let low = person(&library, Role::new(Kind::Settler, age, 0), pose, false).low();
                 assert!((-0.06..0.07).contains(&low), "geste {pose}, époque {age} : {low}");
+                assert!(pose < CHEER || (0.0..0.15).contains(&leap(pose)) || leap(pose) > 0.7);
             }
         }
         assert!((0..AGES as u8).all(|age| library.has(&dart(age))));

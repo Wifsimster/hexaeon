@@ -26,6 +26,7 @@ mod menu;
 mod mind;
 mod minimap;
 mod news;
+mod noel;
 mod options;
 mod palette;
 mod pose;
@@ -95,6 +96,7 @@ fn main() {
             bustle::BustlePlugin,
             temper::TemperPlugin,
             (convoy::ConvoyPlugin, puff::PuffPlugin, epoch::EpochPlugin, mind::MindPlugin, lack::LackPlugin),
+            noel::NoelPlugin,
         ),
     ));
     if let Some(names) = settings::option("--vitrine") {

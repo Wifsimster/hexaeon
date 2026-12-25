@@ -8,9 +8,10 @@ use bevy::prelude::*;
 use sim::{Kind, Unit};
 
 use crate::eye::Lens;
-use crate::folk::{HEED, LEISURE, SIT, SQUAT, TALK, WAVE};
+use crate::folk::{CHEER, HEED, LEISURE, SIT, SQUAT, TALK, WAVE};
 use crate::game::{Isle, Play, Session};
 use crate::hand::Hand;
+use crate::noel::Noel;
 use crate::relief::{Relief, dice, unplace};
 use crate::units::{between, seen};
 
@@ -19,6 +20,8 @@ enum Pastime {
     Rest,
     /// De grands signes à qui regarde.
     Wave,
+    /// À Noël, on saute de joie.
+    Cheer,
     Sit,
     Stroll,
     /// Avec celui-là.
@@ -40,6 +43,7 @@ pub struct Ease {
 pub struct Leisure {
     all: BTreeMap<u32, Ease>,
     game: u32,
+    merry: bool,
 }
 
 /// Il ne s'éloigne pas plus de l'endroit où on le trouvera : cliquer sur lui doit rester facile.
@@ -74,6 +78,7 @@ impl Ease {
         match self.what {
             Pastime::Rest | Pastime::Stroll => (0, None),
             Pastime::Wave => (WAVE + frame(t, 0.95), Some(eye)),
+            Pastime::Cheer => (CHEER + frame(t, 0.8), Some(eye)),
             Pastime::Sit => {
                 // Un peu de biais : une rangée de gens assis au carré ferait une photo de classe.
                 let to = at + Vec2::from_angle(dice(id ^ 0x51) * 1.4 - 0.7).rotate(eye - at);
@@ -151,6 +156,9 @@ impl Leisure {
         if turn % 3 == 1 {
             return vec![(id, Pastime::Wave, off(id), CALL)];
         }
+        if self.merry && turn % 3 == 2 && luck(6) < 0.6 {
+            return vec![(id, Pastime::Cheer, off(id), 0.8 * (4.0 + (luck(7) * 4.0).floor()))];
+        }
         let crowd: Vec<(u32, Vec2)> = play.units().map(|u| (u.id, seen(play, u))).collect();
         let open = |from: Vec2, to: Vec2, but: [u32; 2]| {
             let steps = (from.distance(to) / 0.15).ceil().max(1.0);
@@ -163,7 +171,9 @@ impl Leisure {
         };
         if luck(1) < 0.5 {
             // Le plus proche de ceux qui attendent aussi, si l'on peut se retrouver à mi-chemin.
-            let free = |o: u32, e: &Ease| o != id && idle[&o].1 == owner && !matches!(e.what, Pastime::Wave | Pastime::Chat(_));
+            let free = |o: u32, e: &Ease| {
+                o != id && idle[&o].1 == owner && !matches!(e.what, Pastime::Wave | Pastime::Cheer | Pastime::Chat(_))
+            };
             let meet = self.all.iter().filter(|(o, e)| free(**o, e)).filter_map(|(&o, _)| {
                 let there = idle[&o].0 + off(o);
                 let mid = at.midpoint(there);
@@ -190,7 +200,7 @@ impl Leisure {
 }
 
 fn idle_away(
-    (time, isle): (Res<Time>, Res<Isle>),
+    (time, isle, noel): (Res<Time>, Res<Isle>, Res<Noel>),
     (mut session, mut leisure): (ResMut<Session>, ResMut<Leisure>),
     camera: Query<&Transform, With<Lens>>,
 ) {
@@ -198,6 +208,7 @@ fn idle_away(
     if leisure.game != games {
         *leisure = Leisure { game: games, ..default() };
     }
+    leisure.merry = noel.on;
     let (Some(play), Some(relief)) = (&mut session.play, &isle.relief) else { return leisure.all.clear() };
     let eye = camera.single().map_or(Vec2::ZERO, |c| c.translation.xz());
     leisure.pass(play, (relief, eye), (time.elapsed_secs(), time.delta_secs().min(0.1)));
@@ -236,7 +247,7 @@ mod tests {
                     let e = leisure.of(*id).unwrap();
                     seen_doing[match e.what {
                         Pastime::Rest => 0,
-                        Pastime::Wave => 1,
+                        Pastime::Wave | Pastime::Cheer => 1,
                         Pastime::Sit => 2,
                         Pastime::Stroll => 3,
                         Pastime::Chat(o) => {

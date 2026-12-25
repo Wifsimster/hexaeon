@@ -57,10 +57,12 @@ pub enum Noise {
     Rocket,
     Lance,
     Ram,
+    /// Les grelots d'un traîneau.
+    Bells,
 }
 
 impl Noise {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Click,
         Self::Tick,
         Self::Refused,
@@ -92,6 +94,7 @@ impl Noise {
         Self::Rocket,
         Self::Lance,
         Self::Ram,
+        Self::Bells,
     ];
 
     /// Ce que fait une arme de cette époque quand on tire.
@@ -406,6 +409,18 @@ impl Noise {
                     );
                 }
                 (i.room(0.35, 1.4), 0.3)
+            }
+            // Une poignée de grelots secouée au trot : chacun a sa note, aucun n'est juste.
+            Self::Bells => {
+                let mut b = c(1.9);
+                for (stroke, loud) in [1.0, 0.55, 0.85, 0.5].into_iter().enumerate() {
+                    for (n, note) in [102.3, 105.1, 107.6, 109.2, 111.7].into_iter().enumerate() {
+                        let at = 0.275 * stroke as f32 + 0.011 * ((n * 3 + stroke) % 5) as f32;
+                        b = b.tone((at, 0.42), 0.22 * loud, Sine, move |_| hz(note), ping);
+                    }
+                    b = b.hiss((0.275 * stroke as f32, 0.07), 0.3 * loud, |_| (6800.0, 1.8), ping);
+                }
+                (b.room(0.3, 1.1), 0.2)
             }
             // Pas de moquerie : quatre notes qui descendent, et le silence.
             Self::Defeat => {

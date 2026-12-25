@@ -26,6 +26,7 @@ use crate::folk::{Gear, Role, SKINS, carried, person};
 use crate::game::{Isle, Session};
 use crate::look::Paints;
 use crate::look::library::{Library, Model, SIZE, piece};
+use crate::noel::Noel;
 use crate::palette::TEAMS;
 use crate::puff::Puff;
 use crate::relief::place;
@@ -53,7 +54,7 @@ fn clearing(map: &GameMap) -> Vec2 {
     place(map, x, z)
 }
 
-fn someone(library: &Library, what: &str, light: bool) -> Model {
+fn someone(library: &Library, what: &str, (light, merry): (bool, bool)) -> Model {
     let (what, age) = what.split_once('@').map_or((what, 0), |(what, n)| (what, n.parse::<u8>().unwrap_or(1).max(1) - 1));
     let mut parts = what.split(':').skip(1);
     let kind = match parts.next() {
@@ -72,7 +73,7 @@ fn someone(library: &Library, what: &str, light: bool) -> Model {
         Some(name) => Good::ALL.into_iter().find(|g| carried(*g).ends_with(name)).map_or(Gear::Usual, Gear::Load),
         None => Gear::Usual,
     };
-    person(library, Role { kind, age, look, gear }, pose, light)
+    person(library, Role { kind, age, look, gear, merry }, pose, light)
 }
 
 fn moves(name: Option<&str>) -> beasts::Gait {
@@ -115,7 +116,7 @@ fn show(
     names: Res<Vitrine>,
     mut isle: ResMut<Isle>,
     mut session: ResMut<Session>,
-    (library, paints): (Res<Library>, Res<Paints>),
+    (library, paints, noel): (Res<Library>, Res<Paints>, Res<Noel>),
     (mut meshes, mut rigs): (ResMut<Assets<Mesh>>, ResMut<Rigs>),
     mut eye: ResMut<Eye>,
     mut quit: MessageWriter<AppExit>,
@@ -159,7 +160,7 @@ fn show(
                     continue;
                 }
                 let (model, size) = if name.starts_with("person") {
-                    (someone(&library, name, light), 1.0)
+                    (someone(&library, name, (light, noel.on)), 1.0)
                 } else if let Some(model) = creature(&library, name, light).or_else(|| mounted(&library, name, light)) {
                     (model, 1.0)
                 } else {

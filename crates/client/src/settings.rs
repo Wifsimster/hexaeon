@@ -30,6 +30,16 @@ pub enum Bars {
     Picked,
 }
 
+/// Quand l'île se met en fête pour Noël : voir `noel`.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Festive {
+    /// Du premier décembre au six janvier.
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
 /// La place que le jeu prend à l'écran.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Display {
@@ -148,6 +158,7 @@ pub struct Settings {
 
     /// La taille de l'interface.
     pub scale: u16,
+    pub festive: Festive,
 
     /// La dernière partie préparée.
     pub size: MapSize,
@@ -198,6 +209,7 @@ impl Default for Settings {
             flip_zoom: false,
             confine: Confine::default(),
             scale: 100,
+            festive: Festive::default(),
             size: MapSize::Medium,
             players: 2,
             homes: Homes::default(),
