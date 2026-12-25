@@ -11,7 +11,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use image_webp::{DecodingError, WebPDecoder};
-use sim::{Kind, terrain::Biome};
+use sim::{Biome, Kind, Make};
 
 use crate::look::studio::{Order, Shot, Studio, Token};
 use crate::settings::{Settings, option};
@@ -37,6 +37,14 @@ macro_rules! film {
 
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
+    Note {
+        id: 24,
+        fix: false,
+        title: T::NoteRoads,
+        text: T::NoteRoadsText,
+        shot: Shot::House(Make::Market, Biome::Meadow, 3),
+        film: film!("routes"),
+    },
     Note { id: 23, fix: false, title: T::NoteSea, text: T::NoteSeaText, shot: Shot::Ship, film: film!("navires") },
     Note {
         id: 22,
@@ -71,14 +79,6 @@ pub static NOTES: [Note; 8] = [
         text: T::NotePartyText,
         shot: Shot::Token(Token::Solo),
         film: film!("partie"),
-    },
-    Note {
-        id: 16,
-        fix: false,
-        title: T::NoteArmy,
-        text: T::NoteArmyText,
-        shot: Shot::Rider(Biome::Meadow),
-        film: film!("armee"),
     },
 ];
 

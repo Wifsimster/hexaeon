@@ -253,6 +253,16 @@ impl Land {
         self.lay(Disc { id, x, z, r: make.plan().radius }, make.solid());
     }
 
+    /// Tout ce qui occupe le sol : son numéro, sa place, son rayon.
+    pub(crate) fn footprints(&self) -> impl Iterator<Item = (u32, i32, i32, i32)> + '_ {
+        self.all.values().map(|d| (d.id, d.x, d.z, d.r))
+    }
+
+    /// Change quand on bâtit, quand on abat, et quand un gisement s'épuise.
+    pub(crate) fn version(&self) -> u32 {
+        self.version
+    }
+
     /// Les comptoirs sont là depuis toujours.
     pub(crate) fn settle(&mut self, posts: &[Post]) {
         for (k, post) in (0..).zip(posts) {

@@ -42,6 +42,16 @@ lui-même, deux bâtiments à la fois, les plus utiles d'abord.
 La frise s'ouvre d'un clic sur le nom de l'époque, en haut à gauche. Le minerai de l'île s'épuise ? À partir de l'âge industriel, tous
 les comptoirs vendent du métal.
 
+### Des routes qui grandissent avec le village
+
+![Le même village à chaque époque : des sentiers, puis des pierres plates, des pavés, du granit, du goudron et des dalles lumineuses](docs/routes.webp)
+
+À l'âge de pierre, on use l'herbe en marchant. Dès le bronze, de vraies routes se tracent toutes seules, du foyer à chaque bâtiment et de
+chaque marché à son comptoir. Chaque époque les refait, plus droites et plus larges, avec la pierre ou le bois du pays. On y va plus
+vite, et les caravanes les suivent, chacune à sa droite. Rien à poser, rien à payer.
+
+![La même route commerciale à deux époques : un chariot à chevaux sur des pavés, puis un camion sur du goudron](docs/caravane.jpg)
+
 ### Des gens de leur temps
 
 ![Colons, chasseurs et guerriers, de l'âge de pierre aux étoiles](docs/gens.jpg)

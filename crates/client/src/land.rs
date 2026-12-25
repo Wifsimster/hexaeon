@@ -16,6 +16,7 @@ use sim::{Building, Event, Fog, GameMap};
 use crate::fire::{self, Tinder};
 use crate::game::{Isle, Session};
 use crate::look::library::{Library, Model, SIZE, fragile, frail, piece};
+use crate::look::veil::Veil;
 use crate::look::{Paint, Paints, Sky};
 use crate::palette::TEAMS;
 use crate::port;
@@ -762,7 +763,7 @@ fn plant(
 fn harvest(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    (session, isle): (Res<Session>, Res<Isle>),
+    (session, isle, veil): (Res<Session>, Res<Isle>, Res<Veil>),
     (props, paints): (Res<Props>, Res<Paints>),
     mut library: ResMut<Library>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -770,7 +771,7 @@ fn harvest(
     loose: Query<(Entity, &Transform), With<Loose>>,
     mut shapes: Query<(&mut Mesh3d, &Transform)>,
     (mut wait, mut later, mut cleared): (Local<f32>, Local<Vec<u32>>, Local<(u32, HashSet<u32>)>),
-    mut frozen: Local<bool>,
+    (mut frozen, mut paved): (Local<bool>, Local<u32>),
 ) {
     let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
     let world = &play.world;
@@ -836,6 +837,20 @@ fn harvest(
         return;
     }
     *wait = 0.5;
+    // Une route se fraie un passage : on ôte les cailloux, et les arbres qui la gênent tombent.
+    if *paved != veil.streets.turn || anew {
+        *paved = veil.streets.turn;
+        let edge = |at: &Transform| veil.streets.edge(at.translation.xz());
+        loose.iter().filter(|(_, at)| edge(at) < 0.14).for_each(|(e, _)| commands.entity(e).despawn());
+        for (&cell, (all, _)) in crops.0.iter_mut().filter(|(c, _)| t.deposit[**c as usize] == Deposit::None) {
+            all.retain(|&e| {
+                let Some(was) = shapes.get(e).ok().map(|(_, at)| *at).filter(|at| edge(at) < 0.4) else { return true };
+                let a = dice(cell * 5) * TAU;
+                commands.entity(e).insert(Felled(was.rotation, vec3(a.cos(), 0.0, a.sin()), 0.0));
+                false
+            });
+        }
+    }
     // L'hiver, les buissons sont nus.
     if *frozen != world.winter() || anew {
         *frozen = world.winter();

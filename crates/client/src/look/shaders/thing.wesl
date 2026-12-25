@@ -19,7 +19,7 @@ fn vertex(v: Vertex) -> Out {
     let coat = tag >> 16u;
     let cover = snow_at(m[3].xz);
     if (coat == 0u) {
-        alive = 1.0 - smoothstep(0.2, 0.45, trail_at(m[3].xz));
+        alive = 1.0 - smoothstep(0.2, 0.45, trod_at(m[3].xz));
         // Et la neige les recouvre.
         alive *= 1.0 - 0.95 * cover;
         // Rien ne fleurit sur une terre salie.

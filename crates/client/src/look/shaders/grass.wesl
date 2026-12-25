@@ -11,7 +11,7 @@ fn vertex(@location(0) foot3: vec3<f32>, @location(1) blade: vec3<f32>, @locatio
     var out: Out;
     let s = uv.x;
     let eye = distance(view.world_position.xyz, foot3);
-    let near = (1.0 - smoothstep(0.22, 0.55, trail_at(foot3.xz) + (fract(s * 17.3) - 0.5) * 0.2)) * (1.0 - smoothstep(uv.y * 0.72, uv.y, eye + fract(s * 91.7) * 6.0));
+    let near = (1.0 - smoothstep(0.22, 0.55, trod_at(foot3.xz) + (fract(s * 17.3) - 0.5) * 0.2)) * (1.0 - smoothstep(uv.y * 0.72, uv.y, eye + fract(s * 91.7) * 6.0));
     let land = lands(shore_at(foot3.xz), soil_at(foot3.xz), 0.0);
     let soil = land.soil;
     let shore = land.shore;

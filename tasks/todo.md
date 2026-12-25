@@ -8,7 +8,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - Direction artistique : Petit Peuple. L'interface change d'habit à chaque époque, jamais de place.
 - **Aucun hexagone visible** (voir `lessons.md`).
 - **Pose libre des bâtiments** : n'importe où, dans n'importe quel sens, sans grille. Un bâtiment occupe un disque ; les unités le contournent.
-- **Pas de route à construire** : l'herbe s'use sous les pas, le sentier se dessine, on y marche jusqu'à 25 % plus vite, et il s'efface si personne ne passe.
+- **Pas de route à construire** : l'herbe s'use sous les pas, le sentier se dessine, on y marche jusqu'à 25 % plus vite, et il s'efface si personne ne passe. Dès le bronze, de vraies routes se tracent d'elles-mêmes et prennent le relais ; elles changent d'époque avec le village.
 - Solo et multijoueur (2 à 4) dans la V1, sur la même simulation déterministe ; un joueur est l'hôte, un code à partager, ni serveur ni compte.
 - Îles tirées d'une graine, trois tailles. 150 habitants par joueur, 600 unités en tout, 60 images par seconde sur un portable ordinaire.
 - Victoire par conquête ou par la Merveille stellaire.
@@ -41,6 +41,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **7. Les mercenaires** : la monnaie et les comptoirs servent aussi à se battre
 - [x] **8. En équipe** : des camps, une vue commune, des dons et des appels à l'aide
 - [x] **9. La mer** : un marché bâti au bord de l'eau devient un port, et ses navires vont commercer au large
+- [x] **10. Les routes** : elles se tracent toutes seules dès le bronze, chaque époque les refait, et les caravanes les suivent
 
 ## Étape 2 : ce qui a été fait
 
@@ -304,6 +305,18 @@ construire ni à régler.
 - [x] **L'ordinateur** : ses marchés choisissent le rivage quand il n'est pas loin. Qui en bâtit gagne 60 fois sur cent en normal (240 parties), autant qu'avec les caravanes ou les mercenaires ; 50 en difficile, où l'on se bat trop tôt pour en profiter. Contre l'ordinateur facile, un village qui ne fait rien tient toujours : 97 fois sur cent à quarante minutes.
 - [x] **À l'écran** (`ships.rs`, `port.rs`, `sea.bin`) : six navires et leurs pontons, de la pirogue au voilier solaire ; houle, voiles, rames, sillage, naufrage. Il arrive, pivote devant le ponton et se range l'étrave vers le large. En posant un marché, une ligne verte montre s'il sera un port et par où il sortira. Un clic sur le navire ou le ponton ouvre le port : où en est le navire, et ce qu'il doit rapporter. Points sur la petite carte, nouvelles du héraut, trois langues.
 - [x] Partie en ligne identique des deux côtés (`tools/duo.py` et `duo.py 6600`), partie enregistrée, note des nouveautés, README.
+
+## 10. Les routes : ce qui a été fait
+
+Les sentiers se creusaient tout seuls sous les pas, et plaisaient ; mais à l'époque des étoiles on suivait encore les traces de l'âge de
+pierre. Les repaver n'a pas suffi : ce sont maintenant de vraies routes, qui se tracent toutes seules et que chaque époque refait.
+
+- [x] **Les règles** (`feat/chemins`, `roads.rs`). À l'âge de pierre, rien ne change : l'herbe s'use où l'on marche. Dès le bronze, une rue mène du foyer à chaque bâtiment, et une route de chaque marché à son ponton, à son comptoir ou à l'autre marché. Les premières suivent les sentiers les plus battus ; chaque époque les retrace, du foyer vers les bords, plus droites (41 % de lignes droites au bronze, 70 % aux étoiles) et plus larges. Un mur bâti dessus, elles font le tour ; un bâtiment tombé, sa rue s'efface. Rien à poser, rien à payer.
+  - On y gagne 30 % de vitesse au bronze, et 5 % de plus par époque. Dans le marais ce sont des planches : la vase n'y colle plus. Les ennemis en profitent aussi.
+  - Les caravanes suivent leur route dans les deux sens, chacune à sa droite. Leur commerce rapporte un quart de plus, et elles s'arrêtent moins longtemps qu'avant en chemin (0,9 % du temps contre 1,3).
+- [x] **L'équilibre** : cinq terrains entre 47 et 55 victoires sur cent, comme avant (environ 500 parties par terrain). L'ordinateur facile n'est pas devenu plus dangereux : un village sans armée tient toujours, 100 fois sur cent à quarante minutes.
+- [x] **À l'écran** (`streets.rs`, `ground.wesl`) : pierres plates et ornières, pavés, granit et trottoirs, goudron et lignes blanches, dalles lumineuses ; la pierre ou le bois du pays, la neige que l'on a dégagée, une place devant le foyer, un tour devant chaque porte. Les chantiers partent du foyer. Sur la petite carte aussi. Pas d'image par seconde de perdue.
+- [x] Parties en ligne identiques des deux côtés, partie enregistrée, note des nouveautés avec son film, README.
 
 ## À décider en jouant
 

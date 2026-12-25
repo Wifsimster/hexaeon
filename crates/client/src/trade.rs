@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use bevy::ui::UiTransform;
 use sim::grid::HEX;
 use sim::math::length;
+use sim::roads::End;
 use sim::trade::{CARAVANS, POST_RADIUS};
 use sim::{Biome, Building, Command, Deal, Event, GameMap, Good, Kind, Make, Post, Route, Stock, Target, Unit};
 
@@ -191,6 +192,8 @@ pub struct Road {
     market: u32,
     to: Target,
     open: bool,
+    /// Ce qu'étaient les routes quand on l'a lu, si ses caravanes en ont une.
+    paved: Option<u32>,
     pub path: Vec<Vec2>,
 }
 
@@ -252,6 +255,17 @@ fn trimmed(mut path: Vec<Vec2>, first: f32, last: f32) -> Vec<Vec2> {
     path
 }
 
+/// La route que ses caravanes empruntent, une fois tracée.
+fn paved(play: &Play, market: u32, to: Target) -> Option<Vec<Vec2>> {
+    let leads = |end: End| match to {
+        Target::Post(k) => end == End::Post(k),
+        Target::Building(id) => end == End::Market(id),
+        _ => false,
+    };
+    let way = play.world.roads.ways.iter().find(|w| w.from == market && leads(w.end) && !w.path.is_empty())?;
+    Some(way.path.iter().map(|(x, z)| place(&play.world.map, *x, *z)).collect())
+}
+
 fn survey(session: Res<Session>, mut roads: ResMut<Roads>) {
     let Some(play) = &session.play else {
         roads.bypass_change_detection().all.clear();
@@ -264,19 +278,27 @@ fn survey(session: Res<Session>, mut roads: ResMut<Roads>) {
     let world = &play.world;
     let mine: Vec<(&Building, Target)> =
         world.buildings.iter().filter(|b| b.owner == play.me).filter_map(|b| Some((b, b.route?.to))).collect();
-    roads.all.retain(|r| mine.iter().any(|(b, to)| (b.id, *to) == (r.market, r.to)));
+    let version = world.roads.version;
+    roads.all.retain(|r| mine.iter().any(|(b, to)| (b.id, *to) == (r.market, r.to)) && r.paved.is_none_or(|was| was == version));
     for (b, to) in mine {
         if let Some(road) = roads.all.iter_mut().find(|r| r.market == b.id) {
             road.open = world.open(b);
+            if road.paved.is_none()
+                && let Some(path) = paved(play, b.id, to)
+            {
+                (road.path, road.paved) = (path, Some(version));
+            }
+        } else if let Some(path) = paved(play, b.id, to) {
+            roads.all.push(Road { market: b.id, to, open: world.open(b), paved: Some(version), path });
         } else if let Some(there) = whereabouts(play, to) {
             let far = if let Target::Post(_) = to { radius() } else { town::radius(Make::Market) };
             let path = trimmed(path(&world.map, (b.x, b.z), there), town::radius(Make::Market), far);
-            roads.all.push(Road { market: b.id, to, open: world.open(b), path });
+            roads.all.push(Road { market: b.id, to, open: world.open(b), paved: None, path });
         }
     }
 }
 
-/// La piste au sol : claire pour le marché dont on parle, discrète pour les autres.
+/// La piste au sol : claire pour le marché dont on parle, discrète pour les autres, et inutile quand la route se voit.
 fn trace(session: Res<Session>, (isle, picked, roads): (Res<Isle>, Res<Picked>, Res<Roads>), mut marks: ResMut<Marks>) {
     let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
     let chosen = market(play, &picked).map(|b| b.id);
@@ -284,6 +306,7 @@ fn trace(session: Res<Session>, (isle, picked, roads): (Res<Isle>, Res<Picked>, 
         let ink = match () {
             () if !road.open => Ink::Warn,
             () if chosen == Some(road.market) || picked.look == Some(road.to) => Ink::White,
+            () if road.paved.is_some() => continue,
             () => Ink::Sand,
         };
         road.path.windows(2).for_each(|leg| marks.line(relief, leg[0], leg[1], ink));
