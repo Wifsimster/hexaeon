@@ -14,7 +14,7 @@ use image_webp::{DecodingError, WebPDecoder};
 use sim::{Biome, Kind, Make};
 
 use crate::look::studio::{Order, Shot, Studio, Token};
-use crate::settings::{Settings, option};
+use crate::settings::{Settings, VERSION, option};
 use crate::text::{Lang, T};
 use crate::ui::*;
 
@@ -82,6 +82,32 @@ pub static NOTES: [Note; 8] = [
     },
 ];
 
+/// La note, la version qui l'a apportée et le jour de cette version, lus dans git au moment de publier (`tools/journal.py`). La
+/// note 0 est ce jeu-ci.
+const JOURNAL: &str = match option_env!("HEXAEON_JOURNAL") {
+    Some(journal) => journal,
+    None => "",
+};
+
+/// La version d'une note et son jour : « 0.39.0 · 25 décembre 2026 ».
+fn release(journal: &str, id: u16, lang: Lang) -> Option<String> {
+    let line = journal.split(';').find_map(|l| l.strip_prefix(&format!("{id} ")))?;
+    let (version, day) = line.split_once(' ')?;
+    Some(format!("{version} · {}", lang.day(day)?))
+}
+
+impl Note {
+    /// Rien, sur un jeu compilé chez soi.
+    pub fn release(&self, lang: Lang) -> Option<String> {
+        release(JOURNAL, self.id, lang)
+    }
+}
+
+/// La version installée, et le jour où elle est sortie.
+pub fn installed(lang: Lang) -> String {
+    release(JOURNAL, 0, lang).unwrap_or_else(|| VERSION.into())
+}
+
 /// Retient que tout est vu, et rend la dernière note que l'on connaissait s'il y a du neuf à montrer. Qui vient d'installer le
 /// jeu n'a rien manqué, et un scénario ne veut pas de surprise (sauf `--nouveautes`).
 pub fn due(settings: &mut Settings) -> Option<u16> {
@@ -141,6 +167,9 @@ pub fn screen(
                 p.spawn(studio.photo(note.shot, 0, 84.0, 1.0));
                 p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(4.0) }).with_children(|p| {
                     p.spawn(look.title(lang.get(note.title), 28.0));
+                    if let Some(release) = note.release(lang) {
+                        p.spawn(look.text(&release, 16.0, SOFT));
+                    }
                     p.spawn(look.text(lang.get(note.text), 19.0, INK));
                 });
             });
@@ -242,6 +271,19 @@ mod tests {
             drop(frames);
             assert_eq!(film.join().unwrap().is_some(), first.lasts == 0.0);
         }
+    }
+
+    #[test]
+    fn a_note_tells_its_release() {
+        let journal = "0 0.40.0 2026-12-26;24 0.39.0 2026-12-25;2 0.2.0 2026-12-23";
+        let told = |id| release(journal, id, Lang::Fr);
+        assert_eq!(told(0).as_deref(), Some("0.40.0 · 26 décembre 2026"));
+        assert_eq!(told(24).as_deref(), Some("0.39.0 · 25 décembre 2026"));
+        assert_eq!(told(2).as_deref(), Some("0.2.0 · 23 décembre 2026"));
+        assert_eq!(told(4), None);
+        assert_eq!(release("", 24, Lang::Fr), None);
+        // Le jeu que l'on publie connaît la sortie de toutes ses notes.
+        assert!(JOURNAL.is_empty() || NOTES.iter().all(|n| n.release(Lang::En).is_some()));
     }
 
     #[test]

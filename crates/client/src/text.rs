@@ -36,6 +36,19 @@ impl Lang {
     pub fn with(self, text: T, value: impl ToString) -> String {
         self.get(text).replace("{}", &value.to_string())
     }
+
+    /// Un jour écrit 2026-12-25, dit comme on le dit : 25 décembre 2026.
+    pub fn day(self, iso: &str) -> Option<String> {
+        let mut parts = iso.splitn(3, '-').map(|n| n.parse::<usize>().ok());
+        let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
+        let month = self.get(T::Months).split(' ').nth(month.checked_sub(1)?)?;
+        Some(match self {
+            Self::En => format!("{day} {month} {year}"),
+            Self::Fr if day == 1 => format!("1er {month} {year}"),
+            Self::Fr => format!("{day} {month} {year}"),
+            Self::Es => format!("{day} de {month} de {year}"),
+        })
+    }
 }
 
 /// Un temps de jeu : 7:32, ou 1:07:32.
@@ -614,6 +627,8 @@ texts! {
     // Les nouveautés : voir `news`.
     News: "What's new", "Nouveautés", "Novedades";
     NewsSince: "Your game has been updated: {}", "Ton jeu s'est mis à jour : {}", "Tu juego se ha actualizado: {}";
+    NewsHere: "Your version: {}", "Ta version : {}", "Tu versión: {}";
+    Months: "January February March April May June July August September October November December", "janvier février mars avril mai juin juillet août septembre octobre novembre décembre", "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre";
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
@@ -1054,6 +1069,17 @@ impl T {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_day_is_told_in_every_language() {
+        let told = |iso| Lang::ALL.map(|l| l.day(iso).unwrap_or_default());
+        assert_eq!(told("2026-12-25"), ["25 December 2026", "25 décembre 2026", "25 de diciembre de 2026"]);
+        assert_eq!(told("2027-01-01"), ["1 January 2027", "1er janvier 2027", "1 de enero de 2027"]);
+        for wrong in ["", "2026", "2026-13-01", "2026-00-01", "hier"] {
+            assert_eq!(told(wrong), ["", "", ""], "{wrong}");
+        }
+        assert!(Lang::ALL.iter().all(|l| l.get(T::Months).split(' ').count() == 12));
+    }
 
     #[test]
     fn every_language_keeps_the_blanks() {
