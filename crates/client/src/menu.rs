@@ -17,7 +17,7 @@ use crate::guide::school;
 use crate::hud::{Hint, Tray, WARN};
 use crate::icons::Icon;
 use crate::look::studio::{Order, Shot, Studio, Token};
-use crate::news::{self, NOTES, Reel};
+use crate::news::{self, NOTES, Reel, installed};
 use crate::noel::Noel;
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
@@ -1001,9 +1001,8 @@ impl Draw<'_> {
     /// Les nouveautés, la plus récente d'abord. Celle que l'on regarde joue son film à droite.
     fn news(&self, p: &mut ChildSpawnerCommands) {
         self.head(p, T::News, Page::Home);
-        if self.menu.known.is_some() {
-            p.spawn(self.look.text(&self.lang.with(T::NewsSince, VERSION), 18.0, SOFT));
-        }
+        let line = if self.menu.known.is_some() { T::NewsSince } else { T::NewsHere };
+        p.spawn(self.look.text(&self.lang.with(line, installed(self.lang)), 18.0, SOFT));
         self.look.scroll(p, (9.0, self.at), Body, |p| {
             for (k, note) in NOTES.iter().enumerate() {
                 let node = Node {
@@ -1019,7 +1018,12 @@ impl Draw<'_> {
                     p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(0.0) }).with_children(|p| {
                         p.spawn(self.look.strong(self.t(note.title), 20.0, INK));
                         let (kind, color) = if note.fix { (T::NewsFix, GOOD) } else { (T::NewsNew, self.look.accent()) };
-                        p.spawn(self.look.text(self.t(kind), 15.0, color));
+                        p.spawn(row(10.0)).with_children(|p| {
+                            p.spawn(self.look.text(self.t(kind), 15.0, color));
+                            if let Some(release) = note.release(self.lang) {
+                                p.spawn(self.look.text(&release, 15.0, SOFT));
+                            }
+                        });
                     });
                     if self.menu.known.is_some_and(|known| note.id > known) {
                         p.spawn(dot(self.look.accent(), 10.0));
