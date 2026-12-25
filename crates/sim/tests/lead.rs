@@ -11,9 +11,8 @@ fn the_computer_runs_a_village_left_behind_then_gives_it_back() {
     let mut world = World::new(&Setup::new("BRAISE", MapSize::Small, 2));
     // Trois minutes à ne rien faire : c'est un village en retard que l'ordinateur reprend.
     (0..3600).for_each(|_| world.step(&[]));
-    let size = |w: &World, p: u8| {
-        (w.units.iter().filter(|u| u.owner == p).count(), w.buildings.iter().filter(|b| b.owner == p).count())
-    };
+    let size =
+        |w: &World, p: u8| (w.units.iter().filter(|u| u.owner == p).count(), w.buildings.iter().filter(|b| b.owner == p).count());
     let before = size(&world, 0);
     world.step(&lead(true));
     assert!(world.events.contains(&Event::Led { player: 0, on: true }));
