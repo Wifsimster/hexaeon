@@ -213,6 +213,16 @@ ouvrir une route entre leurs marchés. Une caravane ne se bat pas : qui l'abat p
 
 ![Le même trajet aux six époques : traîneau et renne, char à bœuf, chariot et chevaux, locomotive routière, camion, porteur volant](docs/convois.webp)
 
+### Et au large
+
+![Une caraque aux voiles rayées rentre au port, face au ponton et à son marché](docs/ports.jpg)
+
+Bâti près de l'eau, un marché devient un port. Son navire vend au large ce que l'on a de trop et en revient avec ce qui manque, même
+quand on ne connaît encore aucun comptoir. Personne ne l'attaque en mer ; des soldats près du ponton l'empêchent d'accoster, et il
+coule avec son port.
+
+![Le navire des six époques : pirogue, galère, caraque, vapeur à aubes, cargo, voilier solaire](docs/navires.jpg)
+
 ## Des mercenaires près des comptoirs
 
 ![Six bandes autour de leur feu : aurochs en prairie, chasseurs en forêt, engin au volcan, crabes sur la côte](docs/mercenaires.jpg)

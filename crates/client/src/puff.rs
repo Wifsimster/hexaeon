@@ -81,6 +81,8 @@ fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materia
                     base_color: Color::srgb_u8(r, g, b).with_alpha(thick * (1.0 - k as f32 / FADE as f32)),
                     alpha_mode: AlphaMode::Blend,
                     perceptual_roughness: 1.0,
+                    // Après la mer, dont le milieu est parfois plus près de l'œil : voir `Paint::depth_bias`.
+                    depth_bias: 4000.0,
                     ..default()
                 })
             })

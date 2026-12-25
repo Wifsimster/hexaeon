@@ -4,6 +4,7 @@
 //! [caractère, par exemple Tides]`
 //! `cargo run --release -p sim --example duels -- commerce [parties]` : avec des marchés contre sans marché.
 //! `cargo run --release -p sim --example duels -- mercenaires [parties] [niveau]` : qui en engage contre qui n'en engage pas.
+//! `cargo run --release -p sim --example duels -- ports [parties] [niveau]` : qui bâtit des ports contre qui n'en bâtit pas.
 //! `cargo run --release -p sim --example duels -- savoir [parties] [niveau]` : qui étudie contre qui n'étudie pas.
 //! `cargo run --release -p sim --example duels -- traditions [parties]` : ce que l'on fait d'ordinaire entre deux époques.
 //! `cargo run --release -p sim --example duels -- tenir [parties] [niveau]` : ce que tient un village sans armée.
@@ -37,7 +38,7 @@ struct Score {
     minutes: u32,
 }
 
-/// Celui qui commerce, étudie ou engage des mercenaires, contre celui qui ne le fait pas, une fois de chaque côté de chaque île.
+/// Celui qui commerce, étudie, arme des navires ou engage des mercenaires, contre celui qui ne le fait pas, une fois de chaque côté de chaque île.
 fn versus(games: u32, level: Level, without: fn(&mut Bot)) {
     let (next, all) = (AtomicU32::new(0), Mutex::new((Score::default(), BTreeMap::<Biome, [u32; 2]>::new(), [0i64; 6])));
     std::thread::scope(|s| {
@@ -550,6 +551,7 @@ fn main() {
     match said(1).as_deref() {
         Some("commerce") => return versus(games, Level::Normal, |bot| bot.trades = false),
         Some("mercenaires") => return versus(games, level(3).unwrap_or(Level::Normal), |bot| bot.hires = false),
+        Some("ports") => return versus(games, level(3).unwrap_or(Level::Normal), |bot| bot.docks = false),
         Some("savoir") => return versus(games, level(3).unwrap_or(Level::Normal), |bot| bot.studies = false),
         Some("traditions") => return deeds(games),
         Some("tenir") => return hold(games, level(3).unwrap_or(Level::Normal)),

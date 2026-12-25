@@ -10,19 +10,19 @@ import { joint, Rig } from './rig.ts';
  * Les bateaux ont leur ligne d'eau à y = 0.
  */
 
-const BRASS = '#e0a83c';
-const BRONZE = '#c98345';
+export const BRASS = '#e0a83c';
+export const BRONZE = '#c98345';
 const COPPER = '#d9824a';
-const IRON = '#565a60';
-const CHROME = '#dfe7ec';
+export const IRON = '#565a60';
+export const CHROME = '#dfe7ec';
 const INDIGO = '#3b3d66';
 const ECRU = '#efe2c6';
 const SACK = '#dcc39a';
-const LAMP = '#ffc257';
+export const LAMP = '#ffc257';
 const COWRIE = '#fff3e0';
 
-const seq = (n: number): number[] => Array.from({ length: n + 1 }, (_, k) => k / n);
-const both = (draw: (s: number) => void): void => { for (const s of [-1, 1]) draw(s); };
+export const seq = (n: number): number[] => Array.from({ length: n + 1 }, (_, k) => k / n);
+export const both = (draw: (s: number) => void): void => { for (const s of [-1, 1]) draw(s); };
 
 // ------------------------------------------------------------ formes
 
@@ -31,7 +31,7 @@ function pillow(b: Builder, x: number, y: number, z: number, rx: number, ry: num
   b.move(x, y, z, () => b.ball(rx, ry, rz, { detail, shape: (v) => (Math.abs(v[0]) ** p + Math.abs(v[1]) ** p + Math.abs(v[2]) ** p) ** (-1 / p) }));
 }
 /** Une bâche sur ses arceaux : `u` va de gauche à droite, `v` de l'avant (`z1`) à l'arrière (`z0`). `close` la rabat à ses bouts. */
-const tilt = (w: number, y: number, h: number, z0: number, z1: number, o: { close?: number; full?: number; lift?: number } = {}): Spot => (u, v) => {
+export const tilt = (w: number, y: number, h: number, z0: number, z1: number, o: { close?: number; full?: number; lift?: number } = {}): Spot => (u, v) => {
   const { close = 0, full = 0.75, lift = 0 } = o;
   const e = close ? Math.max(0.04, Math.sin(Math.min(1, Math.max(0, v)) * Math.PI)) ** close : 1;
   const a = u * Math.PI;
@@ -51,14 +51,14 @@ const shut = (b: Builder, roof: Spot, n: number): void => void b.face(seq(n).map
 /** Une corde passée par-dessus une bâche. */
 const lashing = (b: Builder, roof: Spot, v: number, r = 0.007, lift = 0.006): void => void b.use(ROPE, { snow: 0.3 }).tube(seq(8).map((u) => over(roof, u, v, lift)), r, 4);
 
-function sack(b: Builder, x: number, y: number, z: number, s = 1, color = SACK): void {
+export function sack(b: Builder, x: number, y: number, z: number, s = 1, color = SACK): void {
   b.move(x, y, z, () => b.size(s, s, s, () => {
     b.use(color, { vary: 0.05, snow: 0.6 }).lathe([[0.07, 0], [0.092, 0.05], [0.074, 0.125], [0.026, 0.155], [0.046, 0.188], [0, 0.18]], 8);
     b.use(ROPE).move(0, 0.148, 0, () => b.lathe([[0.026, 0], [0.036, 0.007], [0.026, 0.015]], 6));
   }));
 }
 /** Un ballot d'étoffe, deux cordes autour. */
-function bale(b: Builder, x: number, y: number, z: number, yaw: number, [w, h, d]: Vec3, color: string, rope = '#8a6a3c'): void {
+export function bale(b: Builder, x: number, y: number, z: number, yaw: number, [w, h, d]: Vec3, color: string, rope = '#8a6a3c'): void {
   b.move(x, y, z, () => b.turn(yaw, () => {
     b.use(color, { vary: 0.04, snow: 0.7 }).box(w, h, d, { bevel: Math.min(w, h, d) * 0.22 });
     b.use(rope, { snow: 0.3 });
@@ -66,7 +66,7 @@ function bale(b: Builder, x: number, y: number, z: number, yaw: number, [w, h, d
     b.move(0, -0.003, 0, () => b.box(w + 0.008, h + 0.006, 0.013, { bevel: 0 }));
   }));
 }
-function crate(b: Builder, x: number, y: number, z: number, s: number, yaw = 0, color = WOOD, slat = WOOD_PALE): void {
+export function crate(b: Builder, x: number, y: number, z: number, s: number, yaw = 0, color = WOOD, slat = WOOD_PALE): void {
   b.move(x, y, z, () => b.turn(yaw, () => {
     b.use(color, { vary: 0.05, snow: 0.6 }).box(s * 0.94, s * 0.94, s * 0.94, { bevel: 0 });
     b.use(slat, { vary: 0.07, snow: 0.7 });
@@ -74,7 +74,7 @@ function crate(b: Builder, x: number, y: number, z: number, s: number, yaw = 0, 
     for (const q of [-1, 1]) b.move(q * s * 0.4, 0, 0, () => b.box(s * 0.16, s * 0.99, s * 1.01, { bevel: 0 }));
   }));
 }
-function keg(b: Builder, x: number, y: number, z: number, r: number, h: number, color = WOOD, hoop = IRON): void {
+export function keg(b: Builder, x: number, y: number, z: number, r: number, h: number, color = WOOD, hoop = IRON): void {
   b.move(x, y, z, () => {
     b.use(color, { vary: 0.05, snow: 0.6 }).lathe([[r * 0.84, 0], [r, h * 0.35], [r, h * 0.65], [r * 0.84, h]], 8, { smooth: false });
     b.use(mix(color, '#3a2618', 0.35), { snow: 0.6 }).move(0, h * 0.95, 0, () => b.lathe([[r * 0.84, 0], [0, 0.001]], 8));
@@ -83,14 +83,14 @@ function keg(b: Builder, x: number, y: number, z: number, r: number, h: number, 
   });
 }
 /** Un tapis ou une couverture en rouleau, couché le long de x. */
-function rolled(b: Builder, x: number, y: number, z: number, yaw: number, long: number, r: number, color: string, band: string): void {
+export function rolled(b: Builder, x: number, y: number, z: number, yaw: number, long: number, r: number, color: string, band: string): void {
   b.move(x, y + r, z, () => b.turn(yaw, () => b.roll(Math.PI / 2, () => {
     b.use(color, { vary: 0.03, snow: 0.6 }).move(0, -long / 2, 0, () => b.lathe([[0, 0], [r, 0.001], [r, long - 0.001], [0, long]], 7));
     for (const q of [-0.3, 0.3]) b.use(band, { vary: 0.03, snow: 0.5 }).move(0, q * long - 0.012, 0, () => b.lathe([[r, 0], [r * 1.07, 0.003], [r * 1.07, 0.022], [r, 0.025]], 7));
   })));
 }
 /** Une lanterne pendue en `y` = 0. */
-function lantern(b: Builder, s = 1, metal = WOOD_DARK): void {
+export function lantern(b: Builder, s = 1, metal = WOOD_DARK): void {
   b.size(s, s, s, () => {
     b.use(ROPE).tube([[0, 0, 0], [0, -0.035, 0]], 0.004, 3);
     b.use(metal, { snow: 0.6 }).move(0, -0.06, 0, () => b.lathe([[0.034, 0], [0.012, 0.022], [0, 0.028]], 7));
@@ -101,7 +101,7 @@ function lantern(b: Builder, s = 1, metal = WOOD_DARK): void {
 
 type Rim = { rim: string; hub: string; spoke?: string; spokes?: number; sides?: number };
 /** Une roue dont l'essieu suit x ; sans rais, elle est pleine. */
-function wheel(b: Builder, x: number, y: number, z: number, r: number, w: number, o: Rim): void {
+export function wheel(b: Builder, x: number, y: number, z: number, r: number, w: number, o: Rim): void {
   const { rim, hub, spoke = rim, spokes = 0, sides = 14 } = o;
   b.move(x, y, z, () => b.roll(Math.PI / 2, () => {
     const t = Math.max(0.016, r * 0.17);

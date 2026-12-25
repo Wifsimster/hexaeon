@@ -278,7 +278,7 @@ pub const FADE: u8 = 90;
 
 impl GameMap {
     /// Le hasard de cette île, pour tout ce qui lui arrive.
-    fn luck(&self) -> u32 {
+    pub(crate) fn luck(&self) -> u32 {
         hash_int(hash_text(&self.setup.seed), self.attempt)
     }
 

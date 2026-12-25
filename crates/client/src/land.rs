@@ -18,6 +18,7 @@ use crate::game::{Isle, Session};
 use crate::look::library::{Library, Model, SIZE, fragile, frail, piece};
 use crate::look::{Paint, Paints, Sky};
 use crate::palette::TEAMS;
+use crate::port;
 use crate::relief::{CROWN, FOOT, Relief, dice, place, seed_at, value};
 use crate::settings::Settings;
 use crate::town::radius;
@@ -443,7 +444,7 @@ impl Gardener<'_, '_, '_> {
     /// Dans l'eau : ces modèles ont leur ligne d'eau à zéro.
     fn wade(&mut self, name: &str, p: Vec2, turn: f32, size: f32) {
         let mesh = self.library.mesh(name, self.meshes);
-        self.commands.spawn((Grown, piece(self.paints, mesh, 0xff_ffff, 0xff_ffff), at(p.x, 0.0, p.y, turn, size)));
+        self.commands.spawn((Grown, Loose, piece(self.paints, mesh, 0xff_ffff, 0xff_ffff), at(p.x, 0.0, p.y, turn, size)));
     }
 
     /// Posé sur l'eau.
@@ -774,7 +775,8 @@ fn harvest(
     let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
     let world = &play.world;
     let t = &world.map.terrain;
-    let covers = |b: &Building, p: Vec2| place(&world.map, b.x, b.z).distance(p) < radius(b.make) + 0.2;
+    let covers =
+        |b: &Building, p: Vec2| place(&world.map, b.x, b.z).distance(p) < radius(b.make) + 0.2 || port::covers(&world.map, b, p);
     let anew = cleared.0 != session.games;
     if anew {
         // Une partie que l'on reprend a déjà ses souches et ses trous.

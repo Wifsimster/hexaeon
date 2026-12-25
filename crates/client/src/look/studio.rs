@@ -25,7 +25,7 @@ use crate::game::{Play, Session};
 use crate::palette::{CREAM, TEAMS};
 use crate::trade::{self, STALLS};
 use crate::ui::Look;
-use crate::{convoy, riders, town, wild};
+use crate::{convoy, riders, ships, town, wild};
 
 /// Le côté d'une photo, en points.
 const CELL: usize = 192;
@@ -36,7 +36,7 @@ const HOUSES: usize = Make::ALL.len() * EACH;
 const RIDERS: usize = HOUSES + Kind::ALL.len();
 const PEOPLE: usize = RIDERS + Biome::ALL.len();
 /// Ceux qui portent les couleurs d'un joueur. Les autres attendent la rangée suivante.
-const OWNED: usize = PEOPLE + Order::ALL.len();
+const OWNED: usize = PEOPLE + Order::ALL.len() + 1;
 const COMMON: usize = OWNED.next_multiple_of(ACROSS);
 const GOODS: usize = COMMON + Good::ALL.len();
 const BEASTS: usize = GOODS + Species::ALL.len();
@@ -113,6 +113,8 @@ pub enum Shot {
     Rider(Biome),
     Good(Good),
     Order(Order),
+    /// Le navire d'un port.
+    Ship,
     Beast(Species),
     /// Un comptoir, selon sa forme.
     Stall(usize),
@@ -280,6 +282,7 @@ fn shots(now: Scene) -> impl Iterator<Item = Shot> {
         .chain(Kind::ALL.map(Shot::Folk))
         .chain(Biome::ALL.map(Shot::Rider))
         .chain(Order::ALL.map(Shot::Order))
+        .chain([Shot::Ship])
         .chain(Good::ALL.map(Shot::Good))
         .chain(Species::ALL.map(Shot::Beast))
         .chain((0..STALLS).map(Shot::Stall))
@@ -302,6 +305,7 @@ fn rank(shot: Shot, now: Scene) -> usize {
         Shot::Folk(kind) => HOUSES + kind as usize,
         Shot::Rider(ground) => RIDERS + ground as usize,
         Shot::Order(order) => PEOPLE + order as usize,
+        Shot::Ship => OWNED - 1,
         Shot::Good(good) => COMMON + good as usize,
         Shot::Beast(species) => GOODS + species as usize,
         Shot::Stall(k) => BEASTS + k,
@@ -358,6 +362,8 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
         Shot::Folk(Kind::Engine) => (convoy::whole(library, true, age), SIZE, TURN),
         Shot::Folk(Kind::Rider) => (riders::whole(library, home, age), 1.0, TURN),
         Shot::Rider(ground) => (riders::whole(library, ground, age), 1.0, TURN),
+        // Presque de profil : il est bien plus long que haut.
+        Shot::Ship => (ships::whole(library, age), SIZE, 1.05),
         Shot::Good(Good::Coin) => (library.copy(&trade::coin(age)), SIZE, TURN),
         Shot::Stall(k) => {
             let mut model = library.copy(&format!("outpost{k}"));

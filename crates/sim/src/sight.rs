@@ -6,6 +6,7 @@ use crate::grid::{Grid, HALF_X, STEP_X, STEP_Z};
 use crate::land::No;
 use crate::lore::Gift;
 use crate::mapgen::Fog;
+use crate::sea::Harbor;
 use crate::temper::{FADE, Temper};
 use crate::terrain::Water;
 use crate::wonder::SHINES;
@@ -99,7 +100,9 @@ impl World {
         now.fill(0);
         let folk = self.units.iter().map(|u| (u.owner, (u.x, u.z), u.view()));
         let houses = self.buildings.iter().map(|b| (b.owner, (b.x, b.z), b.view()));
-        for (owner, at, r) in folk.chain(houses) {
+        let ports = self.buildings.iter().filter(|b| b.done());
+        let ships = ports.flat_map(|b| b.harbor.iter().flat_map(Harbor::lookouts).map(|(at, r)| (b.owner, at, r)));
+        for (owner, at, r) in folk.chain(houses).chain(ships) {
             disc(grid, at, r * eyes[usize::from(owner)] / 100, |cell| now[cell] |= teams[usize::from(owner)]);
         }
         // Une Merveille qui s'éveille se voit de partout.
@@ -113,8 +116,10 @@ impl World {
             memory.retain(|b| !clear(b));
             let seen = self.buildings.iter().filter(|b| b.owner != p && clear(b));
             // De loin, on ne sait rien de ce qui s'y prépare.
-            let hidden =
-                |b: &Building| Building { queue: Vec::new(), made: 0, rally: None, route: None, study: None, ..b.clone() };
+            let hidden = |b: &Building| {
+                let harbor = b.harbor.as_ref().map(Harbor::glimpsed);
+                Building { queue: Vec::new(), made: 0, rally: None, route: None, study: None, harbor, ..b.clone() }
+            };
             memory.extend(seen.map(hidden));
             memory.sort_unstable_by_key(|b| b.id);
         }

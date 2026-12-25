@@ -29,6 +29,7 @@ use crate::keys::{Action, DIGITS, Keys};
 use crate::marks::{Ink, Marks};
 use crate::mind;
 use crate::options::Options;
+use crate::port;
 use crate::pose;
 use crate::relief::{Relief, place, unplace};
 use crate::settings::Settings;
@@ -130,6 +131,8 @@ pub enum Do {
     Trade(Target),
     Sell(Option<Good>),
     Buy(Option<Good>),
+    /// Ce que le navire d'un port rapporte du large.
+    Fetch(Option<Good>),
     /// Engager les mercenaires de ce comptoir, ou les garder un contrat de plus.
     Hire(u32),
     /// Choisir ceux que l'on en a ; une seconde fois, aller les voir.
@@ -419,6 +422,11 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
     });
     if let Some((_, on)) = hit.min_by(|a, b| a.0.total_cmp(&b.0)) {
         return Some(on);
+    }
+    // Un navire, ou son quai, mène à son port.
+    let near = port::spots(play, relief).into_iter().map(|(id, p)| (far(vec3(p.x, 0.5, p.y)), id));
+    if let Some((_, id)) = near.filter(|(gap, _)| *gap < 1.0).min_by(|a, b| a.0.total_cmp(&b.0)) {
+        return Some(Target::Building(id));
     }
     // Un arbre se touche par son feuillage : on descend le long du rayon jusqu'au sol.
     let ground = relief.hit(ray)?;
@@ -829,6 +837,7 @@ fn obey(
                 }
             }
             Do::Sell(_) | Do::Buy(_) => orders.extend(trade::choose(play, &picked, what)),
+            Do::Fetch(buy) => orders.extend(port::fetch(play, &picked, buy)),
             Do::Hire(post) => match camp::refusal(play, post, lang) {
                 no if no.is_empty() => orders.push(Command::Hire { post }),
                 no => herald.refuse(no),

@@ -4,6 +4,7 @@
 
 use bevy::prelude::*;
 use sim::grid::HEX;
+use sim::sea::Harbor;
 use sim::temper::FADE;
 use sim::trails::{BEFORE, MESH};
 use sim::wonder::SHINES;
@@ -171,6 +172,11 @@ impl Veil {
             for b in world.buildings.iter().filter(|b| play.ours(b.owner)) {
                 let p = place(&world.map, b.x, b.z) - first;
                 self.look_from((p.x, p.y), world.eyes(b.owner, b.view()));
+                // Un port voit de son quai, et du pont de son navire.
+                for ((x, z), view) in b.harbor.iter().filter(|_| b.done()).flat_map(Harbor::lookouts) {
+                    let p = place(&world.map, x, z) - first;
+                    self.look_from((p.x, p.y), world.eyes(b.owner, view));
+                }
             }
             // Une Merveille qui s'éveille se voit de partout.
             for b in world.wonders() {

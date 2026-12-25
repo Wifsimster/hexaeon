@@ -57,6 +57,9 @@ pub struct Save {
     /// Les prix de chaque comptoir.
     #[serde(default, with = "padded::all")]
     rates: Vec<Stock>,
+    /// Ceux du large. Les parties d'avant les ports ne les connaissent pas.
+    #[serde(default, with = "padded::all")]
+    offing: Vec<Stock>,
     /// Quand leurs mercenaires seront de retour.
     #[serde(default)]
     rests: Vec<u32>,
@@ -103,6 +106,7 @@ impl World {
             homes: self.homes.clone(),
             minds: self.minds.clone(),
             rates: self.posts.iter().map(|p| p.rates).collect(),
+            offing: vec![self.offing.rates],
             rests: self.posts.iter().map(|p| p.rest).collect(),
             epoch: self.posts.first().map_or(0, |p| p.age),
             soil: self.soil.clone(),
@@ -163,8 +167,10 @@ impl World {
             world.minds = save.minds;
             (0..world.minds.len()).for_each(|p| world.grasp(p as u8));
         }
-        world.posts.iter_mut().for_each(|p| p.age = save.epoch);
-        for (post, rates) in world.posts.iter_mut().zip(save.rates) {
+        let World { posts, offing, .. } = &mut world;
+        posts.iter_mut().chain([&mut *offing]).for_each(|p| p.age = save.epoch);
+        let all = posts.iter_mut().zip(save.rates).chain([offing].into_iter().zip(save.offing));
+        for (post, rates) in all {
             // Une matière qu'il ne connaissait pas encore garde son prix d'usage.
             post.rates.iter_mut().zip(rates).filter(|(_, rate)| *rate > 0).for_each(|(now, rate)| *now = rate);
         }

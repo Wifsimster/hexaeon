@@ -101,6 +101,8 @@ pub fn lack(play: &Play, b: &Building) -> Option<Lack> {
         }
     }
     match b.make {
+        // Un port a son navire, qui n'attend personne.
+        Make::Market if b.harbor.is_some() => None,
         Make::Market if world.caravans(b.id) + b.queue.len() == 0 => Some(Lack::Caravan),
         Make::Market if b.route.is_none() => trade::posts(play).next().map(|(_, post)| Lack::Route(trade::stall(post.ground))),
         Make::Lore if world.studious(b) => {

@@ -11,6 +11,7 @@ use crate::land::{Land, No, Spot};
 use crate::lore::{Creed, GIFTS, Gift, Lesson, Mind, Study};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
+use crate::sea::Harbor;
 use crate::season::Home;
 use crate::sides::Call;
 use crate::sight::Sight;
@@ -149,6 +150,11 @@ pub enum Command {
     /// Engager les mercenaires de ce comptoir, ou prolonger le contrat de ceux que l'on en a.
     Hire {
         post: u32,
+    },
+    /// Ce que le navire de ce port rapporte du large. Rien de précisé : ce qui manque.
+    Embark {
+        port: u32,
+        buy: Option<Good>,
     },
     /// Envoyer cela à un allié.
     Send {
@@ -309,6 +315,9 @@ pub struct Building {
     /// Où vont ses caravanes, pour un marché.
     #[serde(default)]
     pub route: Option<Route>,
+    /// Son ponton et son navire, s'il est au bord de la mer : voir `sea`.
+    #[serde(default)]
+    pub harbor: Option<Harbor>,
     /// Son époque, et ses travaux s'il en change.
     #[serde(default)]
     pub age: u8,
@@ -472,6 +481,11 @@ pub enum Event {
         player: u8,
         post: u32,
     },
+    /// Le navire de ce port vient de décharger cela.
+    Landed {
+        port: u32,
+        load: Stock,
+    },
     /// Un allié en envoie à un autre.
     Sent {
         from: u8,
@@ -505,6 +519,8 @@ pub struct World {
     pub buildings: Vec<Building>,
     pub arrows: Vec<Arrow>,
     pub posts: Vec<Post>,
+    /// Ce que valent les choses au large, pour tous les ports.
+    pub offing: Post,
     pub stock: Vec<Stock>,
     /// La réserve à partir de laquelle les ateliers de chacun s'arrêtent.
     pub enough: Vec<Stock>,
@@ -569,6 +585,7 @@ impl World {
         land.settle(&posts);
         Self {
             land,
+            offing: Post::offing(map.luck()),
             posts,
             trails: Trails::new(&map.terrain.grid),
             soil: vec![0; map.terrain.grid.len()],
@@ -644,6 +661,7 @@ impl World {
         self.kindle();
         self.ponder();
         self.shoot();
+        self.sail();
         self.walk();
         self.spread_out();
         self.roam();
@@ -693,6 +711,10 @@ impl World {
             if let Some(r) = b.route {
                 add(&r.to.digits());
                 add(&[r.sell, r.buy].map(|g| g.map_or(-1, |g| g as i32)));
+            }
+            if let Some(h) = &b.harbor {
+                h.digits().for_each(|v| add(&[v]));
+                add(&self.offing.rates);
             }
         }
         for post in &self.posts {
@@ -842,6 +864,7 @@ impl World {
     fn found(&mut self, owner: u8, make: Make, x: i32, z: i32, turn: u8) -> u32 {
         let (id, age) = (self.new_id(), self.age(owner));
         let hp = make.walls(age) / GROUNDWORK;
+        let harbor = self.moor(make, x, z);
         self.buildings.push(Building {
             id,
             owner,
@@ -857,6 +880,7 @@ impl World {
             rally: None,
             cool: 0,
             route: None,
+            harbor,
             age,
             rise: None,
             study: None,
@@ -1044,6 +1068,7 @@ impl World {
                 }
             }
             Command::Hire { post } => self.hire(p, *post),
+            Command::Embark { port, buy } => self.embark(p, *port, *buy),
             Command::Send { to, good, n } => self.send_goods(p, *to, *good, *n),
             Command::Call { x, z } => {
                 if self.on_map(*x, *z) {

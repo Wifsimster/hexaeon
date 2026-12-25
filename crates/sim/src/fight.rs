@@ -228,6 +228,9 @@ impl World {
                     b.hp -= raze;
                     let gone = stood && b.hp <= 0;
                     self.note(owner, |tale| tale.ruined += i32::from(gone));
+                    if gone {
+                        self.founder(id, by);
+                    }
                 }
             }
             Target::Node(_) | Target::Beast(_) | Target::Post(_) => {}

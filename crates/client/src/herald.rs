@@ -11,6 +11,7 @@ use crate::game::{Play, Session};
 use crate::hud::WARN;
 use crate::look::studio::{Order, Shot, Token};
 use crate::mind;
+use crate::port::{self, Doing};
 use crate::relief::place;
 use crate::settings::Settings;
 use crate::sound::{Fray, Noise, Sound, Who, nearby};
@@ -27,6 +28,8 @@ const AGAIN: f32 = 12.0;
 const SAME: f32 = 14.0;
 /// La dernière minute d'une Merveille, en pas de simulation.
 const SOON: u16 = 1200;
+/// Un port que l'on n'assiège plus depuis ce temps : un autre siège se redira.
+const CALMER: u32 = 1200;
 /// Jusqu'où, autour d'un de ses bâtiments, on est encore chez soi.
 const HOME: f32 = 9.0;
 /// Le temps que l'endroit clignote sur la petite carte.
@@ -61,6 +64,8 @@ pub struct Herald {
     found: Option<Vec<u8>>,
     /// Les Merveilles dont on a dit qu'elles s'ouvrent dans une minute.
     soon: Vec<u32>,
+    /// Nos ports assiégés, et quand ils l'étaient encore.
+    sieges: Vec<(u32, u32)>,
     /// On a dit qu'une bande est à notre portée ; et les contrats, comptoir et fin, dont on a dit qu'ils s'achèvent.
     offered: bool,
     ending: Vec<(u32, u32)>,
@@ -276,7 +281,7 @@ impl Herald {
             }
             // Celui que l'on démolit soi-même n'est pas une nouvelle.
             Event::Fell(b) if b.owner == me && b.done() && self.near_fight(at(b.x, b.z)) => {
-                let text = lang.with(T::Lost, lang.get(about::make(b.make, b.ground, b.age).name));
+                let text = lang.with(T::Lost, lang.get(about::name(b)));
                 self.say(Token::Fallen, text, BAD, Some(at(b.x, b.z)));
             }
             Event::Out(who) if *who != me => {
@@ -316,6 +321,11 @@ impl Herald {
                     sound.play_at(Noise::Coin, at(u.x, u.z));
                 }
             }
+            Event::Landed { port, .. } => {
+                if let Some(b) = world.building(*port).filter(|b| b.owner == me) {
+                    sound.play_at(Noise::Coin, at(b.x, b.z));
+                }
+            }
             Event::Offer { from, to } => {
                 let Some((from, to)) = world.building(*from).zip(world.building(*to)).filter(|(_, b)| b.owner == me) else {
                     return;
@@ -343,9 +353,15 @@ impl Herald {
                 }
             }
             Event::Looted { from, to, x, z, load } => {
-                let caravan = Sign::Photo(Shot::Folk(Kind::Caravan), usize::from(*from));
+                // Un navire coule avec son port : on dit lequel des deux on a perdu.
+                let sunk = play
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, Event::Fell(b) if b.harbor.as_ref().is_some_and(|h| h.lane[0] == (*x, *z))));
+                let (shot, lost) = if sunk { (Shot::Ship, T::Sunk) } else { (Shot::Folk(Kind::Caravan), T::Robbed) };
+                let caravan = Sign::Photo(shot, usize::from(*from));
                 if *from == me {
-                    self.say(caravan, lang.get(T::Robbed).into(), BAD, Some(at(*x, *z)));
+                    self.say(caravan, lang.get(lost).into(), BAD, Some(at(*x, *z)));
                 } else if *to == Some(me) {
                     let got = Good::ALL.into_iter().filter(|g| load[*g as usize] > 0);
                     let got: Vec<String> = got.map(|g| format!("+{} {}", load[g as usize], lang.get(about::good(g)))).collect();
@@ -398,6 +414,24 @@ impl Herald {
             sound.play(Noise::Alert);
             let sign = Sign::Photo(Shot::Folk(Kind::Hunter), usize::from(player));
             self.say(sign, lang.with(T::Spotted, session.name(player, lang)), WARN, at);
+        }
+    }
+
+    /// Des soldats tiennent le rivage d'un de nos ports : son navire attend. Dit une fois par siège.
+    fn besieged(&mut self, play: &Play, lang: Lang, sound: &mut Sound) {
+        let world = &play.world;
+        let now = world.tick;
+        self.sieges.retain(|(_, last)| now.abs_diff(*last) < CALMER);
+        for b in world.buildings.iter().filter(|b| b.owner == play.me && b.done() && port::doing(play, b) == Some(Doing::Kept)) {
+            if let Some((_, last)) = self.sieges.iter_mut().find(|(port, _)| *port == b.id) {
+                *last = now;
+                continue;
+            }
+            self.sieges.push((b.id, now));
+            let at = place(&world.map, b.x, b.z);
+            sound.play(Noise::Alert);
+            self.pulses.push((at, 0.0));
+            self.say(Sign::Photo(Shot::Ship, usize::from(play.me)), lang.get(T::ShipKept).into(), WARN, Some(at));
         }
     }
 
@@ -502,6 +536,7 @@ fn listen(
     herald.spot((&session, play), settings.lang, &mut sound);
     if !play.over() {
         herald.hasten(play, settings.lang, &mut sound);
+        herald.besieged(play, settings.lang, &mut sound);
         herald.hire(play, settings.lang, &mut sound);
     }
 }

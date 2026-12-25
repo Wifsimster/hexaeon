@@ -9,7 +9,7 @@ use bevy::ui::UiTransform;
 use sim::grid::HEX;
 use sim::math::length;
 use sim::trade::{CARAVANS, POST_RADIUS};
-use sim::{Biome, Building, Command, Event, GameMap, Good, Kind, Make, Post, Route, Stock, Target, Unit};
+use sim::{Biome, Building, Command, Deal, Event, GameMap, Good, Kind, Make, Post, Route, Stock, Target, Unit};
 
 use crate::about;
 use crate::camp;
@@ -23,6 +23,7 @@ use crate::look::library::{Library, SIZE, piece, tag};
 use crate::look::studio::{Shot, Studio};
 use crate::marks::{Ink, Marks};
 use crate::palette::{CREAM, TEAMS};
+use crate::port::{self, Course};
 use crate::relief::{dice, place};
 use crate::settings::Settings;
 use crate::text::{Lang, T};
@@ -317,6 +318,11 @@ fn cheer(
     for event in &play.events {
         let p = match event {
             Event::Traded { unit, coin: 1.. } => play.unit(*unit).map(|u| seen(play, u)),
+            // Un navire que l'on finit de décharger.
+            Event::Landed { port, .. } => {
+                let port = play.building(*port).filter(|b| play.watches(b));
+                port.and_then(|b| Course::of(play, relief, b)).map(|course| course.spot(0.0))
+            }
             // Une bande que l'on engage est payée devant l'étal.
             Event::Hired { player, post, .. } => {
                 let post = play.world.posts.get(*post as usize).filter(|p| *player == play.me || play.sees(p.x, p.z));
@@ -344,7 +350,10 @@ pub fn state(play: &Play, on: Target) -> String {
             format!("{:?}{}{band:?}{:?}", quotes(play, k), closest(play, on).is_some(), world.fee(play.me, k))
         }
         Target::Building(id) => match world.building(id).filter(|b| b.make == Make::Market && b.owner == play.me) {
-            Some(b) => format!("{:?}{}{}{:?}", b.route, world.open(b), world.caravans(id), traded(play).collect::<Vec<_>>()),
+            Some(b) => {
+                let sea = b.harbor.as_ref().map(|h| (h.buy, port::wares(play)));
+                format!("{:?}{}{}{sea:?}{:?}", b.route, world.open(b), world.caravans(id), traded(play).collect::<Vec<_>>())
+            }
             None => String::new(),
         },
         Target::Unit(id) => match world.unit(id).filter(|u| u.kind == Kind::Caravan) {
@@ -404,38 +413,54 @@ pub fn board(p: &mut ChildSpawnerCommands, (look, studio): Tools, lang: Lang, pl
     camp::board(p, (look, studio), lang, play, k);
 }
 
-/// L'affaire que ferait la prochaine caravane de ce marché. Elle change avec la réserve : elle vit sur place.
+/// L'affaire que ferait la prochaine caravane de ce marché, ou ce que fait son navire. Cela change avec la réserve et le
+/// temps qui passe : cela vit sur place.
 #[derive(Component)]
-pub struct Bargain(u32);
+pub struct Bargain {
+    market: u32,
+    sea: bool,
+    last: String,
+}
+
+impl Bargain {
+    fn new(market: u32, sea: bool) -> Self {
+        Self { market, sea, last: String::new() }
+    }
+}
 
 fn bargain(
     mut commands: Commands,
     (look, studio, settings, session): (Res<Look>, Res<Studio>, Res<Settings>, Res<Session>),
-    all: Query<(Entity, &Bargain)>,
-    mut last: Local<String>,
+    mut all: Query<(Entity, &mut Bargain)>,
 ) {
-    let (Some(play), Ok((e, Bargain(id)))) = (&session.play, all.single()) else { return };
-    let deal = play.world.building(*id).and_then(|b| play.world.deal(b));
-    let state = format!("{e}{deal:?}{:?}", settings.lang);
-    if *last == state {
-        return;
-    }
-    *last = state;
-    commands.entity(e).despawn_children().with_children(|p| {
-        let Some(deal) = deal else {
-            p.spawn(look.text(settings.lang.get(T::NothingToSell), 15.0, SOFT));
-            return;
-        };
-        let steps = deal.sell.into_iter().chain((deal.gain > 0).then_some((Good::Coin, deal.gain))).chain(deal.buy);
-        for (k, (good, n)) in steps.enumerate() {
-            if k > 0 {
-                p.spawn(look.icon(Icon::Next, 15.0, SOFT));
-            }
-            let mut one = Stock::default();
-            one[good as usize] = n;
-            price(p, (&look, &studio), &one, None, 15.0);
+    let Some(play) = &session.play else { return };
+    for (e, mut line) in &mut all {
+        let Some(b) = play.world.building(line.market) else { continue };
+        let (doing, deal) = if line.sea { (port::doing(play, b), None) } else { (None, play.world.deal(b)) };
+        let state = format!("{deal:?}{doing:?}{:?}", settings.lang);
+        if line.last == state {
+            continue;
         }
-    });
+        line.last = state;
+        commands.entity(e).despawn_children().with_children(|p| match (doing, deal) {
+            (Some(doing), _) => port::tell(p, (&look, &studio), settings.lang, &doing),
+            (_, Some(deal)) => swap(p, (&look, &studio), &deal),
+            _ => _ = p.spawn(look.text(settings.lang.get(T::NothingToSell), 15.0, SOFT)),
+        });
+    }
+}
+
+/// Ce que l'on vend, ce que l'on en tire, et ce que l'on rapporte.
+fn swap(p: &mut ChildSpawnerCommands, (look, studio): Tools, deal: &Deal) {
+    let steps = deal.sell.into_iter().chain((deal.gain > 0).then_some((Good::Coin, deal.gain))).chain(deal.buy);
+    for (k, (good, n)) in steps.enumerate() {
+        if k > 0 {
+            p.spawn(look.icon(Icon::Next, 15.0, SOFT));
+        }
+        let mut one = Stock::default();
+        one[good as usize] = n;
+        price(p, (look, studio), &one, None, 15.0);
+    }
 }
 
 /// Une rangée de matières dont on en choisit une, ou aucune : le marché choisit alors tout seul.
@@ -463,12 +488,26 @@ fn choice(
     });
 }
 
-/// Sous le nom d'un marché : ses caravanes, sa route, et les deux choix que l'on y a.
+/// Sous le nom d'un port : ce que fait son navire, et ce qu'il rapportera.
+fn harbor(p: &mut ChildSpawnerCommands, tools: Tools, lang: Lang, play: &Play, b: &Building, buy: Option<Good>) {
+    p.spawn((Node { min_height: px(34), ..row(9.0) }, Pickable::IGNORE)).with_children(|p| {
+        p.spawn(tools.1.photo(Shot::Ship, usize::from(b.owner), 46.0, 1.0));
+        p.spawn((Bargain::new(b.id, true), Node { min_width: px(300), ..row(8.0) }, Pickable::IGNORE));
+    });
+    let buys: Vec<_> = port::wares(play).into_iter().map(|g| (g, Do::Fetch(Some(g)))).collect();
+    choice(p, tools, lang, (T::FromSea, T::FromSeaHint), buy, &buys, Do::Fetch(None));
+}
+
+/// Sous le nom d'un marché : son navire s'il est au bord de l'eau, ses caravanes, sa route, et les deux choix que l'on y a.
 pub fn ledger(p: &mut ChildSpawnerCommands, tools: Tools, lang: Lang, play: &Play, b: &Building) {
     let (look, studio) = tools;
     let world = &play.world;
+    if let Some(h) = &b.harbor {
+        harbor(p, tools, lang, play, b, h.buy);
+    }
     let Some(route) = b.route else {
-        p.spawn(look.text(lang.get(T::NoRoute), 15.0, WARN));
+        // Un port a déjà de quoi faire.
+        p.spawn(look.text(lang.get(T::NoRoute), 15.0, if b.harbor.is_some() { SOFT } else { WARN }));
         return;
     };
     p.spawn((Node { min_height: px(34), ..row(9.0) }, Pickable::IGNORE)).with_children(|p| {
@@ -492,7 +531,8 @@ pub fn ledger(p: &mut ChildSpawnerCommands, tools: Tools, lang: Lang, play: &Pla
             }
         }
         if world.open(b) {
-            p.spawn((Bargain(b.id), Node { margin: UiRect::left(px(6)), min_width: px(210), ..row(8.0) }, Pickable::IGNORE));
+            let node = Node { margin: UiRect::left(px(6)), min_width: px(210), ..row(8.0) };
+            p.spawn((Bargain::new(b.id, false), node, Pickable::IGNORE));
         }
     });
     let post = if let Target::Post(k) = route.to { world.posts.get(k as usize) } else { None };

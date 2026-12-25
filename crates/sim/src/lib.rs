@@ -13,6 +13,7 @@ pub mod mapgen;
 pub mod math;
 pub mod save;
 mod scout;
+pub mod sea;
 pub mod season;
 pub mod sides;
 mod sight;
