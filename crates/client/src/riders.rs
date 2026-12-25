@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use sim::{Biome, Event, Kind, Make, Unit};
 
 use crate::beasts::{Beast, Gait, Part, Steed};
+use crate::camp::{self, Bearer, livery};
 use crate::eye::{Eye, Lens, Posed};
 use crate::folk::{COUCHED, LOOKS, RIDING, SEATED, SKINS, THROWN, THRUST, WORK, rein, reins, rider};
 use crate::game::{Isle, Play, Session};
@@ -21,7 +22,7 @@ use crate::puff::{Fluff, Puffs};
 use crate::relief::dice;
 use crate::settings::Settings;
 use crate::town::stand;
-use crate::units::{DETAIL, health_bar, seen, spot, to_turn};
+use crate::units::{BACK, DETAIL, health_bar, seen, spot, to_turn};
 use crate::wild;
 
 /// Au-delà de cette vitesse, en rayons d'hexagone par seconde, elle galope.
@@ -254,10 +255,12 @@ fn show(
     let (dt, now) = (time.delta_secs().min(0.1), time.elapsed_secs());
     let light = eye.far > DETAIL;
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
-    let mut known = Vec::new();
+    let (mut known, mut turns) = (Vec::new(), Vec::new());
     for (e, mut body, mut mesh, mut at) in &mut bodies {
         // Une autre partie a pu commencer avec les mêmes numéros.
-        let Some(u) = play.unit(body.id).filter(|u| (u.owner, u.kind, u.ground) == (body.owner, Kind::Rider, body.of.0)) else {
+        let same = |u: &&Unit| (livery(u), u.kind, u.ground) == (body.owner, Kind::Rider, body.of.0);
+        let Some(u) = play.someone(body.id).filter(same) else {
+            turns.push((body.id, body.turn));
             if play.events.iter().any(|event| matches!(event, Event::Died(u) if u.id == body.id)) {
                 puffs.ring(&mut commands, Fluff::Dust, at.translation, 0.3, 8);
                 commands.entity(e).remove::<Mounted>().insert(Tumble(body.of, body.seat, body.rider)).insert(Fallen(0.0));
@@ -320,14 +323,17 @@ fn show(
         let high = rested(Steed(u.ground)) + 0.86;
         health_bar(&mut marks, (camera, &settings, play), u, chosen, vec3(to.x, y + high, to.y));
     }
-    for u in play.units().filter(|u| u.kind == Kind::Rider && !known.contains(&u.id)) {
+    for u in play.crowd().filter(|u| u.kind == Kind::Rider && !known.contains(&u.id)) {
         let (to, steed, look) = (seen(play, u), Steed(u.ground), u.id as usize % LOOKS);
         let (of, seat) = ((u.ground, u.age, Gait::Rest, 0, light), (u.age, u.ground, look, SEATED, light));
-        let (team, skin) = (TEAMS[usize::from(u.owner)], SKINS[(u.id as usize * 7 + 1) % SKINS.len()]);
-        let turn = u.id as f32 * 2.4;
+        let (team, skin) = (TEAMS[usize::from(livery(u))], SKINS[(u.id as usize * 7 + 1) % SKINS.len()]);
+        let turn = turns.iter().find(|t| t.0 == u.id).map_or_else(|| camp::stance(play, u), |t| t.1);
         let on = perch(steed, &steed.parts(&library, Gait::Rest, 0), Gait::Rest, 0);
         let rider = commands.spawn((Seated, piece(&paints, casts.seat(seat, &library, &mut meshes), team, skin), on)).id();
-        let body = Mounted { id: u.id, owner: u.owner, look, turn, pace: 0.0, beat: dice(u.id), of, seat, rider };
+        if let Some(bearer) = Bearer::of(u, BACK, 1.0) {
+            commands.entity(rider).insert(bearer);
+        }
+        let body = Mounted { id: u.id, owner: livery(u), look, turn, pace: 0.0, beat: dice(u.id), of, seat, rider };
         let root = (
             body,
             piece(&paints, casts.mount(of, &library, &mut meshes), team, SKINS[0]),

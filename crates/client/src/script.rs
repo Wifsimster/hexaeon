@@ -104,6 +104,8 @@ enum Scene {
     Caravan,
     /// Les bombes d'un volcan, sur le point de tomber.
     Bombs,
+    /// Le comptoir le plus proche.
+    Post,
 }
 
 /// Un regard : le point visé, à cette distance du repère (le foyer), puis le recul, et l'angle autour et au-dessus, en degrés.
@@ -224,6 +226,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
                 ("chasse", _) => Scene::Hunt,
                 ("caravane", _) => Scene::Caravan,
                 ("bombes", _) => Scene::Bombs,
+                ("comptoir", _) => Scene::Post,
                 _ => return None,
             }),
             _ => return None,
@@ -355,6 +358,11 @@ fn find(play: &Play, scene: Scene) -> Option<(Vec2, Option<u32>)> {
         Scene::Bombs => {
             let soon = world.bombs().into_iter().filter(|b| b.land < world.tick + 20).min_by_key(|b| b.land)?;
             Some((place(&world.map, soon.x, soon.z), None))
+        }
+        Scene::Post => {
+            let all = world.posts.iter().map(|p| place(&world.map, p.x, p.z));
+            let gap = |p: &Vec2| p.distance(hearth(play));
+            all.min_by(|a, b| gap(a).total_cmp(&gap(b))).map(|at| (at, None))
         }
     }
 }
@@ -653,6 +661,7 @@ fn play(
                     u.age = age - 1;
                     u.hp = u.full();
                 }
+                play.world.posts.iter_mut().for_each(|p| p.age = p.age.max(age - 1));
                 // Sans savoir, l'ordinateur qui joue pour nous en reste là.
                 play.world.stock[usize::from(play.me)][sim::Good::Lore as usize] = 0;
             }

@@ -27,7 +27,7 @@ impl World {
 
     /// Celui que l'on attaque de soi-même : on laisse passer les caravanes de qui commerce avec nous.
     fn hostile(&self, me: u8, v: &Unit) -> bool {
-        v.owner != me && v.hp > 0 && !(v.kind == Kind::Caravan && self.pact(me, v.owner))
+        v.owner != me && v.hp > 0 && !v.leaving() && !(v.kind == Kind::Caravan && self.pact(me, v.owner))
     }
 
     /// L'ennemi qui presse le plus : d'abord ceux qui se battent, puis les autres, puis les murs.
@@ -207,10 +207,10 @@ impl World {
                     self.credit(foe, Creed::War, 1);
                 }
                 let u = &self.units[k];
-                if u.kind != Kind::Caravan {
-                    self.note(owner, |tale| tale.lost += i32::from(gone));
-                } else if gone {
-                    self.loot(k, by);
+                match u.kind {
+                    Kind::Caravan if gone => self.loot(k, by),
+                    _ if gone && u.dwells() => self.note(owner, |tale| tale.lost += 1),
+                    _ => {}
                 }
                 // Un éclaireur que l'on touche rentre : il en a assez vu.
                 if scout {

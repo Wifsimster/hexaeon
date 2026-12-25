@@ -22,7 +22,7 @@ use super::{Grade, Paints, sunlight, textures};
 use crate::beasts::{Gait, beast};
 use crate::folk::{Role, SKINS, person};
 use crate::game::{Play, Session};
-use crate::palette::TEAMS;
+use crate::palette::{CREAM, TEAMS};
 use crate::trade::{self, STALLS};
 use crate::ui::Look;
 use crate::{convoy, riders, town, wild};
@@ -456,7 +456,7 @@ fn open(
         let at = PLACE + right * spot.x + up * spot.y + way * (i + j) * STEP;
         let skin = SKINS[k % SKINS.len()];
         // Un comptoir n'est à personne, sa bannière non plus.
-        let dye = if let Shot::Stall(_) = shot { trade::CREAM } else { dyes[0] };
+        let dye = if let Shot::Stall(_) = shot { CREAM } else { dyes[0] };
         let mut sitter = commands.spawn((
             Prop,
             (Mesh3d(meshes.add(model.mesh())), MeshMaterial3d(paints.still.clone()), tag(dye, skin)),

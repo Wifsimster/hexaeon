@@ -156,7 +156,8 @@ impl Library {
     fn read() -> HashMap<String, Packed> {
         // `--modeles fichier` : pour voir des modèles que l'on dessine, sans recompiler le jeu. Ils remplacent ceux du jeu.
         let other = option("--modeles").map(|f| std::fs::read(&f).unwrap_or_else(|e| panic!("{f} : {e}")));
-        let ours = [&include_bytes!("../../models.bin")[..], include_bytes!("../../noel.bin")].map(Cow::Borrowed);
+        let ours = [&include_bytes!("../../models.bin")[..], include_bytes!("../../noel.bin"), include_bytes!("../../hire.bin")];
+        let ours = ours.map(Cow::Borrowed);
         let mut models = HashMap::new();
         ours.into_iter().chain(other.map(Cow::Owned)).for_each(|all| Self::open(all, &mut models));
         models

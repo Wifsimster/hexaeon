@@ -12,6 +12,7 @@ use sim::trade::{CARAVANS, POST_RADIUS};
 use sim::{Biome, Building, Command, Event, GameMap, Good, Kind, Make, Post, Route, Stock, Target, Unit};
 
 use crate::about;
+use crate::camp;
 use crate::eye::{Eye, Posed};
 use crate::game::{Isle, Play, Session};
 use crate::hand::{Do, Hand, Picked};
@@ -21,7 +22,7 @@ use crate::look::Paints;
 use crate::look::library::{Library, SIZE, piece, tag};
 use crate::look::studio::{Shot, Studio};
 use crate::marks::{Ink, Marks};
-use crate::palette::TEAMS;
+use crate::palette::{CREAM, TEAMS};
 use crate::relief::{dice, place};
 use crate::settings::Settings;
 use crate::text::{Lang, T};
@@ -29,8 +30,6 @@ use crate::town;
 use crate::ui::*;
 use crate::units::seen;
 
-/// La bannière d'un comptoir où personne ne commerce.
-pub const CREAM: u32 = 0xf4e8cc;
 /// Au-delà, les comptoirs sont dessinés plus simplement.
 const DETAIL: f32 = 30.0;
 /// Les formes d'un comptoir : une tente, un ponton, un abri de pierre.
@@ -290,7 +289,7 @@ fn trace(session: Res<Session>, (isle, picked, roads): (Res<Isle>, Res<Picked>, 
     }
 }
 
-/// Une poignée de pièces qui s'envole : on vient de vendre.
+/// Une poignée de pièces qui s'envole : on vient de vendre, ou de payer.
 #[derive(Component)]
 struct Won(f32, Vec3);
 
@@ -316,9 +315,16 @@ fn cheer(
     }
     let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
     for event in &play.events {
-        let Event::Traded { unit, coin: 1.. } = event else { continue };
-        let Some(u) = play.unit(*unit) else { continue };
-        let p = seen(play, u);
+        let p = match event {
+            Event::Traded { unit, coin: 1.. } => play.unit(*unit).map(|u| seen(play, u)),
+            // Une bande que l'on engage est payée devant l'étal.
+            Event::Hired { player, post, .. } => {
+                let post = play.world.posts.get(*post as usize).filter(|p| *player == play.me || play.sees(p.x, p.z));
+                post.map(|p| place(&play.world.map, p.x, p.z) + Vec2::Y * radius())
+            }
+            _ => None,
+        };
+        let Some(p) = p else { continue };
         let from = vec3(p.x, relief.floor(p) + 0.8, p.y);
         let look = piece(&paints, library.mesh(&coin(look.age), &mut meshes), 0xff_ffff, 0xff_ffff);
         commands.spawn((Won(0.0, from), look, Transform::from_translation(from).with_scale(Vec3::ZERO), NotShadowCaster));
@@ -333,7 +339,10 @@ type Tools<'a> = (&'a Look, &'a Studio);
 pub fn state(play: &Play, on: Target) -> String {
     let world = &play.world;
     match on {
-        Target::Post(k) => format!("{:?}{}", quotes(play, k), closest(play, on).is_some()),
+        Target::Post(k) => {
+            let band = std::mem::discriminant(&world.band(play.me, k));
+            format!("{:?}{}{band:?}{:?}", quotes(play, k), closest(play, on).is_some(), world.fee(play.me, k))
+        }
         Target::Building(id) => match world.building(id).filter(|b| b.make == Make::Market && b.owner == play.me) {
             Some(b) => format!("{:?}{}{}{:?}", b.route, world.open(b), world.caravans(id), traded(play).collect::<Vec<_>>()),
             None => String::new(),
@@ -392,6 +401,7 @@ pub fn board(p: &mut ChildSpawnerCommands, (look, studio): Tools, lang: Lang, pl
         let text = if closest(play, Target::Post(k)).is_some() { T::FartherPays } else { T::NeedsMarket };
         p.spawn(look.text(lang.get(text), 14.0, SOFT));
     });
+    camp::board(p, (look, studio), lang, play, k);
 }
 
 /// L'affaire que ferait la prochaine caravane de ce marché. Elle change avec la réserve : elle vit sur place.

@@ -39,6 +39,7 @@ import { RIDER_FOLK } from './folk/riders.ts';
 import { STARS_FOLK } from './folk/stars.ts';
 import { FOODS } from './foods.ts';
 import { GOODS } from './goods.ts';
+import { HIRE } from './hire.ts';
 import { COAST } from './lands/coast.ts';
 import { FOREST } from './lands/forest.ts';
 import { MARSH } from './lands/marsh.ts';
@@ -66,15 +67,15 @@ import { WILDS } from './wilds.ts';
  */
 
 const parts: Buffer[] = [];
-/** `--noel` ne refait que les modèles de Noël, dans leur propre fichier. */
-const noel = process.argv.includes('--noel');
+/** `--noel` et `--hire` ne refont que Noël ou les mercenaires, dans leur propre fichier. */
+const apart = Object.entries({ noel: NOEL, hire: HIRE }).find(([name]) => process.argv.includes(`--${name}`));
 const put = (name: string, m: MeshData): void => {
   parts.push(pack(name, m));
   if (process.argv.includes('--list')) console.log(name.padEnd(24), String(m.idx.length / 3).padStart(6), 'triangles');
 };
 
 // Un nom repris plus bas remplace le précédent.
-const all = Object.entries(noel ? NOEL : {
+const all = Object.entries(apart ? apart[1] : {
   ...MODELS,
   ...EXTRA,
   ...FOLK,
@@ -127,13 +128,13 @@ for (const [name, make] of all) {
   put(name, make());
   if (!name.startsWith('speck')) put(`${name}~`, sketch(make));
 }
-const shown = Object.entries(noel ? {} : { ...FIRST_FINDS, ...LAST_FINDS, ...GREEN_FINDS, ...HIGH_FINDS, ...FORGE_WORKS, ...CREEDS, ...TOKENS });
+const shown = Object.entries(apart ? {} : { ...FIRST_FINDS, ...LAST_FINDS, ...GREEN_FINDS, ...HIGH_FINDS, ...FORGE_WORKS, ...CREEDS, ...TOKENS });
 for (const [name, make] of shown) put(name, make());
-for (const [name, make] of Object.entries(noel ? {} : { ...CONVOYS, ...ENGINES })) {
+for (const [name, make] of Object.entries(apart ? {} : { ...CONVOYS, ...ENGINES })) {
   for (const [piece, mesh] of make().pieces()) put(`${name}/${piece}`, mesh);
   for (const [piece, mesh] of sketched(make).pieces()) put(`${name}~/${piece}`, mesh);
 }
 const file = Buffer.concat(parts);
 const out = process.argv.indexOf('--out');
-writeFileSync(out > 0 ? process.argv[out + 1] : new URL(`../../crates/client/${noel ? 'noel' : 'models'}.bin`, import.meta.url), file);
+writeFileSync(out > 0 ? process.argv[out + 1] : new URL(`../../crates/client/${apart?.[0] ?? 'models'}.bin`, import.meta.url), file);
 console.log(`${all.length + shown.length} modèles, ${(file.length / 1e6).toFixed(1)} Mo`);

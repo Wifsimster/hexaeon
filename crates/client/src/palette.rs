@@ -23,13 +23,16 @@ pub const CRYSTAL: u32 = 0x6fe3ff;
 pub const WATER: u32 = 0x4db4c4;
 pub const WATER_DEEP: u32 = 0x2d84ad;
 
+/// Ce qui n'est à personne : la bannière d'un comptoir, un mercenaire que l'on n'a pas payé.
+pub const CREAM: u32 = 0xf4e8cc;
+
 /// Une couleur par joueur, lisible sur l'herbe comme sur le sable.
 const USUAL: [u32; 4] = [0xff5a36, 0x2f7dff, 0xffc928, 0xa94dff];
 /// Les mêmes places, pour qui confond les teintes : elles diffèrent aussi par leur clarté.
 const SAFE: [u32; 4] = [0xe0570a, 0x1c3f9e, 0xffe04a, 0x74c8ff];
 static SAFER: AtomicBool = AtomicBool::new(false);
 
-/// `TEAMS[k]` : la couleur du joueur `k`, selon le réglage.
+/// `TEAMS[k]` : la couleur du joueur `k`, selon le réglage. Au-delà, c'est celle de personne.
 pub struct Teams;
 pub static TEAMS: Teams = Teams;
 
@@ -48,7 +51,7 @@ impl Teams {
 impl Index<usize> for Teams {
     type Output = u32;
     fn index(&self, k: usize) -> &u32 {
-        if SAFER.load(Ordering::Relaxed) { &SAFE[k] } else { &USUAL[k] }
+        if SAFER.load(Ordering::Relaxed) { &SAFE } else { &USUAL }.get(k).unwrap_or(&CREAM)
     }
 }
 

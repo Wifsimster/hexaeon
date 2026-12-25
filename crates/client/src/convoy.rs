@@ -14,6 +14,7 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use sim::{Event, Kind, TICK_MS, Unit};
 
+use crate::camp::{self, Bearer, livery};
 use crate::eye::{Eye, Lens, Posed};
 use crate::folk::SKINS;
 use crate::game::{Isle, Session};
@@ -637,11 +638,12 @@ fn follow(
     let dt = time.delta_secs().min(0.1);
     let light = eye.far > DETAIL;
     let ease = |rate: f32| 1.0 - (-rate * dt).exp();
-    let mut known = Vec::new();
+    let (mut known, mut turns) = (Vec::new(), Vec::new());
     for (e, mut c, mut convoy, mut at) in &mut all {
         // Un engin que l'on refait à la mode d'une autre époque se monte autrement.
-        let same = |u: &&Unit| (u.owner, u.kind, usize::from(u.age)) == (c.owner, c.kind, convoy.gait.age);
-        let Some(u) = play.unit(c.id).filter(same) else {
+        let same = |u: &&Unit| (livery(u), u.kind, usize::from(u.age)) == (c.owner, c.kind, convoy.gait.age);
+        let Some(u) = play.someone(c.id).filter(same) else {
+            turns.push((c.id, c.turn));
             let fell = play.events.iter().any(|event| matches!(event, Event::Died(u) if u.id == c.id));
             if fell {
                 puffs.ring(&mut commands, Fluff::Dust, at.translation, 0.3, 10);
@@ -696,11 +698,11 @@ fn follow(
         }
         health_bar(&mut marks, (camera, &settings, play), u, chosen, vec3(to.x, y + high(u), to.y));
     }
-    for u in play.units().filter(|u| rolls(u.kind) && !known.contains(&u.id)) {
-        let to = seen(play, u);
-        let turn = u.id as f32 * 2.4;
+    for u in play.crowd().filter(|u| rolls(u.kind) && !known.contains(&u.id)) {
+        let (to, owner) = (seen(play, u), livery(u));
+        let turn = turns.iter().find(|t| t.0 == u.id).map_or_else(|| camp::stance(play, u), |t| t.1);
         let at = Transform::from_xyz(to.x, relief.floor(to), to.y).with_rotation(Quat::from_rotation_y(turn));
-        let (kit, team) = ((&*library, &mut *meshes, &*paints), TEAMS[usize::from(u.owner)]);
+        let (kit, team) = ((&*library, &mut *meshes, &*paints), TEAMS[usize::from(owner)]);
         let e = spawn(
             &mut commands,
             kit,
@@ -709,7 +711,10 @@ fn follow(
             team,
             at,
         );
-        commands.entity(e).insert(Driven { id: u.id, owner: u.owner, kind: u.kind, spot: to, turn, up: Vec3::Y });
+        commands.entity(e).insert(Driven { id: u.id, owner, kind: u.kind, spot: to, turn, up: Vec3::Y });
+        if let Some(bearer) = Bearer::of(u, vec3(0.0, high(u) / SIZE * 0.45, -0.34), 0.9) {
+            commands.entity(e).insert(bearer);
+        }
     }
 }
 

@@ -17,6 +17,7 @@ use sim::{
 };
 
 use crate::about::{self, Sign};
+use crate::camp;
 use crate::epoch::{Frieze, Unroll, hearth};
 use crate::game::{Isle, Play, Session, Status};
 use crate::guide::{Guide, teaches};
@@ -135,6 +136,8 @@ pub enum Live {
     Awakening(u32),
     /// Ce que coûterait encore la remise à neuf des bâtiments choisis.
     Owed(Good),
+    /// Ce qu'il reste du contrat de cette bande, ou avant son retour.
+    Contract(u32),
 }
 
 /// Ce que dit la bulle au survol.
@@ -443,6 +446,10 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
         Live::Awakening(id) => {
             let left = world.building(id).and_then(Building::slumber).unwrap_or(AWAKEN);
             (clock(u32::from(left).div_ceil(20)), 1.0 - f32::from(left) / f32::from(AWAKEN), None)
+        }
+        Live::Contract(post) => {
+            let (text, left) = camp::left(play, post);
+            (text, 0.0, Some(if camp::ours(play, post) && left <= camp::SOON { WARN } else { INK }))
         }
         Live::Load => plain(unit.and_then(Unit::carried).map_or(String::new(), |(_, n)| n.to_string())),
         Live::Staff => {
@@ -753,7 +760,7 @@ fn portrait(play: &Play, on: Target) -> Option<Portrait> {
         Target::Unit(id) => {
             let (u, team) = play.unit(id).map(|u| (u, usize::from(u.owner)))?;
             let name = about::kind(u.kind, u.age, u.ground).name;
-            Portrait { sign: Sign::Photo(Shot::of(u.kind, u.ground), team), name, team: Some(team) }
+            Portrait { sign: Sign::Photo(Shot::of(u.kind, u.ground), team), name, team: (!u.leaving()).then_some(team) }
         }
         Target::Building(id) => {
             let (b, team) = play.building(id).map(|b| (b, usize::from(b.owner)))?;
@@ -943,7 +950,10 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 let when = (b.age, world.age(play.me), b.rise.map(|r| r.to), study, need);
                 format!("{}{}{:?}{}{full}{halt:?}{ash:?}{when:?}", b.done(), b.paired, b.queue, world.staff(id) == 0)
             }
-            Some(Target::Unit(id)) => format!("{:?}", play.unit(id)?.carried().map(|c| c.0)),
+            Some(Target::Unit(id)) => {
+                let u = play.unit(id)?;
+                format!("{:?}{}", u.carried().map(|c| c.0), u.leaving())
+            }
             Some(Target::Node(cell)) => {
                 format!("{:?}{}{}", world.land.good(cell as usize)?, world.winter(), world.age(play.me))
             }
@@ -952,7 +962,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
         };
         let about = format!("{about}{}", on.map_or(String::new(), |on| trade::state(play, on)));
         let some = on.is_some() || !faces.is_empty() || groups.iter().any(|n| *n > 0);
-        some.then(|| format!("{on:?}{about}{faces:?}{:?}{groups:?}", picked.face(play)))
+        some.then(|| format!("{on:?}{about}{faces:?}{:?}{groups:?}{:?}", picked.face(play), camp::contract(play, &picked)))
     });
     if !canvas.stale(Zone::Chosen, state) {
         return;
@@ -1007,6 +1017,12 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                                 p.spawn(look.text(lang.get(text), 17.0, SOFT));
                             }
                             p.spawn(look.title(&format!("×{n}"), 22.0));
+                        });
+                    }
+                    if let Some(post) = camp::contract(play, &picked) {
+                        p.spawn((row(5.0), Pickable::IGNORE)).with_children(|p| {
+                            p.spawn(studio.good(Good::Coin, 26.0));
+                            p.spawn((Live::Contract(post), look.strong("", 16.0, INK)));
                         });
                     }
                     return;
@@ -1102,6 +1118,18 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                             p.spawn((Live::Load, look.strong("", 15.0, INK)));
                         }
                     });
+                    if let Target::Unit(id) = on
+                        && let Some((u, hire)) = play.unit(id).and_then(|u| Some((u, u.hire?)))
+                    {
+                        p.spawn((row(6.0), Pickable::IGNORE)).with_children(|p| {
+                            p.spawn(studio.good(Good::Coin, 22.0));
+                            let text = if u.leaving() { T::BandGoesHome } else { T::Mercenary };
+                            p.spawn(look.text(lang.get(text), 15.0, SOFT));
+                            if play.leads(u) {
+                                p.spawn((Live::Contract(hire.post), look.strong("", 15.0, INK)));
+                            }
+                        });
+                    }
                     if let Target::Unit(id) = on
                         && let Some(u) = play.unit(id).filter(|u| u.kind.soldier())
                     {
@@ -1233,6 +1261,13 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
         let makes = first.make.recipe(first.ground, age);
         Some(Slot { cost: sum, makes, warn, ..slot(Do::Renew, photo(shot), (T::Renew, hint), label(Action::Rise)) })
     };
+    // Une bande se paie devant son comptoir ; pour la garder, il suffit d'en avoir choisi quelqu'un.
+    let hire = |post: u32| {
+        let texts = if camp::ours(play, post) { (T::Extend, T::ExtendHint) } else { (T::Hire, T::HireHint) };
+        let at = &world.posts[post as usize];
+        let act = slot(Do::Hire(post), photo(Shot::of(at.band()[0], at.ground)), texts, String::new());
+        Slot { cost: camp::fee(play, post), warn: camp::refusal(play, post, lang), ..act }
+    };
     match picked.face(play) {
         None => {
             // Devant un comptoir : y envoyer ses caravanes, ou d'abord bâtir de quoi.
@@ -1270,7 +1305,8 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                 cost: all.cost,
                 ..slot(Do::RenewAll, all.sign, texts, key)
             });
-            here.into_iter().chain(ready).chain([build, everyone, army]).chain(repair).chain(old).collect()
+            let band = if let Some(Target::Post(post)) = picked.look { Some(hire(post)) } else { None };
+            here.into_iter().chain(band).chain(ready).chain([build, everyone, army]).chain(repair).chain(old).collect()
         }
         Some(Face::Folk(Kind::Settler, _)) => {
             vec![build, repair(T::RepairHint), aim(Walk::March), aim(Walk::Go), stop]
@@ -1289,7 +1325,8 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                 ..slot(Do::Hunt, photo(Shot::Beast(Species::of(play.home())[0])), (T::Hunt, T::HuntHint), label(Action::Hunt))
             });
             let first = [aim(Walk::March), aim(Walk::Go)].into_iter().chain(explore).chain(hunt);
-            first.chain([aim(Walk::Patrol), hold, stop]).collect()
+            let longer = camp::contract(play, picked).map(hire);
+            first.chain([aim(Walk::Patrol), hold, stop]).chain(longer).collect()
         }
         Some(Face::House(make)) => {
             let done = |b: &Building| b.make == make && b.done();
@@ -1638,13 +1675,19 @@ fn news(mut canvas: Canvas, herald: Res<Herald>, guide: Res<Guide>) {
     });
 }
 
-/// Les Merveilles qui s'éveillent, en haut à droite : à qui elles sont, et le temps qu'il reste. Un clic y mène.
+/// Ce qui a une fin, en haut à droite : les Merveilles qui s'éveillent, à qui elles sont, et le temps qu'il reste ; puis nos
+/// mercenaires. Un clic y mène, ou les choisit.
 fn omen(mut canvas: Canvas) {
-    let all: Vec<(u32, u8)> = match canvas.session.play.as_ref().filter(|play| !play.over()) {
-        Some(play) => play.world.wonders().map(|b| (b.id, b.owner)).collect(),
-        None => vec![],
+    let hired = |play: &Play| -> Vec<(u32, usize)> {
+        let ours = |post: u32| mine(play).filter(|u| !u.leaving() && u.hire.is_some_and(|h| h.post == post)).count();
+        (0..play.world.posts.len() as u32).map(|post| (post, ours(post))).filter(|(_, n)| *n > 0).collect()
     };
-    if !canvas.stale(Zone::Omen, (!all.is_empty()).then(|| format!("{all:?}"))) {
+    let (all, bands): (Vec<(u32, u8)>, _) = match canvas.session.play.as_ref().filter(|play| !play.over()) {
+        Some(play) => (play.world.wonders().map(|b| (b.id, b.owner)).collect(), hired(play)),
+        None => (vec![], vec![]),
+    };
+    let some = !all.is_empty() || !bands.is_empty();
+    if !canvas.stale(Zone::Omen, some.then(|| format!("{all:?}{bands:?}"))) {
         return;
     }
     let lang = canvas.lang();
@@ -1677,6 +1720,16 @@ fn omen(mut canvas: Canvas) {
                         p.spawn((Live::Awakening(b.id), look.title("", 17.0)));
                     });
                 });
+            });
+        }
+        for (post, n) in bands {
+            let at = &play.world.posts[post as usize];
+            let node = Node { padding: UiRect::new(px(6), px(12), px(2), px(2)), column_gap: px(7), ..default() };
+            let hint = Hint::new(T::Mercenaries, T::BandHint);
+            p.spawn((look.button(node, look.quiet(), Do::Band(post)), hint)).with_children(|p| {
+                p.spawn(studio.photo(Shot::of(at.band()[0], at.ground), usize::from(play.me), 38.0, 1.0));
+                p.spawn(look.strong(&format!("×{n}"), 15.0, INK));
+                p.spawn((Live::Contract(post), look.title("", 17.0)));
             });
         }
     });

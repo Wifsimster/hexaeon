@@ -59,7 +59,7 @@ pub(crate) fn power(u: &Unit) -> i32 {
 
 /// Son armée. Un éclaireur n'en est plus tant qu'il court l'île.
 pub(crate) fn troops(w: &World, me: u8) -> impl Iterator<Item = &Unit> {
-    w.units.iter().filter(move |u| u.owner == me && u.kind.soldier() && !matches!(u.task, Task::Scout(_)))
+    w.units.iter().filter(move |u| u.owner == me && u.armed() && !matches!(u.task, Task::Scout(_)))
 }
 
 /// Le foyer adverse le plus proche, parmi ceux qu'il a trouvés.
@@ -122,7 +122,7 @@ impl Chief {
             (self.aim, self.charge, self.since) = (Some(b.id), false, w.tick);
         }
         let army: Vec<&Unit> = troops(w, me).collect();
-        let seen = |u: &&Unit| u.owner != me && u.kind.soldier() && w.sees(me, u.x, u.z);
+        let seen = |u: &&Unit| u.owner != me && u.armed() && w.sees(me, u.x, u.z);
         let foes: Vec<&Unit> = w.units.iter().filter(seen).collect();
         let from = |(x, z): (i32, i32), u: &Unit| length(u.x - x, u.z - z);
 

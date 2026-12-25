@@ -9,7 +9,7 @@ use crate::lore::Gift;
 use crate::terrain::Biome;
 use crate::ties::Boon;
 use crate::works::{Form, GOODS, Good, Guard, Kind, Make, Recipe, Stock, stock};
-use crate::world::{Building, Event, World};
+use crate::world::{Building, Event, Unit, World};
 
 pub const AGES: usize = 6;
 
@@ -343,11 +343,13 @@ impl World {
         }
     }
 
-    /// Tous ceux que l'on forme dans un tel bâtiment prennent la tenue et les armes de son époque, où qu'ils soient.
+    /// Tous ceux que l'on forme dans un tel bâtiment prennent la tenue et les armes de son époque, où qu'ils soient. Un
+    /// mercenaire garde les siennes.
     fn outfit(&mut self, house: u32, owner: u8, make: Make, age: u8) {
         for &kind in make.plan().trains {
             let mut count = 0;
-            for u in self.units.iter_mut().filter(|u| u.owner == owner && u.kind == kind && u.age < age && u.hp > 0) {
+            let ours = |u: &&mut Unit| u.owner == owner && u.kind == kind && u.age < age && u.hp > 0 && u.hire.is_none();
+            for u in self.units.iter_mut().filter(ours) {
                 // Un blessé le reste d'autant.
                 let was = u.full();
                 u.age = age;

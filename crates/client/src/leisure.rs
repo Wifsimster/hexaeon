@@ -58,7 +58,7 @@ const ROOM: f32 = 0.45;
 const CALL: f32 = 2.7;
 
 /// Une chose après l'autre, dans une boucle de tant de secondes.
-fn frame(t: f32, long: f32) -> usize {
+pub fn frame(t: f32, long: f32) -> usize {
     ((t / long).rem_euclid(1.0) * LEISURE as f32) as usize % LEISURE
 }
 

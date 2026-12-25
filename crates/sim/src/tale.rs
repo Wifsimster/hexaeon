@@ -2,7 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::works::Kind;
 use crate::world::{Event, World};
 
 /// Entre deux relevés, en pas de simulation : vingt secondes.
@@ -57,8 +56,9 @@ impl World {
             return;
         }
         for (p, tale) in self.tales.iter_mut().enumerate() {
-            let mine = || self.units.iter().filter(|u| usize::from(u.owner) == p && u.kind != Kind::Caravan);
-            let (people, soldiers) = (mine().count() as i32, mine().filter(|u| u.kind.soldier()).count() as i32);
+            let mine = || self.units.iter().filter(|u| usize::from(u.owner) == p);
+            let people = mine().filter(|u| u.dwells()).count() as i32;
+            let soldiers = mine().filter(|u| u.armed()).count() as i32;
             tale.marks.push(Mark { tick: self.tick, people, soldiers, gathered: tale.gathered });
         }
     }

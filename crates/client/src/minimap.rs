@@ -14,6 +14,7 @@ use sim::grid::HEX;
 use sim::terrain::Deposit;
 use sim::{Fog, GameMap, Make, Temper};
 
+use crate::camp::livery;
 use crate::eye::{Eye, Lens, Posed};
 use crate::game::{Isle, Session};
 use crate::hand::{Hand, Mode, Picked, Tap};
@@ -319,7 +320,7 @@ fn draw(
         }
     }
     for u in play.units() {
-        sheet.dab(data, spot(u.x, u.z), 1.5 * k, TEAMS[usize::from(u.owner)]);
+        sheet.dab(data, spot(u.x, u.z), 1.5 * k, TEAMS[usize::from(livery(u))]);
     }
     for (at, age) in &herald.pulses {
         // Deux ondes qui se resserrent sur l'endroit.

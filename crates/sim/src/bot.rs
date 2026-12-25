@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ages::AGES;
 use crate::grid::{HEX, STEP_X};
+use crate::hire::Band;
 use crate::land::LANE;
 use crate::lore::{Gift, Lesson};
 use crate::mapgen::{Fog, Level};
@@ -14,7 +15,7 @@ use crate::season::ERRAND;
 use crate::tactics::{ARMY, Chief, nearest, power, toward, troops};
 use crate::temper::Temper;
 use crate::terrain::Biome;
-use crate::trade::Route;
+use crate::trade::{Post, Route};
 use crate::wonder::MASONS;
 use crate::works::{GOODS, Good, Kind, Make, Stock, stock};
 use crate::world::{Building, Command, Target, Task, Unit, Walk, World};
@@ -46,6 +47,9 @@ pub struct Bot {
     /// Il étudie, si son niveau le permet. Sans cela, on mesure ce que valent les découvertes.
     #[serde(default = "yes")]
     pub studies: bool,
+    /// Il engage des mercenaires, s'il a de quoi.
+    #[serde(default = "yes")]
+    pub hires: bool,
     /// Il n'attaque jamais, et ne forme pas un soldat de plus. C'est ce que fait quelqu'un qui débute, et cela mesure ce
     /// que l'on tient face aux autres.
     #[serde(default)]
@@ -207,6 +211,13 @@ const AGAIN: u32 = 900;
 const SEEK: u32 = 2400;
 /// De là, un éclaireur voit un foyer sans être à portée de ses traits.
 const PEEK: i32 = 8000;
+/// Assez d'ennemis au village pour appeler des mercenaires : deux guerriers. Et quand il songe à prolonger un contrat.
+const DANGER: i32 = 140;
+/// Il y pense trois minutes avant de pouvoir attaquer, s'il a au moins cela de chaque matière.
+const SAVING: u32 = 3600;
+const SPARE: i32 = 120;
+const TRIAL: usize = 5;
+const LATE: u32 = 200;
 /// Le plus petit assaut.
 const FEWEST: usize = 2;
 const MOOD: u32 = 3;
@@ -226,6 +237,7 @@ impl Bot {
             chief,
             trades: true,
             studies: true,
+            hires: true,
             meek: false,
         }
     }
@@ -309,7 +321,14 @@ impl Bot {
         turn.mend();
         turn.flee();
         turn.employ();
-        turn.trade(self.raid.or(self.chief.aim()).and_then(|id| w.building(id)).map(|b| b.owner));
+        let prey = self.raid.or(self.chief.aim()).and_then(|id| w.building(id));
+        turn.saves = self.hires && !skill.gentle && w.tick + SAVING > skill.peace;
+        turn.trade(prey.map(|b| b.owner));
+        if self.hires && !skill.gentle {
+            // Celui qui ne sait pas tout n'en envoie pas à ses premiers assauts : ils sont là pour être tenus.
+            let ready = skill.sharp || self.wave > TRIAL;
+            turn.hire(prey.filter(|_| ready).map(|b| (b.x, b.z)));
+        }
         if self.raid.is_none() {
             turn.hunt();
         }
@@ -348,7 +367,7 @@ impl Bot {
             return None;
         }
         // Un chasseur court plus vite qu'un guerrier, et voit plus loin.
-        let spare = |u: &Unit| u.owner == me && u.kind.soldier() && u.foe.is_none() && !self.squad.contains(&u.id);
+        let spare = |u: &Unit| u.owner == me && u.armed() && u.hire.is_none() && u.foe.is_none() && !self.squad.contains(&u.id);
         let ready = w.units.iter().enumerate().filter(|(_, u)| spare(u) && !matches!(u.task, Task::Scout(_)));
         let mut ready: Vec<_> = ready.map(|(k, u)| (u.kind != Kind::Hunter, u.hp < u.full(), u.id, k)).collect();
         ready.sort_unstable();
@@ -390,7 +409,7 @@ impl Bot {
         band.truncate(wanted);
         if skill.gentle {
             // Lui seul sait combien ils sont sans les avoir vus : c'est pour en envoyer moins.
-            let theirs: i64 = w.units.iter().filter(|u| u.owner == target.owner && u.kind.soldier()).map(might).sum();
+            let theirs: i64 = w.units.iter().filter(|u| u.owner == target.owner && u.armed()).map(might).sum();
             let mut ours = 0;
             let few = band.iter().take_while(|u| {
                 ours += might(u);
@@ -412,7 +431,7 @@ impl Bot {
         };
         let mine: Vec<&Building> = w.buildings.iter().filter(|b| b.owner == me).collect();
         // Un colon qui coupe du bois à côté ne menace personne.
-        let foes = w.units.iter().filter(|u| u.owner != me && u.kind.soldier() && w.sees(me, u.x, u.z));
+        let foes = w.units.iter().filter(|u| u.owner != me && u.armed() && w.sees(me, u.x, u.z));
         let threat = foes.filter_map(|u| {
             let near = mine.iter().map(|b| length(b.x - u.x, b.z - u.z)).min()?;
             (near < ALARM).then_some((near, u.id, u.x, u.z))
@@ -448,8 +467,8 @@ impl Bot {
             self.strong = band.len();
             return march(self.squad.clone(), target.x, target.z);
         };
-        // L'assaut a échoué : les survivants rentrent.
-        let army: Vec<&Unit> = army.into_iter().filter(|u| self.squad.contains(&u.id)).collect();
+        // L'assaut a échoué : les survivants rentrent. Des mercenaires, eux, le rejoignent en route.
+        let army: Vec<&Unit> = army.into_iter().filter(|u| u.hire.is_some() || self.squad.contains(&u.id)).collect();
         if army.len() * 3 < self.strong {
             self.raid = None;
             let units = army.iter().map(|u| u.id).collect();
@@ -518,6 +537,8 @@ struct Turn<'a> {
     works: usize,
     /// Il ne bâtira ni enclos, ni arsenal, ni Merveille.
     humble: bool,
+    /// Il met des pièces de côté pour des mercenaires, tant qu'il ne manque de rien.
+    saves: bool,
 }
 
 impl<'a> Turn<'a> {
@@ -525,7 +546,7 @@ impl<'a> Turn<'a> {
         let buildings: Vec<&Building> = w.buildings.iter().filter(|b| b.owner == me).collect();
         let keep = w.larder(me);
         let stock = std::array::from_fn(|g| w.stock[me as usize][g] - keep[g]);
-        let foe = |u: &&Unit| sharp && u.owner != me && u.kind.soldier() && w.sees(me, u.x, u.z);
+        let foe = |u: &&Unit| sharp && u.owner != me && u.armed() && w.sees(me, u.x, u.z);
         Self {
             me,
             w,
@@ -541,6 +562,7 @@ impl<'a> Turn<'a> {
             lessons: 0,
             works: 0,
             humble: false,
+            saves: false,
         }
     }
 
@@ -987,7 +1009,7 @@ impl<'a> Turn<'a> {
     fn hunt(&mut self) {
         let Some(hearth) = self.hearth else { return };
         let near = |x: i32, z: i32| length(x - hearth.x, z - hearth.z) < REACH;
-        let free = |u: &Unit| u.owner == self.me && u.kind == Kind::Hunter && u.idle() && near(u.x, u.z);
+        let free = |u: &Unit| u.owner == self.me && u.kind == Kind::Hunter && u.hire.is_none() && u.idle() && near(u.x, u.z);
         let hunters = self.w.units.iter().enumerate().filter(|(_, u)| free(u));
         let prey = hunters.filter_map(|(k, u)| {
             let id = self.w.next_prey(k, false)?;
@@ -1003,9 +1025,8 @@ impl<'a> Turn<'a> {
             self.buildings.iter().copied().filter(|b| b.make == Make::Market && b.done() && b.hp > 0).collect();
         for market in markets {
             let offer = self.w.offers(market).find(|b| Some(b.owner) != prey).map(|b| Route::to(Target::Building(b.id)));
-            let now = market.route.map(|r| r.to);
-            let route = offer.or_else(|| self.w.best(market));
-            if route.map(|r| r.to) != now {
+            let route = offer.or_else(|| self.w.best(market)).map(|r| Route { buy: self.savings(), ..r });
+            if route.map(|r| (r.to, r.buy)) != market.route.map(|r| (r.to, r.buy)) {
                 self.orders.push(Command::Route { market: market.id, route });
             }
             let cost = Kind::Caravan.trade().cost;
@@ -1013,6 +1034,33 @@ impl<'a> Turn<'a> {
                 self.spend(&cost);
                 self.orders.push(Command::Train { building: market.id, kind: Kind::Caravan });
             }
+        }
+    }
+
+    /// Ses caravanes rapportent des pièces plutôt que des vivres, le temps d'avoir de quoi engager.
+    fn savings(&self) -> Option<Good> {
+        let fed = [Good::Food, Good::Wood, Good::Stone].iter().all(|g| self.have(*g) >= if self.sharp { 0 } else { SPARE });
+        let fee = self.w.posts.iter().map(Post::fee).max().unwrap_or(0) + self.passage()[Good::Coin as usize];
+        (self.saves && fed && self.have(Good::Coin) < fee).then_some(Good::Coin)
+    }
+
+    /// Des mercenaires pour l'assaut qui court, ou pour sauver le village : du comptoir le plus proche de là où l'on se bat,
+    /// et avec les seules pièces que la prochaine époque ne demande pas.
+    fn hire(&mut self, goal: Option<(i32, i32)>) {
+        let w = self.w;
+        let near = |u: &&Unit| self.buildings.iter().any(|b| length(u.x - b.x, u.z - b.z) < ALARM);
+        let foes = w.units.iter().filter(|u| u.owner != self.me && u.armed() && w.sees(self.me, u.x, u.z)).filter(near);
+        let (sum, first) = foes.fold((0, None), |(sum, first), u| (sum + power(u), first.or(Some((u.x, u.z)))));
+        let Some((x, z)) = first.filter(|_| sum >= DANGER).or(goal) else { return };
+        let offers = (0..).zip(&w.posts).filter(|(_, p)| w.explored(self.me, p.x, p.z)).filter_map(|(k, p)| {
+            // Ceux que l'on a déjà, on ne les reprend qu'au dernier moment.
+            let early = matches!(w.band(self.me, k), Band::Ours(left) if left > LATE);
+            w.fee(self.me, k).filter(|_| !early).map(|fee| (length(p.x - x, p.z - z), k, fee))
+        });
+        let Some((_, post, fee)) = offers.min() else { return };
+        if self.have(Good::Coin) >= fee + self.passage()[Good::Coin as usize] {
+            self.stock[Good::Coin as usize] -= fee;
+            self.orders.push(Command::Hire { post });
         }
     }
 
@@ -1030,7 +1078,7 @@ impl<'a> Turn<'a> {
 
     /// Des soldats avec ce qui reste.
     fn arm(&mut self, skill: &Skill) {
-        let army = self.w.units.iter().filter(|u| u.owner == self.me && u.kind.soldier());
+        let army = self.w.units.iter().filter(|u| u.owner == self.me && u.kind.soldier() && u.hire.is_none());
         let mut ranks: Vec<Kind> = army.map(|u| u.kind).collect();
         let soldiers = ranks.len();
         ranks.extend(self.buildings.iter().flat_map(|b| &b.queue));

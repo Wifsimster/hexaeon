@@ -1,10 +1,11 @@
 //! Le héraut : ce qui arrive loin des yeux, et pourquoi un ordre n'est pas suivi.
 
 use bevy::prelude::*;
-use sim::{Building, Event, Good, Kind, Make, Target, Task};
+use sim::{Band, Building, Event, Good, Kind, Make, Target, Task};
 
 use crate::about::{self, Sign};
 use crate::bustle;
+use crate::camp;
 use crate::eye::Eye;
 use crate::game::{Play, Session};
 use crate::hud::WARN;
@@ -15,6 +16,7 @@ use crate::settings::Settings;
 use crate::sound::{Fray, Noise, Sound, Who, nearby};
 use crate::text::{Lang, T};
 use crate::town::tall;
+use crate::trade::posts;
 use crate::ui::{BAD, GOOD, INK};
 
 /// Le temps qu'une nouvelle reste affichée, et combien on en montre.
@@ -57,6 +59,9 @@ pub struct Herald {
     found: Option<Vec<u8>>,
     /// Les Merveilles dont on a dit qu'elles s'ouvrent dans une minute.
     soon: Vec<u32>,
+    /// On a dit qu'une bande est à notre portée ; et les contrats, comptoir et fin, dont on a dit qu'ils s'achèvent.
+    offered: bool,
+    ending: Vec<(u32, u32)>,
     /// La partie se jouait à plusieurs, à l'image d'avant.
     online: bool,
 }
@@ -290,6 +295,23 @@ impl Herald {
                 sound.play(Noise::Offer);
                 self.say(photo(from), lang.with(text, session.name(from.owner, lang)), GOOD, Some(at(to.x, to.z)));
             }
+            Event::Hired { player, post, more } => {
+                let Some((sign, at)) = band(play, *post, *player) else { return };
+                if *player == me {
+                    let text = if *more { T::BandStay } else { T::BandHired };
+                    sound.play(Noise::Coin);
+                    self.say(sign, lang.with(text, camp::left(play, *post).0), GOOD, Some(at));
+                    self.offered = true;
+                } else if !more {
+                    self.say(sign, lang.with(T::BandTheirs, session.name(*player, lang)), WARN, Some(at));
+                }
+            }
+            Event::Dismissed { player, post } if *player == me => {
+                if let Some((sign, at)) = band(play, *post, *player) {
+                    sound.play(Noise::Offer);
+                    self.say(sign, lang.get(T::BandLeft).into(), INK, Some(at));
+                }
+            }
             Event::Looted { from, to, x, z, load } => {
                 let caravan = Sign::Photo(Shot::Folk(Kind::Caravan), usize::from(*from));
                 if *from == me {
@@ -362,9 +384,42 @@ impl Herald {
         }
     }
 
+    /// Les mercenaires : une fois, qu'on a de quoi en engager ; puis, pour chaque contrat, qu'il finit bientôt.
+    fn hire(&mut self, play: &Play, lang: Lang, sound: &mut Sound) {
+        let (world, me) = (&play.world, play.me);
+        let have = world.stock[usize::from(me)][Good::Coin as usize];
+        for (post, _) in posts(play) {
+            let Some((sign, at)) = band(play, post, me) else { continue };
+            let (text, left) = camp::left(play, post);
+            let end = (post, world.tick + left);
+            match world.band(me, post) {
+                Band::Ready if !self.offered && world.fee(me, post).is_some_and(|fee| fee <= have) => {
+                    self.offered = true;
+                    sound.play(Noise::Offer);
+                    self.say(sign, lang.get(T::BandWaits).into(), GOOD, Some(at));
+                }
+                Band::Ours(_) if left <= camp::SOON && !self.ending.contains(&end) => {
+                    self.ending.push(end);
+                    sound.play(Noise::Ready);
+                    let near = world.units.iter().find(|u| play.leads(u) && u.hire.is_some_and(|h| h.post == post));
+                    let at = near.map_or(at, |u| place(&world.map, u.x, u.z));
+                    self.say(sign, lang.with(T::BandSoon, text), WARN, Some(at));
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn near_fight(&self, at: Vec2) -> bool {
         self.alarms.iter().any(|(p, _)| p.distance(at) < SAME)
     }
+}
+
+/// La photo d'une bande aux couleurs de ce joueur, et son comptoir, si on le connaît.
+fn band(play: &Play, post: u32, player: u8) -> Option<(Sign, Vec2)> {
+    let (_, at) = posts(play).find(|(k, _)| *k == post)?;
+    let shot = Shot::of(at.band()[0], at.ground);
+    Some((Sign::Photo(shot, usize::from(player)), place(&play.world.map, at.x, at.z)))
 }
 
 /// Un coup entre joueurs, à l'écran ou près de chez soi. Une chasse n'en est pas un, ni le feu du volcan.
@@ -412,6 +467,7 @@ fn listen(
     herald.spot((&session, play), settings.lang, &mut sound);
     if !play.over() {
         herald.hasten(play, settings.lang, &mut sound);
+        herald.hire(play, settings.lang, &mut sound);
     }
 }
 

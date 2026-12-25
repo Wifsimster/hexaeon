@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::lore::Gift;
 use crate::temper::Temper;
 use crate::terrain::Biome;
-use crate::works::{GOODS, Good, Kind, LOAD, Make, Stock};
+use crate::works::{GOODS, Good, LOAD, Make, Stock};
 use crate::world::{Building, Task, Unit, World};
 
 /// La belle saison, puis l'hiver, en pas de simulation : cinq minutes, puis deux.
@@ -108,9 +108,8 @@ impl Home {
 }
 
 impl Unit {
-    /// Une caravane trouve à manger sur sa route.
     fn eats(&self) -> bool {
-        self.hp > 0 && self.kind != Kind::Caravan
+        self.hp > 0 && self.dwells()
     }
 }
 
