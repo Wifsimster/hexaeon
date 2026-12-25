@@ -50,6 +50,8 @@ const CRATER: u32 = 0x1d1719;
 const LAVA: u32 = 0xff7a2a;
 /// L'anneau autour d'une Merveille qui s'éveille.
 const WONDER: u32 = 0xfff0a8;
+/// Les routes de chaque époque. La première n'en a pas.
+const ROADS: [u32; 6] = [0, 0xb3a183, 0xd2c6a8, 0x77707a, 0x45464f, 0xb4dfe6];
 
 /// Tout ce que porte la petite carte.
 #[derive(Component)]
@@ -296,6 +298,13 @@ fn draw(
     for (i, c) in (0..t.grid.len()).filter(|i| world.land.left[*i] > 0).filter_map(|i| Some((i, mark(t.deposit[i])?))) {
         let (x, z) = t.grid.center(i);
         sheet.dab(data, spot(x, z), 1.4 * k, c);
+    }
+    // Les routes, telles qu'on les a vues.
+    for leg in world.roads.ways.iter().flat_map(|w| w.path.windows(2)) {
+        let [a, b] = [leg[0], leg[1]].map(|(x, z)| place(map, x, z));
+        if let Some(age) = veil.streets.road(a) {
+            sheet.line(data, sheet.spot(a), sheet.spot(b), ROADS[age]);
+        }
     }
     // Le large, hors de l'île, suit ce que l'on sait du reste.
     let sea = [play.open(), world.rules.fog != Fog::Full || play.open()].map(|yes| f32::from(u8::from(yes)));

@@ -37,6 +37,205 @@ fn blocks(at: vec2<f32>) -> Crag {
     return out;
 }
 
+// La distance au bord de la route, dedans en positif, lue sur une courbe qui passe entre les points : ses bordures sont lisses.
+fn kerb_at(p: vec2<f32>) -> f32 {
+    let size = vec2<f32>(textureDimensions(kerb_map));
+    let q = (p - sky.trail.xy) * sky.trail.zw * size - 0.5;
+    let i = floor(q);
+    let f = q - i;
+    let g = 1.0 - f;
+    let one = g * g * g / 6.0;
+    let two = 2.0 / 3.0 - f * f * (2.0 - f) * 0.5;
+    let four = f * f * f / 6.0;
+    let near = one + two;
+    let a = (i - 0.5 + two / near) / size;
+    let b = (i + 1.5 + four / (1.0 - near)) / size;
+    let low = mix(textureSampleLevel(kerb_map, clamped, vec2(b.x, a.y), 0.0).r, textureSampleLevel(kerb_map, clamped, a, 0.0).r, near.x);
+    let high = mix(textureSampleLevel(kerb_map, clamped, b, 0.0).r, textureSampleLevel(kerb_map, clamped, vec2(a.x, b.y), 0.0).r, near.x);
+    return -mix(high, low, near.y);
+}
+
+// Où l'on est sur la route : de combien à côté du milieu, à quelle distance de son départ, et si l'on est loin de tout carrefour.
+fn lay_of(i: vec2<i32>, p: vec2<f32>, size: vec2<i32>) -> vec3<f32> {
+    let v = textureLoad(lay_map, clamp(i, vec2(0), size - 1), 0);
+    let a = f32(v.b) / 65536.0 * 6.2831853;
+    let d = p - sky.trail.xy - (vec2<f32>(i) + 0.5) / (sky.trail.zw * vec2<f32>(size));
+    let way = vec2(cos(a), sin(a));
+    return vec3((f32(v.r) - 32768.0) / 1024.0 + dot(d, vec2(-way.y, way.x)), f32(v.g) / 256.0 + dot(d, way), f32(v.a) / 65535.0);
+}
+fn lay_at(p: vec2<f32>) -> vec3<f32> {
+    let size = vec2<i32>(textureDimensions(lay_map));
+    let q = (p - sky.trail.xy) * sky.trail.zw * vec2<f32>(size) - 0.5;
+    let i = vec2<i32>(floor(q));
+    let f = fract(q);
+    let near = lay_of(i + vec2<i32>(round(f)), p, size);
+    var all = vec3(0.0);
+    var clear = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let c = vec2(k & 1, k >> 1u);
+        let one = lay_of(i + c, p, size);
+        let part = mix(1.0 - f, f, vec2<f32>(c));
+        let w = part.x * part.y;
+        var off = one.xy - near.xy;
+        off.y -= 256.0 * round(off.y / 256.0);
+        clear += one.z * w;
+        // Une autre route : ses pierres ne sont pas dans le même sens.
+        if (max(abs(off.x), abs(off.y)) < 0.3) { all += vec3(off, 1.0) * w; }
+    }
+    return vec3(near.xy + all.xy / max(all.z, 1e-3), clear);
+}
+
+struct Tile { edge: f32, tone: f32, tilt: vec2<f32> }
+
+// Des pierres taillées en rangs, décalés d'un rang sur l'autre : la distance au joint, un ton par pierre, son dévers.
+fn tiles(at: vec2<f32>, size: vec2<f32>) -> Tile {
+    let r = at / size;
+    let row = floor(r.y);
+    let x = r.x + row * 0.5;
+    let f = vec2(fract(x), fract(r.y));
+    let cell = vec2(floor(x), row);
+    let one = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.547);
+    let two = fract(one * 91.37);
+    let near = min(f, 1.0 - f) * size;
+    return Tile(min(near.x, near.y), one, vec2(one, two) - 0.5);
+}
+
+// Ce que couvre un pixel sur le sol. Les branches ci-dessous ne se suivent pas d'un pixel à l'autre : on le leur dit.
+var<private> foot: mat2x2<f32>;
+fn stones(at: vec2<f32>, k: f32, by: vec2<f32>) -> vec4<f32> { return textureSampleGrad(cobble_map, tiled, at * k + by, foot[0] * k, foot[1] * k); }
+fn grain(at: vec2<f32>, k: f32) -> vec4<f32> { return textureSampleGrad(noise_map, tiled, at * k, foot[0] * k, foot[1] * k); }
+
+struct Paved { tone: vec3<f32>, tilt: vec2<f32>, shine: f32, glow: vec3<f32> }
+
+// Ce qu'une époque met sous les pas. `lane` : où l'on est sur la route ; `d` : la distance à son bord ; `px` : ce que couvre un
+// pixel, pour que les joints se fondent de loin au lieu de scintiller.
+fn paved(era: i32, at: vec2<f32>, lane: vec3<f32>, d: f32, px: f32, dirt: vec3<f32>, turf: vec3<f32>, soil: vec4<f32>, shore: f32, n: vec4<f32>) -> Paved {
+    var out = Paved(dirt, vec2(0.0), 0.0, vec3(0.0));
+    if (era <= 0) { return out; }
+    // La pierre du pays : blonde sur la côte, claire en montagne, du basalte au volcan. Le marais n'a que du bois.
+    let local = mix(mix(mix(vec3(1.0), vec3(1.12, 1.0, 0.8), shore), vec3(1.08, 1.08, 1.06), soil.z), vec3(0.36, 0.33, 0.35), soil.y);
+    let moss = mix(turf * 0.8, turf, soil.w);
+    // Les pierres se rangent en travers de la route ; sur une place ou à un carrefour, toutes dans le même sens.
+    let straight = lane.z > 0.5;
+    let turned = select(vec2(at.x * 0.921 - at.y * 0.389, at.x * 0.389 + at.y * 0.921), lane.xy, straight);
+    if (era == 1) {
+        // Empierré : de grandes pierres plates jetées dans la terre, et des petites rangées au bord.
+        let big = stones(at, 0.31, vec2(0.2));
+        let small = stones(at, 0.78, vec2(0.0));
+        let rim = smoothstep(0.0, 0.04, d) * smoothstep(0.24, 0.17, d + (n.x - 0.5) * 0.06);
+        let laid = smoothstep(0.1, 0.17, big.r) * step(0.4, big.g) * (1.0 - rim);
+        let held = smoothstep(0.07, 0.2, small.r) * rim;
+        let gravel = mix(dirt, vec3(0.4, 0.365, 0.31) * local, 0.38);
+        let shade = fract(big.g * 7.3) * laid + small.g * held;
+        var stone = mix(vec3(0.32, 0.3, 0.27), vec3(0.52, 0.48, 0.42), shade) * local;
+        // Au marais, des rondelles de bois : l'écorce, puis les cernes.
+        let ring = mix(fract(small.r * 5.0), fract(big.r * 6.0), laid);
+        let log = mix(vec3(0.24, 0.145, 0.07), vec3(0.42, 0.28, 0.15), smoothstep(0.15, 0.6, ring)) * (0.8 + 0.35 * shade);
+        stone = mix(stone, log, soil.x);
+        out.tone = mix(gravel * (0.92 + 0.16 * n.y), stone * (0.9 + 0.2 * n.z), max(laid, held));
+        out.tone *= 1.0 - 0.3 * smoothstep(0.03, 0.1, big.r) * step(0.4, big.g) * (1.0 - rim) * (1.0 - laid);
+        // Les roues y creusent deux ornières.
+        let rut = smoothstep(0.045, 0.015, abs(abs(lane.x + (n.y - 0.5) * 0.04) - 0.115)) * lane.z * smoothstep(0.3, 0.55, n.x);
+        out.tone = mix(out.tone, dirt * 0.62, rut * 0.75);
+        return out;
+    }
+    if (era == 2) {
+        // Des pavés ronds, l'herbe dans leurs joints ; au marais, des planches.
+        let stone = stones(at, 0.6, vec2(0.0));
+        let joint = smoothstep(0.05, 0.2, stone.r);
+        let rim = smoothstep(0.17, 0.13, d);
+        let head = stones(at, 0.42, vec2(0.6));
+        let held = smoothstep(0.05, 0.13, head.r);
+        var slab = mix(vec3(0.33, 0.3, 0.26), vec3(0.51, 0.47, 0.405), stone.g) * local;
+        slab = mix(vec3(0.17, 0.14, 0.105) * local, slab, joint);
+        slab = mix(slab, moss, (1.0 - joint) * smoothstep(0.7, 0.1, d) * 0.75);
+        slab = mix(slab, mix(vec3(0.17, 0.14, 0.105), vec3(0.56, 0.525, 0.46) * (0.82 + 0.3 * head.g), held) * local, rim);
+        out.tone = slab * (0.88 + 0.22 * n.x);
+        let e = vec2(1.0 / 256.0, 0.0);
+        let h = vec4(stones(at, 0.6, e.xy).r, stones(at, 0.6, -e.xy).r,
+            stones(at, 0.6, e.yx).r, stones(at, 0.6, -e.yx).r);
+        let s = smoothstep(vec4(0.0), vec4(0.3), h);
+        out.tilt = vec2(s.x - s.y, s.z - s.w) * 0.5 * (1.0 - rim);
+        if (soil.x > 0.0) {
+            let board = tiles(turned, vec2(1.1, 0.17));
+            let gap = smoothstep(0.008 - px, 0.016 + px, board.edge);
+            let grain = noise0(turned * vec2(0.35, 2.6)).r;
+            let wood = mix(vec3(0.2, 0.125, 0.065), vec3(0.4, 0.27, 0.15), board.tone * 0.6 + grain * 0.4) * mix(0.35, 1.0, gap);
+            out.tone = mix(out.tone, wood, soil.x);
+            out.tilt = mix(out.tilt, vec2(0.0, board.tilt.x * 0.12), soil.x);
+        }
+        return out;
+    }
+    if (era == 3) {
+        // Des pavés de granit en rangs serrés, un caniveau, une bordure, et des plaques de fonte.
+        let sett = tiles(turned + (n.xy - 0.5) * 0.012, vec2(0.225, 0.13));
+        let joint = smoothstep(0.004 - px, 0.02 + px, sett.edge);
+        var block = mix(vec3(0.135, 0.138, 0.155), vec3(0.3, 0.285, 0.285), sett.tone) * mix(vec3(1.0), local, 0.6);
+        block = mix(block, vec3(0.3, 0.135, 0.09), step(0.86, fract(sett.tone * 13.7)) * 0.7);
+        out.tone = mix(vec3(0.06, 0.055, 0.052), block, joint) * (0.84 + 0.3 * n.x);
+        out.tilt = sett.tilt * 0.22 * joint;
+        out.shine = 0.16 * joint;
+        let kerb = tiles(turned.yx * vec2(1.0, 0.8) + 0.3, vec2(0.62, 0.62));
+        let cut = smoothstep(0.0, 0.012 + px, kerb.edge);
+        let edge = mix(vec3(0.2, 0.19, 0.18), mix(vec3(0.4, 0.385, 0.36), vec3(0.5, 0.48, 0.45), kerb.tone), cut) * mix(vec3(1.0), local, 0.6);
+        let on = smoothstep(0.125 + px, 0.115 - px, d);
+        out.tone = mix(out.tone * mix(0.45, 1.0, smoothstep(0.12, 0.21, d)), edge, on);
+        out.tilt *= 1.0 - on;
+        return iron(out, at, d, px);
+    }
+    if (era == 4) {
+        // Du goudron, repris par endroits, entre deux trottoirs de béton ; une bande blanche le borde, que les pas effacent.
+        let speck = grain(at, 1.9).b;
+        let mend = smoothstep(0.55, 0.57, grain(at + 3.6, 0.11).g);
+        out.tone = mix(vec3(0.088, 0.09, 0.1), vec3(0.128, 0.126, 0.13), mend) * (0.86 + 0.24 * speck + 0.18 * (n.x - 0.5));
+        out.tone *= mix(vec3(1.0), vec3(1.25, 0.95, 0.88), soil.y);
+        let crack = abs(grain(at + 0.7, 0.19).r - 0.5) + smoothstep(0.62, 0.42, grain(at + 10.0, 0.07).g) * 0.1;
+        out.tone *= mix(0.62, 1.0, smoothstep(0.002, 0.006 + px * 0.1, crack));
+        // Des tirets au milieu, que les roues effacent par endroits.
+        let dash = smoothstep(0.022 + px, 0.018, abs(lane.x)) * smoothstep(0.24 + px, 0.23, abs(fract(lane.y / 0.9) - 0.5) * 0.9);
+        out.tone = mix(out.tone, vec3(0.74, 0.71, 0.62), dash * smoothstep(0.8, 1.0, lane.z) * smoothstep(0.28, 0.4, n.y) * 0.9);
+        let flag = tiles(turned, vec2(0.4, 0.4));
+        let seam = smoothstep(0.002, 0.01 + px, flag.edge);
+        let side = vec3(0.47, 0.455, 0.43) * (0.9 + 0.14 * flag.tone) * mix(0.72, 1.0, seam);
+        out.tone = mix(out.tone * mix(0.6, 1.0, smoothstep(0.13, 0.17, d)), side, smoothstep(0.135 + px, 0.125 - px, d));
+        out.shine = 0.1;
+        return iron(out, at, d - 0.06, px);
+    }
+    // De grandes dalles claires, sans un brin d'herbe ; un filet de lumière court le long du bord.
+    let slab = tiles(turned, vec2(0.66, 0.54));
+    let seam = smoothstep(0.004 - px, 0.012 + px, slab.edge);
+    let bevel = smoothstep(0.012, 0.045 + px, slab.edge);
+    out.tone = mix(vec3(0.31, 0.325, 0.37), vec3(0.45, 0.455, 0.475), 0.25 + 0.75 * slab.tone) * mix(0.42, mix(0.86, 1.0, bevel), seam);
+    out.tone = mix(out.tone, vec3(0.14, 0.155, 0.2), step(0.88, slab.tone) * seam * 0.8);
+    out.shine = 0.5 * seam;
+    // Des éclats filent le long de la route, du foyer vers les bords.
+    let head = fract(globals.time * 0.32 - lane.y / 6.0);
+    let run = 0.34 + 1.5 * exp(-head * 7.0) * smoothstep(0.0, 0.015, head) * lane.z;
+    let strip = smoothstep(0.075 - px, 0.085, d) * smoothstep(0.135 + px, 0.125, d);
+    out.tone = mix(out.tone, vec3(0.1, 0.13, 0.16), smoothstep(0.06, 0.07, d) * smoothstep(0.15, 0.14, d));
+    out.glow = vec3(0.08, 0.72, 0.86) * strip * run;
+    return out;
+}
+
+// Une plaque de fonte, de loin en loin.
+fn iron(base: Paved, at: vec2<f32>, d: f32, px: f32) -> Paved {
+    var out = base;
+    let q = at / 3.4 + vec2(0.21, 0.67);
+    let cell = floor(q);
+    let one = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.547);
+    let spot = (fract(q) - 0.25 - 0.5 * vec2(one, fract(one * 57.3))) * 3.4;
+    let far = length(spot);
+    if (far > 0.17 || d < 0.3) { return out; }
+    let stud = tiles(spot + 5.0, vec2(0.045, 0.045));
+    let plate = mix(vec3(0.075, 0.072, 0.075), vec3(0.17, 0.16, 0.155), smoothstep(0.006, 0.014, stud.edge) * step(far, 0.105));
+    let ring = smoothstep(0.012 + px, 0.0, abs(far - 0.125));
+    let on = smoothstep(0.155 + px, 0.15, far);
+    out.tone = mix(out.tone, mix(plate, vec3(0.24, 0.225, 0.21), ring), on);
+    out.tilt *= 1.0 - on;
+    out.shine = mix(out.shine, 0.4, on);
+    return out;
+}
+
 @fragment
 fn fragment(in: Out) -> @location(0) vec4<f32> {
     let P = in.pos;
@@ -81,8 +280,8 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     let low = noise(p * 0.19 + 0.71).r * 0.6 + n3 * 0.28 + n1 * 0.12;
     let edge = smoothstep(1.3, 0.1, coast);
     // Là où l'on cultive, on l'a drainé.
-    let mud = marsh * smoothstep(0.47, 0.56, low + edge * 0.2 - 0.12 * kept);
-    let pool = (1.0 - 0.9 * kept) * marsh * smoothstep(0.655, 0.68, low + (n1 - 0.5) * 0.1) * smoothstep(0.3, 0.5, coast) * smoothstep(0.96, 0.985, N.y) * (1.0 - smoothstep(0.1, 0.4, ways.g));
+    var mud = marsh * smoothstep(0.47, 0.56, low + edge * 0.2 - 0.12 * kept);
+    var pool = (1.0 - 0.9 * kept) * marsh * smoothstep(0.655, 0.68, low + (n1 - 0.5) * 0.1) * smoothstep(0.3, 0.5, coast) * smoothstep(0.96, 0.985, N.y) * (1.0 - smoothstep(0.1, 0.4, ways.g));
     let slime = mix(vec3(0.05, 0.036, 0.021), vec3(0.082, 0.062, 0.034), n3) * (0.9 + 0.2 * n2);
     grass = mix(grass, slime, mud * 0.86);
     grass = mix(grass, vec3(0.012, 0.019, 0.015), pool);
@@ -171,17 +370,17 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // Des éclats de pierre claire sur l'herbe rase.
     c = mix(c, mix(vec3(0.3, 0.285, 0.26), vec3(0.5, 0.47, 0.42), n4), stony * (1.0 - sandy) * smoothstep(0.15, 0.1, cinder.a) * smoothstep(0.45, 0.6, n1) * 0.9);
 
-    // Les chemins naissent des pas : l'herbe s'use par plaques, puis la terre battue gagne.
+    // Les chemins naissent des pas : l'herbe s'use par plaques, puis la terre battue gagne. Les routes passent par-dessus.
     let street = trail_at(P.xz);
-    let paved = sky.earth.w;
-    let ragged = street + (n3 - 0.5) * mix(0.34, 0.1, paved) + (n4 - 0.5) * 0.16;
+    let ragged = street + (n3 - 0.5) * 0.34 + (n4 - 0.5) * 0.16;
     let way = smoothstep(0.44, 0.56, ragged);
-    let q = P.xz * 0.6;
-    let stone = textureSample(cobble_map, tiled, q);
-    let e = vec2(1.0 / 256.0, 0.0);
-    let hx = smoothstep(0.0, 0.3, textureSample(cobble_map, tiled, q + e.xy).r) - smoothstep(0.0, 0.3, textureSample(cobble_map, tiled, q - e.xy).r);
-    let hz = smoothstep(0.0, 0.3, textureSample(cobble_map, tiled, q + e.yx).r) - smoothstep(0.0, 0.3, textureSample(cobble_map, tiled, q - e.yx).r);
-    if (way > 0.0 || street > 0.3) {
+    let route = street_at(P.xz);
+    let ax = dpdx(P.xz);
+    let ay = dpdy(P.xz);
+    var on = 0.0;
+    var glow = vec3(0.0);
+    var shine = 0.0;
+    if (way > 0.0 || street > 0.3 || route.x > -0.4) {
         var dirt = earth * (1.02 + 0.12 * n1);
         dirt = mix(dirt, dirt * 1.22, smoothstep(0.72, 0.9, n2) * 0.6);
         // Poussière claire là où l'on marche, terre plus sombre au bord, et des cailloux partout où l'on ne marche pas.
@@ -191,19 +390,47 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         let chip = strewn * smoothstep(0.17, 0.13, grit);
         dirt = mix(dirt, dirt * 0.62, strewn * smoothstep(0.23, 0.16, grit));
         dirt = mix(dirt, mix(vec3(0.34, 0.3, 0.27), vec3(0.56, 0.5, 0.43), n4), chip);
-        let joint = smoothstep(0.05, 0.2, stone.r);
-        var slab = mix(vec3(0.2, 0.165, 0.125), mix(vec3(0.36, 0.33, 0.285), vec3(0.5, 0.46, 0.4), stone.g), joint);
-        slab *= 0.86 + 0.22 * n1;
-        slab = mix(slab, grass * 0.7, (1.0 - joint) * smoothstep(0.75, 0.5, street) * 0.8);
-        c = mix(c, mix(dirt, slab, paved), way);
+        c = mix(c, dirt, way);
         c *= 1.0 - 0.22 * smoothstep(0.36, 0.47, ragged) * smoothstep(0.6, 0.5, ragged);
-        N = normalize(N - vec3(hx, 0.0, hz) * 0.5 * way * paved);
+        if (route.x > -0.4) {
+            // À chaque époque son sol ; le nouveau gagne par plaques, et son bord est de plus en plus net.
+            let neat = clamp(route.y - 1.0, 0.0, 1.0) * 0.7 + clamp(route.y - 2.0, 0.0, 1.0) * 0.3;
+            let px = max(length(ax), length(ay)) * 0.5;
+            let brink = kerb_at(P.xz) + ((n3 - 0.5) * 0.12 + (n4 - 0.5) * 0.06) * (1.0 - neat);
+            // Elle s'arrête au bord de l'eau : on passe à gué.
+            on = smoothstep(-mix(0.05, px, neat), mix(0.05, px, neat), brink) * smoothstep(0.02, 0.12, coast);
+            // Un peu de terre battue de part et d'autre, tant qu'il n'y a pas de bordure.
+            let worn = smoothstep(-0.2, -0.02, brink + (n1 - 0.5) * 0.16) * (1.0 - 0.8 * neat) * (1.0 - sandy);
+            c = mix(c, dirt * 0.92, worn * 0.75 * (1.0 - way));
+            c *= 1.0 - 0.4 * neat * smoothstep(-0.1, 0.0, brink) * (1.0 - on);
+            if (on > 0.0) {
+                foot = mat2x2(ax, ay);
+                let n = vec4(n1, n3, n4, n2);
+                let lane = lay_at(P.xz);
+                let era = route.y + (n1 - 0.5) * 0.4 + (n3 - 0.5) * 0.4;
+                let next = smoothstep(0.42, 0.58, fract(era));
+                let age = min(i32(floor(era)) + i32(step(1.0, next)), 5);
+                var lay = paved(age, P.xz, lane, brink, px, dirt, grass, soil, shore, n);
+                if (next > 0.0 && next < 1.0 && age < 5) {
+                    let new_lay = paved(age + 1, P.xz, lane, brink, px, dirt, grass, soil, shore, n);
+                    lay = Paved(mix(lay.tone, new_lay.tone, next), mix(lay.tilt, new_lay.tilt, next), mix(lay.shine, new_lay.shine, next), mix(lay.glow, new_lay.glow, next));
+                }
+                c = mix(c, lay.tone, on);
+                let tilt = select(lay.tilt, vec2(0.0), age < 1);
+                N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.5 * on) - vec3(tilt.x, 0.0, tilt.y) * on);
+                glow = lay.glow * on;
+                shine = lay.shine * on;
+                pool *= 1.0 - on;
+                mud *= 1.0 - on;
+            }
+        }
     }
 
     // La neige tient sur les sommets, bleue dans les creux.
     var snow = smoothstep(2.75, 3.15, P.y + (n1 - 0.5) * 0.9) * (1.0 - ash);
-    // L'hiver, partout, mais fondue au bord de l'eau et tassée là où l'on passe.
-    let thin = (1.0 - 0.6 * way) * (1.0 - 0.3 * shape.a) * smoothstep(0.12, 0.55, coast + (n1 - 0.5) * 0.4) * (1.0 - 0.75 * pool);
+    // L'hiver, partout, mais fondue au bord de l'eau et tassée là où
+    // l'on passe ; plus la rue est moderne, mieux on la déneige.
+    let thin = (1.0 - max(0.6 * way, (0.74 + 0.26 * smoothstep(2.0, 4.6, route.y)) * on)) * (1.0 - 0.3 * shape.a) * smoothstep(0.12, 0.55, coast + (n1 - 0.5) * 0.4) * (1.0 - 0.75 * pool);
     let white = snow_at(P.xz);
     var winter = white * thin;
     // La marée emporte la neige des plages : on voit toujours où ne pas bâtir.
@@ -251,6 +478,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     var o = lit(c, N, P, ao, 0.0, in.clip.xy);
     let V = normalize(view.world_position.xyz - P);
     let H = normalize(V + sky.sun.xyz);
+    o += (sky.sun_col.rgb * pow(clamp(dot(N, H), 0.0, 1.0), 24.0) * 0.3 + sky.top.rgb * pow(1.0 - clamp(V.y, 0.0, 1.0), 2.0) * 0.4) * shine * (1.0 - snow) + glow;
     o += sky.sun_col.rgb * wet * 0.25 * pow(clamp(dot(N, H), 0.0, 1.0), 60.0) * 1.5 * (1.0 - 0.9 * marsh);
     if (marsh > 0.0) {
         // La boue prend un reflet gras, les flaques le ciel entier.

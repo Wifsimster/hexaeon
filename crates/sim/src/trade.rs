@@ -469,6 +469,9 @@ impl World {
             return self.orphan(k);
         };
         let to = b.route.map(|r| r.to).filter(|_| self.open(b));
+        if (!away || to.is_some()) && self.keep_to_road(k, market, away) {
+            return;
+        }
         if !away {
             return match self.approach_building(k, market) {
                 Step::Walking => {}

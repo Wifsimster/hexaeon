@@ -12,6 +12,7 @@ use crate::bot::Bot;
 use crate::fauna::Fauna;
 use crate::lore::Mind;
 use crate::mapgen::{GENERATOR, GameMap, Setup};
+use crate::roads::Way;
 use crate::season::Home;
 use crate::sides::Call;
 use crate::tale::Tale;
@@ -43,8 +44,10 @@ pub struct Save {
     pub bots: Vec<Bot>,
     /// Ce qu'il reste dans chaque case.
     left: Vec<u16>,
-    /// Les sentiers.
+    /// Les sentiers, et les routes qui en sont nées.
     worn: Vec<u16>,
+    #[serde(default)]
+    ways: Vec<Way>,
     /// Ce que chacun a déjà vu, et les bâtiments dont il se souvient.
     ever: Vec<u8>,
     memory: Vec<Vec<Building>>,
@@ -100,6 +103,7 @@ impl World {
             bots: self.bots.clone(),
             left: self.land.left.clone(),
             worn: self.trails.worn.clone(),
+            ways: self.roads.ways.clone(),
             ever: self.sight.ever.clone(),
             memory: self.sight.memory.clone(),
             tales: self.tales.clone(),
@@ -131,6 +135,8 @@ impl World {
         }
         world.land.restore(save.left, &save.buildings);
         world.trails.worn = save.worn;
+        world.trails.pave(&save.ways);
+        world.roads.ways = save.ways;
         (world.saplings, world.crowned) = (save.saplings, save.crowned);
         // Les parties d'avant n'en disent rien : la terre y est encore sauvage.
         if save.soil.len() == world.soil.len() {

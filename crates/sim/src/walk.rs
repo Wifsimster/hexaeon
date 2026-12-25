@@ -42,10 +42,18 @@ const SPACING: i32 = 540;
 const PUSH: i32 = 45;
 const PATIENCE: u8 = 30;
 const LOOK_AHEAD: usize = 7;
+/// Ce que l'on gagne à marcher sur une route, en centièmes, ce qu'y ajoute chaque époque, et les planches du marais.
+const ROAD: i32 = 25;
+const FASTER: i32 = 5;
+const BOARDS: i32 = 25;
 
 impl Goal {
     pub(crate) fn to(x: i32, z: i32, spot: Spot, reach: i32) -> Self {
         Self { x, z, spot, reach, way: (x, z), seen: None, detour: Detour::None, closest: i32::MAX, stuck: 0 }
+    }
+
+    pub(crate) fn reach(&self) -> i32 {
+        self.reach
     }
 
     pub(crate) fn digits(&self) -> [i32; 7] {
@@ -53,7 +61,7 @@ impl Goal {
     }
 
     /// Le point où l'on s'arrêterait en y allant tout droit.
-    fn end(&self, x: i32, z: i32) -> (i32, i32) {
+    pub(crate) fn end(&self, x: i32, z: i32) -> (i32, i32) {
         let far = length(self.x - x, self.z - z);
         if self.reach == 0 || far <= self.reach {
             return (self.x, self.z);
@@ -116,8 +124,9 @@ impl World {
                 goal.seen = Some(at);
             }
             let t = &self.land.terrain;
-            // Sur une terre soignée, on a défriché et drainé.
-            let slow = slow && self.soil(x, z) < TENDED;
+            // Sur une terre soignée, on a défriché et drainé ; sur une route aussi.
+            let road = self.trails.road(x, z);
+            let slow = slow && road.is_none() && self.soil(x, z) < TENDED;
             let speed = match (t.water[at], t.forest[at]) {
                 (water, forest) if self.units[k].at_ease(water, forest) => full,
                 (Water::Ford, _) => full * 5 / 9,
@@ -126,9 +135,14 @@ impl World {
                 _ if slow && t.biome[at] == Biome::Marsh => full * 5 / 6,
                 _ => full,
             };
-            // Sur un sentier bien tassé, on va un quart plus vite. Dans la vase il tient lieu de passerelle.
-            let ease = if t.water[at] == Water::Land && t.biome[at] == Biome::Marsh { 2 } else { 4 };
-            let speed = speed + speed * self.trails.at(x, z) / (ease * i32::from(FULL));
+            // Sur un sentier bien tassé, on va un quart plus vite. Dans la vase il tient lieu de passerelle, et une route y est
+            // faite de planches.
+            let marsh = t.water[at] == Water::Land && t.biome[at] == Biome::Marsh;
+            let speed = speed
+                + match road {
+                    Some(age) => speed * (ROAD + FASTER * i32::from(age) + if marsh { BOARDS } else { 0 }) / 100,
+                    None => speed * self.trails.at(x, z) / (if marsh { 2 } else { 4 } * i32::from(FULL)),
+                };
             let (dx, dz) = (goal.way.0 - x, goal.way.1 - z);
             let d = length(dx, dz);
             let next = if d <= speed {

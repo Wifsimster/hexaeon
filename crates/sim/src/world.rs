@@ -11,6 +11,7 @@ use crate::land::{Land, No, Spot};
 use crate::lore::{Creed, GIFTS, Gift, Lesson, Mind, Study};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
+use crate::roads::Roads;
 use crate::sea::Harbor;
 use crate::season::Home;
 use crate::sides::Call;
@@ -536,6 +537,7 @@ pub struct World {
     pub(crate) camps: Vec<u8>,
     pub calls: Vec<Call>,
     pub trails: Trails,
+    pub roads: Roads,
     /// Ce qu'est devenue la terre de chaque case, de salie à soignée.
     pub(crate) soil: Vec<i8>,
     /// Les jeunes pousses, rangées par case.
@@ -588,6 +590,7 @@ impl World {
             offing: Post::offing(map.luck()),
             posts,
             trails: Trails::new(&map.terrain.grid),
+            roads: Roads::default(),
             soil: vec![0; map.terrain.grid.len()],
             saplings: Vec::new(),
             fauna: Fauna::default(),
@@ -662,6 +665,7 @@ impl World {
         self.ponder();
         self.shoot();
         self.sail();
+        self.pave();
         self.walk();
         self.spread_out();
         self.roam();
@@ -747,6 +751,10 @@ impl World {
         }
         for b in &self.fauna.beasts {
             add(&b.digits());
+        }
+        for w in &self.roads.ways {
+            add(&[w.from as i32, i32::from(w.age), w.path.len() as i32]);
+            w.path.iter().for_each(|p| add(&[p.0, p.1]));
         }
         for pair in self.land.left.chunks(2) {
             add(&[pair.iter().fold(0, |all, w| all << 16 | i32::from(*w))]);

@@ -38,7 +38,7 @@ const STRIDE: [f32; 6] = [0.62, 0.54, 0.7, 0.55, 0.62, 1.0];
 const HOOVES: Legs = Legs { stand: 0.45, open: 0.55, fold: 1.4 };
 /// De combien descend la caisse d'un porteur que l'on décharge.
 const DROP: f32 = 0.325;
-/// Chacun tient sa droite, pour que deux convois se croisent sans se toucher.
+/// Hors des routes, chacun tient sa droite, pour que deux convois se croisent sans se toucher.
 const ASIDE: f32 = 0.32;
 /// Plus loin que cela, on ne verrait plus ni poussière ni fumée.
 pub(crate) const CLOUDY: f32 = 32.0;
@@ -581,8 +581,9 @@ struct Driven {
     id: u32,
     owner: u8,
     kind: Kind,
-    /// Au milieu de la route, sans son écart.
+    /// Là où le jeu le met, sans son écart.
     spot: Vec2,
+    aside: f32,
     turn: f32,
     up: Vec3,
 }
@@ -687,8 +688,10 @@ fn follow(
             }
             (convoy.light, convoy.rig) = (light, rig);
         }
-        let aside = if c.kind == Kind::Caravan { ASIDE } else { 0.0 };
-        let to = to - Vec2::from_angle(-c.turn) * aside * convoy.gait.slow;
+        // Sur une route, les règles lui donnent déjà sa voie.
+        let strays = c.kind == Kind::Caravan && play.world.trails.road(u.x, u.z).is_none();
+        c.aside += (if strays { ASIDE } else { 0.0 } - c.aside) * ease(2.5);
+        let to = to - Vec2::from_angle(-c.turn) * c.aside * convoy.gait.slow;
         // Il suit la pente ; un porteur vole, et ne suit que la hauteur du sol, de plus loin. Un colosse se tient droit.
         let flies = convoy.gait.flies();
         let up = if flies || convoy.gait.walks() { Vec3::Y } else { relief.normal(to) };
@@ -717,7 +720,7 @@ fn follow(
             team,
             at,
         );
-        commands.entity(e).insert(Driven { id: u.id, owner, kind: u.kind, spot: to, turn, up: Vec3::Y });
+        commands.entity(e).insert(Driven { id: u.id, owner, kind: u.kind, spot: to, aside: 0.0, turn, up: Vec3::Y });
         if let Some(bearer) = Bearer::of(u, vec3(0.0, high(u) / SIZE * 0.45, -0.34), 0.9) {
             commands.entity(e).insert(bearer);
         }

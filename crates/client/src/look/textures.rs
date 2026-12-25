@@ -188,16 +188,26 @@ pub fn trodden(world: &World) -> Vec<u8> {
 }
 
 /// Par maille de sol : tassé, vu en ce moment, déjà vu, et ce qu'est devenue la terre, sauvage au milieu.
-pub fn veil((w, h): (usize, usize), texels: Vec<u8>) -> Image {
-    let mut image = Image::new(
-        Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
-        TextureDimension::D2,
-        texels,
-        TextureFormat::Rgba8Unorm,
-        RenderAssetUsages::RENDER_WORLD,
-    );
+pub fn veil(size: (usize, usize), texels: Vec<u8>) -> Image {
+    plain(size, texels, TextureFormat::Rgba8Unorm)
+}
+
+/// Une carte du sol sans réductions, dans le format donné.
+fn plain((w, h): (usize, usize), texels: Vec<u8>, format: TextureFormat) -> Image {
+    let size = Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 };
+    let mut image = Image::new(size, TextureDimension::D2, texels, format, RenderAssetUsages::RENDER_WORLD);
     image.sampler = sampler(false);
     image
+}
+
+/// Les routes : la distance à leur bord, négative dedans, et leur époque.
+pub fn kerbs(size: (usize, usize), texels: Vec<u8>) -> Image {
+    plain(size, texels, TextureFormat::Rg16Float)
+}
+
+/// Comment y ranger les pierres. Voir `streets`.
+pub fn lays(size: (usize, usize), texels: Vec<u8>) -> Image {
+    plain(size, texels, TextureFormat::Rgba16Uint)
 }
 
 /// L'île du menu : personne n'y a marché, et rien n'y est caché.

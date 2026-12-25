@@ -39,6 +39,8 @@ struct Sky {
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var cobble_map: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var trail_map: texture_2d<f32>; // tassé, vu, connu, et ce qu'est devenue la terre
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var soil_map: texture_2d<f32>;  // marais, cendre, roche, sous-bois
+@group(constants::MATERIAL_BIND_GROUP) @binding(9) var kerb_map: texture_2d<f32>;  // les routes : la distance à leur bord, négative dedans, et leur époque
+@group(constants::MATERIAL_BIND_GROUP) @binding(10) var lay_map: texture_2d<u32>;  // et de quoi y ranger les pierres
 
 const TILE: f32 = 0.7142857;
 
@@ -55,6 +57,13 @@ fn lin(c: vec3<f32>) -> vec3<f32> { return c * c * (c * 0.305306 + 0.682171) + c
 fn map_at(p: vec2<f32>) -> vec2<f32> { return (p + sky.deep.w) / (2.0 * sky.deep.w); }
 // À quel point le sol est tassé par les pas, de 0 à 1.
 fn trail_at(p: vec2<f32>) -> f32 { return sqrt(textureSampleLevel(trail_map, clamped, (p - sky.trail.xy) * sky.trail.zw, 0.0).r); }
+// La route la plus proche : à quelle distance de son bord on est, dedans en positif, et son époque.
+fn street_at(p: vec2<f32>) -> vec2<f32> {
+    let v = textureSampleLevel(kerb_map, clamped, (p - sky.trail.xy) * sky.trail.zw, 0.0).rg;
+    return vec2(-v.x, v.y);
+}
+// À quel point plus rien ne pousse ici, sous les pas ou sur une route.
+fn trod_at(p: vec2<f32>) -> f32 { return max(trail_at(p), smoothstep(-0.12, 0.03, street_at(p).x)); }
 fn noise(p: vec2<f32>) -> vec4<f32> { return textureSample(noise_map, tiled, p); }
 fn noise0(p: vec2<f32>) -> vec4<f32> { return textureSampleLevel(noise_map, tiled, p, 0.0); }
 // La neige de l'hiver à cet endroit, de 0 à 1 : elle vient et repart par plaques, et ne tient pas sur une terre chaude.

@@ -4,6 +4,7 @@ mod detail;
 pub mod grass;
 pub mod library;
 pub mod snow;
+pub mod streets;
 pub mod studio;
 mod textures;
 pub mod veil;
@@ -149,6 +150,10 @@ pub struct Paint {
     trail: Handle<Image>,
     #[texture(8)]
     soil: Handle<Image>,
+    #[texture(9)]
+    kerbs: Handle<Image>,
+    #[texture(10, sample_type = "u_int")]
+    lays: Handle<Image>,
     kind: Kind,
 }
 
@@ -281,10 +286,12 @@ impl Paints {
 fn mix(mut commands: Commands, sky: Res<Sky>, mut images: ResMut<Assets<Image>>, mut paints: ResMut<Assets<Paint>>) {
     let (noise, cobble) = (images.add(textures::noise()), images.add(textures::cobble()));
     let (blank, bare) = (images.add(textures::chart(&[[0.0; 4]], 1)), images.add(textures::unveiled()));
+    let roads = streets::Streets::none().map(|image| images.add(image));
     let mut make = |sky, kind| {
         let (shape, ways, soil) = (blank.clone(), blank.clone(), blank.clone());
         let (noise, cobble, trail) = (noise.clone(), cobble.clone(), bare.clone());
-        paints.add(Paint { sky, noise, shape, ways, cobble, trail, soil, kind })
+        let [kerbs, lays] = roads.clone();
+        paints.add(Paint { sky, noise, shape, ways, cobble, trail, soil, kerbs, lays, kind })
     };
     let still = make(sky.still(), Kind::Thing);
     let [thing, ground, grass, water, smoke, fire, air, wake] =

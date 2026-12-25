@@ -10,6 +10,7 @@ use sim::trails::{BEFORE, MESH};
 use sim::wonder::SHINES;
 use sim::{Fog, Temper};
 
+use super::streets::Streets;
 use super::{Paint, Paints, Sky, textures};
 use crate::game::{Play, Session};
 use crate::relief::{place, unplace};
@@ -53,6 +54,7 @@ pub struct Veil {
     read: u32,
     /// Elle va reprendre quelque chose que l'on ne regarde plus.
     pub closing: bool,
+    pub streets: Streets,
 }
 
 impl Veil {
@@ -68,6 +70,7 @@ impl Veil {
         (self.aim, self.now, self.ever, self.worn) = (vec![0.0; w * h], vec![0.0; w * h], vec![known; w * h], vec![0; w * h]);
         self.cells = (0..w * h).map(|k| self.middle(k)).map(|(x, z)| play.world.land.grid().cell_at(x, z)).collect();
         self.earth = vec![0.0; w * h];
+        self.streets = Streets::new(play);
     }
 
     /// Ce qu'est devenue la terre, adouci : rien ne laisse deviner les cases.
@@ -159,7 +162,7 @@ impl Veil {
         }
     }
 
-    fn update(&mut self, play: &Play, dt: f32) {
+    fn update(&mut self, play: &Play, dt: f32) -> Option<[Image; 2]> {
         let (world, open) = (&play.world, play.open());
         self.aim.fill(if open { 1.0 } else { 0.0 });
         if !open {
@@ -184,7 +187,8 @@ impl Veil {
                 self.look_from((p.x, p.y), SHINES);
             }
         }
-        if world.tick > self.tick + LEAP {
+        let leapt = world.tick > self.tick + LEAP;
+        if leapt {
             self.recollect(play);
         }
         self.tick = world.tick;
@@ -203,6 +207,7 @@ impl Veil {
         if world.temper() == Temper::Mist && !open {
             self.close(play, dt);
         }
+        self.streets.update(play, &self.now, leapt, dt)
     }
 
     fn image(&self) -> Image {
@@ -221,12 +226,12 @@ pub fn lift(
     (mut images, mut all, mut sky): (ResMut<Assets<Image>>, ResMut<Assets<Paint>>, ResMut<Sky>),
     mut veil: ResMut<Veil>,
 ) {
-    let image = match &session.play {
+    let (image, roads) = match &session.play {
         None if veil.w == 0 => return,
         None => {
             *veil = Veil::default();
             (sky.trail, sky.sun.w) = (Vec4::ZERO, 1.0);
-            textures::unveiled()
+            (textures::unveiled(), Some(Streets::none()))
         }
         Some(play) => {
             let anew = veil.w == 0 || veil.game != session.games;
@@ -238,7 +243,7 @@ pub fn lift(
                 return;
             }
             let dt = std::mem::take(&mut veil.age).min(0.25);
-            veil.update(play, dt);
+            let roads = veil.update(play, dt);
             let first = place(&play.world.map, -BEFORE, -BEFORE);
             let unit = HEX as f32 / MESH as f32;
             let to = vec4(first.x, first.y, unit / veil.w as f32, unit / veil.h as f32);
@@ -250,13 +255,16 @@ pub fn lift(
             if sky.sun.w != open {
                 sky.sun.w = open;
             }
-            veil.image()
+            (veil.image(), roads)
         }
     };
-    let image = images.add(image);
+    let (image, roads) = (images.add(image), roads.map(|all| all.map(|image| images.add(image))));
     for handle in paints.all() {
         if let Some(mut p) = all.get_mut(handle) {
             p.trail = image.clone();
+            if let Some([kerbs, lays]) = &roads {
+                (p.kerbs, p.lays) = (kerbs.clone(), lays.clone());
+            }
         }
     }
 }
