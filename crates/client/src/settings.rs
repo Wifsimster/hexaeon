@@ -304,8 +304,10 @@ impl Settings {
 
     /// La dernière partie préparée, sur cette île.
     pub fn setup(&self, seed: String) -> Setup {
-        let rules = Rules { levels: self.levels, wealth: self.wealth, pop: self.pop, fast: self.fast, fog: self.fog };
-        Setup { rules, homes: self.homes, ..Setup::new(seed, self.size, self.players.clamp(2, self.size.max_players())) }
+        let players = self.players.clamp(2, self.size.max_players());
+        let Self { levels, wealth, pop, fast, fog, .. } = *self;
+        let rules = Rules { levels, wealth, pop, fast, fog, bots: self.players.saturating_sub(1).min(players - 1) };
+        Setup { rules, homes: self.homes, ..Setup::new(seed, self.size, players) }
     }
 }
 
@@ -405,8 +407,9 @@ mod tests {
             pop: 50,
             fast: true,
             fog: Fog::Charted,
+            bots: 3,
         };
-        let Rules { levels, wealth, pop, fast, fog } = rules;
+        let Rules { levels, wealth, pop, fast, fog, .. } = rules;
         let s = Settings { size: MapSize::Large, players: 4, homes: Homes::Same, levels, wealth, pop, fast, fog, ..default() };
         let again = read(&serde_json::to_string(&s).unwrap()).unwrap();
         let setup = again.setup("ILE".into());

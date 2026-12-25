@@ -2,7 +2,7 @@
 
 Les deux doivent finir sur la même empreinte. Les photos vont dans captures/. `python tools/duo.py 6600` va jusqu'en
 hiver, en cinq minutes et demie : chacun y bâtit aussi un marché, dont les caravanes vont et viennent. Dans les deux cas,
-l'un chasse et l'autre explore.
+l'un chasse et l'autre explore, et un ordinateur complète la table.
 """
 
 import json
@@ -89,7 +89,7 @@ try:
     host = play(
         "hote",
         RELAY,
-        f"clique 15,53; attend 0.4; photo duo-multi; clique 20,56; dit-le-code {code}; joueurs 2; attend 1; photo duo-salon; "
+        f"clique 15,42; attend 3; photo duo-partie; clique 32,50.5; dit-le-code {code}; joueurs 2; attend 1; photo duo-salon; "
         f"tape Entree; empreinte 40; tape F4; clicdroit 70,30; empreinte 200; clicdroit 30,60; {HUNT}{TRADE}empreinte {END}; photo duo-hote; attend 2",
     )
     # Une fenêtre qui s'ouvre par-dessus l'autre lui ferait perdre un clic.
@@ -98,7 +98,7 @@ try:
     guest = play(
         "invite",
         PROXY,
-        f"clique 15,53; attend 0.4; clique 14,65.5; lit-le-code {code}; tape Entree; joueurs 2; attend 1; photo duo-invite-salon; "
+        f"clique 15,53; attend 0.4; lit-le-code {code}; tape Entree; joueurs 2; attend 1; photo duo-invite-salon; "
         f"empreinte 40; tape F4; clicdroit 35,35; empreinte 120; attend 2; photo duo-coupure; {SCOUT}{TRADE}empreinte {END}; photo duo-invite; attend 2",
     )
     time.sleep(CUT_AT)

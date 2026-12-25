@@ -10,7 +10,7 @@ use futures_util::{SinkExt, StreamExt};
 use net::{CODE_LEN, CODE_LETTERS, Entry, FromRelay, MESSAGE_MAX, PROTOCOL, Refusal, Room, Seat, ToRelay};
 use net::{clean_code, clean_name, clean_words, pack, unpack};
 use rand::Rng;
-use sim::{Order, Setup, TURN_MS};
+use sim::{MapSize, Order, Setup, TURN_MS};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{Receiver, Sender, channel};
 use tokio::time::{MissedTickBehavior, interval, timeout};
@@ -20,6 +20,8 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 
 const ROOMS_MAX: usize = 200;
 const GUESTS_MAX: usize = 1000;
+/// Autant de places que sur la plus grande île.
+const SEATS: usize = MapSize::Large.max_players() as usize;
 const ORDERS_PER_TURN: usize = 12;
 /// On ne coupe pas la parole aux autres : un mot à la fois.
 const WORDS_EVERY: Duration = Duration::from_millis(350);
@@ -76,9 +78,22 @@ impl Table {
         FromRelay::Room(Room { code: code.into(), you: you as u8, secret, setup: self.setup.clone(), seats })
     }
 
+    /// Combien l'on sera, ordinateurs compris.
+    fn heads(&self) -> usize {
+        self.players.len() + usize::from(self.setup.rules.bots)
+    }
+
+    /// Les ordinateurs gardent leur place tant qu'il en reste, et l'île s'agrandit s'il le faut.
+    fn fit(&mut self) {
+        let free = SEATS.saturating_sub(self.players.len()) as u8;
+        self.setup.rules.bots = self.setup.rules.bots.min(free);
+        self.setup.players = self.heads().max(2) as u8;
+        self.setup.size = self.setup.size.holding(self.setup.players);
+    }
+
     fn tell_room(&mut self, code: &str) {
         if !self.started {
-            self.setup.players = self.players.len().max(2) as u8;
+            self.fit();
         }
         for (k, p) in self.players.iter().enumerate() {
             if let Some(out) = &p.out {
@@ -223,7 +238,7 @@ impl Relay {
                 if table.version != version {
                     return Err(Refusal::Version);
                 }
-                if table.players.len() >= usize::from(table.setup.size.max_players()) {
+                if table.heads() >= SEATS {
                     return Err(Refusal::Full);
                 }
                 table.players.push(player);
@@ -274,10 +289,13 @@ impl Relay {
         let Some(k) = table.players.iter().position(|p| p.secret == secret) else { return };
         match message {
             ToRelay::Hello { .. } => {}
-            ToRelay::Setup(mut setup) => {
-                setup.players = table.players.len().max(2) as u8;
-                if k == 0 && !table.started && setup.valid() {
-                    table.setup = setup;
+            ToRelay::Setup(setup) => {
+                if k == 0 && !table.started {
+                    let was = std::mem::replace(&mut table.setup, setup);
+                    table.fit();
+                    if !table.setup.valid() {
+                        table.setup = was;
+                    }
                     table.tell_room(code);
                 }
             }
@@ -290,7 +308,7 @@ impl Relay {
                 }
             }
             ToRelay::Start => {
-                if k == 0 && !table.started && table.players.len() >= 2 {
+                if k == 0 && !table.started && table.heads() >= 2 {
                     table.started = true;
                     table.tell(&FromRelay::Start(table.setup.clone()));
                     tokio::spawn(self.clone().clock(code.to_owned()));

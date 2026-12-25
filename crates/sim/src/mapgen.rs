@@ -32,8 +32,13 @@ impl MapSize {
         [(52, 60), (70, 80), (92, 106)][self as usize]
     }
 
-    pub fn max_players(self) -> u8 {
+    pub const fn max_players(self) -> u8 {
         [2, 3, 4][self as usize]
+    }
+
+    /// Celle-ci si l'on y tient tous, sinon la première assez grande.
+    pub fn holding(self, players: u8) -> Self {
+        Self::ALL.into_iter().skip(self as usize).find(|s| s.max_players() >= players).unwrap_or(Self::Large)
     }
 
     fn rivers(self) -> usize {
@@ -159,6 +164,9 @@ pub struct Rules {
     /// Récolte, chantiers et recrutement une fois et demie plus rapides.
     pub fast: bool,
     pub fog: Fog,
+    /// Combien de joueurs sont menés par l'ordinateur : les derniers. Les anciennes parties n'en disent rien.
+    #[serde(default)]
+    pub bots: u8,
 }
 
 impl Rules {
@@ -167,7 +175,7 @@ impl Rules {
 
 impl Default for Rules {
     fn default() -> Self {
-        Self { levels: Levels::default(), wealth: Wealth::Normal, pop: 150, fast: false, fog: Fog::Full }
+        Self { levels: Levels::default(), wealth: Wealth::Normal, pop: 150, fast: false, fog: Fog::Full, bots: 0 }
     }
 }
 
@@ -193,6 +201,17 @@ impl Setup {
             && clean_seed(&self.seed) == self.seed
             && (2..=self.size.max_players()).contains(&self.players)
             && Rules::POPS.contains(&self.rules.pop)
+            && self.rules.bots < self.players
+    }
+
+    /// Le premier des joueurs que mène l'ordinateur : les personnes ont les premières places.
+    pub fn first_bot(&self) -> u8 {
+        self.players.saturating_sub(self.rules.bots)
+    }
+
+    /// Sa force : la première difficulté est celle du premier ordinateur, combien que l'on soit de personnes.
+    pub fn level(&self, player: u8) -> Level {
+        self.rules.levels.of((player + 1).saturating_sub(self.first_bot()))
     }
 
     /// La même île, quelles que soient les règles.

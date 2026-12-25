@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sim::{Command, Order, Setup};
 
 /// À augmenter dès que les messages changent.
-pub const PROTOCOL: u32 = 20;
+pub const PROTOCOL: u32 = 21;
 pub const NAME_MAX: usize = 16;
 /// Ce que l'on dit au salon, en une fois.
 pub const WORDS_MAX: usize = 120;
@@ -68,6 +68,7 @@ pub struct Room {
     pub you: u8,
     pub secret: u64,
     pub setup: Setup,
+    /// Les personnes. Les ordinateurs, que compte `setup.rules.bots`, viennent après elles.
     pub seats: Vec<Seat>,
 }
 

@@ -250,6 +250,9 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
 - [x] **« La faune est excessive »** (`fix/moins-de-betes`). Une petite île portait 44 bêtes et 150 papillons, crabes, grenouilles et oiseaux pour 16 habitants. Il en reste 20 et une cinquantaine : hardes plus petites et plus espacées, mais chaque bête nourrit davantage et une harde rend autant de viande à la minute. L'équilibre n'a pas bougé (difficile, 200 parties par paire : prairie 46, forêt 42, marais 57, montagne 49, volcan 53), et en facile un village sans armée tient encore à 40 minutes 98 fois sur 100.
 - [x] **Les colons sans travail** (`feat/flaneurs`) : ils font signe à qui regarde, puis s'assoient, flânent ou bavardent à deux, chacun son tour. Tout se passe à l'écran (`leisure.rs`) : la partie n'en sait rien, ils ne s'écartent que de quelques pas et reviennent dès qu'un ordre arrive.
 
+- [x] **La partie en quelques clics** (`feat/menu-partie`) : une seule page, seul ou à plusieurs. Quatre places qui ne bougent pas ; sur une place libre, un bouton « Ordinateur » et un bouton « Ami » ; la force d'un ordinateur en épées, qui change d'un clic ; cinq règles en tuiles à image ; l'île, sa taille, sa graine et ce que l'on y trouve à côté d'elle. L'île s'agrandit toute seule. Rien ne défile, et les bulles d'aide s'ouvrent à côté, sans rien couvrir.
+  - Au salon, des ordinateurs peuvent compléter la table : ils ont les dernières places et se poussent quand un ami arrive. Chaque jeu les calcule de son côté (`tools/duo.py` en met un).
+
 ## À décider en jouant
 
 - La chaîne du minerai à l'arme est-elle amusante ? À juger souris en main avant les 122 formes de l'étape 3.

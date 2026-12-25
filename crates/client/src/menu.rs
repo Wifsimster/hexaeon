@@ -9,10 +9,11 @@ use bevy::ui_widgets::Activate;
 use net::update::{Update as Fresh, Updates, browse, relaunch, update};
 use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, WORDS_MAX, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
-use sim::{Biome, Fog, Homes, Kind, Level, Make, MapSize, Rules, Setup, Wealth};
+use sim::{Biome, Fog, Good, Homes, Kind, Level, Make, MapSize, Rules, Setup, Wealth};
 
 use crate::game::{Isle, Session, Status, new_seed};
 use crate::guide::school;
+use crate::hud::{Hint, Tray};
 use crate::icons::Icon;
 use crate::look::studio::{Shot, Studio, Token};
 use crate::news::{self, NOTES, Reel};
@@ -21,7 +22,7 @@ use crate::palette::{TEAMS, rgb};
 use crate::saves::{Shelf, now};
 use crate::settings::{Settings, VERSION};
 use crate::talk;
-use crate::temper::{Isleland, plate};
+use crate::temper::{Isleland, christen, story};
 use crate::text::{Lang, T, clock};
 use crate::ui::*;
 
@@ -31,8 +32,10 @@ pub enum Page {
     Home,
     /// Les parties enregistrées.
     Saves,
-    Solo,
-    Multi,
+    /// La table de la partie que l'on prépare, seul ou à plusieurs.
+    Party,
+    /// Le code d'un ami.
+    Friend,
     /// Ce qui a changé depuis la dernière fois.
     News,
 }
@@ -48,12 +51,13 @@ enum Field {
 
 #[derive(Resource, Default)]
 pub struct Menu {
-    page: Page,
+    pub page: Page,
     field: Option<Field>,
     /// Ce qui est en train d'être tapé.
     draft: String,
     code: String,
-    copied: Option<f32>,
+    /// Ce que l'on vient de copier, et quand.
+    copied: Option<(Act, f32)>,
     /// La partie que l'on s'apprête à supprimer.
     sure: Option<usize>,
     /// La nouveauté que l'on regarde, et la dernière que l'on connaissait.
@@ -76,23 +80,41 @@ enum Act {
     Options,
     Quit,
     Size(MapSize),
-    /// Autant de joueurs, soi compris.
-    Count(u8),
-    Homes(Homes),
-    /// La difficulté de cet adversaire.
-    Level(u8, Level),
-    Wealth(Wealth),
-    Fog(Fog),
-    Pop(u8),
-    Fast,
+    /// Le choix suivant de cette règle.
+    Turn(Rule),
+    /// Un ordinateur de plus ; en retirer un, ou changer sa force. On les compte à partir de zéro.
+    Add,
+    Drop(u8),
+    Harder(u8),
     Roll,
     Edit(Field),
     CopySeed,
     CopyCode,
     Launch,
-    Create,
+    /// Ouvre la partie aux amis.
+    Invite,
     Join,
     Start,
+}
+
+/// Ce qui se règle d'un clic, chacun dans sa tuile.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Rule {
+    Homes,
+    Wealth,
+    Fog,
+    Pop,
+    Fast,
+}
+
+impl Rule {
+    const ALL: [Self; 5] = [Self::Homes, Self::Wealth, Self::Fog, Self::Pop, Self::Fast];
+}
+
+/// Celui qui suit, en revenant au premier après le dernier.
+fn next<V: Copy + PartialEq>(all: &[V], now: V) -> V {
+    let k = all.iter().position(|v| *v == now).map_or(0, |k| k + 1);
+    all[k % all.len()]
 }
 
 /// Le bouton de mise à jour, commun au menu et à la pause.
@@ -109,6 +131,9 @@ struct Screen;
 #[derive(Component)]
 struct Body;
 
+/// Autant de places que sur la plus grande île.
+const SEATS: u8 = MapSize::Large.max_players();
+
 /// Chaque difficulté, et ce qu'elle change chez l'adversaire.
 const LEVELS: [(T, T); 3] =
     [(T::LevelEasy, T::LevelEasyHint), (T::LevelNormal, T::LevelNormalHint), (T::LevelHard, T::LevelHardHint)];
@@ -117,13 +142,25 @@ pub fn size_name(size: MapSize) -> T {
     [T::Small, T::Medium, T::Large][size as usize]
 }
 
-/// Prépare la partie d'après les réglages, sur cette île. Dans un salon, c'est le relais qui la donne à tous, soi
-/// compris, et qui compte les joueurs.
-fn reshape(session: &Session, isle: &mut Isle, settings: &Settings, seed: String) {
-    let setup = settings.setup(seed);
-    if let Some(room) = &session.room {
-        session.tell(ToRelay::Setup(Setup { players: room.setup.players, ..setup }));
+/// Combien de personnes sont à la table, et combien d'ordinateurs.
+fn heads(session: &Session, settings: &Settings) -> (u8, u8) {
+    match &session.room {
+        Some(room) => (room.seats.len() as u8, room.setup.rules.bots),
+        None => (1, settings.players.saturating_sub(1)),
+    }
+}
+
+/// Prépare la partie d'après les réglages, sur cette île, avec tant d'ordinateurs. Dans un salon, c'est le relais qui la
+/// donne à tous, soi compris. L'île s'agrandit s'il le faut.
+fn reshape(session: &Session, isle: &mut Isle, settings: &mut Settings, bots: u8, seed: String) {
+    let players = (heads(session, settings).0 + bots).max(2);
+    settings.size = settings.size.holding(players);
+    let mut setup = settings.setup(seed);
+    (setup.players, setup.rules.bots) = (players, bots);
+    if session.room.is_some() {
+        session.tell(ToRelay::Setup(setup));
     } else {
+        settings.players = bots + 1;
         isle.wanted = setup;
     }
 }
@@ -155,7 +192,6 @@ impl Menu {
         let setup = settings.setup(if known { new_seed() } else { isle.wanted.seed.clone() });
         isle.wanted = match (page, last) {
             (Page::Home | Page::Saves | Page::News, Some(last)) => last.clone(),
-            (Page::Multi, _) => Setup { players: 2, ..setup },
             _ => setup,
         };
     }
@@ -180,7 +216,7 @@ fn act(
     }
     let sure = menu.sure.take();
     let mut copy = |text: &str| match clipboard.set_text(text.to_owned()) {
-        Ok(()) => menu.copied = Some(time.elapsed_secs()),
+        Ok(()) => menu.copied = Some((act, time.elapsed_secs())),
         Err(e) => warn!("presse-papiers : {e:?}"),
     };
     match act {
@@ -203,6 +239,8 @@ fn act(
         Act::Go(page) => {
             (menu.note, menu.known) = (0, None);
             menu.go(page, (&mut session, &shelf), &mut isle, &settings);
+            // On vient taper un code : le champ attend déjà.
+            menu.edit((page == Page::Friend).then_some(Field::Code), &settings, &isle);
         }
         Act::Learn => (menu.learn, isle.wanted) = (true, school()),
         Act::Note(k) => menu.note = k,
@@ -210,28 +248,39 @@ fn act(
         Act::Quit => {
             exit.write(AppExit::Success);
         }
-        Act::Size(_)
-        | Act::Count(_)
-        | Act::Homes(_)
-        | Act::Level(..)
-        | Act::Wealth(_)
-        | Act::Fog(_)
-        | Act::Pop(_)
-        | Act::Fast => {
+        Act::Size(_) | Act::Turn(_) | Act::Add | Act::Drop(_) | Act::Harder(_) | Act::Roll => {
+            let (people, mut bots) = heads(&session, &settings);
+            let levels = &mut settings.levels.0;
             match act {
+                Act::Size(size) if size.max_players() < people + bots => return,
                 Act::Size(size) => settings.size = size,
-                Act::Count(players) => settings.players = players,
-                Act::Homes(homes) => settings.homes = homes,
-                Act::Level(player, level) => settings.levels.set(player, level),
-                Act::Wealth(wealth) => settings.wealth = wealth,
-                Act::Fog(fog) => settings.fog = fog,
-                Act::Pop(pop) => settings.pop = pop,
-                _ => settings.fast ^= true,
+                Act::Turn(rule) => match rule {
+                    Rule::Homes => settings.homes = next(&Homes::ALL, settings.homes),
+                    Rule::Wealth => settings.wealth = next(&Wealth::ALL, settings.wealth),
+                    Rule::Fog => settings.fog = next(&Fog::ALL, settings.fog),
+                    Rule::Pop => settings.pop = next(&Rules::POPS, settings.pop),
+                    Rule::Fast => settings.fast ^= true,
+                },
+                Act::Add if people + bots < SEATS => {
+                    // Aussi fort que celui d'avant : c'est ce que l'on vient de choisir.
+                    if bots > 0 {
+                        levels[usize::from(bots)] = levels[usize::from(bots) - 1];
+                    }
+                    bots += 1;
+                }
+                Act::Drop(k) if k < bots => {
+                    levels[usize::from(k)..].rotate_left(1);
+                    bots -= 1;
+                }
+                Act::Harder(k) if k < bots => {
+                    let level = &mut levels[usize::from(k)];
+                    *level = next(&Level::ALL, *level);
+                }
+                _ => {}
             }
-            let seed = isle.wanted.seed.clone();
-            reshape(&session, &mut isle, &settings, seed);
+            let seed = if act == Act::Roll { new_seed() } else { isle.wanted.seed.clone() };
+            reshape(&session, &mut isle, &mut settings, bots, seed);
         }
-        Act::Roll => reshape(&session, &mut isle, &settings, new_seed()),
         Act::Edit(field) => menu.edit(Some(field), &settings, &isle),
         Act::CopySeed => copy(&isle.wanted.seed),
         Act::CopyCode => {
@@ -240,15 +289,12 @@ fn act(
             }
         }
         Act::Launch => {
-            if let Some(map) = isle.chosen() {
+            if let Some(map) = isle.chosen().filter(|_| settings.players > 1) {
                 menu.page = Page::Home;
                 session.solo(map);
             }
         }
-        Act::Create => {
-            let setup = Setup { players: 2, ..isle.wanted.clone() };
-            session.enter(&settings, &player_name(&settings), Entry::Create(setup));
-        }
+        Act::Invite => session.enter(&settings, &player_name(&settings), Entry::Create(isle.wanted.clone())),
         Act::Join => {
             if menu.code.len() == CODE_LEN {
                 session.enter(&settings, &player_name(&settings), Entry::Join(menu.code.clone()));
@@ -355,7 +401,8 @@ fn typing(
                 };
                 match field {
                     Field::Seed if !draft.is_empty() && draft != isle.wanted.seed => {
-                        reshape(&session, &mut isle, &settings, draft.clone());
+                        let bots = heads(&session, &settings).1;
+                        reshape(&session, &mut isle, &mut settings, bots, draft.clone());
                     }
                     Field::Seed => {}
                     Field::Name => settings.name.clone_from(&draft),
@@ -399,7 +446,7 @@ struct Draw<'a> {
     session: &'a Session,
     isle: &'a Isle,
     settings: &'a Settings,
-    copied: bool,
+    copied: Option<Act>,
     /// Où en était ce qui défile.
     at: f32,
 }
@@ -418,7 +465,7 @@ impl Draw<'_> {
             ..default()
         };
         let mut card = p.spawn(self.look.button(node, self.look.quiet(), act));
-        if act == if self.novice() { Act::Learn } else { Act::Go(Page::Solo) } && self.shelf.all.is_empty() {
+        if act == if self.novice() { Act::Learn } else { Act::Go(Page::Party) } && self.shelf.all.is_empty() {
             card.insert(Lead);
         }
         card.with_children(|p| {
@@ -473,139 +520,277 @@ impl Draw<'_> {
         self.look.field(p, Act::Edit(field), draft, value, empty);
     }
 
-    /// Le choix de l'île : trois tailles et une graine. Les invités d'un salon ne font que regarder.
-    fn island(&self, p: &mut ChildSpawnerCommands, open: bool) {
-        let seats = self.session.room.as_ref().map_or(2, |r| r.seats.len());
-        let wanted = &self.isle.wanted;
-        self.label(p, T::Size);
-        p.spawn(Node { align_items: AlignItems::Stretch, flex_shrink: 0.0, ..row(10.0) }).with_children(|p| {
-            for size in MapSize::ALL {
-                let on = size == wanted.size;
-                let max = size.max_players();
-                if !open && !on || usize::from(max) < seats {
-                    continue;
-                }
-                let node = Node { flex_grow: 1.0, flex_basis: px(0), padding: px(11).all(), ..column(3.0) };
-                let tone = if open { self.look.choice(on) } else { self.look.choice(on).still() };
-                let mut card = p.spawn(self.look.button(node, tone, Act::Size(size)));
-                if !open {
-                    card.remove::<(Act, bevy::ui_widgets::Button)>();
-                }
-                card.with_children(|p| {
-                    // La même île, de plus en plus grande.
-                    let island = Shot::Token(Token::Calm);
-                    let light = if on { 1.0 } else { 0.6 };
-                    p.spawn(Node { height: px(66), align_items: AlignItems::Center, ..default() }).with_children(|p| {
-                        p.spawn(self.studio.photo(island, 0, 38.0 + 14.0 * size as u8 as f32, light));
-                    });
-                    p.spawn(self.look.strong(self.t(size_name(size)), 19.0, INK));
-                    let count = if max == 2 { "2".into() } else { format!("2 – {max}") };
-                    p.spawn(row(6.0)).with_children(|p| {
-                        p.spawn(self.studio.photo(Shot::Folk(Kind::Settler), 0, 24.0, 1.0));
-                        p.spawn(self.look.text(&count, 15.0, SOFT));
-                    });
-                });
+    /// Un bouton à image, avec ce qu'il fait en un mot ; la bulle dit le reste.
+    fn tool(&self, p: &mut ChildSpawnerCommands, shot: Shot, (text, hint): (T, T), act: Act) {
+        let node = Node { width: px(172), height: px(52), column_gap: px(8), flex_shrink: 0.0, ..default() };
+        p.spawn((self.look.button(node, self.look.quiet(), act), Hint::new(text, hint))).with_children(|p| {
+            p.spawn(self.look.icon(Icon::Plus, 13.0, SOFT));
+            p.spawn(self.studio.photo(shot, 0, 34.0, 1.0));
+            p.spawn(self.look.strong(self.t(text), 16.0, INK)).insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
+        });
+    }
+
+    /// Un petit bouton sans texte : sa bulle le dit.
+    fn small_told(&self, p: &mut ChildSpawnerCommands, icon: (Icon, u32), (text, hint): (T, T), act: Act) {
+        let node = Node { width: px(50), height: px(50), flex_shrink: 0.0, ..default() };
+        p.spawn((self.look.button(node, self.look.quiet(), act), Hint::new(text, hint))).with_children(|p| {
+            p.spawn(self.look.icon(icon.0, 21.0, icon.1));
+        });
+    }
+
+    /// Copier, puis un instant la preuve que c'est fait.
+    fn copy(&self, p: &mut ChildSpawnerCommands, texts: (T, T), act: Act) {
+        let icon = if self.copied == Some(act) { (Icon::Check, GOOD) } else { (Icon::Copy, INK) };
+        self.small_told(p, icon, texts, act);
+    }
+
+    /// Une place à la table. Il y en a toujours quatre, et rien ne bouge quand l'une se remplit.
+    fn place(&self, p: &mut ChildSpawnerCommands, taken: bool, fill: impl FnOnce(&mut ChildSpawnerCommands)) {
+        let node = Node {
+            height: px(76),
+            padding: UiRect::axes(px(12), px(6)),
+            border: px(1).all(),
+            border_radius: self.look.theme().corners(0.6),
+            flex_shrink: 0.0,
+            ..row(12.0)
+        };
+        let (face, edge) = if taken { (0.62, 0.0) } else { (0.3, 0.13) };
+        let colors = (BackgroundColor(rgb(NIGHT).with_alpha(face)), BorderColor::all(Color::WHITE.with_alpha(edge)));
+        p.spawn((node, colors)).with_children(fill);
+    }
+
+    /// Le foyer d'où part ce joueur, à sa couleur. Sa place est gardée pendant que l'île se dessine.
+    fn hearth(&self, p: &mut ChildSpawnerCommands, k: u8) {
+        let map = self.isle.ready().filter(|map| usize::from(k) < map.starts.len());
+        p.spawn(Node { width: px(62), height: px(62), flex_shrink: 0.0, ..default() }).with_children(|p| {
+            if let Some(map) = map {
+                let home = Shot::House(Make::Hearth, map.home(usize::from(k)), 0);
+                p.spawn(self.studio.photo(home, usize::from(k), 62.0, 1.0));
             }
         });
-        self.label(p, T::Seed);
-        p.spawn(Node { flex_shrink: 0.0, ..row(10.0) }).with_children(|p| {
-            if open {
-                self.field(p, Field::Seed, &wanted.seed, "");
-                self.small(p, Icon::Dice, Act::Roll);
+    }
+
+    fn who(&self, p: &mut ChildSpawnerCommands, k: u8, name: &str, about: Option<(&str, u32)>) {
+        p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), overflow: Overflow::clip(), ..column(1.0) }).with_children(|p| {
+            p.spawn(row(9.0)).with_children(|p| {
+                p.spawn(dot(TEAMS[usize::from(k)], 13.0));
+                p.spawn(self.look.strong(name, 19.0, INK)).insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
+            });
+            if let Some((about, color)) = about {
+                p.spawn(self.look.text(about, 15.0, color));
+            }
+        });
+    }
+
+    /// Qui joue : soi, ses amis, les ordinateurs, et ce que l'on peut faire de chaque place libre.
+    fn table(&self, p: &mut ChildSpawnerCommands, open: bool) {
+        let (people, bots) = heads(self.session, self.settings);
+        let room = self.session.room.as_ref();
+        for k in 0..SEATS {
+            if k < people {
+                self.place(p, true, |p| {
+                    self.hearth(p, k);
+                    let Some(room) = room else {
+                        p.spawn(dot(TEAMS[0], 13.0));
+                        self.field(p, Field::Name, &self.settings.name, self.t(T::DefaultName));
+                        return;
+                    };
+                    let about = match k {
+                        _ if k == room.you => Some((self.t(T::You), self.look.accent())),
+                        0 => Some((self.t(T::Host), SOFT)),
+                        _ => None,
+                    };
+                    self.who(p, k, &room.seats[usize::from(k)].name, about);
+                });
+            } else if k < people + bots {
+                self.place(p, true, |p| self.rival(p, (k, k - people), open));
             } else {
-                p.spawn(Node { flex_grow: 1.0, ..default() }).with_children(|p| {
-                    p.spawn(self.look.strong(&wanted.seed, 22.0, INK));
-                });
+                self.place(p, false, |p| self.vacant(p, k == people + bots, open));
             }
-            self.small(p, Icon::Copy, Act::CopySeed);
-        });
-        let hint = if self.copied { (T::Copied, GOOD) } else { (T::SeedHint, SOFT) };
-        p.spawn(self.look.text(self.t(hint.0), 15.0, hint.1));
-        let me = self.session.room.as_ref().map_or(0, |r| usize::from(r.you));
-        let map = self.isle.ready().filter(|map| me < map.starts.len());
-        plate(p, self.look, self.studio, self.lang, map.map(|map| Isleland { map, fog: self.isle.wanted.rules.fog, me }));
-    }
-
-    /// Une règle de la partie : son nom, puis ses choix. Qui ne choisit pas lit seulement ce qui est retenu.
-    fn rule(&self, p: &mut ChildSpawnerCommands, open: bool, name: T, all: &[(&str, bool, Act)]) {
-        let node = Node { min_height: px(if open { 44 } else { 30 }), flex_shrink: 0.0, ..row(14.0) };
-        p.spawn(node).with_children(|p| {
-            p.spawn(Node { width: px(214), flex_shrink: 0.0, ..default() }).with_children(|p| {
-                p.spawn(self.look.strong(self.t(name), 17.0, SOFT));
-            });
-            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..row(6.0) }).with_children(|p| {
-                for (text, on, act) in all {
-                    if open {
-                        self.look.segment(p, text, *on, *act);
-                    } else if *on {
-                        p.spawn(self.look.strong(text, 18.0, INK));
-                    }
-                }
-            });
-        });
-    }
-
-    /// Combien d'adversaires, et chacun : le foyer d'où il part, à sa couleur, et à quel point il est fort.
-    fn opponents(&self, p: &mut ChildSpawnerCommands) {
-        let Setup { players, size, rules, .. } = self.isle.wanted;
-        let all: Vec<_> = (2..=size.max_players()).map(|n| ((n - 1).to_string(), n == players, Act::Count(n))).collect();
-        self.rule(p, true, T::Opponents, &borrow(&all));
-        for k in 1..players {
-            let level = rules.levels.of(k);
-            let node = Node {
-                min_height: px(74),
-                padding: UiRect::axes(px(14), px(6)),
-                border_radius: BorderRadius::all(px(10)),
-                flex_shrink: 0.0,
-                ..row(14.0)
-            };
-            p.spawn((node, BackgroundColor(rgb(NIGHT).with_alpha(0.55)))).with_children(|p| {
-                let map = self.isle.ready().filter(|map| usize::from(k) < map.starts.len());
-                p.spawn(Node { width: px(62), height: px(62), flex_shrink: 0.0, ..default() }).with_children(|p| {
-                    if let Some(map) = map {
-                        let home = Shot::House(Make::Hearth, map.home(usize::from(k)), 0);
-                        p.spawn(self.studio.photo(home, usize::from(k), 62.0, 1.0));
-                    }
-                });
-                p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
-                    p.spawn(row(9.0)).with_children(|p| {
-                        p.spawn(dot(TEAMS[usize::from(k)], 13.0));
-                        p.spawn(self.look.strong(&self.lang.with(T::Rival, k + 1), 19.0, INK));
-                    });
-                    p.spawn(self.look.text(self.t(LEVELS[level as usize].1), 15.0, SOFT));
-                });
-                p.spawn(Node { width: px(292), flex_shrink: 0.0, ..row(6.0) }).with_children(|p| {
-                    for l in Level::ALL {
-                        self.look.segment(p, self.t(LEVELS[l as usize].0), l == level, Act::Level(k, l));
-                    }
-                });
-            });
         }
     }
 
+    /// Un ordinateur : sa force se lit au nombre d'épées, et change d'un clic.
+    fn rival(&self, p: &mut ChildSpawnerCommands, (k, bot): (u8, u8), open: bool) {
+        let level = self.isle.wanted.rules.levels.0[usize::from(bot)];
+        let (name, hint) = LEVELS[level as usize];
+        self.hearth(p, k);
+        self.who(p, k, &self.lang.with(T::Rival, k + 1), Some((self.t(hint), SOFT)));
+        let node = Node { width: px(230), height: px(52), column_gap: px(2), flex_shrink: 0.0, ..default() };
+        let tone = if open { self.look.quiet() } else { self.look.quiet().still() };
+        let mut chip = p.spawn((self.look.button(node, tone, Act::Harder(bot)), Hint::new(T::Level, hint)));
+        if !open {
+            chip.remove::<(Act, bevy::ui_widgets::Button)>();
+        }
+        chip.with_children(|p| {
+            for l in Level::ALL {
+                let light = if l as u8 <= level as u8 { 1.0 } else { 0.24 };
+                p.spawn(self.studio.photo(Shot::Token(Token::Blade), usize::from(k), 34.0, light));
+            }
+            // Toujours la même largeur : les épées ne bougent pas quand le mot change.
+            p.spawn(Node { width: px(86), margin: UiRect::left(px(8)), ..default() }).with_children(|p| {
+                p.spawn(self.look.strong(self.t(name), 17.0, INK)).insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
+            });
+        });
+        if open {
+            self.small_told(p, (Icon::Close, SOFT), (T::Remove, T::RemoveHint), Act::Drop(bot));
+        }
+    }
+
+    /// Une place libre. Au salon, la première montre le code à donner.
+    fn vacant(&self, p: &mut ChildSpawnerCommands, first: bool, open: bool) {
+        let bot = |p: &mut ChildSpawnerCommands| {
+            self.tool(p, Shot::Token(Token::Solo), (T::AddBot, T::AddBotHint), Act::Add);
+            // Là où va paraître de quoi le retirer, il n'y a rien : deux clics de suite n'ôtent pas ce que l'on ajoute.
+            if self.session.room.is_some() {
+                p.spawn(Node { width: px(50), flex_shrink: 0.0, ..default() });
+            }
+        };
+        let blank = |p: &mut ChildSpawnerCommands, text: T| {
+            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), padding: UiRect::left(px(10)), ..row(12.0) }).with_children(|p| {
+                p.spawn(self.look.text(self.t(text), 18.0, SOFT));
+            });
+        };
+        match &self.session.room {
+            Some(room) if first => {
+                p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), padding: UiRect::left(px(10)), ..row(14.0) }).with_children(
+                    |p| {
+                        p.spawn(self.look.title(&room.code, 32.0));
+                        self.copy(p, (T::Code, T::CodeHint), Act::CopyCode);
+                        p.spawn(self.look.text(self.t(T::CodeHint), 15.0, SOFT));
+                    },
+                );
+                if open {
+                    bot(p);
+                }
+            }
+            Some(_) => {
+                blank(p, T::Free);
+                if open {
+                    bot(p);
+                }
+            }
+            None if self.session.status == Status::Connecting => blank(p, if first { T::Connecting } else { T::Free }),
+            None => {
+                blank(p, T::Free);
+                bot(p);
+                self.tool(p, Shot::Token(Token::Multi), (T::Invite, T::InviteHint), Act::Invite);
+            }
+        }
+    }
+
+    /// Cinq règles, une tuile chacune : une image, ce qui est retenu, et combien de choix il y a.
     fn rules(&self, p: &mut ChildSpawnerCommands, open: bool) {
         let rules = &self.isle.wanted.rules;
-        let one = |n: u8, on, act| (n.to_string(), on, act);
-        let names = [T::HomesVaried, T::HomesSame].map(|t| self.t(t));
-        let homes = self.isle.wanted.homes;
-        self.rule(p, open, T::Homes, &Homes::ALL.map(|h| (names[h as usize], h == homes, Act::Homes(h))));
-        let names = [T::WealthLow, T::WealthNormal, T::WealthHigh].map(|t| self.t(t));
-        self.rule(p, open, T::Wealth, &Wealth::ALL.map(|w| (names[w as usize], w == rules.wealth, Act::Wealth(w))));
-        let names = [T::FogFull, T::FogCharted, T::FogClear].map(|t| self.t(t));
-        self.rule(p, open, T::Fog, &Fog::ALL.map(|f| (names[f as usize], f == rules.fog, Act::Fog(f))));
-        self.rule(p, open, T::Pop, &borrow(&Rules::POPS.map(|n| one(n, n == rules.pop, Act::Pop(n)))));
-        if !open {
-            if rules.fast {
-                p.spawn(self.look.strong(self.t(T::Fast), 18.0, INK));
+        let pop = rules.pop.to_string();
+        p.spawn(Node { align_items: AlignItems::Stretch, flex_shrink: 0.0, ..row(8.0) }).with_children(|p| {
+            for rule in Rule::ALL {
+                let (shot, name, hint, value, at, count) = match rule {
+                    Rule::Homes => {
+                        let homes = self.isle.wanted.homes;
+                        let value = self.t([T::HomesVaried, T::HomesSame][homes as usize]);
+                        (Shot::House(Make::Hearth, Biome::Meadow, 0), T::Homes, T::HomesHint, value, homes as usize, 2)
+                    }
+                    Rule::Wealth => {
+                        let value = self.t([T::WealthLow, T::WealthNormal, T::WealthHigh][rules.wealth as usize]);
+                        (Shot::Good(Good::Food), T::Wealth, T::WealthHint, value, rules.wealth as usize, 3)
+                    }
+                    Rule::Fog => {
+                        let value = self.t([T::FogFull, T::FogCharted, T::FogClear][rules.fog as usize]);
+                        (Shot::Token(Token::Mist), T::Fog, T::FogHint, value, rules.fog as usize, 3)
+                    }
+                    Rule::Pop => {
+                        let at = Rules::POPS.iter().position(|n| *n == rules.pop).unwrap_or(0);
+                        (Shot::Folk(Kind::Settler), T::Pop, T::PopHint, pop.as_str(), at, 3)
+                    }
+                    Rule::Fast => {
+                        let value = self.t(if rules.fast { T::FastOn } else { T::FastOff });
+                        (Shot::Token(Token::Clock), T::Fast, T::FastHint, value, usize::from(rules.fast), 2)
+                    }
+                };
+                let node = Node { flex_grow: 1.0, flex_basis: px(0), padding: UiRect::axes(px(4), px(9)), ..column(2.0) };
+                let tone = if open { self.look.quiet() } else { self.look.quiet().still() };
+                let mut tile = p.spawn((self.look.button(node, tone, Act::Turn(rule)), Hint::new(name, hint)));
+                if !open {
+                    tile.remove::<(Act, bevy::ui_widgets::Button)>();
+                }
+                tile.with_children(|p| {
+                    p.spawn(self.look.text(self.t(name), 13.0, SOFT));
+                    p.spawn(self.studio.photo(shot, 0, 46.0, 1.0));
+                    p.spawn(self.look.strong(value, 15.0, INK)).insert(TextLayout::new(Justify::Center, LineBreak::NoWrap));
+                    p.spawn(Node { height: px(9), ..row(5.0) }).with_children(|p| {
+                        for k in (0..count).filter(|_| open) {
+                            p.spawn(dot(if k == at { self.look.accent() } else { 0x6b6560 }, 6.0));
+                        }
+                    });
+                });
             }
-            return;
-        }
-        p.spawn(Node { min_height: px(48), flex_shrink: 0.0, ..row(14.0) }).with_children(|p| {
-            p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(0.0) }).with_children(|p| {
-                p.spawn(self.look.strong(self.t(T::Fast), 17.0, SOFT));
-                p.spawn(self.look.text(self.t(T::FastHint), 15.0, SOFT));
+        });
+    }
+
+    /// Tout ce qui touche à l'île, à côté d'elle : son nom, sa taille, ce que l'on y trouve, et de quoi en changer.
+    fn island(&self, p: &mut ChildSpawnerCommands, turned: bool) {
+        let open = self.leads();
+        let wanted = &self.isle.wanted;
+        let (people, bots) = heads(self.session, self.settings);
+        let node = Node {
+            position_type: PositionType::Absolute,
+            top: px(48),
+            right: px(88),
+            width: px(430),
+            padding: px(16).all(),
+            border_radius: self.look.theme().corners(1.0),
+            ..column(12.0)
+        };
+        let slide = Rise::from(if turned { 34.0 } else { 0.0 }, 0.0);
+        p.spawn((node, BackgroundColor(rgb(NIGHT).with_alpha(0.8)), slide, Solid, Tray)).with_children(|p| {
+            p.spawn(Node { justify_content: JustifyContent::SpaceBetween, min_height: px(50), ..row(10.0) }).with_children(|p| {
+                p.spawn(self.look.title(&christen(&wanted.seed), 30.0));
+                if open {
+                    self.small_told(p, (Icon::Dice, INK), (T::Reroll, T::RerollHint), Act::Roll);
+                }
             });
-            self.look.switch(p, rules.fast, Act::Fast);
+            p.spawn(Node { align_items: AlignItems::Stretch, ..row(8.0) }).with_children(|p| {
+                for size in MapSize::ALL.into_iter().filter(|s| open || *s == wanted.size) {
+                    let on = size == wanted.size;
+                    let fits = size.max_players() >= people + bots;
+                    let node = Node { flex_grow: 1.0, flex_basis: px(0), padding: px(8).all(), ..column(2.0) };
+                    let tone = if open && fits { self.look.choice(on) } else { self.look.choice(on).still() };
+                    let mut card =
+                        p.spawn((self.look.button(node, tone, Act::Size(size)), Hint::new(size_name(size), T::SizeHint)));
+                    if !open || !fits {
+                        card.remove::<(Act, bevy::ui_widgets::Button)>();
+                    }
+                    card.with_children(|p| {
+                        // La même île, de plus en plus grande.
+                        let light = if on {
+                            1.0
+                        } else if fits {
+                            0.7
+                        } else {
+                            0.3
+                        };
+                        p.spawn(Node { height: px(50), align_items: AlignItems::Center, ..default() }).with_children(|p| {
+                            p.spawn(self.studio.photo(Shot::Token(Token::Calm), 0, 28.0 + 11.0 * size as u8 as f32, light));
+                        });
+                        p.spawn(self.look.strong(self.t(size_name(size)), 15.0, if fits { INK } else { SOFT }));
+                    });
+                }
+            });
+            let me = self.session.room.as_ref().map_or(0, |r| usize::from(r.you));
+            let map = self.isle.ready().filter(|map| me < map.starts.len());
+            story(p, self.look, self.studio, self.lang, map.map(|map| Isleland { map, fog: wanted.rules.fog, me }));
+            p.spawn(row(8.0)).with_children(|p| {
+                p.spawn(self.look.text(self.t(T::Seed), 15.0, SOFT));
+                if open {
+                    self.field(p, Field::Seed, &wanted.seed, "");
+                } else {
+                    p.spawn(Node { flex_grow: 1.0, ..default() }).with_children(|p| {
+                        p.spawn(self.look.strong(&wanted.seed, 19.0, INK));
+                    });
+                }
+                self.copy(p, (T::Seed, T::SeedHint), Act::CopySeed);
+            });
         });
     }
 
@@ -650,6 +835,7 @@ impl Draw<'_> {
 
     /// La difficulté de cette partie : une seule quand tous les adversaires ont la même.
     fn levels(&self, setup: &Setup) -> String {
+        // On ne garde que des parties jouées seul : tous les autres sont des ordinateurs.
         let mut all: Vec<&str> = (1..setup.players).map(|k| self.t(LEVELS[setup.rules.levels.of(k) as usize].0)).collect();
         if all.iter().all(|name| *name == all[0]) {
             all.truncate(1);
@@ -719,8 +905,8 @@ impl Draw<'_> {
         if self.novice() {
             self.wide(p, elders, (T::School, T::SchoolHint), Act::Learn);
         }
-        self.wide(p, Shot::Token(Token::Solo), (T::Solo, T::SoloHint), Act::Go(Page::Solo));
-        self.wide(p, Shot::Token(Token::Multi), (T::Multi, T::MultiHint), Act::Go(Page::Multi));
+        self.wide(p, Shot::Token(Token::Solo), (T::Party, T::PartyHint), Act::Go(Page::Party));
+        self.wide(p, Shot::Token(Token::Multi), (T::Friend, T::FriendHint), Act::Go(Page::Friend));
         if !self.novice() {
             p.spawn(row(12.0)).with_children(|p| {
                 if !self.shelf.all.is_empty() {
@@ -767,104 +953,45 @@ impl Draw<'_> {
         self.main(p, T::NewsGo, Act::Go(Page::Home), true);
     }
 
-    fn solo(&self, p: &mut ChildSpawnerCommands) {
-        self.head(p, T::Solo, Page::Home);
-        self.look.scroll(p, (9.0, self.at), Body, |p| {
-            self.island(p, true);
-            self.opponents(p);
-            self.rules(p, true);
-        });
-        self.main(p, T::Launch, Act::Launch, self.isle.ready().is_some());
+    /// C'est soi qui prépare la partie : seul, ou chez soi au salon.
+    fn leads(&self) -> bool {
+        (self.session.room.is_none() || self.session.host()) && self.session.status != Status::Connecting
     }
 
-    fn multi(&self, p: &mut ChildSpawnerCommands) {
-        self.head(p, T::Multi, Page::Home);
+    /// La partie que l'on prépare : la table, les règles, et l'on part. Seul ou à plusieurs, c'est la même page.
+    fn party(&self, p: &mut ChildSpawnerCommands) {
+        let (people, bots) = heads(self.session, self.settings);
+        let open = self.leads();
+        self.head(p, T::Party, if self.session.room.is_some() { self.menu.page } else { Page::Home });
+        self.look.scroll(p, (8.0, self.at), Body, |p| {
+            self.table(p, open);
+            p.spawn(Node { height: px(4), flex_shrink: 0.0, ..default() });
+            self.rules(p, open);
+        });
+        if self.session.room.is_some() && !open {
+            p.spawn(self.look.text(self.t(T::WaitingHost), 19.0, INK));
+        } else if people + bots < 2 {
+            self.main(p, T::NeedRival, Act::Add, false);
+        } else if self.session.room.is_some() {
+            self.main(p, T::Launch, Act::Start, true);
+        } else {
+            self.main(p, T::Launch, Act::Launch, open && self.isle.ready().is_some());
+        }
+    }
+
+    fn friend(&self, p: &mut ChildSpawnerCommands) {
+        self.head(p, T::Friend, Page::Home);
         if self.session.status == Status::Connecting {
             p.spawn(self.look.text(self.t(T::Connecting), 20.0, SOFT));
             return;
         }
+        self.label(p, T::Code);
+        p.spawn(row(10.0)).with_children(|p| self.field(p, Field::Code, &self.menu.code, "A2B3C"));
         self.label(p, T::Name);
         p.spawn(row(0.0)).with_children(|p| self.field(p, Field::Name, &self.settings.name, self.t(T::DefaultName)));
         p.spawn(Node { height: px(4), ..default() });
-        self.main(p, T::Create, Act::Create, true);
-        p.spawn(Node { height: px(4), ..default() });
-        self.label(p, T::Code);
-        p.spawn(row(10.0)).with_children(|p| {
-            self.field(p, Field::Code, &self.menu.code, "A2B3C");
-            let ready = self.menu.code.len() == CODE_LEN;
-            let node = Node { height: px(50), padding: UiRect::axes(px(22), px(0)), ..default() };
-            p.spawn(self.look.button(node, if ready { self.look.main() } else { self.look.quiet() }, Act::Join)).with_children(
-                |p| {
-                    p.spawn(self.look.strong(self.t(T::Join), 20.0, if ready { NIGHT } else { SOFT }));
-                },
-            );
-        });
+        self.main(p, T::Join, Act::Join, self.menu.code.len() == CODE_LEN);
     }
-
-    fn lobby(&self, p: &mut ChildSpawnerCommands) {
-        let Some(room) = &self.session.room else { return };
-        self.head(p, T::Multi, Page::Multi);
-        self.look.scroll(p, (9.0, self.at), Body, |p| {
-            self.label(p, T::Code);
-            p.spawn(Node { flex_shrink: 0.0, ..row(14.0) }).with_children(|p| {
-                p.spawn(self.look.title(&room.code, 44.0));
-                self.small(p, Icon::Copy, Act::CopyCode);
-                p.spawn(self.look.text(self.t(T::CodeHint), 16.0, SOFT));
-            });
-            self.label(p, T::Players);
-            // Deux par ligne.
-            p.spawn(Node { flex_wrap: FlexWrap::Wrap, row_gap: px(8), flex_shrink: 0.0, ..row(8.0) }).with_children(|p| {
-                for k in 0..usize::from(room.setup.size.max_players()) {
-                    self.seat(p, k);
-                }
-            });
-            self.island(p, self.session.host());
-            self.rules(p, self.session.host());
-        });
-        if !self.session.host() {
-            p.spawn(self.look.text(self.t(T::WaitingHost), 19.0, INK));
-        } else if room.seats.len() < 2 {
-            p.spawn(self.look.text(self.t(T::WaitingPlayers), 19.0, INK));
-        } else {
-            self.main(p, T::Launch, Act::Start, true);
-        }
-    }
-
-    /// Une place du salon, prise ou libre.
-    fn seat(&self, p: &mut ChildSpawnerCommands, k: usize) {
-        let Some(room) = &self.session.room else { return };
-        let seat = room.seats.get(k);
-        let node = Node {
-            width: percent(48.5),
-            height: px(44),
-            padding: UiRect::axes(px(14), px(0)),
-            border_radius: BorderRadius::all(px(10)),
-            overflow: Overflow::clip(),
-            ..row(11.0)
-        };
-        let face = BackgroundColor(Color::WHITE.with_alpha(if seat.is_some() { 0.08 } else { 0.03 }));
-        p.spawn((node, face)).with_children(|p| match seat {
-            Some(seat) => {
-                p.spawn(dot(TEAMS[k], 14.0));
-                p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), overflow: Overflow::clip(), ..default() }).with_children(|p| {
-                    p.spawn(self.look.strong(&seat.name, 19.0, INK)).insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
-                });
-                if k == usize::from(room.you) {
-                    p.spawn(self.look.text(self.t(T::You), 15.0, self.look.accent()));
-                } else if k == 0 {
-                    p.spawn(self.look.text(self.t(T::Host), 15.0, SOFT));
-                }
-            }
-            None => {
-                p.spawn(self.look.icon(Icon::Plus, 14.0, SOFT));
-                p.spawn(self.look.text(self.t(T::Free), 17.0, SOFT));
-            }
-        });
-    }
-}
-
-fn borrow(all: &[(String, bool, Act)]) -> Vec<(&str, bool, Act)> {
-    all.iter().map(|(text, on, act)| (text.as_str(), *on, *act)).collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -881,8 +1008,8 @@ fn draw(
     (old, bodies): (Query<Entity, With<Screen>>, Query<&ScrollPosition, With<Body>>),
     (mut last, mut was): (Local<String>, Local<Option<(Page, bool, usize)>>),
 ) {
-    let copied = menu.copied.is_some_and(|t| time.elapsed_secs() - t < 1.6);
-    if !copied && menu.copied.is_some() {
+    let copied = menu.copied.filter(|(_, t)| time.elapsed_secs() - t < 1.6).map(|(what, _)| what);
+    if copied.is_none() && menu.copied.is_some() {
         menu.copied = None;
     }
     // Une erreur de connexion ramène là d'où l'on venait.
@@ -957,13 +1084,22 @@ fn draw(
                 p.spawn(look.text(lang.get(T::Tagline), 23.0, SOFT));
             }
         });
-        let mut page = p.spawn(Node { width: px(620), min_height: px(0), ..column(12.0) });
+        let mut page = p.spawn((Node { width: px(620), min_height: px(0), ..column(12.0) }, Tray));
         if turned {
             page.insert(Rise::from(-34.0, 0.0));
         }
         page.with_children(|p| {
             if let Some(error) = session.error {
-                let node = Node { padding: UiRect::axes(px(16), px(10)), border_radius: BorderRadius::all(px(10)), ..default() };
+                // Au-dessus de la page, qui ne descend pas pour autant.
+                let node = Node {
+                    position_type: PositionType::Absolute,
+                    bottom: percent(100),
+                    width: percent(100),
+                    margin: UiRect::bottom(px(12)),
+                    padding: UiRect::axes(px(16), px(10)),
+                    border_radius: BorderRadius::all(px(10)),
+                    ..default()
+                };
                 p.spawn((node, BackgroundColor(rgb(BAD).with_alpha(0.16)))).with_children(|p| {
                     p.spawn(look.strong(lang.get(error), 18.0, BAD));
                 });
@@ -971,12 +1107,14 @@ fn draw(
             match menu.page {
                 Page::Home => d.home(p),
                 Page::Saves => d.saves(p),
-                Page::Solo => d.solo(p),
-                Page::Multi if session.room.is_some() => d.lobby(p),
-                Page::Multi => d.multi(p),
+                Page::Friend if session.room.is_none() => d.friend(p),
+                Page::Party | Page::Friend => d.party(p),
                 Page::News => d.news(p),
             }
         });
+        if menu.page == Page::Party || session.room.is_some() {
+            d.island(p, turned);
+        }
         if menu.page == Page::News {
             news::screen(p, (look, &studio, lang), (&NOTES[menu.note], &reel), before != here);
         }
