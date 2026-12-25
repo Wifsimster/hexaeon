@@ -154,10 +154,16 @@ pub struct Library {
 
 impl Library {
     fn read() -> HashMap<String, Packed> {
-        // `--modeles fichier` : pour voir des modèles que l'on dessine, sans recompiler le jeu.
+        // `--modeles fichier` : pour voir des modèles que l'on dessine, sans recompiler le jeu. Ils remplacent ceux du jeu.
         let other = option("--modeles").map(|f| std::fs::read(&f).unwrap_or_else(|e| panic!("{f} : {e}")));
-        let all: Cow<'static, [u8]> = other.map_or(include_bytes!("../../models.bin").into(), Cow::Owned);
-        let (mut from, mut models) = (&all[..], HashMap::new());
+        let ours = [&include_bytes!("../../models.bin")[..], include_bytes!("../../noel.bin")].map(Cow::Borrowed);
+        let mut models = HashMap::new();
+        ours.into_iter().chain(other.map(Cow::Owned)).for_each(|all| Self::open(all, &mut models));
+        models
+    }
+
+    fn open(all: Cow<'static, [u8]>, models: &mut HashMap<String, Packed>) {
+        let mut from = &all[..];
         while !from.is_empty() {
             let long = usize::from(cut(&mut from, 1)[0]);
             let name = String::from_utf8_lossy(cut(&mut from, long)).into_owned();
@@ -172,7 +178,6 @@ impl Library {
             };
             models.insert(name, Packed { count, size, body, open: OnceLock::new() });
         }
-        models
     }
 
     fn packed(&self, name: &str) -> &Packed {

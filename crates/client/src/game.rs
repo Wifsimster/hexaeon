@@ -87,6 +87,8 @@ pub struct Play {
     pub part: f32,
     /// De combien s'écartent, à l'écran seulement, ceux qui n'ont rien à faire : voir `leisure`.
     pub astray: BTreeMap<u32, Vec2>,
+    /// Ce que l'on contourne, à l'écran seulement, et de combien : voir `noel`.
+    pub posts: Vec<(Vec2, f32)>,
     pub speed: u8,
     pub paused: bool,
     pending: Vec<Order>,
@@ -138,6 +140,7 @@ impl Play {
             me,
             before: Vec::new(),
             astray: BTreeMap::new(),
+            posts: Vec::new(),
             events: Vec::new(),
             part: 0.0,
             speed: 1,

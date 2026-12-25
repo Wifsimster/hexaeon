@@ -13,7 +13,8 @@ use sim::{Building, Good, Make, World};
 
 use super::{Paint, Paints, SUN, Sky, tone};
 use crate::eye::{Lens, Posed, Sun};
-use crate::game::{Isle, Session};
+use crate::game::{Isle, Play, Session};
+use crate::noel::Noel;
 use crate::relief::{dice, place, smooth};
 use crate::settings::Settings;
 use crate::town::tall;
@@ -22,6 +23,8 @@ use crate::town::tall;
 const LOW: Vec3 = Vec3::new(-0.62, 0.47, 0.38);
 /// Le temps que la neige met à tout couvrir, puis à fondre, en pas : quarante-cinq secondes.
 const TURN: f32 = 900.0;
+/// Ce qu'il y a de neige à Noël quand ce n'est pas l'hiver.
+const DUSTING: f32 = 0.4;
 /// Combien de flocons, selon la qualité de l'herbe.
 const FLAKES: [u32; 4] = [90, 160, 280, 420];
 /// Les bouffées d'une même fumée.
@@ -57,11 +60,18 @@ impl Weather {
             flakes: step(smooth(-300.0, 300.0, into) * (1.0 - 0.45 * smooth(TURN, 1.6 * TURN, into)) * ending),
         }
     }
+
+    /// À Noël, il neige toujours un peu, sans que le sol blanchisse pour de bon : on doit encore voir venir l'hiver. Sous le
+    /// menu, l'île est toute blanche.
+    fn merry(now: Option<Self>) -> Self {
+        let Some(now) = now else { return Self { snow: 1.0, autumn: 0.0, flakes: 0.8 } };
+        Self { snow: now.snow.max(DUSTING), flakes: now.flakes.max(0.3), ..now }
+    }
 }
 
-fn pass(session: Res<Session>, mut weather: ResMut<Weather>) {
-    let now = session.play.as_ref().map_or(default(), |play| Weather::of(play.world.year(), play.world.tick));
-    weather.set_if_neq(now);
+fn pass((session, noel): (Res<Session>, Res<Noel>), mut weather: ResMut<Weather>) {
+    let now = session.play.as_ref().map(|play| Weather::of(play.world.year(), play.world.tick));
+    weather.set_if_neq(if noel.on { Weather::merry(now) } else { now.unwrap_or_default() });
 }
 
 impl Sky {
@@ -160,13 +170,15 @@ struct Smoke(u32);
 /// Un toit fume tant que l'on s'y chauffe : plus de bois, plus de fumée.
 fn smoke(
     mut commands: Commands,
-    (session, isle, weather, paints): (Res<Session>, Res<Isle>, Res<Weather>, Res<Paints>),
+    (session, isle, paints): (Res<Session>, Res<Isle>, Res<Paints>),
     mut meshes: ResMut<Assets<Mesh>>,
     old: Query<(Entity, &Smoke)>,
     mut shape: Local<Option<Handle<Mesh>>>,
 ) {
     let mut wanted = HashMap::new();
-    if let (Some(play), Some(relief), true) = (&session.play, &isle.relief, weather.snow > 0.1) {
+    // La neige de Noël ne fait allumer aucun feu.
+    let cold = |play: &Play| Weather::of(play.world.year(), play.world.tick).snow > 0.1;
+    if let (Some(play), Some(relief)) = (session.play.as_ref().filter(|play| cold(play)), &isle.relief) {
         let warm = |b: &&Building| b.heated() && b.make != Make::Hearth && !play.world.lacks(b.owner, Good::Wood);
         for b in play.buildings().filter(warm) {
             let p = place(&play.world.map, b.x, b.z);

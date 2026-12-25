@@ -212,10 +212,12 @@ pub enum Token {
     Gear,
     Door,
     Eon,
+    /// L'emblème, un bonnet de Noël sur la tête.
+    Merry,
 }
 
 impl Token {
-    const ALL: [Self; 21] = [
+    const ALL: [Self; 22] = [
         Self::Calm,
         Self::Tides,
         Self::Wild,
@@ -237,6 +239,7 @@ impl Token {
         Self::Gear,
         Self::Door,
         Self::Eon,
+        Self::Merry,
     ];
 
     fn key(self) -> &'static str {
@@ -262,6 +265,7 @@ impl Token {
             Self::Gear => "token:gear",
             Self::Door => "token:door",
             Self::Eon => "token:eon",
+            Self::Merry => "noel:eon",
         }
     }
 }

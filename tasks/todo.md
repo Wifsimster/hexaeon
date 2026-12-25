@@ -252,6 +252,8 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
 
 - [x] **La partie en quelques clics** (`feat/menu-partie`) : une seule page, seul ou à plusieurs. Quatre places qui ne bougent pas ; sur une place libre, un bouton « Ordinateur » et un bouton « Ami » ; la force d'un ordinateur en épées, qui change d'un clic ; cinq règles en tuiles à image ; l'île, sa taille, sa graine et ce que l'on y trouve à côté d'elle. L'île s'agrandit toute seule. Rien ne défile, et les bulles d'aide s'ouvrent à côté, sans rien couvrir.
   - Au salon, des ordinateurs peuvent compléter la table : ils ont les dernières places et se poussent quand un ami arrive. Chaque jeu les calcule de son côté (`tools/duo.py` en met un).
+- [x] **Noël** (`feat/noel`) : du 1er décembre au 6 janvier, tout seul, ou selon les réglages (automatique, toujours, jamais). Au menu, l'île blanche, un sapin géant, le traîneau qui en fait le tour et l'emblème en bonnet ; en jeu, un sapin par foyer et par époque, un bonhomme de neige, des guirlandes entre les toits, des bonnets, des colons qui sautent de joie, un peu de neige et le traîneau qui passe avec ses grelots.
+  - La partie n'en sait rien : tout est dans `noel.rs`, et deux joueurs peuvent avoir chacun leur réglage. On contourne le sapin à l'écran seulement ; il change de place si l'on bâtit là.
 
 ## À décider en jouant
 
