@@ -310,6 +310,8 @@ en attendant le départ ; un mot, ou un numéro… Le code suffit, sur le même 
 à régler. Un joueur s'en va ? L'ordinateur mène son village, et le lui rend quand il revient avec le même code. Si c'est l'hôte,
 chacun finit la partie de son côté.
 
+![Le code apparaît, un ami s'assoit, puis les deux villages côte à côte, chacun sur son écran](docs/en-ligne.webp)
+
 ![Le salon, en attendant le départ](docs/salon.jpg)
 
 Toutes les touches se changent dans les réglages, comme l'image, le son et la langue. Chaque île a une **graine**, à copier pour la rejouer ou la partager, et trois tailles.

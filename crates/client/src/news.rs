@@ -38,6 +38,14 @@ macro_rules! film {
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
     Note {
+        id: 20,
+        fix: false,
+        title: T::NoteOnline,
+        text: T::NoteOnlineText,
+        shot: Shot::Token(Token::Multi),
+        film: film!("en-ligne"),
+    },
+    Note {
         id: 19,
         fix: false,
         title: T::NoteSounds,
@@ -85,14 +93,6 @@ pub static NOTES: [Note; 8] = [
         text: T::NoteScoutsText,
         shot: Shot::Folk(Kind::Hunter),
         film: film!("eclaireurs"),
-    },
-    Note {
-        id: 12,
-        fix: false,
-        title: T::NoteIdle,
-        text: T::NoteIdleText,
-        shot: Shot::Folk(Kind::Settler),
-        film: film!("colons"),
     },
 ];
 
