@@ -8,6 +8,7 @@
 //! `cargo run --release -p sim --example duels -- tenir [parties] [niveau]` : ce que tient un village sans armée.
 //! `cargo run --release -p sim --example duels -- éclaireurs [parties] [niveau]` : quand on trouve les autres.
 //! `cargo run --release -p sim --example duels -- mêlée` : à prix égal, qui l'emporte sur qui, et qui abat quoi.
+//! `cargo run --release -p sim --example duels -- allure [parties]` : ce que coûte un pas de la partie, à quatre, au fil du temps.
 //! `cargo run --release -p sim --example duels -- époques [parties] [niveau]` : quand on y entre, si personne n'attaque.
 
 use std::collections::BTreeMap;
@@ -97,6 +98,40 @@ fn versus(games: u32, level: Level, without: fn(&mut Bot)) {
 
 fn threads() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get() * 2 / 3)
+}
+
+/// Quatre adversaires difficiles sur une grande île : le temps que prend un pas, toutes les cinq minutes, en microsecondes.
+fn pace(games: u32) {
+    let mut all = BTreeMap::<u32, Vec<u32>>::new();
+    let mut folk = BTreeMap::<u32, (usize, u32)>::new();
+    for k in 0..games {
+        let mut world = World::new(&Setup::new(format!("ALLURE{k}"), MapSize::Large, 4));
+        world.bots = (0..4).map(|p| Bot::new(p, Level::Hard)).collect();
+        while world.winner().is_none() && world.tick < LONG {
+            let span = world.tick / 6000 * 5;
+            let start = std::time::Instant::now();
+            world.step(&[]);
+            all.entry(span).or_default().push(start.elapsed().as_micros() as u32);
+            if world.tick.is_multiple_of(1200) {
+                let (sum, n) = folk.entry(span).or_default();
+                (*sum, *n) = (*sum + world.units.len(), *n + 1);
+            }
+        }
+    }
+    for (span, mut costs) in all {
+        costs.sort_unstable();
+        let at = |part: usize| costs[(costs.len() - 1) * part / 1000];
+        let (sum, n) = folk.get(&span).copied().unwrap_or((0, 1));
+        println!(
+            "dès {span:>2} min : {:>4} gens, moyenne {:>5}, moitié {:>5}, 990 ‰ {:>6}, 999 ‰ {:>6}, pire {:>6}",
+            sum as u32 / n.max(1),
+            costs.iter().map(|c| u64::from(*c)).sum::<u64>() / costs.len() as u64,
+            at(500),
+            at(990),
+            at(999),
+            at(1000)
+        );
+    }
 }
 
 /// Par tradition et par époque que l'on quitte : ce que dépasse un village sur deux, puis un sur cinq.
@@ -435,6 +470,7 @@ fn main() {
         Some("tenir") => return hold(games, level(3).unwrap_or(Level::Normal)),
         Some("éclaireurs") => return find(games, level(3).unwrap_or(Level::Normal)),
         Some("mêlée") => return fray(),
+        Some("allure") => return pace(said(2).and_then(|n| n.parse().ok()).unwrap_or(4)),
         Some("époques") => return epochs(games, level(3).unwrap_or(Level::Normal)),
         _ => {}
     }
@@ -446,6 +482,9 @@ fn main() {
     // Par terrain : les pas joués, et ceux où l'on a manqué de nourriture, puis de bois.
     let wants = Mutex::new(BTreeMap::<Biome, [u64; 3]>::new());
     let (tries, islands) = (AtomicU32::new(0), AtomicU32::new(0));
+    // Par moment et par terrain : ce que l'on a, dans les parties qui durent encore ; et comment elles finissent.
+    let paths = Mutex::new(BTreeMap::<(u32, Biome), (i32, [i32; 10])>::new());
+    let ends = Mutex::new(BTreeMap::<Biome, [u32; 2]>::new());
     std::thread::scope(|s| {
         for _ in 0..threads() {
             s.spawn(|| {
@@ -473,6 +512,29 @@ fn main() {
                             let now = [1, lacks(Good::Food), lacks(Good::Wood)];
                             short.iter_mut().zip(now).for_each(|(sum, n)| *sum += n);
                         }
+                        if world.tick.is_multiple_of(4800) {
+                            for (p, home) in [a, b].into_iter().enumerate() {
+                                let mine = || world.units.iter().filter(|u| usize::from(u.owner) == p);
+                                let stock = |good: Good| world.stock[p][good as usize];
+                                let staple = Good::staple(world.age(p as u8)).map_or(0, stock);
+                                let now = [
+                                    i32::from(world.age(p as u8)) * 100,
+                                    mine().count() as i32,
+                                    mine().filter(|u| u.kind.soldier()).count() as i32,
+                                    world.tales[p].gathered,
+                                    stock(Good::Food),
+                                    stock(Good::Wood),
+                                    stock(Good::Stone),
+                                    stock(Good::Metal),
+                                    stock(Good::Lore),
+                                    staple,
+                                ];
+                                let mut all = paths.lock().unwrap();
+                                let (n, sum) = all.entry((world.tick / 1200, home)).or_default();
+                                *n += 1;
+                                sum.iter_mut().zip(now).for_each(|(sum, v)| *sum += v);
+                            }
+                        }
                         if world.tick == 9600 {
                             for (p, home) in [a, b].into_iter().enumerate() {
                                 let people = world.units.iter().filter(|u| u.owner == p as u8).count() as i32;
@@ -490,6 +552,10 @@ fn main() {
                     for (home, short) in [a, b].into_iter().zip(short) {
                         let mut all = wants.lock().unwrap();
                         all.entry(home).or_default().iter_mut().zip(short).for_each(|(sum, n)| *sum += n);
+                    }
+                    if let Some(w) = world.winner() {
+                        let crowned = world.buildings.iter().any(|b| b.owner == w && b.make == Make::Wonder && b.done());
+                        ends.lock().unwrap().entry([a, b][usize::from(w)]).or_default()[usize::from(crowned)] += 1;
                     }
                     let minutes = world.tick / 1200;
                     let mut all = scores.lock().unwrap();
@@ -531,6 +597,13 @@ fn main() {
     for (b, (n, sum)) in folks.into_inner().unwrap() {
         println!("{:<10}{:?}", format!("{b:?}"), sum.map(|v| v / n));
     }
+    println!(
+        "au fil du temps : époque, gens, soldats, récolté, puis nourriture, bois, pierre, métal, savoir, matière de l'époque"
+    );
+    for ((minute, home), (n, sum)) in paths.into_inner().unwrap() {
+        println!("{minute:>3} min {:<10}{n:>4} {:?}", format!("{home:?}"), sum.map(|v| v / n));
+    }
+    println!("gagnées par les armes, puis avec une Merveille debout : {:?}", ends.into_inner().unwrap());
     println!("part du temps à manquer de nourriture, de bois, en millièmes");
     for (b, [all, food, wood]) in wants.into_inner().unwrap() {
         println!("{:<10}{:>4}{:>5}", format!("{b:?}"), food * 1000 / all, wood * 1000 / all);

@@ -82,6 +82,12 @@ pub fn breath(u: f32) -> f32 {
     (u * 7.0).min(1.0) * ((1.0 - u) * 3.5).min(1.0)
 }
 
+/// Un choc qui dure tant de secondes : plus il est long, plus le son est rond. Pour `Clip::ring`.
+pub fn knock(seconds: f32) -> Vec<f32> {
+    let n = (seconds * RATE).max(3.0);
+    (0..n as usize).map(|k| (PI * (k as f32 + 0.5) / n).sin()).collect()
+}
+
 /// Ce que la bouche amplifie quand elle dit cette voyelle, chez quelqu'un de petit.
 fn lips(vowel: char) -> [f32; 3] {
     match vowel {
@@ -93,6 +99,9 @@ fn lips(vowel: char) -> [f32; 3] {
         _ => [270.0, 1100.0, 2300.0],
     }
 }
+
+/// Une façon de vibrer : la hauteur, la force, et le temps qu'elle met à se taire.
+pub type Mode = (f32, f32, f32);
 
 pub struct Clip {
     pub data: Vec<f32>,
@@ -179,10 +188,28 @@ impl Clip {
         self.hiss((at, 0.012), amp * 0.35, |_| (1900.0, 1.2), ping)
     }
 
-    /// Une syllabe : une consonne ou non, une voyelle, puis `?` si la voix monte, `.` si elle tombe, `!` si elle claque.
-    /// `mm` : bouche fermée.
+    /// Un corps que `push` met en mouvement vibre à toutes ses hauteurs à la fois.
+    pub fn ring(mut self, at: f32, amp: f32, push: &[f32], modes: &[Mode]) -> Self {
+        let from = ((at * RATE) as usize).min(self.data.len());
+        for &(hz, force, life) in modes {
+            let turn = TAU * hz / RATE;
+            let keep = 0.001_f32.powf(1.0 / (life * RATE));
+            let (a, b, g) = (2.0 * keep * turn.cos(), keep * keep, amp * force * turn.sin());
+            let (mut was, mut old) = (0.0, 0.0);
+            let long = push.len() + (life * 1.3 * RATE) as usize;
+            for (k, out) in self.data[from..].iter_mut().take(long).enumerate() {
+                let v = a * was - b * old + g * push.get(k).copied().unwrap_or(0.0);
+                (old, was) = (was, v);
+                *out += v;
+            }
+        }
+        self
+    }
+
+    /// Une syllabe : une consonne ou non, une voyelle, puis `?` si la voix monte, `.` si elle tombe, `!` si elle claque,
+    /// `-` si elle tient sa note. `mm` : bouche fermée.
     pub fn sing(mut self, (at, seconds): (f32, f32), say: &str, note: f32) -> Self {
-        let mood = say.chars().last().filter(|c| "?.!".contains(*c)).unwrap_or(' ');
+        let mood = say.chars().last().filter(|c| "?.!-".contains(*c)).unwrap_or(' ');
         let said: Vec<char> = say.trim_end_matches(mood).chars().collect();
         let (Some(&last), first) = (said.last(), said.first().filter(|_| said.len() > 1)) else { return self };
         let to = lips(last);
@@ -223,6 +250,7 @@ impl Clip {
                 '?' => 6.0 * late,
                 '.' => -7.0 * late,
                 '!' => 4.0 * (-t * 14.0).exp() - 2.0 * late,
+                '-' => 0.0,
                 _ => 0.8 * swell(u),
             };
             let shiver = 0.22 * (t * 5.6 * TAU).sin() * (t * 2.5 - 0.4).clamp(0.0, 1.0);
@@ -257,12 +285,33 @@ impl Clip {
         self
     }
 
+    /// Coupe ce qui descend sous cette fréquence.
+    pub fn thin(mut self, hz: f32) -> Self {
+        let pull = 1.0 - (-TAU * hz / RATE).exp();
+        let mut low = 0.0;
+        for v in &mut self.data {
+            low += (*v - low) * pull;
+            *v -= low;
+        }
+        self
+    }
+
     /// Une petite pièce autour du son.
     pub fn room(mut self, wet: f32, seconds: f32) -> Self {
         let mut r = Room::new(seconds);
         for v in &mut self.data {
             let (a, b) = r.pass(*v);
             *v += (a + b) * 0.5 * wet;
+        }
+        self
+    }
+
+    /// S'éteint tout à fait avant la fin, quoi qu'il en reste.
+    pub fn closed(mut self) -> Self {
+        let n = self.data.len();
+        let fade = n / 8;
+        for k in 0..fade {
+            self.data[n - 1 - k] *= k as f32 / fade as f32;
         }
         self
     }
@@ -283,9 +332,10 @@ impl Clip {
 /// Corde de Karplus et Strong : un grain de bruit qui tourne dans un tuyau et s'y use.
 pub fn string(dice: &mut Dice, note: f32, bright: f32, n: usize, mut out: impl FnMut(usize, f32)) {
     let period = RATE / hz(note);
-    // Le tamis retarde d'un demi-échantillon : on accorde la corde en conséquence.
-    let len = (period - 0.5).floor().max(2.0) as usize;
-    let part = period - 0.5 - len as f32;
+    // Le tamis avance d'un demi-échantillon : on accorde la corde en conséquence. La fraction reste loin de zéro, où le
+    // passe-tout sonnerait de lui-même.
+    let len = (period + 0.4).floor().max(2.0) as usize;
+    let part = period + 0.5 - len as f32;
     let mut turns = vec![0.0f32; len];
     let mut last = 0.0;
     for v in &mut turns {
@@ -347,27 +397,62 @@ pub fn level(data: &mut [f32], peak: f32) {
     }
 }
 
-/// Un fichier WAV en mémoire, seize bits. En stéréo, gauche et droite alternent.
-pub fn wav(data: &[f32], channels: u16) -> Vec<u8> {
-    let bytes = data.len() as u32 * 2;
-    let rate = RATE as u32;
-    let mut out = Vec::with_capacity(44 + bytes as usize);
-    out.extend(b"RIFF");
-    out.extend((36 + bytes).to_le_bytes());
-    out.extend(b"WAVEfmt ");
-    out.extend(16u32.to_le_bytes());
-    out.extend(1u16.to_le_bytes());
-    out.extend(channels.to_le_bytes());
-    out.extend(rate.to_le_bytes());
-    out.extend((rate * u32::from(channels) * 2).to_le_bytes());
-    out.extend((channels * 2).to_le_bytes());
-    out.extend(16u16.to_le_bytes());
-    out.extend(b"data");
-    out.extend(bytes.to_le_bytes());
-    for v in data {
-        out.extend(((v.clamp(-1.0, 1.0) * 32_767.0) as i16).to_le_bytes());
+/// La part de chaque oreille, de -1 à gauche à 1 à droite : ce que l'une perd, l'autre le gagne, et la force du tout ne
+/// change pas.
+pub fn ears(side: f32) -> [f32; 2] {
+    [(1.0 - side).sqrt(), (1.0 + side).sqrt()]
+}
+
+/// Ce que l'oreille retient d'un son : peu de grave, tout du milieu. La courbe A, en filtres d'un pôle.
+#[derive(Clone, Copy, Default)]
+struct Ear {
+    low: [f32; 4],
+    high: [f32; 2],
+}
+
+impl Ear {
+    fn pass(&mut self, x: f32) -> f32 {
+        // 20,6 Hz deux fois, 107,7, 737,9 : ce qui est retenu en bas ; 12 194 Hz deux fois, en haut.
+        const LOW: [f32; 4] = [0.002_931, 0.002_931, 0.015_227, 0.099_818];
+        let mut v = x * 1.2589;
+        for (low, pull) in self.low.iter_mut().zip(LOW) {
+            *low += (v - *low) * pull;
+            v -= *low;
+        }
+        for high in &mut self.high {
+            *high += (v - *high) * 0.824;
+            v = *high;
+        }
+        v
     }
-    out
+}
+
+/// La force entendue, en décibels : le passage de 400 millisecondes le plus fort, ou le son entier avec `whole`.
+pub fn heard(data: &[f32], channels: usize, whole: bool) -> f32 {
+    const STEP: usize = 441;
+    let mut ears = [Ear::default(); 2];
+    let mut parts: Vec<f32> = data
+        .chunks(STEP * channels)
+        .map(|part| part.iter().enumerate().map(|(k, v)| ears[k % channels].pass(*v).powi(2)).sum::<f32>())
+        .collect();
+    let (span, size) = if whole { (parts.len(), data.len()) } else { (40, 40 * STEP * channels) };
+    parts.resize(parts.len().max(span), 0.0);
+    let most = parts.windows(span.max(1)).map(|w| w.iter().sum::<f32>()).fold(0.0_f32, f32::max);
+    10.0 * (most / size.max(1) as f32 + 1e-12).log10()
+}
+
+/// Ce qui dépasse s'arrondit au lieu de saturer : la crête reste sous `top`.
+fn rounded(x: f32, top: f32) -> f32 {
+    let knee = top * 0.6;
+    let over = (x.abs() - knee).max(0.0);
+    x.signum() * (x.abs().min(knee) + (top - knee) * (over / (top - knee)).tanh())
+}
+
+/// Ramène un son à cette force entendue, en décibels.
+pub fn tune(data: &mut [f32], channels: usize, whole: bool, force: f32) {
+    let up = 10_f32.powf((force - heard(data, channels, whole)) / 20.0);
+    let top = if whole { 0.7 } else { 0.6 };
+    data.iter_mut().for_each(|v| *v = rounded(*v * up, top));
 }
 
 #[cfg(test)]
@@ -375,22 +460,37 @@ mod tests {
     use super::*;
 
     /// La fréquence d'un son simple, comptée à ses passages par zéro.
-    fn heard(data: &[f32]) -> f32 {
-        let ups = data.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
-        ups as f32 * RATE / data.len() as f32
+    fn pitch(data: &[f32]) -> f32 {
+        // Du premier au dernier passage, au dixième d'échantillon près.
+        let rises = data.windows(2).enumerate().filter(|(_, w)| w[0] <= 0.0 && w[1] > 0.0);
+        let ups: Vec<f32> = rises.map(|(k, w)| k as f32 - w[0] / (w[1] - w[0])).collect();
+        (ups.len() - 1) as f32 * RATE / (ups[ups.len() - 1] - ups[0])
     }
 
     #[test]
     fn notes_are_in_tune() {
         assert!((hz(69.0) - 440.0).abs() < 0.01);
         let a = Clip::new(1.0, 1).tone((0.0, 1.0), 1.0, Wave::Sine, |_| 440.0, |_| 1.0);
-        assert!((heard(&a.data) - 440.0).abs() < 2.0);
-        // Une corde sans ses harmoniques, une fois le bruit du départ passé.
-        for note in [48.0, 60.0, 67.0, 76.0] {
+        assert!((pitch(&a.data) - 440.0).abs() < 2.0);
+        // Une corde sans ses harmoniques, une fois le bruit du départ passé. À un dixième de demi-ton près.
+        for note in [48.0, 60.0, 67.0, 76.0, 81.0] {
             let cut = hz(note) * 1.1;
             let s = Clip::new(1.2, 1).pluck((0.0, 1.2), 1.0, note, 0.9).dark(cut).dark(cut).dark(cut);
-            let got = heard(&s.data[(RATE * 0.3) as usize..(RATE * 0.9) as usize]);
-            assert!((got / hz(note) - 1.0).abs() < 0.03, "note {note} : {got} au lieu de {}", hz(note));
+            let got = pitch(&s.data[(RATE * 0.3) as usize..(RATE * 0.9) as usize]);
+            assert!((got / hz(note) - 1.0).abs() < 0.003, "note {note} : {got} au lieu de {}", hz(note));
+        }
+    }
+
+    #[test]
+    fn the_ear_weighs_like_the_curve() {
+        // Une pleine note : 3 dB sous la crête, et la courbe A par-dessus.
+        for (note, curve) in [(100.0, -19.1), (250.0, -8.6), (1000.0, 0.0), (4000.0, 1.0), (8000.0, -1.1)] {
+            let a = Clip::new(1.0, 1).tone((0.0, 1.0), 1.0, Wave::Sine, |_| note, |_| 1.0);
+            let got = heard(&a.data, 1, false) + 3.01;
+            assert!((got - curve).abs() < 0.8, "{note} Hz : {got} au lieu de {curve}");
+            let mut quiet = a.data;
+            tune(&mut quiet, 1, false, -30.0);
+            assert!((heard(&quiet, 1, false) + 30.0).abs() < 0.3);
         }
     }
 

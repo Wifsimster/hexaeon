@@ -818,7 +818,7 @@ impl Trail<'_> {
         let moving = gait.pace > 0.3;
         match j.way {
             // Un sabot se pose.
-            Way::Thigh if moving && passed(was.step() + j.when, gait.step() + j.when) && dice(seed + 5) < 0.6 => {
+            Way::Thigh if moving && passed(was.step() + j.when, gait.step() + j.when) && dice(seed.wrapping_add(5)) < 0.6 => {
                 self.kick(commands, at.translation - back * 0.1, back * 0.35 + Vec3::Y * 0.3 + side * any() * 0.4, 0.06);
             }
             // Derrière chaque roue, un peu de terre retombe ; les plus grandes en lèvent plus.
@@ -843,7 +843,7 @@ impl Trail<'_> {
             Way::Stack if passed(was.crank / TAU - 0.25, gait.crank / TAU - 0.25) => {
                 let mouth = *at * vec3(0.0, j.much, 0.0);
                 for k in 0..4 {
-                    let odd = |n: u32| dice(seed + 17 * k + n) - 0.5;
+                    let odd = |n: u32| dice(seed.wrapping_add(17 * k + n)) - 0.5;
                     let push = Vec3::Y * (1.1 + 0.8 * gait.pace + 0.7 * odd(1)) + back * 0.9 * gait.pace * (1.0 + odd(2));
                     let from = mouth + vec3(odd(3) * 0.08, k as f32 * 0.05, odd(4) * 0.08);
                     let size = 0.24 + 0.06 * gait.pace + 0.14 * odd(5);

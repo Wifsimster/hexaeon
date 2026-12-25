@@ -37,7 +37,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **4 bis. La finition des modèles** : la faune et la flore, en profondeur
 - [x] **4 ter. Le militaire** : plus de choix, avec des bâtiments dédiés et atypiques à chaque époque, des unités qui tiennent du terrain et de l'époque ; le savoir et la forge améliorent les unités et les bâtiments
 - [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
-- [ ] **6. Finitions** : sons, équilibre, vitesse
+- [x] **6. Finitions** : sons, équilibre, vitesse
 
 ## Étape 2 : ce qui a été fait
 
@@ -254,6 +254,12 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - Au salon, des ordinateurs peuvent compléter la table : ils ont les dernières places et se poussent quand un ami arrive. Chaque jeu les calcule de son côté (`tools/duo.py` en met un).
 - [x] **Noël** (`feat/noel`) : du 1er décembre au 6 janvier, tout seul, ou selon les réglages (automatique, toujours, jamais). Au menu, l'île blanche, un sapin géant, le traîneau qui en fait le tour et l'emblème en bonnet ; en jeu, un sapin par foyer et par époque, un bonhomme de neige, des guirlandes entre les toits, des bonnets, des colons qui sautent de joie, un peu de neige et le traîneau qui passe avec ses grelots.
   - La partie n'en sait rien : tout est dans `noel.rs`, et deux joueurs peuvent avoir chacun leur réglage. On contourne le sapin à l'écran seulement ; il change de place si l'on bâtit là.
+
+## 6. Finitions : ce qui a été fait
+
+- [x] **L'équilibre du volcan** (`fix/finitions`) : au bout de vingt minutes, il n'y avait plus une pierre sur l'île, et le volcan, qui bâtit tout en pierre, perdait les parties longues. Un gisement en donne presque deux fois plus. 200 parties par paire : en normal, prairie 50 %, forêt 51, marais 50, montagne 50, volcan 47 (il était à 38) ; en difficile, 49, 42, 51, 53, 53. `duels` dit maintenant ce que chacun possède de minute en minute.
+- [x] **Les sons** : ceux que l'on choisit ou commande répondent, un seul à la fois, chaque métier avec sa voix et chaque maison avec sa matière. On entend rouler les convois, se poser les sabots et s'écrouler les tours, de leur côté de l'écran. La bataille a ses tambours, chaque époque deux airs. Tout est toujours calculé au lancement, sans un seul fichier.
+- [x] **La vitesse**, mesurée étape par étape (`--features bevy/trace_chrome`) au plus fort d'une partie à quatre sur une grande île, chaque village autour de cinquante habitants : tout ce que fait le jeu lui-même prend une milliseconde par image, et un pas de simulation trois au pire. Le reste est le moteur et la carte graphique, dont les ombres d'abord. 231 images par seconde avec la mesure en marche : rien à reprendre.
 
 ## À décider en jouant
 

@@ -117,7 +117,7 @@ impl Good {
 pub const WOOD_CELL: u16 = 120;
 pub const BERRY_CELL: u16 = 250;
 pub const PEAT_CELL: u16 = 350;
-pub const ROCK_CELL: u16 = 500;
+pub const ROCK_CELL: u16 = 900;
 /// Ce que porte une personne, et le temps d'en remplir ses bras.
 pub const LOAD: i32 = 10;
 pub const GATHER: u16 = 130;
@@ -349,7 +349,7 @@ static STORE: Forms = [built(60, 0), built(50, 0), built(55, 0), built(20, 45), 
 /// Au champ il faut plus de bras ; la pêche et les chèvres nourrissent autant avec moins de monde.
 static FIELD: Forms = [
     food(50, 0, 3, 97),
-    food(35, 0, 3, 126),
+    food(35, 0, 3, 122),
     food(45, 0, 2, 146),
     food(20, 35, 2, 142),
     food(10, 55, 3, 190),
@@ -369,11 +369,11 @@ static SMELTER: Forms = [
     metal(80, 70, 4, 175),
     metal(60, 80, 5, 180),
     metal(30, 125, 3, 160),
-    metal(10, 140, 0, 222),
+    metal(10, 140, 0, 240),
     metal(60, 90, 5, 170),
 ];
-static CAMP: Forms = [built(100, 0), built(85, 0), built(90, 0), built(50, 50), built(35, 65), built(85, 0)];
-static BARRACKS: Forms = [walls(120, 80), walls(120, 40), walls(145, 80), walls(50, 150), walls(30, 170), walls(120, 70)];
+static CAMP: Forms = [built(90, 0), built(80, 0), built(90, 0), built(50, 50), built(35, 65), built(85, 0)];
+static BARRACKS: Forms = [walls(110, 75), walls(110, 40), walls(145, 80), walls(50, 150), walls(30, 180), walls(120, 70)];
 static DEN: Forms = [built(110, 20), built(120, 0), built(115, 10), built(50, 80), built(35, 100), built(105, 25)];
 static ARSENAL: Forms = [walls(140, 60), walls(155, 25), walls(155, 45), walls(65, 135), walls(45, 160), walls(135, 65)];
 static TOWER: Forms = [built(40, 100), built(90, 40), built(90, 45), built(15, 125), built(10, 130), built(70, 60)];

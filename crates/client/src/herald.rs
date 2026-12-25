@@ -4,14 +4,17 @@ use bevy::prelude::*;
 use sim::{Building, Event, Good, Kind, Make, Target, Task};
 
 use crate::about::{self, Sign};
+use crate::bustle;
+use crate::eye::Eye;
 use crate::game::{Play, Session};
 use crate::hud::WARN;
 use crate::look::studio::{Order, Shot, Token};
 use crate::mind;
 use crate::relief::place;
 use crate::settings::Settings;
-use crate::sound::{Noise, Sound};
+use crate::sound::{Fray, Noise, Sound, Who, nearby};
 use crate::text::{Lang, T};
+use crate::town::tall;
 use crate::ui::{BAD, GOOD, INK};
 
 /// Le temps qu'une nouvelle reste affichée, et combien on en montre.
@@ -94,6 +97,13 @@ impl Herald {
         let (world, me) = (&play.world, play.me);
         let at = |x, z| place(&world.map, x, z);
         let photo = |b: &Building| Sign::Photo(Shot::House(b.make, b.ground, b.age), usize::from(b.owner));
+        // Ce qui s'écroule sous nos yeux s'entend, à qui que ce soit : voir `town::Falling`.
+        if let Event::Fell(b) = event
+            && b.done()
+            && play.watches(b)
+        {
+            sound.crumble(bustle::matter(b) != Who::Wood, at(b.x, b.z), tall(b.make, b.ground, b.age));
+        }
         match event {
             Event::Hurt { owner, x, z, by, .. } => {
                 if *owner == me || play.sees(*x, *z) {
@@ -118,7 +128,11 @@ impl Herald {
                 }
             }
             Event::Loosed { age, heavy, x, z } if play.sees(*x, *z) => sound.play_at(Noise::shot(*age, *heavy), at(*x, *z)),
-            Event::Died(u) if u.owner == me || play.sees(u.x, u.z) => sound.play_at(Noise::Fall, at(u.x, u.z)),
+            Event::Died(u) if u.owner == me || play.sees(u.x, u.z) => match u.kind {
+                // Un engin ou un convoi ne tombe pas comme quelqu'un : il se disloque.
+                Kind::Engine | Kind::Caravan => sound.crumble(u.age >= 3, at(u.x, u.z), 0.8),
+                _ => sound.play_at(Noise::Fall, at(u.x, u.z)),
+            },
             Event::Struck(id) | Event::Downed(id) => {
                 if let Some(b) = play.beast(*id) {
                     let noise = if b.dead() { Noise::Fall } else { Noise::Hit };
@@ -215,7 +229,7 @@ impl Herald {
                     Sign::Photo(Shot::House(Make::Hearth, world.map.home(usize::from(*who)), world.age(*who)), usize::from(*who));
                 let text = lang.with(T::TheyRise, session.name(*who, lang));
                 let text = format!("{text} · {}", lang.get(T::AGES[usize::from(world.age(*who))]));
-                sound.play(Noise::Ready);
+                sound.play(Noise::Rival);
                 self.say(sign, text, INK, None);
             }
             Event::Learned { player, house, lesson } if *player == me => {
@@ -239,7 +253,7 @@ impl Herald {
                 self.say(Sign::Good(*good), lang.with(T::NewWares, name), GOOD, None);
             }
             Event::Fell(b) if b.owner != me && b.make == Make::Wonder && b.done() => {
-                sound.play(Noise::Ready);
+                sound.play(Noise::Triumph);
                 self.say(photo(b), lang.with(T::WonderFell, session.name(b.owner, lang)), GOOD, Some(at(b.x, b.z)));
             }
             // Celui que l'on démolit soi-même n'est pas une nouvelle.
@@ -265,7 +279,7 @@ impl Herald {
                     return;
                 };
                 let text = if world.open(to) { T::Agreed } else { T::Offered };
-                sound.play(Noise::Ready);
+                sound.play(Noise::Offer);
                 self.say(photo(from), lang.with(text, session.name(from.owner, lang)), GOOD, Some(at(to.x, to.z)));
             }
             Event::Looted { from, to, x, z, load } => {
@@ -329,7 +343,7 @@ impl Herald {
             self.soon.push(b.id);
             let (at, ours) = (place(&play.world.map, b.x, b.z), b.owner == play.me);
             let text = lang.with(T::WonderSoon, lang.get(about::make(b.make, b.ground, b.age).name));
-            sound.play(if ours { Noise::Ready } else { Noise::Alert });
+            sound.play(if ours { Noise::Soon } else { Noise::Alert });
             self.pulses.push((at, 0.0));
             self.say(
                 Sign::Photo(Shot::House(b.make, b.ground, b.age), usize::from(b.owner)),
@@ -345,7 +359,25 @@ impl Herald {
     }
 }
 
-fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>, mut herald: ResMut<Herald>, mut sound: Sound) {
+/// Un coup entre joueurs, à l'écran ou près de chez soi. Une chasse n'en est pas un, ni le feu du volcan.
+fn fought(play: &Play, eye: &Eye, event: &Event) -> bool {
+    /// Jusqu'où, autour d'un de nos bâtiments, on est encore chez soi.
+    const HOME: f32 = 9.0;
+    let Event::Hurt { owner, x, z, by: Some(Target::Unit(_) | Target::Building(_)), .. } = event else { return false };
+    let at = place(&play.world.map, *x, *z);
+    let ours = |b: &&Building| b.owner == play.me && b.done();
+    let home = || play.world.buildings.iter().filter(ours).any(|b| place(&play.world.map, b.x, b.z).distance(at) < HOME);
+    let known = *owner == play.me || play.sees(*x, *z);
+    known && (nearby(at, eye.at, eye.far) > 0.3 || home())
+}
+
+fn listen(
+    time: Res<Time<Real>>,
+    (session, settings, eye): (Res<Session>, Res<Settings>, Res<Eye>),
+    mut herald: ResMut<Herald>,
+    mut fray: ResMut<Fray>,
+    mut sound: Sound,
+) {
     let herald = herald.bypass_change_detection();
     if herald.game != session.games || session.play.is_none() {
         *herald = Herald { game: session.games, count: herald.count, ..default() };
@@ -364,6 +396,7 @@ fn listen(time: Res<Time<Real>>, session: Res<Session>, settings: Res<Settings>,
     for event in &play.events {
         herald.hear((&session, play), event, settings.lang, &mut sound);
     }
+    fray.blows(play.events.iter().filter(|e| fought(play, &eye, e)).count());
     herald.warn((&session, play), settings.lang, &mut sound);
     herald.spot((&session, play), settings.lang, &mut sound);
     if !play.over() {

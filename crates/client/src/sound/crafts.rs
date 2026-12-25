@@ -5,7 +5,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use super::synth::{Clip, Dice, RATE, Wave, breath, level, ping, swell, wav};
+use super::synth::{Clip, Dice, Mode, RATE, Wave, breath, level, ping, swell};
 use Wave::Sine;
 
 /// Le bruit d'un métier, que l'on entend de près.
@@ -45,10 +45,18 @@ pub enum Craft {
     /// Une source chaude.
     Spring,
     Water,
+    /// Une monture passe : sabots, pattes, pinces. Le dernier engin, lui, marche.
+    Hoof,
+    Paw,
+    Claw,
+    Stomp,
+    /// Ce qui roule : des roues de bois, la vapeur, un moteur, des chenilles, des rotors.
+    Cart,
+    Steam,
+    Motor,
+    Tracks,
+    Rotor,
 }
-
-/// Une façon de vibrer : la hauteur, la force, et le temps qu'elle met à se taire.
-type Mode = (f32, f32, f32);
 
 /// La main qui frappe. D'une prise à l'autre tout change, et deux prises voisines ne se ressemblent jamais.
 struct Hand {
@@ -148,32 +156,12 @@ fn burst(u: f32) -> f32 {
 
 /// Les outils qui manquent à l'atelier pour travailler la matière.
 trait Bench: Sized {
-    fn ring(self, at: f32, amp: f32, push: &[f32], modes: &[Mode]) -> Self;
     fn bits(self, h: &mut Hand, place: (f32, f32), count: usize, amp: f32, hz: (f32, f32), life: f32) -> Self;
     fn bubble(self, at: f32, amp: f32, hz: f32) -> Self;
     fn hum(self, place: (f32, f32), amp: f32, pitch: impl Fn(f32) -> f32, shape: impl Fn(f32) -> f32) -> Self;
-    fn thin(self, hz: f32) -> Self;
 }
 
 impl Bench for Clip {
-    /// Un corps que `push` met en mouvement vibre à toutes ses hauteurs à la fois.
-    fn ring(mut self, at: f32, amp: f32, push: &[f32], modes: &[Mode]) -> Self {
-        let from = ((at * RATE) as usize).min(self.data.len());
-        for &(hz, force, life) in modes {
-            let turn = TAU * hz / RATE;
-            let keep = 0.001_f32.powf(1.0 / (life * RATE));
-            let (a, b, g) = (2.0 * keep * turn.cos(), keep * keep, amp * force * turn.sin());
-            let (mut was, mut old) = (0.0, 0.0);
-            let long = push.len() + (life * 1.3 * RATE) as usize;
-            for (k, out) in self.data[from..].iter_mut().take(long).enumerate() {
-                let v = a * was - b * old + g * push.get(k).copied().unwrap_or(0.0);
-                (old, was) = (was, v);
-                *out += v;
-            }
-        }
-        self
-    }
-
     /// Des éclats qui retombent, de plus en plus rares et de plus en plus doux.
     fn bits(mut self, h: &mut Hand, place: (f32, f32), count: usize, amp: f32, hz: (f32, f32), life: f32) -> Self {
         for _ in 0..count {
@@ -209,21 +197,10 @@ impl Bench for Clip {
         }
         self
     }
-
-    /// Coupe ce qui descend sous cette fréquence.
-    fn thin(mut self, hz: f32) -> Self {
-        let pull = 1.0 - (-TAU * hz / RATE).exp();
-        let mut low = 0.0;
-        for v in &mut self.data {
-            low += (*v - low) * pull;
-            *v -= low;
-        }
-        self
-    }
 }
 
 impl Craft {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 33] = [
         Self::Chop,
         Self::Crack,
         Self::Stone,
@@ -248,24 +225,45 @@ impl Craft {
         Self::Bellows,
         Self::Spring,
         Self::Water,
+        Self::Hoof,
+        Self::Paw,
+        Self::Claw,
+        Self::Stomp,
+        Self::Cart,
+        Self::Steam,
+        Self::Motor,
+        Self::Tracks,
+        Self::Rotor,
     ];
 
-    /// Ce qui dure tourne en boucle : le feu, les ruches, le soufflet, la source, l'eau.
+    /// Ce qui dure tourne en boucle : ce qui roule, le feu, les ruches, le soufflet, la source, l'eau.
     pub fn lasts(self) -> bool {
-        matches!(self, Self::Fire | Self::Bees | Self::Bellows | Self::Spring | Self::Water)
+        self.rolls() || matches!(self, Self::Fire | Self::Bees | Self::Bellows | Self::Spring | Self::Water)
     }
 
-    /// Les prises, en WAV mono. Plus on entend un bruit, plus il en a.
-    pub fn takes(self) -> Vec<Vec<u8>> {
-        (0..self.count()).map(|take| wav(&self.make(take).data, 1)).collect()
+    fn rolls(self) -> bool {
+        matches!(self, Self::Cart | Self::Steam | Self::Motor | Self::Tracks | Self::Rotor)
+    }
+
+    /// Les prises. Plus on entend un bruit, plus il en a.
+    pub fn takes(self) -> Vec<Vec<f32>> {
+        (0..self.count()).map(|take| self.make(take).data).collect()
     }
 
     fn count(self) -> u32 {
         match self {
-            Self::Chop | Self::Stone | Self::Step | Self::Snow => 6,
-            Self::Ore | Self::Hoe | Self::Carve | Self::Forge | Self::Mallet | Self::Mason | Self::Spar => 5,
+            Self::Chop | Self::Stone | Self::Step | Self::Snow | Self::Hoof => 6,
+            Self::Ore
+            | Self::Hoe
+            | Self::Carve
+            | Self::Forge
+            | Self::Mallet
+            | Self::Mason
+            | Self::Spar
+            | Self::Paw
+            | Self::Claw => 5,
             Self::Berries | Self::Net | Self::Bow | Self::Goat | Self::LoadWood | Self::LoadStone | Self::LoadSoft => 4,
-            Self::Crack => 3,
+            Self::Crack | Self::Stomp => 3,
             _ => 1,
         }
     }
@@ -384,7 +382,7 @@ impl Craft {
                     let at = if k < 2 { 0.03 + 0.05 * k as f32 } else { h.dice.range(0.14, 0.5) };
                     c = c.bubble(at, h.dice.range(0.12, 0.4), h.dice.range(480.0, 1400.0));
                 }
-                (c.dark(4200.0), 0.18)
+                (c.dark(4200.0), 0.15)
             }
             // Un petit coup de ciseau, puis la râpe qui accroche le fil du bois.
             Self::Carve => {
@@ -563,7 +561,131 @@ impl Craft {
                     .ring(0.03, 0.8, &h.bleat(long, note, rise, shake), &mouth)
                     .ring(0.0, 0.5, &h.hit(0.0005, 0.2), &bell)
                     .ring(0.05 + long * h.pick(0.5, 0.9), 0.3, &h.hit(0.0005, 0.2), &bell);
-                (c.dark(3800.0), 0.17)
+                (c.dark(3800.0), 0.145)
+            }
+            // La corne sur la terre : un « tok » rond, et l'herbe dessous.
+            Self::Hoof => {
+                let (f, dry) = (h.pick(290.0, 390.0), h.pick(0.045, 0.06));
+                let c = c(0.17)
+                    .ring(0.0, 1.0, &h.hit(0.0012, 0.25), &[(f, 0.9, dry), (f * 1.83, 0.6, dry * 0.7), (f * 3.1, 0.3, 0.02)])
+                    .ring(0.0, 0.6, &h.hit(0.003, 0.2), &[(h.pick(88.0, 112.0), 0.8, 0.07)])
+                    .hiss((0.0, 0.05), 0.5, |_| (700.0, 0.8), ping)
+                    .grains((0.01, 0.1), 0.35, h.count(5, 9), 0.01, (700.0, 2000.0));
+                (c.dark(2400.0), 0.26)
+            }
+            // Le coussin s'écrase, les griffes grattent après.
+            Self::Paw => {
+                let c = c(0.2)
+                    .ring(0.0, 1.0, &h.hit(0.004, 0.25), &[(h.pick(96.0, 128.0), 0.9, 0.07), (h.pick(210.0, 270.0), 0.6, 0.04)])
+                    .hiss((0.0, 0.06), 0.9, |_| (420.0, 0.7), ping)
+                    .grains((0.02, 0.12), 0.45, h.count(6, 10), 0.009, (900.0, 2400.0));
+                (c.dark(2600.0), 0.24)
+            }
+            // Trois ou quatre pointes, l'une après l'autre, sur le sable dur.
+            Self::Claw => {
+                let mut c = c(0.18);
+                let mut at = 0.0;
+                for k in 0..h.count(3, 4) {
+                    let (f, loud) = (h.pick(1050.0, 1650.0), [1.0, 0.7, 0.85, 0.5][k]);
+                    c = c.ring(at, loud, &h.hit(0.0004, 0.4), &[(f, 0.8, 0.022), (f * 1.7, 0.5, 0.014), (f * 0.4, 0.5, 0.03)]);
+                    at += h.pick(0.022, 0.038);
+                }
+                (c.grains((0.0, 0.12), 0.25, 8, 0.01, (600.0, 1800.0)).dark(3200.0), 0.18)
+            }
+            // Un pied grand comme une hutte : la terre s'enfonce, le genou se replie.
+            Self::Stomp => {
+                let (f, joint) = (h.pick(58.0, 68.0), h.pick(410.0, 500.0));
+                let c = c(0.6)
+                    .ring(0.0, 1.4, &h.hit(0.004, 0.2), &[(f, 1.0, 0.3), (f * 2.1, 0.9, 0.16), (f * 3.7, 0.5, 0.08)])
+                    .hiss((0.0, 0.12), 1.6, |_| (260.0, 0.7), ping)
+                    .grains((0.03, 0.22), 0.3, h.count(10, 16), 0.02, (300.0, 1200.0))
+                    .ring(0.2, 0.12, &h.hit(0.0016, 0.1), &[(joint, 1.0, 0.16), (joint * 1.52, 0.5, 0.1)]);
+                (c.dark(1800.0).room(0.12, 0.4), 0.5)
+            }
+            // L'essieu geint une fois par tour, les planches sautent sur les cailloux.
+            Self::Cart => {
+                let turn = 1.1;
+                let long = turn * 4.0 + SEAM;
+                let sway = move |u: f32| 0.7 + 0.3 * (u * long / turn * TAU).sin();
+                let mut c =
+                    c(long).hiss((0.0, long), 1.3, |_| (135.0, 0.8), sway).hiss((0.0, long), 0.22, |_| (420.0, 0.7), sway);
+                for k in 0..5 {
+                    let (at, wood) = (k as f32 * turn + 0.24, h.dice.range(520.0, 610.0));
+                    let (from, to) = (h.dice.range(88.0, 104.0), h.dice.range(128.0, 150.0));
+                    let creak = h.rub(0.34, slide(from, to), swell);
+                    c = c.ring(at, 0.16, &creak, &[(wood, 1.0, 0.02), (wood * 1.9, 0.6, 0.014), (wood * 3.1, 0.25, 0.01)]);
+                }
+                for _ in 0..19 {
+                    let (at, f) = (h.dice.range(0.0, long), h.dice.range(170.0, 330.0));
+                    c = c.ring(at, h.dice.range(0.1, 0.42), &h.hit(0.0013, 0.3), &h.body((f, 1500.0), 5, 0.07, 0.3));
+                }
+                (c.dark(1900.0), 0.3)
+            }
+            // Quatre soupirs par tour de roue, le premier plus fort, et le fer sur la pierre.
+            Self::Steam => {
+                let beat = 0.275;
+                let long = beat * 16.0 + SEAM;
+                let mut c =
+                    c(long).hiss((0.0, long), 0.8, |_| (150.0, 0.8), |_| 1.0).hiss((0.0, long), 0.1, |_| (820.0, 0.8), |_| 1.0);
+                for k in 0..18 {
+                    let (at, loud) = (k as f32 * beat, [1.0, 0.55, 0.75, 0.55][k % 4]);
+                    c = c.hiss((at, 0.2), 0.55 * loud, |u| (760.0 - 260.0 * u, 0.8), burst).tone(
+                        (at, 0.13),
+                        0.55 * loud,
+                        Sine,
+                        slide(104.0, 62.0),
+                        ping,
+                    );
+                    if k % 2 == 1 {
+                        let iron = h.dice.range(620.0, 700.0);
+                        c = c.ring(at + 0.1, 0.05, &h.hit(0.001, 0.2), &[(iron, 1.0, 0.07), (iron * 1.6, 0.5, 0.04)]);
+                    }
+                }
+                (c.dark(2100.0), 0.3)
+            }
+            // Un gros moteur qui ronronne dans sa boîte.
+            Self::Motor => {
+                let long = 4.0 + SEAM;
+                let mut push = vec![0.0; (long * RATE) as usize];
+                let mut at = 0.0_f32;
+                for k in 0.. {
+                    let from = (at * RATE) as usize;
+                    if from + 90 >= push.len() {
+                        break;
+                    }
+                    // Quatre cylindres, jamais tout à fait égaux.
+                    let loud = [1.0, 0.72, 0.9, 0.66][k % 4] * h.dice.range(0.85, 1.1);
+                    for (n, v) in h.hit(0.0011, 0.3).into_iter().take(90).enumerate() {
+                        push[from + n] += v * loud;
+                    }
+                    at += 0.0312 * h.dice.range(0.97, 1.03);
+                }
+                let case = [(64.0, 0.8, 0.07), (128.0, 1.0, 0.06), (236.0, 0.8, 0.04), (410.0, 0.45, 0.025), (760.0, 0.2, 0.014)];
+                (c(long).ring(0.0, 1.0, &push, &case).hiss((0.0, long), 0.1, |_| (520.0, 0.7), |_| 1.0).dark(1200.0), 0.26)
+            }
+            // Les patins se posent l'un après l'autre : un cliquetis sourd, sans note.
+            Self::Tracks => {
+                let long = 4.0 + SEAM;
+                let mut c = c(long).hiss((0.0, long), 0.9, |_| (180.0, 0.8), |u| 0.8 + 0.2 * (u * long * 2.3 * TAU).sin());
+                let mut at = 0.0;
+                while at < long - 0.1 {
+                    let (f, loud) = (h.dice.range(430.0, 620.0), h.dice.range(0.35, 0.8));
+                    c = c.ring(at, loud, &h.hit(0.0012, 0.35), &h.body((f, 1900.0), 5, 0.035, 0.45));
+                    at += 0.104 * h.dice.range(0.94, 1.06);
+                }
+                (c.dark(2000.0), 0.24)
+            }
+            // Quatre rotors dans leur carénage : de l'air brassé, et une note que l'on devine.
+            Self::Rotor => {
+                let long = 4.0 + SEAM;
+                let blades = move |u: f32| 0.72 + 0.28 * (u * long * 13.0 * TAU).sin();
+                let drift = move |f: f32, k: f32| move |u: f32| f * (1.0 + 0.006 * (u * long * k * TAU).sin());
+                let c = c(long)
+                    .hiss((0.0, long), 0.6, |u| (430.0 + 60.0 * (u * TAU * 3.0).sin(), 0.9), blades)
+                    .hiss((0.0, long), 0.14, |_| (1500.0, 0.8), blades)
+                    .tone((0.0, long), 0.12, Sine, drift(147.0, 0.5), |_| 1.0)
+                    .tone((0.0, long), 0.08, Sine, drift(220.5, 0.75), |_| 1.0);
+                (c.dark(2400.0), 0.2)
             }
             // Un grondement bas, des braises qui claquent par petits paquets.
             Self::Fire => {
@@ -637,7 +759,7 @@ impl Craft {
                     let (at, f) = (h.dice.range(0.0, long), h.dice.range(1100.0, 2600.0));
                     c = c.ring(at, h.dice.range(0.05, 0.22), &h.hit(0.0002, 0.5), &h.body((f, f * 2.0), 3, 0.009, 0.2));
                 }
-                (c.dark(3000.0), 0.28)
+                (c.dark(3000.0), 0.17)
             }
             // De grosses bulles rondes qui montent sans cesse, et un filet de vapeur.
             Self::Spring => {
@@ -672,7 +794,7 @@ impl Craft {
                 for _ in 0..36 {
                     c = c.bubble(h.dice.range(0.0, long), h.dice.range(0.02, 0.09), h.dice.range(420.0, 1200.0));
                 }
-                (c.dark(3000.0), 0.24)
+                (c.dark(3000.0), 0.17)
             }
         }
     }
@@ -705,7 +827,7 @@ mod tests {
     #[test]
     fn all_is_complete_and_in_order() {
         assert!(Craft::ALL.iter().enumerate().all(|(k, c)| *c as usize == k));
-        assert_eq!(Craft::Water as usize + 1, Craft::ALL.len());
+        assert_eq!(Craft::Rotor as usize + 1, Craft::ALL.len());
     }
 
     #[test]
@@ -730,7 +852,14 @@ mod tests {
         for craft in Craft::ALL.into_iter().filter(|c| !c.lasts()) {
             // Ce qui se frappe est au plus fort aussitôt ; le reste s'entend au moins tout de suite.
             let least = match craft {
-                Craft::Berries | Craft::Net | Craft::Step | Craft::Snow | Craft::Goat => 0.3,
+                Craft::Berries
+                | Craft::Net
+                | Craft::Step
+                | Craft::Snow
+                | Craft::Goat
+                | Craft::Paw
+                | Craft::Claw
+                | Craft::Stomp => 0.3,
                 _ => 0.999,
             };
             for take in 0..craft.count() {

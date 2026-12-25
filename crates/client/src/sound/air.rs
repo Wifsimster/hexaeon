@@ -1,15 +1,18 @@
-//! Ce que l'on entend sans y penser : la mer près des côtes, le vent quand on prend de la hauteur, et la musique, qui
-//! laisse de longs silences. Les bruits sans fin des métiers, un feu ou un soufflet, passent aussi par ici.
+//! Ce que l'on entend sans y penser : la mer près des côtes, le vent quand on prend de la hauteur, les tambours quand on se
+//! bat, et la musique, qui laisse de longs silences. Les bruits sans fin des métiers et des routes passent aussi par ici.
+
+use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use super::synth::RATE;
-use super::synth::{Clip, Dice, Room, Wave, breath, hz, level, ping, string, swell};
-use super::{Bank, Craft, Hum, Track, Voice};
+use super::reel::{Side, Tape};
+use super::synth::{Clip, level, swell};
+use super::{Bank, Hum, Track, Voice, music, side};
 use crate::eye::Eye;
 use crate::game::{Isle, Session};
 use crate::look::snow::Weather;
 use crate::relief::smooth;
+use crate::ui::Look;
 
 /// Deux prises différentes, une par oreille.
 fn stereo(make: impl Fn(u32) -> Clip, peak: f32) -> Vec<f32> {
@@ -17,17 +20,6 @@ fn stereo(make: impl Fn(u32) -> Clip, peak: f32) -> Vec<f32> {
     let mut all: Vec<f32> = left.into_iter().zip(right).flat_map(|(l, r)| [l, r]).collect();
     level(&mut all, peak);
     all
-}
-
-/// La même force pour tous les airs ; une note plus forte s'arrondit au lieu de saturer.
-fn even(data: &mut [f32], force: f32) {
-    const KNEE: f32 = 0.4;
-    let now = (data.iter().map(|v| v * v).sum::<f32>() / data.len().max(1) as f32).sqrt();
-    for v in data {
-        let x = *v * force / now.max(1e-6);
-        let over = (x.abs() - KNEE).max(0.0);
-        *v = x.signum() * (x.abs().min(KNEE) + 0.3 * (over / 0.3).tanh());
-    }
 }
 
 /// Des vagues qui se suivent sans se ressembler, sur un fond grave.
@@ -88,152 +80,37 @@ pub fn frost() -> Vec<f32> {
     stereo(one, 0.4)
 }
 
-const BEAT: f32 = 60.0 / 66.0;
-const BARS: usize = 16;
-
-/// Les accords, un par mesure : la basse, puis ce que l'on égrène.
-const CHORDS: [[f32; 5]; 6] = [
-    [45.0, 57.0, 60.0, 64.0, 71.0],
-    [41.0, 57.0, 60.0, 64.0, 69.0],
-    [48.0, 55.0, 62.0, 64.0, 67.0],
-    [43.0, 55.0, 59.0, 62.0, 69.0],
-    [38.0, 57.0, 60.0, 65.0, 69.0],
-    [40.0, 55.0, 59.0, 64.0, 66.0],
-];
-/// Deux airs sur les mêmes accords : la suite des mesures, puis la mélodie en (temps, durée, note).
-const PATHS: [[usize; BARS]; 2] =
-    [[0, 1, 2, 3, 0, 1, 4, 3, 1, 2, 0, 5, 1, 3, 0, 0], [2, 3, 0, 1, 2, 3, 4, 1, 0, 5, 1, 2, 4, 3, 2, 2]];
-const LINES: [&[(f32, f32, f32)]; 2] = [
-    &[
-        (8.0, 1.5, 76.0),
-        (9.5, 0.5, 74.0),
-        (10.0, 2.0, 72.0),
-        (12.0, 1.0, 71.0),
-        (13.0, 1.0, 74.0),
-        (14.0, 2.0, 67.0),
-        (16.0, 3.0, 69.0),
-        (20.0, 1.0, 72.0),
-        (21.0, 1.0, 76.0),
-        (22.0, 2.0, 81.0),
-        (24.0, 1.5, 77.0),
-        (25.5, 0.5, 76.0),
-        (26.0, 2.0, 74.0),
-        (28.0, 3.0, 71.0),
-        (36.0, 1.0, 76.0),
-        (37.0, 1.0, 79.0),
-        (38.0, 2.0, 76.0),
-        (40.0, 1.5, 81.0),
-        (41.5, 0.5, 79.0),
-        (42.0, 2.0, 76.0),
-        (44.0, 3.0, 71.0),
-        (48.0, 1.0, 69.0),
-        (49.0, 1.0, 72.0),
-        (50.0, 2.0, 77.0),
-        (52.0, 1.0, 74.0),
-        (53.0, 1.0, 71.0),
-        (54.0, 2.0, 67.0),
-        (56.0, 4.0, 69.0),
-    ],
-    &[
-        (9.0, 1.0, 72.0),
-        (10.0, 1.0, 76.0),
-        (11.0, 1.0, 74.0),
-        (12.0, 3.0, 72.0),
-        (18.0, 1.0, 67.0),
-        (19.0, 1.0, 72.0),
-        (20.0, 2.0, 74.0),
-        (22.0, 2.0, 71.0),
-        (24.0, 1.0, 77.0),
-        (25.0, 1.0, 76.0),
-        (26.0, 2.0, 74.0),
-        (28.0, 3.0, 76.0),
-        (33.0, 1.0, 76.0),
-        (34.0, 2.0, 79.0),
-        (36.0, 2.0, 78.0),
-        (38.0, 2.0, 74.0),
-        (40.0, 1.5, 76.0),
-        (41.5, 0.5, 74.0),
-        (42.0, 2.0, 72.0),
-        (44.0, 3.0, 74.0),
-        (48.0, 1.0, 72.0),
-        (49.0, 1.0, 74.0),
-        (50.0, 2.0, 69.0),
-        (52.0, 1.0, 71.0),
-        (53.0, 1.0, 74.0),
-        (54.0, 2.0, 71.0),
-        (56.0, 4.0, 72.0),
-    ],
-];
-
-/// Un air : une harpe qui égrène les accords, une flûte ou un bois pour la mélodie, une nappe, un tambour lointain.
-pub fn song(which: usize) -> Vec<f32> {
-    let long = (BARS as f32 * 4.0 + 7.0) * BEAT;
-    let mut dice = Dice::new(which as u32 + 41);
-    // Ce qui est à gauche, au milieu, à droite, et ce qui part dans la salle.
-    let mut left = Clip::new(long, 1);
-    let mut mid = Clip::new(long, 2);
-    let mut right = Clip::new(long, 3);
-    for (bar, chord) in PATHS[which].iter().map(|c| CHORDS[*c]).enumerate() {
-        let start = bar as f32 * 4.0;
-        // L'air naît et s'éteint peu à peu.
-        let full = smooth(-1.0, 3.0, bar as f32) * (1.0 - 0.45 * smooth(13.0, 15.5, bar as f32));
-        let mut harp = |beat: f32, note: f32, amp: f32| {
-            let at = (start + beat) * BEAT + dice.range(0.0, 0.018);
-            let side = if note > 62.0 { &mut right.data } else { &mut left.data };
-            let from = (at * RATE) as usize;
-            let amp = amp * full * dice.range(0.82, 1.0);
-            let n = ((3.2 * RATE) as usize).min(side.len().saturating_sub(from));
-            string(&mut dice, note, 0.28, n, |k, v| side[from + k] += v * amp);
-        };
-        harp(0.0, chord[0], 1.7);
-        harp(2.0, chord[0] + 12.0, 0.9);
-        let last = bar + 2 > BARS;
-        let steps: &[(f32, usize)] = match bar % 4 {
-            _ if last => &[(0.0, 1), (0.5, 2), (1.0, 3), (1.5, 4)],
-            1 => &[(0.5, 1), (1.0, 2), (1.5, 3), (2.5, 4), (3.0, 3)],
-            3 => &[(0.5, 2), (1.0, 3), (2.0, 4), (3.0, 2), (3.5, 3)],
-            _ => &[(0.5, 1), (1.0, 2), (1.5, 3), (2.0, 4), (2.5, 3), (3.0, 2)],
-        };
-        for (beat, k) in steps {
-            harp(*beat, chord[*k], 1.15);
-        }
-        // La nappe déborde un peu sur la mesure suivante.
-        for (k, note) in chord.iter().enumerate() {
-            let f = hz(*note);
-            let side = if k % 2 == 0 { &mut left } else { &mut right };
-            let old = std::mem::replace(side, Clip::new(0.0, 0));
-            let place = (start * BEAT, 5.0 * BEAT);
-            *side = old.tone(place, 0.035 * full, Wave::Tri, move |u| f * (1.0 + 0.002 * (u * 21.0).sin()), swell);
-        }
-        if bar % 2 == 0 && bar > 1 && !last {
-            mid = mid.tone((start * BEAT, 0.7), 0.16, Wave::Sine, |u| 74.0 * 0.62_f32.powf(u), ping);
-        }
-    }
-    for &(beat, beats, note) in LINES[which] {
-        let (at, long, f) = (beat * BEAT, (beats * 1.08) * BEAT, hz(note));
-        mid = if which == 0 {
-            // Le vibrato ne vient qu'une fois la note posée.
-            let pitch = move |u: f32| f * (1.0 + 0.0045 * smooth(0.25, 0.7, u) * (u * long * 31.0).sin());
-            mid.tone((at, long), 0.105, Wave::Sine, pitch, breath)
-                .tone((at, long), 0.018, Wave::Sine, move |u| pitch(u) * 2.0, breath)
-                .hiss((at, long), 0.026, move |_| (f * 2.0, 3.0), breath)
-        } else {
-            mid.wood(at, 0.1, note - 12.0).pluck((at, 2.6), 0.95, note, 0.3)
-        };
-    }
-    let mut room = Room::new(2.8);
-    let mut all = Vec::with_capacity(mid.data.len() * 2);
-    for ((l, m), r) in left.data.iter().zip(&mid.data).zip(&right.data) {
-        let (a, b) = room.pass(m * 0.8 + (l + r) * 0.4);
-        all.extend([l + r * 0.35 + m + a * 0.34, r + l * 0.35 + m + b * 0.34]);
-    }
-    even(&mut all, 0.09);
-    all
+/// Ce que l'on se bat : chaque coup échauffe, le calme refroidit.
+#[derive(Resource, Default)]
+pub struct Fray {
+    heat: f32,
+    on: bool,
+    /// La force des tambours, de 0 à 1. La musique leur laisse la place.
+    pub loud: f32,
 }
 
-/// Une boucle, et sa force du moment.
+impl Fray {
+    /// Il en faut plusieurs dans les dernières secondes pour que ce soit une bataille, et presque plus pour que c'en soit la fin.
+    const START: f32 = 6.0;
+    const STOP: f32 = 1.5;
+
+    pub fn blows(&mut self, count: usize) {
+        self.heat = (self.heat + count as f32).min(40.0);
+    }
+
+    fn cool(&mut self, dt: f32) {
+        self.heat *= (-dt / 3.2).exp();
+        self.on = self.heat > if self.on { Self::STOP } else { Self::START };
+        let to = if self.on { 0.6 + 0.4 * smooth(Self::START, 26.0, self.heat) } else { 0.0 };
+        // Deux secondes et demie pour monter, trois fois plus pour s'éteindre.
+        let step = dt / if to > self.loud { 2.5 } else { 7.5 };
+        self.loud += (to - self.loud).clamp(-step, step);
+    }
+}
+
+/// Une boucle, et de quel côté elle tourne.
 #[derive(Component)]
-pub struct Loop(Track);
+pub struct Loop(Track, Side);
 
 /// La mer s'entend près des côtes, le vent d'en haut, celui de l'hiver avec la neige. Dans le menu, on est loin de tout.
 fn strength(track: Track, coast: f32, zoom: f32, snow: f32, playing: bool) -> f32 {
@@ -249,80 +126,160 @@ pub fn around(
     mut commands: Commands,
     time: Res<Time<Real>>,
     (eye, isle, bank, weather, hum): (Res<Eye>, Res<Isle>, Res<Bank>, Res<Weather>, Res<Hum>),
-    mut all: Query<(&Loop, &mut Voice)>,
+    session: Res<Session>,
+    mut fray: ResMut<Fray>,
+    mut tapes: ResMut<Assets<Tape>>,
+    mut all: Query<(Entity, &Loop, &mut Voice)>,
 ) {
-    let hum = |craft: Craft| hum.0.get(&craft).copied().unwrap_or(0.0);
-    // Un métier ne tourne en boucle qu'une fois entendu.
-    let crafts = Craft::ALL.into_iter().filter(|c| c.lasts() && hum(*c) > 0.0).map(Track::Craft);
-    for track in [Track::Sea, Track::Wind, Track::Frost].into_iter().chain(crafts) {
-        if let Some(source) = bank.one(track)
-            && !all.iter().any(|(l, _)| l.0 == track)
-        {
-            let how = PlaybackSettings::LOOP.with_volume(bevy::audio::Volume::SILENT);
-            commands.spawn((Loop(track), Voice { track, loud: 0.0 }, AudioPlayer(source), how));
+    if session.play.is_none() {
+        fray.heat = 0.0;
+    }
+    fray.cool(time.delta_secs());
+    let coast = isle.relief.as_ref().map_or(0.0, |r| r.coast(eye.at));
+    // Ce que l'on devrait entendre en ce moment, et de quel côté.
+    let mut wanted: HashMap<Track, (f32, f32)> = HashMap::from([(Track::Fray, (fray.loud, 0.0))]);
+    for track in [Track::Sea, Track::Wind, Track::Frost] {
+        wanted.insert(track, (strength(track, coast, eye.zoom(), weather.snow, eye.playing), 0.0));
+    }
+    wanted.extend(hum.0.iter().map(|(craft, (loud, place))| (Track::Craft(*craft), (*loud, side(*place, &eye)))));
+    let ease = |pace: f32| 1.0 - (-pace * time.delta_secs()).exp();
+    for (e, l, mut voice) in &mut all {
+        let want = wanted.remove(&l.0);
+        let (to, turn) = want.map_or((0.0, None), |(loud, side)| (loud, Some(side)));
+        voice.loud += (to - voice.loud)
+            * match l.0 {
+                Track::Craft(_) => ease(4.0),
+                Track::Fray => 1.0,
+                _ => ease(1.6),
+            };
+        if let Some(turn) = turn {
+            l.1.turn(turn);
+        }
+        // Ce qui s'est tu ne tourne pas pour rien.
+        if to < 0.002 && voice.loud < 0.002 {
+            debug!("{:?} se tait", l.0);
+            commands.entity(e).despawn();
         }
     }
-    let ease = |pace: f32| 1.0 - (-pace * time.delta_secs()).exp();
-    let coast = isle.relief.as_ref().map_or(0.0, |r| r.coast(eye.at));
-    for (l, mut voice) in &mut all {
-        let (to, pace) = match l.0 {
-            Track::Craft(craft) => (hum(craft), 4.0),
-            track => (strength(track, coast, eye.zoom(), weather.snow, eye.playing), 1.6),
-        };
-        voice.loud += (to - voice.loud) * ease(pace);
+    for (track, (_, at)) in wanted.into_iter().filter(|(_, (loud, _))| *loud > 0.002) {
+        if let Some(reel) = bank.one(track) {
+            debug!("{track:?} commence, côté {at:+.2}");
+            let at = Side::new(at);
+            let tape = tapes.add(Tape { reel, side: at.clone(), speed: 1.0, looped: true });
+            let how = PlaybackSettings::ONCE.with_volume(bevy::audio::Volume::SILENT);
+            commands.spawn((Loop(track, at), Voice { track, loud: 0.0 }, AudioPlayer(tape), how));
+        }
     }
 }
 
 #[derive(Component)]
 pub struct Song;
 
-/// Quand reprendre, et quel air.
+/// Ce que le chef d'orchestre demande.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Cue {
+    Wait,
+    /// L'atelier doit préparer cet air.
+    Ask(Track),
+    Play(Track),
+    /// L'air en cours s'efface, en tant de secondes.
+    Fade(f32),
+}
+
+/// Quand reprendre, quel air, et dans quel habit.
 #[derive(Default)]
 pub struct Stand {
+    /// L'époque du joueur, ou le menu.
+    habit: Option<u8>,
     next: f32,
     turns: usize,
     playing: bool,
-    was: bool,
+    fade: f32,
+    asked: Option<Track>,
+}
+
+impl Stand {
+    /// Un air se prépare en moins d'une seconde ; on le demande un peu avant, pour ne pas garder deux époques en mémoire.
+    const EARLY: f32 = 8.0;
+
+    /// `playing` : on entend encore un air. `ready` : ce que l'atelier a fini.
+    fn step(&mut self, now: f32, habit: Option<u8>, playing: bool, ready: impl Fn(Track) -> bool) -> Cue {
+        if habit != self.habit {
+            // Une autre époque : l'air en cours finit doucement, le suivant vient une fois le tambour du passage éteint.
+            // On entre en jeu ou l'on en sort : le silence est plus court.
+            let aged = habit.is_some() && self.habit.is_some();
+            let wait = match (aged, habit) {
+                (true, _) => 12.0,
+                (_, Some(_)) => 14.0,
+                _ => 3.0,
+            };
+            self.next = if aged && !self.playing { self.next.min(now + wait) } else { now + wait };
+            (self.habit, self.playing, self.fade) = (habit, false, if aged { 5.0 } else { 2.5 });
+            self.turns += 1;
+        }
+        if self.playing {
+            if !playing {
+                self.playing = false;
+                self.next = now + if habit.is_some() { 45.0 + (self.turns * 17 % 40) as f32 } else { 14.0 };
+                self.turns += 1;
+            }
+            return Cue::Wait;
+        }
+        if playing {
+            return Cue::Fade(self.fade);
+        }
+        let track = Track::Song(habit, self.turns % music::AIRS);
+        if ready(track) {
+            if now < self.next {
+                return Cue::Wait;
+            }
+            (self.playing, self.asked) = (true, None);
+            return Cue::Play(track);
+        }
+        if now < self.next - Self::EARLY || self.asked == Some(track) {
+            return Cue::Wait;
+        }
+        self.asked = Some(track);
+        Cue::Ask(track)
+    }
 }
 
 /// Un air, puis un silence : la musique accompagne, elle n'occupe pas.
 pub fn conduct(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    (session, bank): (Res<Session>, Res<Bank>),
+    (session, look, fray): (Res<Session>, Res<Look>, Res<Fray>),
+    mut bank: ResMut<Bank>,
+    mut tapes: ResMut<Assets<Tape>>,
     mut songs: Query<(Entity, &mut Voice), With<Song>>,
     mut stand: Local<Stand>,
 ) {
-    let (now, on) = (time.elapsed_secs(), session.play.is_some());
-    if on != stand.was {
-        // On entre en jeu ou l'on en sort : l'air en cours s'efface, le suivant attend un peu.
-        (stand.was, stand.playing, stand.next) = (on, false, now + if on { 14.0 } else { 3.0 });
-        stand.turns += 1;
-    }
-    let playing = !songs.is_empty();
-    if stand.playing {
-        if !playing {
-            stand.playing = false;
-            stand.next = now + if on { 45.0 + (stand.turns * 17 % 40) as f32 } else { 14.0 };
-            stand.turns += 1;
-        }
+    // On ne commence pas un air au milieu d'une bataille, ni juste après.
+    if fray.loud > 0.0 && songs.is_empty() {
+        stand.next = stand.next.max(time.elapsed_secs() + 12.0);
         return;
     }
-    for (e, mut voice) in &mut songs {
-        voice.loud -= time.delta_secs() / 2.5;
-        if voice.loud <= 0.0 {
-            commands.entity(e).despawn();
+    let habit = session.play.as_ref().map(|_| look.age as u8);
+    match stand.step(time.elapsed_secs(), habit, !songs.is_empty(), |track| bank.one(track).is_some()) {
+        Cue::Wait => {}
+        Cue::Ask(track) => bank.ask(track),
+        Cue::Fade(seconds) => {
+            for (e, mut voice) in &mut songs {
+                voice.loud -= time.delta_secs() / seconds;
+                if voice.loud <= 0.0 {
+                    commands.entity(e).despawn();
+                }
+            }
         }
-    }
-    if !playing
-        && now >= stand.next
-        && let track = Track::Song(stand.turns % LINES.len())
-        && let Some(source) = bank.one(track)
-    {
-        let how = PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::SILENT);
-        debug!("musique : {track:?}");
-        commands.spawn((Song, Voice { track, loud: 1.0 }, AudioPlayer(source), how));
-        stand.playing = true;
+        // L'air quitte la réserve : quand il finit, sa mémoire est rendue.
+        Cue::Play(track) => {
+            if let Some(reel) = bank.take(track) {
+                debug!("musique : {track:?}");
+                let tape = tapes.add(Tape { reel, side: Side::default(), speed: 1.0, looped: false });
+                let how = PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::SILENT);
+                commands.spawn((Song, Voice { track, loud: 1.0 }, AudioPlayer(tape), how));
+            }
+        }
     }
 }
 
@@ -338,11 +295,71 @@ mod tests {
         assert_eq!(at(Track::Frost, 9.0, 1.0), 0.0);
     }
 
-    #[test]
-    fn songs_stay_in_their_bars() {
-        for line in LINES {
-            assert!(line.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0 + 1e-3));
-            assert!(line.last().is_some_and(|l| l.0 + l.1 <= BARS as f32 * 4.0));
+    /// Une bataille à tant de coups par seconde, pendant tant de secondes. Rend la force des tambours à la fin.
+    fn fight(fray: &mut Fray, rate: f32, seconds: f32) -> f32 {
+        let mut owed = 0.0;
+        for _ in 0..(seconds * 60.0) as usize {
+            owed += rate / 60.0;
+            fray.blows(owed as usize);
+            owed = owed.fract();
+            fray.cool(1.0 / 60.0);
         }
+        fray.loud
+    }
+
+    #[test]
+    fn the_drums_rise_with_the_battle_and_die_slowly() {
+        // Un coup de temps en temps n'est pas une bataille.
+        assert_eq!(fight(&mut Fray::default(), 0.7, 30.0), 0.0);
+        let mut fray = Fray::default();
+        // Six coups par seconde : on les entend au bout d'une seconde, et pleinement trois secondes après.
+        assert_eq!(fight(&mut fray, 6.0, 0.5), 0.0);
+        assert!(fight(&mut fray, 6.0, 3.5) > 0.6);
+        assert!(fight(&mut fray, 6.0, 20.0) > 0.7);
+        // Le dernier coup porté, ils tiennent encore, puis s'éteignent.
+        assert!(fight(&mut fray, 0.0, 4.0) > 0.5);
+        let fading = fight(&mut fray, 0.0, 6.0);
+        assert!(fading > 0.0 && fading < 0.75, "{fading}");
+        assert_eq!(fight(&mut fray, 0.0, 9.0), 0.0);
+    }
+
+    /// Fait passer le temps par dixièmes de seconde, l'atelier rendant tout de suite ce qu'on lui demande. Un air dure
+    /// une minute. Rend ce qui a été joué, et quand.
+    fn listen(stand: &mut Stand, from: f32, to: f32, habit: Option<u8>, song: &mut Option<(f32, Track)>) -> Vec<(f32, Track)> {
+        let (mut ready, mut played) = (None, Vec::new());
+        for k in 0..((to - from) * 10.0) as usize {
+            let now = from + k as f32 / 10.0;
+            *song = song.filter(|s| s.0 > now);
+            match stand.step(now, habit, song.is_some(), |t| ready == Some(t)) {
+                Cue::Ask(track) => ready = Some(track),
+                Cue::Play(track) => {
+                    played.push((now, track));
+                    (*song, ready) = (Some((now + 60.0, track)), None);
+                }
+                Cue::Fade(seconds) => *song = song.map(|s| (s.0.min(now + seconds), s.1)),
+                Cue::Wait => {}
+            }
+        }
+        played
+    }
+
+    #[test]
+    fn the_music_follows_the_age() {
+        let (mut stand, mut song) = (Stand::default(), None);
+        let menu = listen(&mut stand, 0.0, 200.0, None, &mut song);
+        assert!(menu.len() >= 2 && menu[0].0 < 1.0);
+        assert!(menu.windows(2).all(|w| w[0].1 != w[1].1), "deux fois le même air de suite");
+        assert!(menu.iter().all(|m| matches!(m.1, Track::Song(None, _))));
+        // En jeu, le premier air attend un peu, puis de longs silences.
+        let tribe = listen(&mut stand, 200.0, 420.0, Some(0), &mut song);
+        assert!(tribe[0].0 > 210.0 && tribe.iter().all(|m| matches!(m.1, Track::Song(Some(0), _))));
+        assert!(tribe.windows(2).all(|w| w[1].0 - w[0].0 > 100.0));
+        // On passe au bronze au milieu d'un air : il s'efface, et le suivant a changé d'habit.
+        let (mut stand, mut song) = (Stand::default(), None);
+        listen(&mut stand, 0.0, 30.0, Some(0), &mut song);
+        assert!(song.is_some_and(|s| matches!(s.1, Track::Song(Some(0), _))), "{song:?}");
+        let bronze = listen(&mut stand, 30.0, 60.0, Some(1), &mut song);
+        assert!(bronze.len() == 1 && (41.0..44.0).contains(&bronze[0].0), "{bronze:?}");
+        assert!(matches!(bronze[0].1, Track::Song(Some(1), _)));
     }
 }
