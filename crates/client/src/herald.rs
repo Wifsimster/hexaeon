@@ -57,6 +57,8 @@ pub struct Herald {
     found: Option<Vec<u8>>,
     /// Les Merveilles dont on a dit qu'elles s'ouvrent dans une minute.
     soon: Vec<u32>,
+    /// La partie se jouait à plusieurs, à l'image d'avant.
+    online: bool,
 }
 
 impl Herald {
@@ -265,6 +267,12 @@ impl Herald {
                 let name = session.name(*who, lang);
                 self.say(Token::Banner, lang.with(T::Defeated, name), INK, None);
             }
+            Event::Led { player, on } if *player != me => {
+                let name = session.name(*player, lang);
+                let (token, text, color) = if *on { (Token::Solo, T::Away, WARN) } else { (Token::Multi, T::Returned, GOOD) };
+                sound.play(Noise::Ready);
+                self.say(token, lang.with(text, name), color, None);
+            }
             Event::Charted(who) if *who == me => {
                 let sign = Sign::Photo(Shot::Order(Order::Explore), usize::from(me));
                 self.say(sign, lang.get(T::Charted).into(), INK, None);
@@ -393,6 +401,9 @@ fn listen(
     herald.pulses.retain(|p| p.1 < PULSE);
     herald.alarms.iter_mut().for_each(|a| a.1 += dt);
     herald.alarms.retain(|a| a.1 < 3.0 * AGAIN);
+    if std::mem::replace(&mut herald.online, play.online()) && !play.online() {
+        herald.say(Token::Solo, settings.lang.get(T::Alone).into(), WARN, None);
+    }
     for event in &play.events {
         herald.hear((&session, play), event, settings.lang, &mut sound);
     }

@@ -9,7 +9,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - **Aucun hexagone visible** (voir `lessons.md`).
 - **Pose libre des bâtiments** : n'importe où, dans n'importe quel sens, sans grille. Un bâtiment occupe un disque ; les unités le contournent.
 - **Pas de route à construire** : l'herbe s'use sous les pas, le sentier se dessine, on y marche jusqu'à 25 % plus vite, et il s'efface si personne ne passe.
-- Solo et multijoueur (2 à 4) dans la V1, sur la même simulation déterministe ; relais, code à partager, pas de compte.
+- Solo et multijoueur (2 à 4) dans la V1, sur la même simulation déterministe ; un joueur est l'hôte, un code à partager, ni serveur ni compte.
 - Îles tirées d'une graine, trois tailles. 150 habitants par joueur, 600 unités en tout, 60 images par seconde sur un portable ordinaire.
 - Victoire par conquête ou par la Merveille stellaire.
 - **Le sol fait la civilisation.** Six terrains : prairie, forêt, marais, montagne, volcan, côte. Un bouton, un bâtiment différent selon le sol ; mêmes matières en haut, autres façons de les obtenir. Chacun part d'un terrain différent, ou du même pour tous au choix.
@@ -36,7 +36,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
   - [x] tutoriel : une partie d'école, toujours la même île, des gestes à la première victoire
 - [x] **4 bis. La finition des modèles** : la faune et la flore, en profondeur
 - [x] **4 ter. Le militaire** : plus de choix, avec des bâtiments dédiés et atypiques à chaque époque, des unités qui tiennent du terrain et de l'époque ; le savoir et la forge améliorent les unités et les bâtiments
-- [ ] **5. Ensemble** : relais en ligne, reprise par l'ordinateur d'un joueur parti
+- [x] **5. Ensemble** : jouer par Internet sans rien régler, et l'ordinateur qui reprend le village d'un joueur parti
 - [x] **6. Finitions** : sons, équilibre, vitesse
 
 ## Étape 2 : ce qui a été fait
@@ -254,6 +254,14 @@ L'équilibre se mesure : ordinateur contre ordinateur, sur de nombreuses îles, 
   - Au salon, des ordinateurs peuvent compléter la table : ils ont les dernières places et se poussent quand un ami arrive. Chaque jeu les calcule de son côté (`tools/duo.py` en met un).
 - [x] **Noël** (`feat/noel`) : du 1er décembre au 6 janvier, tout seul, ou selon les réglages (automatique, toujours, jamais). Au menu, l'île blanche, un sapin géant, le traîneau qui en fait le tour et l'emblème en bonnet ; en jeu, un sapin par foyer et par époque, un bonhomme de neige, des guirlandes entre les toits, des bonnets, des colons qui sautent de joie, un peu de neige et le traîneau qui passe avec ses grelots.
   - La partie n'en sait rien : tout est dans `noel.rs`, et deux joueurs peuvent avoir chacun leur réglage. On contourne le sapin à l'écran seulement ; il change de place si l'on bâtit là.
+
+## 5. Ensemble : ce qui a été fait
+
+- [x] **Jouer en ligne sans serveur** (`feat/en-ligne`). Il fallait un relais que personne n'hébergeait : la partie en ligne ne marchait que chez nous. L'hôte tient maintenant la table dans son propre jeu (`net/host.rs`, `net/table.rs`), et le code suffit à le trouver : six caractères, dont un calcul volontairement lent tire son adresse (`net/code.rs`, `iroh`). Liaison directe et chiffrée quand c'est possible, relais publics d'iroh sinon, et le réseau local même sans Internet.
+  - Le code ne s'affiche qu'une fois la porte ouverte, vérifiée comme le ferait un ami. Sinon, on dit pourquoi : seulement le réseau local, ou pas de réseau.
+  - Un joueur s'en va ou sa ligne se tait (huit secondes, puis cinq de patience) : l'ordinateur mène son village, de la force du premier ordinateur choisi. Il le rend à son retour. Après un plantage, on reprend sa place avec le même code ; un autre ami peut la prendre aussi.
+  - L'hôte s'en va : chacun continue de son côté, l'ordinateur à la place des autres. La partie s'enregistre alors comme une partie jouée seul.
+  - Tout passe par un ordre du tour (`Command::Lead`) : les parties restent les mêmes partout. `tools/duo.py` fait partir puis revenir l'invité.
 
 ## 6. Finitions : ce qui a été fait
 

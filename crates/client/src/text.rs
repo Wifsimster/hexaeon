@@ -121,12 +121,17 @@ texts! {
     Reroll: "Another island", "Une autre île", "Otra isla";
     RerollHint: "Draws a new island at random.", "Tire une nouvelle île au sort.", "Sortea una isla nueva.";
     SizeHint: "The larger it is, the more players it can hold.", "Plus elle est grande, plus on peut y être nombreux.", "Cuanto más grande, más jugadores caben.";
-    NoRelay: "The game server is not answering.", "Le serveur de jeu ne répond pas.", "El servidor de juego no responde.";
-    Unknown: "No game has this code.", "Aucune partie n'a ce code.", "Ninguna partida tiene este código.";
+    Opening: "Opening the game to your friends…", "Ouverture de la partie à tes amis…", "Abriendo la partida a tus amigos…";
+    NoNetwork: "No network: nobody can join you", "Pas de réseau : personne ne peut te rejoindre", "Sin red: nadie puede unirse a ti";
+    CodeNear: "Only on your local network", "Sur ton réseau local seulement", "Solo en tu red local";
+    Unknown: "Nobody answers. Check the code, and that the game is still open.", "Personne ne répond. Vérifie le code, et que la partie est toujours ouverte.", "Nadie responde. Comprueba el código y que la partida siga abierta.";
+    HostLeft: "The host closed the game.", "L'hôte a fermé la partie.", "El anfitrión ha cerrado la partida.";
+    Away: "{} left: the computer runs that village", "{} a quitté la partie : l'ordinateur mène son village", "{} se ha ido: el ordenador lleva su aldea";
+    Returned: "{} is back", "{} est de retour", "{} ha vuelto";
+    Alone: "The others are gone: the game goes on here, without them", "Les autres ne sont plus là : la partie continue ici, sans eux", "Los demás ya no están: la partida sigue aquí, sin ellos";
     Full: "This game is full.", "Cette partie est complète.", "Esta partida está completa.";
     Started: "This game has already started.", "Cette partie a déjà commencé.", "Esta partida ya ha empezado.";
     OtherVersion: "Your versions differ. Restart the game to update it.", "Vos versions diffèrent. Relance le jeu pour le mettre à jour.", "Vuestras versiones difieren. Reinicia el juego para actualizarlo.";
-    Busy: "The server is full. Try again later.", "Le serveur est plein. Réessaie plus tard.", "El servidor está lleno. Inténtalo más tarde.";
     Reconnecting: "Connection lost. Reconnecting…", "Connexion perdue. Nouvelle tentative…", "Conexión perdida. Reconectando…";
     CatchingUp: "Catching up…", "Rattrapage…", "Recuperando…";
     ConnectionLost: "The connection could not be restored.", "La connexion n'a pas pu être rétablie.", "No se pudo restablecer la conexión.";
@@ -557,6 +562,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteOnline: "Play online with your friends", "Joue en ligne avec tes amis", "Juega en línea con tus amigos";
+    NoteOnlineText: "Open a seat to a friend, give them the code, and that's all: nothing to set up, no account. If someone leaves, the computer runs their village until they return. And if the host closes the game, everyone can go on alone.", "Ouvre une place à un ami, donne-lui le code, et c'est tout : rien à régler, pas de compte. Si quelqu'un s'en va, l'ordinateur mène son village jusqu'à son retour. Et si l'hôte ferme la partie, chacun peut la continuer seul.", "Abre una plaza a un amigo, dale el código y ya está: nada que configurar, sin cuenta. Si alguien se va, el ordenador lleva su aldea hasta que vuelva. Y si el anfitrión cierra la partida, cada uno puede seguirla solo.";
     NoteSounds: "Listen to your village", "Écoute ton village", "Escucha tu aldea";
     NoteSoundsText: "Your people answer when you pick them or give them an order, each trade with its own voice. Carts, mounts and engines can be heard coming, and towers falling. Battles have their drums, and every age has two tunes. Stone and ore now last the whole game, too.", "Tes gens répondent quand tu les choisis ou leur donnes un ordre, chaque métier avec sa voix. On entend venir les chariots, les montures et les machines, et tomber les tours. La bataille a ses tambours, et chaque époque deux airs. La pierre et le minerai durent aussi toute la partie.", "Tu gente responde cuando la eliges o le das una orden, cada oficio con su voz. Se oye llegar a los carros, las monturas y las máquinas, y caer las torres. La batalla tiene sus tambores, y cada era dos melodías. La piedra y el mineral duran ahora toda la partida.";
     NoteNoel: "Christmas on the island", "Noël sur l'île", "Navidad en la isla";
@@ -571,8 +578,6 @@ texts! {
     NoteSchoolText: "A first game that takes you by the hand, from the mouse to victory: the gestures, the village, winter, then the attack. Find it on the home page.", "Une première partie qui te prend par la main, de la souris à la victoire : les gestes, le village, l'hiver, puis l'attaque. Elle t'attend à l'accueil.", "Una primera partida que te lleva de la mano, del ratón a la victoria: los gestos, la aldea, el invierno y luego el ataque. Te espera en la página de inicio.";
     NoteScouts: "Your opponents scout the island", "Tes adversaires partent en éclaireurs", "Tus rivales exploran la isla";
     NoteScoutsText: "They no longer know where you are: they must find you first, and gather only what they have seen. Shoot their scouts before they reach you and you buy yourself time.", "Ils ne savent plus où tu es : il leur faut d'abord te trouver, et ils ne récoltent que ce qu'ils ont vu. Abats leurs éclaireurs avant qu'ils n'arrivent chez toi, et tu gagnes du temps.", "Ya no saben dónde estás: primero tienen que encontrarte, y solo recogen lo que han visto. Abate a sus exploradores antes de que lleguen y ganarás tiempo.";
-    NoteIdle: "Settlers show they are free", "Les colons sans travail le montrent", "Los colonos libres se hacen notar";
-    NoteIdleText: "They wave at you, then sit down, stroll or chat in pairs. Give them something to do and they get going at once.", "Ils te font signe, puis s'assoient, flânent ou bavardent à deux. Donne-leur quelque chose à faire et ils s'y mettent aussitôt.", "Te hacen señas y luego se sientan, pasean o charlan en parejas. Dales algo que hacer y se ponen en marcha al momento.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";
@@ -632,8 +637,6 @@ texts! {
     StepFree: "Your turn now. Bring down the rival hearth and the island is yours.", "À toi de jouer. Abats le foyer adverse, et l'île est à toi.", "Ahora te toca a ti. Derriba el hogar rival y la isla será tuya.";
     StepLacks: "Needs", "Il faut", "Hacen falta";
     AutoUpdate: "Automatic updates", "Mises à jour automatiques", "Actualizaciones automáticas";
-    OwnRelay: "Your own game server", "Serveur de jeu personnel", "Servidor de juego propio";
-    OwnRelayHint: "Leave empty to use the usual one", "Laisse vide pour garder celui du jeu", "Déjalo vacío para usar el habitual";
     Display: "Display", "Affichage", "Pantalla";
     Windowed: "Window", "Fenêtre", "Ventana";
     Borderless: "Borderless", "Sans bordure", "Sin bordes";

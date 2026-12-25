@@ -55,6 +55,10 @@ pub struct Rally {
 /// `after` : une fois fini ce que l'on fait déjà.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Command {
+    /// L'ordinateur mène ce village pendant que son joueur est parti, ou le lui rend. Seule la table de l'hôte le dit.
+    Lead {
+        on: bool,
+    },
     Move {
         units: Vec<u32>,
         x: i32,
@@ -333,6 +337,11 @@ pub enum Event {
     Risen(u32),
     /// Ce joueur entre dans une nouvelle époque.
     Epoch(u8),
+    /// L'ordinateur mène maintenant ce village, ou le rend.
+    Led {
+        player: u8,
+        on: bool,
+    },
     /// On a fini d'étudier cela dans cette maison.
     Learned {
         player: u8,
@@ -863,6 +872,18 @@ impl World {
             return;
         }
         match &order.command {
+            Command::Lead { on } => {
+                let led = self.bots.iter().any(|b| b.player == p);
+                if *on && !led {
+                    // De la force du premier ordinateur que l'on avait choisi.
+                    self.bots.push(Bot::new(p, self.rules.levels.of(1)));
+                } else if !on {
+                    self.bots.retain(|b| b.player != p);
+                }
+                if *on != led {
+                    self.events.push(Event::Led { player: p, on: *on });
+                }
+            }
             Command::Stop { units } => {
                 for k in self.owned(p, units) {
                     self.give(k, Task::Idle, false);

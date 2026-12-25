@@ -18,7 +18,7 @@ use crate::icons::Icon;
 use crate::keys::{Action, Bind, Keymap};
 use crate::look::studio::{Studio, Token};
 use crate::palette::{TEAMS, rgb};
-use crate::settings::{Bars, Confine, Details, Display, Festive, LIMITS, RELAY, RENDERS, SCALES, Settings, Smooth};
+use crate::settings::{Bars, Confine, Details, Display, Festive, LIMITS, RENDERS, SCALES, Settings, Smooth};
 use crate::sound::{Noise, Sound};
 use crate::text::{Lang, T};
 use crate::ui::*;
@@ -47,17 +47,11 @@ const TABS: [(Tab, Icon, T); 5] = [
 
 const GROUPS: [T; 4] = [T::KeysUnits, T::KeysPick, T::KeysCamera, T::KeysGame];
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Field {
-    Name,
-    Relay,
-}
-
 #[derive(Resource, Default)]
 pub struct Panel {
     tab: Tab,
-    field: Option<Field>,
-    draft: String,
+    /// Le nom que l'on est en train d'écrire.
+    draft: Option<String>,
     /// L'action qui attend sa nouvelle touche.
     waits: Option<Action>,
     /// Ce que la dernière touche a changé, et si c'est un refus.
@@ -71,7 +65,7 @@ enum Act {
     Tab(Tab),
     Close,
     Restore,
-    Edit(Field),
+    Rename,
     Bind(Action),
     Usual(Action),
 }
@@ -124,7 +118,7 @@ fn restore(s: &mut Settings, tab: Tab) {
     match tab {
         Tab::Game => {
             (s.bars, s.map_large, s.safe_colors) = (usual.bars, usual.map_large, usual.safe_colors);
-            (s.guide, s.updates, s.relay) = (usual.guide, usual.updates, usual.relay);
+            (s.guide, s.updates) = (usual.guide, usual.updates);
         }
         Tab::Image => {
             (s.display, s.monitor, s.vsync, s.limit) = (usual.display, usual.monitor, usual.vsync, usual.limit);
@@ -172,7 +166,7 @@ fn act(
         return;
     }
     // Choisir autre chose met fin à la saisie en cours.
-    (panel.field, panel.waits, panel.note) = (None, None, None);
+    (panel.draft, panel.waits, panel.note) = (None, None, None);
     if let Ok(pick) = picks.get(on.entity) {
         change(&mut settings, |s| (pick.0)(s));
     }
@@ -187,13 +181,7 @@ fn act(
             let tab = panel.tab;
             change(&mut settings, |s| restore(s, tab));
         }
-        Act::Edit(field) => {
-            panel.draft = match field {
-                Field::Name => settings.name.clone(),
-                Field::Relay => settings.relay.clone(),
-            };
-            panel.field = Some(field);
-        }
+        Act::Rename => panel.draft = Some(settings.name.clone()),
         Act::Bind(action) => panel.waits = Some(action),
         Act::Usual(action) => panel.note = assign(&mut settings, &map, action, map.usual(action)),
     }
@@ -202,7 +190,7 @@ fn act(
 fn slide(on: On<ValueChange<f32>>, dials: Query<&Dial>, mut settings: ResMut<Settings>, mut panel: ResMut<Panel>) {
     let Ok(dial) = dials.get(on.source) else { return };
     change(&mut settings, |s| *(dial.slot)(s) = (on.value / 5.0).round() as u16 * 5);
-    (panel.field, panel.waits, panel.note, panel.noise) = (None, None, None, Some(dial.noise));
+    (panel.draft, panel.waits, panel.note, panel.noise) = (None, None, None, Some(dial.noise));
 }
 
 fn hear(mouse: Res<ButtonInput<MouseButton>>, mut panel: ResMut<Panel>, mut sound: Sound) {
@@ -243,20 +231,13 @@ fn listen(
                     Err(why) => panel.note = Some((settings.lang.get(why).into(), true)),
                 }
             }
-        } else if let Some(field) = panel.field {
+        } else if let Some(draft) = &panel.draft {
             if leaves || matches!(k.logical_key, Key::Enter | Key::Tab) {
-                panel.field = None;
-            } else if let Some(draft) = write(&panel.draft, &k.logical_key, ctrl, &mut clipboard) {
-                let kept = draft.chars().filter(|c| !c.is_control());
-                panel.draft = match field {
-                    Field::Name => kept.take(NAME_MAX).collect(),
-                    Field::Relay => kept.filter(|c| *c != ' ').take(200).collect(),
-                };
-                let draft = panel.draft.clone();
-                change(&mut settings, |s| match field {
-                    Field::Name => s.name = draft,
-                    Field::Relay => s.relay = draft,
-                });
+                panel.draft = None;
+            } else if let Some(draft) = write(draft, &k.logical_key, ctrl, &mut clipboard) {
+                let name: String = draft.chars().filter(|c| !c.is_control()).take(NAME_MAX).collect();
+                panel.draft = Some(name.clone());
+                change(&mut settings, |s| s.name = name);
             }
         } else if leaves {
             options.0 = false;
@@ -395,9 +376,8 @@ impl Draw<'_> {
         p.commands().entity(slider).insert(Dial { slot, noise, fill, grip, text });
     }
 
-    fn field(&self, p: &mut ChildSpawnerCommands, field: Field, value: &str, empty: &str) {
-        let draft = (self.panel.field == Some(field)).then_some(self.panel.draft.as_str());
-        self.look.field(p, Act::Edit(field), draft, value, empty);
+    fn name(&self, p: &mut ChildSpawnerCommands) {
+        self.look.field(p, Act::Rename, self.panel.draft.as_deref(), &self.settings.name, self.t(T::DefaultName));
     }
 
     fn game(&self, p: &mut ChildSpawnerCommands) {
@@ -407,7 +387,7 @@ impl Draw<'_> {
             let name = |l: Option<Lang>| l.map_or(self.t(T::Automatic), |l| l.get(T::LangName)).to_string();
             self.choices(p, all.map(|l| (name(l), pick(move |s| s.speak(l)))));
         });
-        self.line(p, T::Name, None, |p| self.field(p, Field::Name, &self.settings.name, self.t(T::DefaultName)));
+        self.line(p, T::Name, None, |p| self.name(p));
         self.line(p, T::FirstSteps, Some(T::FirstStepsHint), |p| self.switch(p, |s| &mut s.guide));
         self.line(p, T::Bars, None, |p| {
             let all = [(T::BarsHurt, Bars::Hurt), (T::BarsPicked, Bars::Picked), (T::Always, Bars::Always)];
@@ -425,7 +405,6 @@ impl Draw<'_> {
             self.switch(p, |s| &mut s.safe_colors);
         });
         self.line(p, T::AutoUpdate, None, |p| self.switch(p, |s| &mut s.updates));
-        self.line(p, T::OwnRelay, Some(T::OwnRelayHint), |p| self.field(p, Field::Relay, &self.settings.relay, RELAY));
     }
 
     fn interface(&self, p: &mut ChildSpawnerCommands) {
@@ -635,14 +614,14 @@ fn draw(
     bodies: Query<(&Body, &ScrollPosition)>,
     mut last: Local<String>,
 ) {
-    if !options.0 && (panel.field.is_some() || panel.waits.is_some() || panel.note.is_some()) {
-        (panel.field, panel.waits, panel.note) = (None, None, None);
+    if !options.0 && (panel.draft.is_some() || panel.waits.is_some() || panel.note.is_some()) {
+        (panel.draft, panel.waits, panel.note) = (None, None, None);
     }
     let screens = screens(&settings, &monitors, window.single().ok().map(|m| m.0));
     let now = if options.0 {
-        let Panel { tab, field, draft, waits, note, .. } = &*panel;
+        let Panel { tab, draft, waits, note, .. } = &*panel;
         let s = &*settings;
-        format!("{:?}{:?}", (tab, field, draft, waits, note, look.age, s.lang), (&s.name, &s.relay, &map, &screens))
+        format!("{:?}{:?}", (tab, draft, waits, note, look.age, s.lang), (&s.name, &map, &screens))
     } else {
         String::new()
     };
@@ -769,7 +748,7 @@ mod tests {
 
     #[test]
     fn each_tab_restores_its_own_settings() {
-        let mut odd = Settings { name: "Lila".into(), relay: "ws://ici".into(), bars: Bars::Always, volume: 5, ..default() };
+        let mut odd = Settings { name: "Lila".into(), updates: false, bars: Bars::Always, volume: 5, ..default() };
         odd.keys.insert("Build".into(), "w".into());
         (odd.scale, odd.details, odd.limit) = (130, Details::PRESETS[0], 30);
         let all = [Tab::Game, Tab::Image, Tab::Sound, Tab::Keys, Tab::Interface];

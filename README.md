@@ -306,7 +306,11 @@ a grandi ou fondu.
 ![Le bilan d'une partie : les totems de chacun sous son nom, et la courbe des habitants, où l'un des deux villages tombe](docs/bilan.jpg)
 
 À plusieurs, c'est la même page : on donne le code à ses amis, l'ordinateur complète la table si l'on veut, et l'on peut se parler
-en attendant le départ ; un mot, ou un numéro…
+en attendant le départ ; un mot, ou un numéro… Le code suffit, sur le même réseau comme à l'autre bout du monde : pas de compte, rien
+à régler. Un joueur s'en va ? L'ordinateur mène son village, et le lui rend quand il revient avec le même code. Si c'est l'hôte,
+chacun finit la partie de son côté.
+
+![Le code apparaît, un ami s'assoit, puis les deux villages côte à côte, chacun sur son écran](docs/en-ligne.webp)
 
 ![Le salon, en attendant le départ](docs/salon.jpg)
 
@@ -320,6 +324,7 @@ Le jeu se met à jour seul, puis montre ce qui a changé, en petits films.
 
 ## Fabriquer
 
-`cargo run -p hexaeon` pour jouer, `cargo run -p relay` pour le relais des parties à plusieurs, à donner au jeu avec
-`--relay ws://127.0.0.1:8787/ws`. Les modèles viennent de [Petit Peuple](https://github.com/Wifsimster/petit-peuple), la police est
+`cargo run -p hexaeon` pour jouer, `python tools/duo.py` pour voir deux jeux s'affronter en ligne. Les joueurs se relient directement
+par [iroh](https://iroh.computer) ; quand leurs réseaux l'empêchent, tout passe, chiffré, par ses relais publics. Les modèles
+viennent de [Petit Peuple](https://github.com/Wifsimster/petit-peuple), la police est
 [Saira](https://fonts.google.com/specimen/Saira) (licence SIL OFL 1.1), le moteur est [Bevy](https://bevy.org).

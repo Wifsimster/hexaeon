@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 use bevy::ui_widgets::Activate;
 use net::update::{Update as Fresh, Updates, browse, relaunch, update};
-use net::{CODE_LEN, Entry, NAME_MAX, ToRelay, WORDS_MAX, clean_code};
+use net::{CODE_LEN, Door, Entry, NAME_MAX, ToHost, WORDS_MAX, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
 use sim::{Biome, Fog, Good, Homes, Kind, Level, Make, MapSize, Rules, Setup, Wealth};
 
@@ -151,7 +151,7 @@ fn heads(session: &Session, settings: &Settings) -> (u8, u8) {
     }
 }
 
-/// Prépare la partie d'après les réglages, sur cette île, avec tant d'ordinateurs. Dans un salon, c'est le relais qui la
+/// Prépare la partie d'après les réglages, sur cette île, avec tant d'ordinateurs. Dans un salon, c'est la table qui la
 /// donne à tous, soi compris. L'île s'agrandit s'il le faut.
 fn reshape(session: &Session, isle: &mut Isle, settings: &mut Settings, bots: u8, seed: String) {
     let players = (heads(session, settings).0 + bots).max(2);
@@ -159,7 +159,7 @@ fn reshape(session: &Session, isle: &mut Isle, settings: &mut Settings, bots: u8
     let mut setup = settings.setup(seed);
     (setup.players, setup.rules.bots) = (players, bots);
     if session.room.is_some() {
-        session.tell(ToRelay::Setup(setup));
+        session.tell(ToHost::Setup(setup));
     } else {
         settings.players = bots + 1;
         isle.wanted = setup;
@@ -295,13 +295,13 @@ fn act(
                 session.solo(map);
             }
         }
-        Act::Invite => session.enter(&settings, &player_name(&settings), Entry::Create(isle.wanted.clone())),
+        Act::Invite => session.enter(&player_name(&settings), Entry::Create(isle.wanted.clone())),
         Act::Join => {
             if menu.code.len() == CODE_LEN {
-                session.enter(&settings, &player_name(&settings), Entry::Join(menu.code.clone()));
+                session.enter(&player_name(&settings), Entry::Join(menu.code.clone()));
             }
         }
-        Act::Start => session.tell(ToRelay::Start),
+        Act::Start => session.tell(ToHost::Start),
     }
 }
 
@@ -371,7 +371,7 @@ fn typing(
             }
             // On reste au champ : la conversation continue.
             Key::Enter if menu.field == Some(Field::Talk) && !menu.draft.is_empty() => {
-                session.tell(ToRelay::Say(std::mem::take(&mut menu.draft)));
+                session.tell(ToHost::Say(std::mem::take(&mut menu.draft)));
             }
             Key::Enter => {
                 let full = menu.code.len() == CODE_LEN;
@@ -652,15 +652,25 @@ impl Draw<'_> {
                 p.spawn(self.look.text(self.t(text), 18.0, SOFT));
             });
         };
+        // Un code ne se donne que s'il ouvre : l'hôte attend de le savoir.
+        let (works, about) = match &self.session.door {
+            _ if !self.session.host() => (true, T::CodeHint),
+            None => (false, T::Opening),
+            Some(Door::Shut) => (false, T::NoNetwork),
+            Some(Door::Open { world, .. }) => (true, if *world { T::CodeHint } else { T::CodeNear }),
+        };
         match &self.session.room {
             Some(room) if first => {
-                p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), padding: UiRect::left(px(10)), ..row(14.0) }).with_children(
-                    |p| {
+                if works {
+                    let node = Node { flex_grow: 1.0, flex_basis: px(0), padding: UiRect::left(px(10)), ..row(14.0) };
+                    p.spawn(node).with_children(|p| {
                         p.spawn(self.look.title(&room.code, 32.0));
-                        self.copy(p, (T::Code, T::CodeHint), Act::CopyCode);
-                        p.spawn(self.look.text(self.t(T::CodeHint), 15.0, SOFT));
-                    },
-                );
+                        self.copy(p, (T::Code, about), Act::CopyCode);
+                        p.spawn(self.look.text(self.t(about), 15.0, SOFT));
+                    });
+                } else {
+                    blank(p, about);
+                }
                 if open {
                     bot(p);
                 }
@@ -987,7 +997,7 @@ impl Draw<'_> {
             return;
         }
         self.label(p, T::Code);
-        p.spawn(row(10.0)).with_children(|p| self.field(p, Field::Code, &self.menu.code, "A2B3C"));
+        p.spawn(row(10.0)).with_children(|p| self.field(p, Field::Code, &self.menu.code, "A2B3C4"));
         self.label(p, T::Name);
         p.spawn(row(0.0)).with_children(|p| self.field(p, Field::Name, &self.settings.name, self.t(T::DefaultName)));
         p.spawn(Node { height: px(4), ..default() });
@@ -1023,7 +1033,7 @@ fn draw(
             "{shown:?}{:?}{}{:?}{:?}{:?}{}{update:?}{:?}",
             session.room,
             session.said.len(),
-            session.status,
+            (session.status, &session.door),
             session.error,
             isle.wanted,
             isle.ready().is_some(),

@@ -6,8 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use net::link::{Link, News};
-use net::{CHECK_EVERY, Entry, FromRelay, Refusal, Room, Ticket, ToRelay};
+use net::{CHECK_EVERY, Door, Entry, FromHost, Link, News, Reach, Refusal, Room, Ticket, ToHost};
 use sim::mapgen::seed_from;
 use sim::{
     Beast, Biome, Bot, Building, Command, Event, Fog, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World,
@@ -74,6 +73,8 @@ struct Net {
     turns: VecDeque<Vec<Order>>,
     /// Le numéro du prochain tour attendu.
     next: u32,
+    /// Il n'en viendra plus : on joue ceux qui restent, puis on continue sans les autres.
+    cut: bool,
 }
 
 pub struct Play {
@@ -118,7 +119,7 @@ impl Play {
             world.bots.retain(|bot| bot.player == me);
             world.units.retain(|u| u.owner == me || !u.kind.soldier());
         }
-        let net = online.then(|| Net { turns: VecDeque::new(), next: 0 });
+        let net = online.then(|| Net { turns: VecDeque::new(), next: 0, cut: false });
         Self::with(world, me, net)
     }
 
@@ -243,6 +244,13 @@ impl Play {
         (u64::from(self.world.tick) * TICK_MS / 1000) as u32
     }
 
+    /// Les autres ne sont plus là : l'ordinateur mène leurs villages, et la partie n'est plus qu'à soi.
+    fn alone(&mut self) {
+        self.net = None;
+        let people = 0..self.world.map.setup.first_bot();
+        self.pending = people.map(|player| Order { player, command: Command::Lead { on: player != self.me } }).collect();
+    }
+
     /// Avance d'un pas. `false` : le tour suivant n'est pas encore arrivé.
     fn tick(&mut self, link: Option<&Link>) -> bool {
         let opens = self.world.tick.is_multiple_of(TICKS_PER_TURN);
@@ -250,6 +258,10 @@ impl Play {
             _ if !opens => Vec::new(),
             Some(net) => match net.turns.pop_front() {
                 Some(orders) => orders,
+                None if net.cut => {
+                    self.alone();
+                    std::mem::take(&mut self.pending)
+                }
                 None => return false,
             },
             None => std::mem::take(&mut self.pending),
@@ -264,7 +276,7 @@ impl Play {
         if let Some(link) = link
             && self.world.tick.is_multiple_of(TICKS_PER_TURN * CHECK_EVERY)
         {
-            link.send(ToRelay::Check { turn, hash: self.world.hash() });
+            link.send(ToHost::Check { turn, hash: self.world.hash() });
         }
         true
     }
@@ -299,7 +311,7 @@ impl Play {
         }
         // Un tour d'avance absorbe les retards du réseau ; au-delà, on presse un peu le pas.
         let hurry = 1.0 + 0.12 * behind.saturating_sub(2) as f32;
-        // La vitesse et la pause ne se règlent que seul : en ligne, c'est le relais qui donne le rythme.
+        // La vitesse et la pause ne se règlent que seul : en ligne, c'est l'hôte qui donne le rythme.
         let speed = if self.online() { 1.0 } else { f32::from(self.speed) };
         let pace = speed * hurry * 1000.0 / TICK_MS as f32;
         self.part += dt.min(0.25) * pace;
@@ -335,6 +347,8 @@ pub struct Session {
     /// Combien de parties ont commencé : l'île est refaite à neuf à chacune.
     pub games: u32,
     pub room: Option<Room>,
+    /// Chez l'hôte : ce que ses amis trouvent quand ils ont le code. `None` : on ouvre encore.
+    pub door: Option<Door>,
     /// Tout ce qui s'est dit au salon.
     pub said: Vec<Said>,
     pub status: Status,
@@ -355,6 +369,7 @@ impl Default for Session {
             play: None,
             games: 0,
             room: None,
+            door: None,
             said: Vec::new(),
             status: Status::Idle,
             error: None,
@@ -367,7 +382,10 @@ impl Default for Session {
     }
 }
 
-const GIVE_UP: Duration = Duration::from_secs(60);
+/// Au-delà, on ne reviendra pas : on continue seul.
+const GIVE_UP: Duration = Duration::from_secs(45);
+/// Entre deux essais pour revenir.
+const RETRY: Duration = Duration::from_secs(2);
 
 impl Session {
     pub fn solo(&mut self, map: Arc<GameMap>) {
@@ -386,10 +404,10 @@ impl Session {
         self.games += 1;
     }
 
-    pub fn enter(&mut self, settings: &Settings, name: &str, entry: Entry) {
+    pub fn enter(&mut self, name: &str, entry: Entry) {
         self.leave();
         self.status = Status::Connecting;
-        self.link = Some(Mutex::new(Link::open(&settings.relay(), VERSION, name, entry)));
+        self.link = Some(Mutex::new(Link::open(Reach::World, VERSION, name, entry)));
     }
 
     pub fn leave(&mut self) {
@@ -406,7 +424,7 @@ impl Session {
         seat.map_or_else(|| lang.with(T::Rival, player + 1), |s| s.name.clone())
     }
 
-    pub fn tell(&self, message: ToRelay) {
+    pub fn tell(&self, message: ToHost) {
         if let Some(Ok(link)) = self.link.as_ref().map(Mutex::lock) {
             link.send(message);
         }
@@ -415,7 +433,7 @@ impl Session {
     pub fn command(&mut self, command: Command) {
         let Some(play) = &mut self.play else { return };
         if play.online() {
-            self.tell(ToRelay::Command(command));
+            self.tell(ToHost::Command(command));
         } else {
             play.pending.push(Order { player: play.me, command });
         }
@@ -426,9 +444,22 @@ impl Session {
         self.error = Some(error);
     }
 
-    fn hear(&mut self, message: FromRelay, isle: &mut Isle) {
+    /// Les autres ne sont plus là. En jeu, on continue sans eux ; sinon, on dit pourquoi.
+    fn part(&mut self, why: T) {
+        let Some(net) = self.play.as_mut().and_then(|p| p.net.as_mut()) else { return self.fail(why) };
+        net.cut = true;
+        (self.link, self.status, self.lost) = (None, Status::Idle, None);
+    }
+
+    /// Coupe la ligne pour tant de secondes, comme si l'on était parti : pour vérifier que l'on revient.
+    pub fn cut(&mut self, seconds: f32) {
+        (self.link, self.status) = (None, Status::Reconnecting);
+        self.retry = Instant::now() + Duration::from_secs_f32(seconds);
+    }
+
+    fn hear(&mut self, message: FromHost, isle: &mut Isle) {
         match message {
-            FromRelay::Room(room) => {
+            FromHost::Room(room) => {
                 if self.play.is_none() && isle.wanted != room.setup {
                     isle.wanted = room.setup.clone();
                 }
@@ -436,20 +467,20 @@ impl Session {
                 self.status = Status::Seated;
                 self.lost = None;
             }
-            FromRelay::Said { player, words } => {
+            FromHost::Said { player, words } => {
                 let seat = usize::from(player);
                 if let Some(who) = self.room.as_ref().and_then(|r| r.seats.get(seat)) {
                     self.said.push(Said { seat, name: who.name.clone(), words });
                 }
             }
-            FromRelay::Start(setup) => {
+            FromHost::Start(setup) => {
                 if self.play.is_none() {
                     isle.wanted = setup;
                     self.starting = true;
                 }
             }
-            FromRelay::Turn(orders) => self.receive([orders]),
-            FromRelay::History { until, turns } => {
+            FromHost::Turn(orders) => self.receive([orders]),
+            FromHost::History { until, turns } => {
                 let from = self.play.as_ref().and_then(|p| p.net.as_ref()).map_or(0, |n| n.next);
                 let mut turns = turns.into_iter().peekable();
                 self.receive((from..until).map(|t| {
@@ -457,18 +488,18 @@ impl Session {
                     turns.next_if(|(k, _)| *k == t).map(|(_, o)| o).unwrap_or_default()
                 }));
             }
-            FromRelay::Desync(turn) => {
+            FromHost::Desync(turn) => {
                 error!("les parties ne concordent plus, au tour {turn}");
                 if let Some(play) = &mut self.play {
                     play.desync = true;
                 }
             }
-            FromRelay::Refused(why) => self.fail(match why {
+            FromHost::Refused(why) => self.part(match why {
                 Refusal::Unknown => T::Unknown,
                 Refusal::Full => T::Full,
                 Refusal::Started => T::Started,
                 Refusal::Version => T::OtherVersion,
-                Refusal::Busy => T::Busy,
+                Refusal::HostLeft => T::HostLeft,
             }),
         }
     }
@@ -483,33 +514,27 @@ impl Session {
     }
 
     /// La ligne est coupée : on revient au même tour, avec son billet, tant que cela vaut la peine.
-    fn come_back(&mut self, settings: &Settings) {
+    fn come_back(&mut self) {
         let net = self.play.as_ref().and_then(|p| p.net.as_ref());
         let (Some(room), Some(net)) = (&self.room, net) else {
-            self.fail(T::NoRelay);
+            self.fail(T::ConnectionLost);
             return;
         };
         let since = *self.lost.get_or_insert_with(Instant::now);
         if since.elapsed() > GIVE_UP {
-            self.fail(T::ConnectionLost);
+            self.part(T::ConnectionLost);
             return;
         }
-        if self.retry.elapsed() < Duration::from_secs(2) {
+        if Instant::now() < self.retry {
             return;
         }
         let ticket = Ticket { code: room.code.clone(), secret: room.secret, from: net.next };
-        self.link = Some(Mutex::new(Link::open(&settings.relay(), VERSION, "", Entry::Back(ticket))));
-        self.retry = Instant::now();
+        self.link = Some(Mutex::new(Link::open(Reach::World, VERSION, "", Entry::Back(ticket))));
+        self.retry = Instant::now() + RETRY;
     }
 }
 
-fn run(
-    time: Res<Time<Real>>,
-    mut clock: ResMut<Time<Virtual>>,
-    mut session: ResMut<Session>,
-    mut isle: ResMut<Isle>,
-    settings: Res<Settings>,
-) {
+fn run(time: Res<Time<Real>>, mut clock: ResMut<Time<Virtual>>, mut session: ResMut<Session>, mut isle: ResMut<Isle>) {
     // L'île doit être prête avant les tours : tant qu'elle se dessine, les messages attendent dans le lien.
     if session.starting
         && let Some(map) = isle.chosen()
@@ -531,6 +556,7 @@ fn run(
         let news = session.link.as_mut().and_then(|l| l.get_mut().ok()?.poll());
         match news {
             Some(News::Message(message)) => session.hear(message, &mut isle),
+            Some(News::Door(door)) => session.door = Some(door),
             Some(News::Lost) => {
                 session.link = None;
                 session.status = Status::Reconnecting;
@@ -539,7 +565,7 @@ fn run(
         }
     }
     if session.status == Status::Reconnecting && session.link.is_none() {
-        session.come_back(&settings);
+        session.come_back();
     }
     let Session { play, link, .. } = &mut *session;
     if let Some(play) = play {
@@ -556,6 +582,15 @@ fn run(
     }
 }
 
+/// Le jeu se ferme : ses amis doivent l'apprendre tout de suite, et non au bout d'un long silence.
+fn quit(mut quit: MessageReader<AppExit>, mut session: ResMut<Session>) {
+    if quit.read().last().is_some()
+        && let Some(Ok(link)) = session.link.take().map(Mutex::into_inner)
+    {
+        link.hang_up();
+    }
+}
+
 /// La partie a avancé pour cette image, et l'on sait ce qui s'y est passé.
 #[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Ran;
@@ -569,6 +604,7 @@ impl Plugin for GamePlugin {
         let wanted = kept.unwrap_or_else(|| app.world().resource::<Settings>().setup(new_seed()));
         app.insert_resource(Isle { wanted, map: None, relief: None, coming: None })
             .init_resource::<Session>()
-            .add_systems(PreUpdate, (shape, run).chain().in_set(Ran));
+            .add_systems(PreUpdate, (shape, run).chain().in_set(Ran))
+            .add_systems(Last, quit);
     }
 }

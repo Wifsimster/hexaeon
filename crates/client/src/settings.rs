@@ -15,7 +15,6 @@ pub const VERSION: &str = match option_env!("HEXAEON_VERSION") {
     Some(version) => version,
     None => "dev",
 };
-pub const RELAY: &str = "wss://hexaeon.battistella.ovh/ws";
 /// Les tailles de l'interface, les parts de l'écran que la 3D calcule et les cadences proposées.
 pub const SCALES: [u16; 6] = [80, 90, 100, 110, 120, 130];
 pub const RENDERS: [u8; 5] = [50, 67, 75, 85, 100];
@@ -112,8 +111,6 @@ pub struct Settings {
     pub name: String,
     /// Le jeu va chercher ses nouvelles versions tout seul.
     pub updates: bool,
-    /// Un relais à soi. Vide : celui du jeu.
-    pub relay: String,
     /// Le jeu dit quoi faire, une chose à la fois. Il s'arrête de lui-même quand tout est fait.
     pub guide: bool,
     /// On a gagné la partie d'école : le menu n'y pousse plus.
@@ -181,7 +178,6 @@ impl Default for Settings {
             lang: Lang::of_system(),
             name: String::new(),
             updates: true,
-            relay: String::new(),
             guide: true,
             learned: false,
             news: 0,
@@ -309,11 +305,6 @@ impl Settings {
         (self.language, self.lang) = (language, language.unwrap_or_else(Lang::of_system));
     }
 
-    pub fn relay(&self) -> String {
-        let own = (!self.relay.is_empty()).then(|| self.relay.clone());
-        option("--relay").or(own).unwrap_or_else(|| RELAY.into())
-    }
-
     /// La dernière partie préparée, sur cette île.
     pub fn setup(&self, seed: String) -> Setup {
         let players = self.players.clamp(2, self.size.max_players());
@@ -369,7 +360,7 @@ mod tests {
         // Tel que l'écrivait la première version.
         let old = r#"{ "lang": "Fr", "name": "Lila", "updates": false, "fullscreen": true, "relay": "ws://ici" }"#;
         let s = read(old).unwrap();
-        assert_eq!((s.lang, s.name.as_str(), s.updates, s.relay()), (Lang::Fr, "Lila", false, "ws://ici".into()));
+        assert_eq!((s.lang, s.name.as_str(), s.updates), (Lang::Fr, "Lila", false));
         assert_eq!((s.display, s.volume, s.details.quality()), (Display::Borderless, 80, Some(2)));
         // Une seule difficulté pour tous les adversaires : elle vaut pour chacun.
         assert_eq!(read(r#"{ "level": "Hard" }"#).unwrap().levels, Level::Hard.into());
