@@ -22,6 +22,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use bevy::winit::WinitSettings;
+use net::Door;
 use sim::wonder::AWAKEN;
 use sim::{Biome, Kind, Make, Mood, Task};
 
@@ -57,11 +58,13 @@ enum Step {
     Film(String, f32),
     /// Mesure les images par seconde, sans attendre l'écran.
     Pace(f32),
-    /// Écrit le code du salon dans ce fichier, ou l'y attend et le tape.
+    /// Écrit le code du salon dans ce fichier dès qu'il ouvre, ou l'y attend et le tape.
     Tell(String),
     Read(String),
     /// Attend qu'il y ait tant de joueurs au salon.
     Seats(usize),
+    /// Quitte la partie en ligne pour tant de secondes, puis y revient.
+    Cut(f32),
     /// Ouvre les réglages, comme le fait la pause.
     Options,
     /// Donne cette taille à la fenêtre.
@@ -188,6 +191,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "reglages" => Step::Options,
             "fenetre" => Step::Resize(place()?),
             "joueurs" => Step::Seats(rest.parse().ok()?),
+            "coupe" => Step::Cut(rest.parse().ok()?),
             "abime" => Step::Hurt(rest.parse().ok()?),
             "epoque" => Step::Age(few.parse().ok().filter(|n| (1..=6).contains(n))?, all),
             "donne" => Step::Give(few.parse().ok()?, all),
@@ -604,7 +608,8 @@ fn play(
             over
         }
         Step::Tell(file) => {
-            let code = session.room.as_ref().map(|r| r.code.clone());
+            let open = matches!(session.door, Some(Door::Open { .. }));
+            let code = session.room.as_ref().filter(|_| open).map(|r| r.code.clone());
             if let Some(code) = &code {
                 std::fs::write(file, code).expect("le code s'écrit");
             }
@@ -626,6 +631,10 @@ fn play(
             true
         }
         Step::Seats(n) => session.room.as_ref().is_some_and(|r| r.seats.len() >= n),
+        Step::Cut(seconds) => {
+            session.cut(seconds);
+            true
+        }
         Step::Hurt(part) => {
             if let Some(play) = session.play.as_mut() {
                 let mine = play.world.buildings.iter_mut().filter(|b| b.owner == play.me && b.done());

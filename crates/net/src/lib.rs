@@ -1,26 +1,36 @@
-//! Ce qui relie les joueurs. Le relais numérote les tours et y range les ordres : chaque ordinateur calcule ensuite la
-//! même partie de son côté.
+//! Ce qui relie les joueurs. L'un d'eux tient la table : il numérote les tours et y range les ordres, et chaque ordinateur
+//! calcule ensuite la même partie de son côté. Il n'y a pas de serveur de jeu : le code suffit à trouver l'hôte.
 
-pub mod link;
+mod code;
+mod host;
+mod link;
+mod table;
 pub mod update;
+mod wire;
 
+pub use iroh::EndpointAddr;
+pub use link::{Link, News};
 use serde::{Deserialize, Serialize};
-use sim::{Command, Order, Setup};
+use sim::{Command, MapSize, Order, Setup};
 
 /// À augmenter dès que les messages changent.
-pub const PROTOCOL: u32 = 21;
+const PROTOCOL: u32 = 22;
 pub const NAME_MAX: usize = 16;
 /// Ce que l'on dit au salon, en une fois.
 pub const WORDS_MAX: usize = 120;
 /// Un ordre à quatre cents unités tient largement dedans.
-pub const MESSAGE_MAX: usize = 8 << 10;
+const MESSAGE_MAX: usize = 8 << 10;
+/// Un tour où chacun donne tous ses ordres à tous ses gens, ou un morceau d'histoire.
+const HISTORY_MAX: usize = 1 << 20;
+/// Autant de places que sur la plus grande île.
+pub const SEATS: usize = MapSize::Large.max_players() as usize;
 /// Tous les combien de tours chacun envoie l'empreinte de sa partie.
 pub const CHECK_EVERY: u32 = 20;
-pub const CODE_LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-pub const CODE_LEN: usize = 5;
+const CODE_LETTERS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+pub const CODE_LEN: usize = 6;
 
 /// Ce qu'il faut pour reprendre sa place après une coupure.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Ticket {
     pub code: String,
     pub secret: u64,
@@ -28,22 +38,46 @@ pub struct Ticket {
     pub from: u32,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Entry {
+    /// Ouvrir une partie, et en être l'hôte.
     Create(Setup),
     Join(String),
     Back(Ticket),
 }
 
+/// Où l'on se cherche.
+#[derive(Clone, Debug, Default)]
+pub enum Reach {
+    /// Par Internet et sur le réseau local.
+    #[default]
+    World,
+    /// Sur cette machine, à cette adresse : pour les essais.
+    Here(Option<Box<EndpointAddr>>),
+}
+
+/// Ce que les amis trouvent quand ils ont le code.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Door {
+    /// `world` : de partout, sinon seulement du réseau local.
+    Open { world: bool, at: Box<EndpointAddr> },
+    /// Pas de réseau du tout.
+    Shut,
+}
+
+/// Toujours le premier message. Deux versions du jeu ne calculent pas la même partie : `version` doit être commune.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+struct Hello {
+    protocol: u32,
+    version: String,
+    pass: [u8; 16],
+    name: String,
+    /// Il revient : son billet, et le premier tour qui lui manque.
+    back: Option<(u64, u32)>,
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum ToRelay {
-    /// Toujours le premier message. Deux versions du jeu ne calculent pas la même partie : `version` doit être commune.
-    Hello {
-        protocol: u32,
-        version: String,
-        name: String,
-        entry: Entry,
-    },
+pub enum ToHost {
     Setup(Setup),
     /// Un mot à toute la tablée.
     Say(String),
@@ -78,11 +112,12 @@ pub enum Refusal {
     Full,
     Started,
     Version,
-    Busy,
+    /// L'hôte s'en va.
+    HostLeft,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum FromRelay {
+pub enum FromHost {
     Room(Room),
     Said {
         player: u8,
@@ -100,11 +135,11 @@ pub enum FromRelay {
     Refused(Refusal),
 }
 
-pub fn pack<T: Serialize>(message: &T) -> Vec<u8> {
+fn pack<T: Serialize>(message: &T) -> Vec<u8> {
     postcard::to_stdvec(message).expect("un message se range toujours")
 }
 
-pub fn unpack<T: for<'a> Deserialize<'a>>(bytes: &[u8]) -> Option<T> {
+fn unpack<T: for<'a> Deserialize<'a>>(bytes: &[u8]) -> Option<T> {
     postcard::from_bytes(bytes).ok()
 }
 
@@ -114,11 +149,11 @@ fn clean(text: &str, most: usize) -> String {
     kept.trim_end().to_owned()
 }
 
-pub fn clean_name(name: &str) -> String {
+fn clean_name(name: &str) -> String {
     clean(name, NAME_MAX)
 }
 
-pub fn clean_words(words: &str) -> String {
+fn clean_words(words: &str) -> String {
     clean(words, WORDS_MAX)
 }
 
