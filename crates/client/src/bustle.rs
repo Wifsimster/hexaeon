@@ -1,16 +1,18 @@
-//! Le bruit des métiers : de près, on entend ce que l'on voit faire. Chaque coup sonne quand l'outil touche.
+//! Le bruit des métiers et des routes : de près, on entend ce que l'on voit faire. Chaque coup sonne quand l'outil touche,
+//! chaque sabot quand il se pose.
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
 use sim::terrain::Deposit;
-use sim::{Biome, Building, Good, Make, Task, Unit};
+use sim::{Biome, Building, Good, Kind, Make, Task, Unit};
 
+use crate::beasts::{Gait, Steed};
 use crate::eye::Eye;
 use crate::folk::WORK;
 use crate::game::{Play, Session};
 use crate::relief::place;
-use crate::sound::{Craft, Hum, Sound, nearby};
+use crate::sound::{Craft, Hum, Sound, Who, nearby};
 use crate::town::burning;
 use crate::units::{beat, seen};
 
@@ -23,6 +25,11 @@ const FEET: usize = 3;
 const TOUCH: f32 = 5.5 / WORK as f32;
 /// Un pas, en tuiles : la moitié d'une foulée.
 const PACE: f32 = 0.375;
+/// Au-delà de cette vitesse, en tuiles par seconde, une monture galope : voir `riders`.
+const GALLOP: f32 = 1.7;
+/// Les bêtes d'attelage vont au pas, un appui tous les trois dixièmes de tuile ; un colosse, tous les demi-pas.
+const HITCHED: f32 = 0.3;
+const COLOSSUS: f32 = 0.575;
 /// Entre deux coups à l'entraînement, en secondes.
 const DRILL: f32 = 1.35;
 
@@ -36,17 +43,20 @@ struct Trace {
     walked: f32,
 }
 
-/// L'oreille, d'une image à l'autre : les gens, puis les bâtiments où l'on s'entraîne.
+/// L'oreille, d'une image à l'autre : les gens, les bâtiments où l'on s'entraîne, ce qui roule, et quand on a écouté.
 #[derive(Default)]
 struct Ear {
     folk: HashMap<u32, Trace>,
     drills: HashMap<u32, f32>,
+    wheels: HashMap<u32, Vec2>,
+    when: f32,
 }
 
 /// La pioche et le ciseau passent devant, les pas derrière : sinon une foule qui marche couvre ceux qui travaillent.
 fn weight(craft: Craft) -> f32 {
     match craft {
         Craft::Step | Craft::Snow => 0.45,
+        Craft::Hoof | Craft::Paw | Craft::Claw => 0.8,
         Craft::Stone | Craft::Ore | Craft::Carve => 1.35,
         _ => 1.0,
     }
@@ -55,6 +65,60 @@ fn weight(craft: Craft) -> f32 {
 /// La maison sonne comme ce dont on la fait.
 fn walls(ground: Biome) -> Craft {
     if matches!(ground, Biome::Mountain | Biome::Volcano) { Craft::Mason } else { Craft::Mallet }
+}
+
+/// Qui répond pour quelqu'un de ce métier. Une caravane, c'est un colon qui la mène.
+pub fn voice(kind: Kind) -> Who {
+    match kind {
+        Kind::Settler | Kind::Caravan => Who::Settler,
+        Kind::Hunter => Who::Hunter,
+        Kind::Warrior => Who::Warrior,
+        Kind::Rider => Who::Rider,
+        Kind::Engine => Who::Engine,
+    }
+}
+
+/// Ce dont un bâtiment est fait : du bois ou la pierre du pays, puis la brique, la tôle et le verre.
+pub fn matter(b: &Building) -> Who {
+    match b.age {
+        5.. => Who::Glass,
+        4 => Who::Metal,
+        3 => Who::Stone,
+        _ if matches!(b.ground, Biome::Mountain | Biome::Volcano) => Who::Stone,
+        _ => Who::Wood,
+    }
+}
+
+/// Ce qui touche le sol quand cela avance, et le chemin entre deux appuis.
+fn tread(u: &Unit, speed: f32) -> Option<(Craft, f32)> {
+    match u.kind {
+        Kind::Rider => {
+            let craft = match u.ground {
+                Biome::Volcano => Craft::Paw,
+                Biome::Coast => Craft::Claw,
+                _ => Craft::Hoof,
+            };
+            // Au pas, les pieds se posent deux par deux ; au galop, en trois temps.
+            let (gait, beats) = if speed > GALLOP { (Gait::Run, 3.0) } else { (Gait::Walk, 2.0) };
+            Some((craft, Steed(u.ground).pace(gait).2 / beats))
+        }
+        Kind::Caravan if u.age < 3 => Some((Craft::Hoof, HITCHED)),
+        Kind::Engine if u.age >= 5 => Some((Craft::Stomp, COLOSSUS)),
+        Kind::Caravan | Kind::Engine => None,
+        _ => Some((Craft::Step, PACE)),
+    }
+}
+
+/// Ce qui dure tant que cela roule, et ce qu'il en reste à l'arrêt : une machine tourne encore, un porteur vole toujours.
+fn rolling(u: &Unit) -> &'static [(Craft, f32)] {
+    match (u.kind, u.age) {
+        (Kind::Engine, 0..=2) | (Kind::Caravan, 1 | 2) => &[(Craft::Cart, 0.0)],
+        (Kind::Engine | Kind::Caravan, 3) => &[(Craft::Steam, 0.25)],
+        (Kind::Engine, 4) => &[(Craft::Motor, 0.5), (Craft::Tracks, 0.0)],
+        (Kind::Caravan, 4) => &[(Craft::Motor, 0.5)],
+        (Kind::Caravan, 5..) => &[(Craft::Rotor, 0.6)],
+        _ => &[],
+    }
 }
 
 /// Ce que l'on entend de ce geste. Certains ne sonnent pas à chaque fois.
@@ -102,6 +166,7 @@ impl Ear {
         let mut near: Vec<_> = near.filter(|(away, ..)| *away < far).collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         let snow = play.world.winter();
+        let dt = (now - std::mem::replace(&mut self.when, now)).max(1e-3);
         let mut folk = HashMap::with_capacity(HEARD);
         for (k, &(_, p, u)) in near.iter().take(HEARD).enumerate() {
             let mut new = Trace { beat: beat(u, now), load: u.carried().map(|c| c.0), at: p, strokes: u.id, walked: 0.0 };
@@ -122,9 +187,12 @@ impl Ear {
                     };
                     heard.push((craft, p));
                 }
-                if k < FEET && (new.walked / PACE).floor() > (old.walked / PACE).floor() {
-                    let ground = play.world.land.ground(u.x, u.z);
-                    heard.push((if snow && !ground.warm() { Craft::Snow } else { Craft::Step }, p));
+                if k < FEET
+                    && let Some((craft, pace)) = tread(u, p.distance(old.at) / dt)
+                    && (new.walked / pace).floor() > (old.walked / pace).floor()
+                {
+                    let white = snow && !play.world.land.ground(u.x, u.z).warm();
+                    heard.push((if white && craft == Craft::Step { Craft::Snow } else { craft }, p));
                 }
             }
             folk.insert(u.id, new);
@@ -149,6 +217,23 @@ impl Ear {
             drills.insert(b.id, turn);
         }
         self.drills = drills;
+        heard
+    }
+
+    /// Ce qui roule autour de cet endroit : le bruit, sa force, et où.
+    fn roll(&mut self, play: &Play, (at, far): (Vec2, f32)) -> Vec<(Craft, f32, Vec2)> {
+        let (mut heard, mut wheels) = (Vec::new(), HashMap::new());
+        for u in play.units().filter(|u| !rolling(u).is_empty()) {
+            let p = seen(play, u);
+            if p.distance(at) > far {
+                continue;
+            }
+            let moves = u.goal.is_some() && self.wheels.get(&u.id).is_some_and(|was| was.distance(p) > 0.0005);
+            wheels.insert(u.id, p);
+            heard.extend(rolling(u).iter().map(|(craft, idle)| (*craft, if moves { 1.0 } else { *idle }, p)));
+        }
+        self.wheels = wheels;
+        heard.retain(|h| h.1 > 0.0);
         heard
     }
 }
@@ -199,10 +284,11 @@ fn bustle(
     }
     for b in play.buildings() {
         let Some(craft) = murmur(play, b) else { continue };
-        let loud = nearby(place(&play.world.map, b.x, b.z), eye.at, eye.far) * close;
-        // Deux feux ne font pas deux fois plus de bruit : on entend le plus proche.
-        let most = hum.0.entry(craft).or_default();
-        *most = most.max(loud);
+        let at = place(&play.world.map, b.x, b.z);
+        hum.add(craft, nearby(at, eye.at, eye.far) * close, at);
+    }
+    for (craft, loud, at) in ear.roll(play, (eye.at, eye.far)) {
+        hum.add(craft, loud * nearby(at, eye.at, eye.far) * close, at);
     }
 }
 

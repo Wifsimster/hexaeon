@@ -15,6 +15,7 @@ use sim::{
 };
 
 use crate::about;
+use crate::bustle::{matter, voice};
 use crate::epoch::{self, Frieze};
 use crate::eye::{Eye, Lens, Posed, notches};
 use crate::game::{Isle, Play, Session};
@@ -417,6 +418,41 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
     })
 }
 
+/// Un seul répond pour tous ceux-là : quelqu'un du métier le plus nombreux.
+fn reply<'a>(play: &Play, ids: impl Iterator<Item = &'a u32>, order: bool, sound: &mut Sound) {
+    let all: Vec<&Unit> = ids.filter_map(|id| play.world.unit(*id)).collect();
+    let many = |u: &Unit| all.iter().filter(|o| o.kind == u.kind).count();
+    if let Some(u) = all.iter().max_by_key(|u| (many(u), u.id)) {
+        sound.answer(voice(u.kind), order, u.id, seen(play, u));
+    }
+}
+
+/// Ceux à qui l'on vient de donner ces ordres le disent.
+fn agree(play: &Play, orders: &[Command], sound: &mut Sound) {
+    let units = orders.iter().filter_map(|order| match order {
+        Command::Move { units, .. } | Command::Use { units, .. } | Command::Build { units, .. } => Some(units),
+        Command::Stop { units } | Command::Hold { units } | Command::Scout { units, .. } => Some(units),
+        _ => None,
+    });
+    reply(play, units.flatten(), true, sound);
+}
+
+/// Ceux que l'on vient de choisir le disent aussi, une maison à sa façon.
+fn greet(session: Res<Session>, picked: Res<Picked>, mut was: Local<(Vec<u32>, Vec<u32>)>, mut sound: Sound) {
+    if (&was.0, &was.1) == (&picked.units, &picked.buildings) {
+        return;
+    }
+    if let Some(play) = &session.play {
+        let new = |id: &&u32| !was.0.contains(id);
+        reply(play, picked.units.iter().filter(new), false, &mut sound);
+        let house = picked.buildings.iter().find(|id| !was.1.contains(id)).and_then(|id| play.world.building(*id));
+        if let Some(b) = house {
+            sound.answer(matter(b), false, b.id, place(&play.world.map, b.x, b.z));
+        }
+    }
+    *was = (picked.units.clone(), picked.buildings.clone());
+}
+
 /// La fenêtre et la caméra, pour passer de l'écran à l'île et retour.
 #[derive(SystemParam)]
 struct View<'w, 's> {
@@ -547,6 +583,7 @@ fn obey(
     mut asks: MessageReader<Ask>,
     (mut session, mut picked): (ResMut<Session>, ResMut<Picked>),
     (mut eye, mut herald, frieze): (ResMut<Eye>, ResMut<Herald>, Res<Frieze>),
+    mut sound: Sound,
 ) {
     let (now, lang) = (time.elapsed_secs(), settings.lang);
     for Ask(what) in asks.read() {
@@ -778,6 +815,7 @@ fn obey(
             Do::Follow => picked.follow = if picked.follow.is_some() || units.is_empty() { None } else { Some(eye.to) },
             _ => {}
         }
+        agree(play, &orders, &mut sound);
         if !play.desync {
             orders.into_iter().for_each(|order| session.command(order));
         }
@@ -1084,6 +1122,7 @@ fn touch(
     if orders.iter().any(|o| !matches!(o, Command::Build { .. })) {
         sound.play(Noise::Order);
     }
+    agree(play, &orders, &mut sound);
     if !play.desync {
         orders.into_iter().for_each(|order| session.command(order));
     }
@@ -1190,7 +1229,7 @@ impl Plugin for HandPlugin {
         app.init_resource::<Picked>()
             .add_message::<Ask>()
             .add_message::<Tap>()
-            .add_systems(Update, (gather, listen, obey, touch, follow, trace).chain().in_set(Hand).before(Posed));
+            .add_systems(Update, (gather, listen, obey, touch, greet, follow, trace).chain().in_set(Hand).before(Posed));
     }
 }
 
