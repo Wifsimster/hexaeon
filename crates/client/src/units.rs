@@ -123,6 +123,11 @@ fn doing(play: &Play, u: &Unit) -> (Gear, Option<Vec2>) {
     (gear, on.and_then(|on| spot(play, on)))
 }
 
+/// Ceux qui vont sur leurs deux jambes. Les autres se montrent ailleurs : voir `convoy` et `riders`.
+fn walks(kind: Kind) -> bool {
+    matches!(kind, Kind::Settler | Kind::Hunter | Kind::Warrior)
+}
+
 /// Son métier, l'époque de son équipement et son allure, sans rien de particulier en main.
 fn role(u: &Unit) -> Role {
     Role::new(u.kind, u.age, u.id as usize % LOOKS)
@@ -132,7 +137,7 @@ fn role(u: &Unit) -> Role {
 pub fn beat(u: &Unit, now: f32) -> f32 {
     if u.foe.is_some() {
         // Le coup porte quand l'attente recommence, à la sixième image du geste.
-        (1.0 + 5.5 / WORK as f32 - f32::from(u.cool) / f32::from(u.kind.trade().rest)).fract()
+        (1.0 + 5.5 / WORK as f32 - f32::from(u.cool) / f32::from(u.rest())).fract()
     } else {
         (now / STROKE + u.id as f32 * 0.37).fract()
     }
@@ -210,7 +215,7 @@ fn show(
         }
         health_bar(&mut marks, (camera, &settings, play), u, chosen, vec3(to.x, y + 1.02, to.y));
     }
-    for u in play.units().filter(|u| u.kind != Kind::Caravan && !known.contains(&u.id)) {
+    for u in play.units().filter(|u| walks(u.kind) && !known.contains(&u.id)) {
         let to = seen(play, u);
         let cast = (role(u), 0, light);
         let skin = SKINS[(u.id as usize * 7 + 1) % SKINS.len()];
@@ -223,7 +228,7 @@ fn show(
     }
     for event in &play.events {
         let Event::Died(u) = event else { continue };
-        if u.kind == Kind::Caravan || u.owner != play.me && !play.sees(u.x, u.z) {
+        if !walks(u.kind) || u.owner != play.me && !play.sees(u.x, u.z) {
             continue;
         }
         let to = place(&play.world.map, u.x, u.z);

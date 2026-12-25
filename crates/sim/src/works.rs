@@ -139,6 +139,9 @@ pub enum Kind {
     Warrior,
     /// Elle va et vient seule entre son marché et le bout de sa route : voir `trade`.
     Caravan,
+    /// Monté sur la bête du pays, puis l'engin de l'époque, qui abat les murs : voir `war`.
+    Rider,
+    Engine,
 }
 
 pub struct Trade {
@@ -162,7 +165,7 @@ pub struct Trade {
 }
 
 impl Kind {
-    pub const ALL: [Self; 4] = [Self::Settler, Self::Hunter, Self::Warrior, Self::Caravan];
+    pub const ALL: [Self; 6] = [Self::Settler, Self::Hunter, Self::Warrior, Self::Caravan, Self::Rider, Self::Engine];
 
     pub fn trade(self) -> &'static Trade {
         match self {
@@ -218,11 +221,44 @@ impl Kind {
                 cost: const { stock([(Good::Food, 30), (Good::Wood, 40)]) },
                 time: 260,
             },
+            // Ce que vaut un cavalier dépend aussi de sa monture, et un engin de son époque.
+            Self::Rider => &Trade {
+                speed: 165,
+                hp: 95,
+                damage: 11,
+                raze: 4,
+                armor: 1,
+                range: 420,
+                rest: 24,
+                sight: 7400,
+                view: 9400,
+                cost: const { stock([(Good::Food, 85), (Good::Wood, 25), (Good::Tools, 5)]) },
+                time: 320,
+            },
+            Self::Engine => &Trade {
+                speed: 72,
+                hp: 230,
+                damage: 26,
+                raze: 100,
+                armor: 4,
+                range: 420,
+                rest: 60,
+                sight: 8000,
+                view: 7600,
+                cost: const { stock([(Good::Wood, 130), (Good::Tools, 20), (Good::Metal, 25)]) },
+                time: 600,
+            },
         }
     }
 
+    /// Il se bat. Tous les autres travaillent.
     pub fn soldier(self) -> bool {
-        matches!(self, Self::Hunter | Self::Warrior)
+        matches!(self, Self::Hunter | Self::Warrior | Self::Rider | Self::Engine)
+    }
+
+    /// Il rapporte la viande de ce qu'il abat.
+    pub fn hunts(self) -> bool {
+        matches!(self, Self::Settler | Self::Hunter)
     }
 }
 
@@ -244,6 +280,10 @@ pub enum Make {
     Factory,
     /// La Merveille de la dernière époque, une par joueur : voir `wonder`.
     Wonder,
+    /// L'enclos : on y dresse la bête du terrain où il est, et l'on en sort à cheval, ou presque.
+    Den,
+    /// L'arsenal : des béliers, puis des trébuchets, des canons… Il change d'engin à chaque époque.
+    Arsenal,
 }
 
 /// Des matières deviennent autre chose, en tant de pas de simulation.
@@ -334,6 +374,8 @@ static SMELTER: Forms = [
 ];
 static CAMP: Forms = [built(100, 0), built(85, 0), built(90, 0), built(50, 50), built(35, 65), built(85, 0)];
 static BARRACKS: Forms = [walls(120, 80), walls(120, 40), walls(145, 80), walls(50, 150), walls(30, 170), walls(120, 70)];
+static DEN: Forms = [built(110, 20), built(120, 0), built(115, 10), built(50, 80), built(35, 100), built(105, 25)];
+static ARSENAL: Forms = [walls(140, 60), walls(155, 25), walls(155, 45), walls(65, 135), walls(45, 160), walls(135, 65)];
 static TOWER: Forms = [built(40, 100), built(90, 40), built(90, 45), built(15, 125), built(10, 130), built(70, 60)];
 /// Sa première caravane est comprise.
 static MARKET: Forms = [built(80, 20), built(95, 0), built(85, 10), built(45, 85), built(10, 60), built(85, 10)];
@@ -415,7 +457,7 @@ static PRISM: Recipes = [
 ];
 
 impl Make {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::Hearth,
         Self::Hut,
         Self::Store,
@@ -429,9 +471,11 @@ impl Make {
         Self::Lore,
         Self::Factory,
         Self::Wonder,
+        Self::Den,
+        Self::Arsenal,
     ];
     /// Le foyer ne se bâtit pas : on naît avec, et on perd avec lui.
-    pub const BUILDABLE: [Self; 12] = [
+    pub const BUILDABLE: [Self; 14] = [
         Self::Hut,
         Self::Store,
         Self::Field,
@@ -441,7 +485,9 @@ impl Make {
         Self::Market,
         Self::Lore,
         Self::Camp,
+        Self::Den,
         Self::Barracks,
+        Self::Arsenal,
         Self::Tower,
         Self::Wonder,
     ];
@@ -457,6 +503,10 @@ impl Make {
             Self::Camp => &Plan { radius: 1050, hp: 600, work: 450, trains: &[Kind::Hunter], ..PLAIN },
             Self::Barracks => {
                 &Plan { radius: 1300, hp: 900, work: 650, trains: &[Kind::Warrior], needs: Some(Self::Smelter), ..PLAIN }
+            }
+            Self::Den => &Plan { radius: 1300, hp: 700, work: 550, trains: &[Kind::Rider], needs: Some(Self::Camp), ..PLAIN },
+            Self::Arsenal => {
+                &Plan { radius: 1300, hp: 900, work: 700, trains: &[Kind::Engine], needs: Some(Self::Barracks), ..PLAIN }
             }
             Self::Tower => &Plan { radius: 650, hp: 700, work: 500, ..PLAIN },
             Self::Market => {
@@ -484,6 +534,8 @@ impl Make {
             Self::Lore => &LORE,
             Self::Factory => &FACTORY,
             Self::Wonder => &WONDER,
+            Self::Den => &DEN,
+            Self::Arsenal => &ARSENAL,
         };
         &forms[ground as usize]
     }
@@ -505,7 +557,7 @@ impl Make {
     /// L'époque où l'on apprend à le bâtir.
     pub fn since(self) -> u8 {
         match self {
-            Self::Factory => 1,
+            Self::Factory | Self::Arsenal => 1,
             Self::Wonder => 5,
             _ => 0,
         }

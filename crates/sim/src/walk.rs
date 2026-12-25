@@ -88,8 +88,11 @@ impl World {
     pub(crate) fn walk(&mut self) {
         for k in 0..self.units.len() {
             let u = &self.units[k];
-            let (Some(mut goal), x, z, trade) = (u.goal, u.x, u.z, u.kind.trade()) else { continue };
-            let full = if u.kind.soldier() { self.more(u.owner, Gift::March, trade.speed) } else { trade.speed };
+            let (Some(mut goal), x, z) = (u.goal, u.x, u.z) else {
+                self.units[k].run = 0;
+                continue;
+            };
+            let full = self.stride(u);
             let slow = self.gift(u.owner, Gift::Trail) == 0;
             let Some(at) = self.land.cell(x, z) else { continue };
             if goal.done(x, z) {
@@ -116,6 +119,7 @@ impl World {
             // Sur une terre soignée, on a défriché et drainé.
             let slow = slow && self.soil(x, z) < TENDED;
             let speed = match (t.water[at], t.forest[at]) {
+                (water, forest) if self.units[k].at_ease(water, forest) => full,
                 (Water::Ford, _) => full * 5 / 9,
                 (_, true) if slow => full * 5 / 8,
                 // La vase colle aux pieds.
@@ -151,6 +155,7 @@ impl World {
             let u = &mut self.units[k];
             if let Some(step) = self.land.slide((x, z), next, goal.way) {
                 (u.x, u.z) = step;
+                u.dash();
             } else {
                 goal.detour = Detour::ToCenter;
                 goal.way = center;
@@ -181,13 +186,14 @@ impl World {
                     let v = &self.units[o];
                     let (mut dx, mut dz) = (u.x - v.x, u.z - v.z);
                     let mut d = length(dx, dz);
-                    if d >= 2 * UNIT_RADIUS {
+                    let room = u.kind.girth() + v.kind.girth();
+                    if d >= room {
                         continue;
                     }
                     if d == 0 {
                         (dx, dz, d) = (if k < o { 1 } else { -1 }, 0, 1);
                     }
-                    let force = ((2 * UNIT_RADIUS - d) / 4).clamp(1, PUSH);
+                    let force = ((room - d) / 4).clamp(1, PUSH);
                     push[k].0 += dx * force / d;
                     push[k].1 += dz * force / d;
                 }

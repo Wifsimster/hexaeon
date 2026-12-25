@@ -1,7 +1,9 @@
 import { writeFileSync } from 'node:fs';
 import { ARMS } from './ages/arms.ts';
+import { ARSENALS } from './ages/arsenal.ts';
 import { COAST_AGES } from './ages/coast.ts';
 import { CRAFTS } from './ages/crafts.ts';
+import { DENS } from './ages/den.ts';
 import { MANUFACTURE } from './ages/factory.ts';
 import { FOREST_AGES } from './ages/forest.ts';
 import { LORE } from './ages/lore.ts';
@@ -16,6 +18,7 @@ import { STONE_WONDERS } from './ages/wonders-stone.ts';
 import { BUILDINGS } from './buildings.ts';
 import { CREEDS } from './creeds.ts';
 import { DWELLINGS } from './dwellings.ts';
+import { ENGINES, SHOTS } from './engines.ts';
 import { EPOCHS } from './epochs.ts';
 import { EXTRA } from './extra.ts';
 import { FAUNA } from './fauna.ts';
@@ -23,6 +26,7 @@ import { GREEN_FLORA } from './flora/green.ts';
 import { HIGH_FLORA } from './flora/high.ts';
 import { SHORE_FLORA } from './flora/shore.ts';
 import { FIRST_FINDS } from './finds/first.ts';
+import { FORGE_WORKS } from './finds/forge.ts';
 import { GREEN_FINDS } from './finds/green.ts';
 import { HIGH_FINDS } from './finds/high.ts';
 import { LAST_FINDS } from './finds/last.ts';
@@ -31,6 +35,7 @@ import { ATOM_FOLK } from './folk/atom.ts';
 import { BRONZE_FOLK } from './folk/bronze.ts';
 import { INDUSTRY_FOLK } from './folk/industry.ts';
 import { MEDIEVAL_FOLK } from './folk/medieval.ts';
+import { RIDER_FOLK } from './folk/riders.ts';
 import { STARS_FOLK } from './folk/stars.ts';
 import { FOODS } from './foods.ts';
 import { GOODS } from './goods.ts';
@@ -41,6 +46,8 @@ import { MOUNTAIN } from './lands/mountain.ts';
 import { VOLCANO } from './lands/volcano.ts';
 import { MODELS } from './lib/assets/index.ts';
 import { sketch, type MeshData } from './lib/engine/mesh.ts';
+import { CRAG_TACK } from './mounts/crag.ts';
+import { HERD_TACK } from './mounts/herd.ts';
 import { ORDERS } from './orders.ts';
 import { pack } from './pack.ts';
 import { RESOURCES } from './resources.ts';
@@ -73,6 +80,7 @@ const all = Object.entries({
   ...INDUSTRY_FOLK,
   ...ATOM_FOLK,
   ...STARS_FOLK,
+  ...RIDER_FOLK,
   ...RESOURCES,
   ...SOIL,
   ...GOODS,
@@ -106,14 +114,19 @@ const all = Object.entries({
   ...MOUNTAIN_AGES,
   ...VOLCANO_AGES,
   ...COAST_AGES,
+  ...DENS,
+  ...ARSENALS,
+  ...HERD_TACK,
+  ...CRAG_TACK,
+  ...SHOTS,
 });
 for (const [name, make] of all) {
   put(name, make());
   if (!name.startsWith('speck')) put(`${name}~`, sketch(make));
 }
-const shown = Object.entries({ ...FIRST_FINDS, ...LAST_FINDS, ...GREEN_FINDS, ...HIGH_FINDS, ...CREEDS, ...TOKENS });
+const shown = Object.entries({ ...FIRST_FINDS, ...LAST_FINDS, ...GREEN_FINDS, ...HIGH_FINDS, ...FORGE_WORKS, ...CREEDS, ...TOKENS });
 for (const [name, make] of shown) put(name, make());
-for (const [name, make] of Object.entries(CONVOYS)) {
+for (const [name, make] of Object.entries({ ...CONVOYS, ...ENGINES })) {
   for (const [piece, mesh] of make().pieces()) put(`${name}/${piece}`, mesh);
   for (const [piece, mesh] of sketched(make).pieces()) put(`${name}~/${piece}`, mesh);
 }

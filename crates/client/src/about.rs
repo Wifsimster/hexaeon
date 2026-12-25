@@ -27,8 +27,9 @@ pub struct About {
     pub letter: char,
 }
 
-/// Ceux qui se battent changent de nom avec leur tenue, comme le bâtiment qui les forme.
-pub fn kind(kind: Kind, age: u8) -> About {
+/// Ceux qui se battent changent de nom avec leur tenue, comme le bâtiment qui les forme ; un cavalier, avec sa monture, qui
+/// est celle du sol de son enclos.
+pub fn kind(kind: Kind, age: u8, ground: Biome) -> About {
     let now = usize::from(age).min(5);
     let (name, hint, letter) = match kind {
         Kind::Settler => (T::Settler, T::SettlerHint, 'V'),
@@ -37,8 +38,22 @@ pub fn kind(kind: Kind, age: u8) -> About {
             ([T::Warrior, T::Warrior2, T::Warrior3, T::Warrior4, T::Warrior5, T::Warrior6][now], T::WarriorHint, 'G')
         }
         Kind::Caravan => (T::Caravan, T::CaravanHint, 'C'),
+        Kind::Rider => {
+            let names = [T::RiderMeadow, T::RiderForest, T::RiderMarsh, T::RiderMountain, T::RiderVolcano, T::RiderCoast];
+            (names[ground as usize], steed(ground), 'M')
+        }
+        Kind::Engine => {
+            let names = [T::Engine2, T::Engine3, T::Engine4, T::Engine5, T::Engine6];
+            let hints = [T::EngineHint2, T::EngineHint3, T::EngineHint4, T::EngineHint5, T::EngineHint6];
+            (names[now.max(1) - 1], hints[now.max(1) - 1], 'E')
+        }
     };
     About { name, hint, letter }
+}
+
+/// La monture de ce sol, et ce qu'elle a de plus que les autres.
+pub fn steed(ground: Biome) -> T {
+    [T::SteedMeadow, T::SteedForest, T::SteedMarsh, T::SteedMountain, T::SteedVolcano, T::SteedCoast][ground as usize]
 }
 
 pub fn beast(species: Species) -> T {
@@ -79,6 +94,8 @@ pub fn letter(make: Make) -> char {
         Make::Lore => 'L',
         Make::Factory => 'I',
         Make::Wonder => 'V',
+        Make::Den => 'P',
+        Make::Arsenal => 'R',
     }
 }
 
@@ -98,6 +115,8 @@ fn later(make: Make) -> [T; 5] {
         Make::Lore => [T::Lore2, T::Lore3, T::Lore4, T::Lore5, T::Lore6],
         Make::Factory => [T::Factory2, T::Factory3, T::Factory4, T::Factory5, T::Factory6],
         Make::Wonder => [T::Wonder; 5],
+        Make::Den => [T::Den2, T::Den3, T::Den4, T::Den5, T::Den6],
+        Make::Arsenal => [T::Arsenal2, T::Arsenal3, T::Arsenal4, T::Arsenal5, T::Arsenal6],
     }
 }
 
@@ -138,6 +157,8 @@ pub fn make(make: Make, ground: Biome, age: u8) -> About {
             let names = [T::WonderMeadow, T::WonderForest, T::WonderMarsh, T::WonderMountain, T::WonderVolcano, T::WonderCoast];
             (names[ground as usize], T::WonderHint)
         }
+        Make::Den => (T::Den, steed(ground)),
+        Make::Arsenal => (T::Arsenal2, kind(Kind::Engine, age, ground).hint),
     };
     let name = if age == 0 || make == Make::Wonder { name } else { later(make)[usize::from(age).min(5) - 1] };
     About { name, hint, letter: letter(make) }

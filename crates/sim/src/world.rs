@@ -6,7 +6,7 @@ use crate::ages::{Rise, padded};
 use crate::bot::Bot;
 use crate::fauna::{Fauna, NOBODY};
 use crate::grid::HEX;
-use crate::land::{Land, No, Spot, UNIT_RADIUS};
+use crate::land::{Land, No, Spot};
 use crate::lore::{Creed, GIFTS, Gift, Lesson, Mind, Study};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
@@ -194,6 +194,9 @@ pub struct Unit {
     /// L'époque de l'endroit où on l'a formé, dont dépend ce qu'il vaut.
     #[serde(default)]
     pub age: u8,
+    /// Le sol de cet endroit, dont dépend la bête que monte un cavalier.
+    #[serde(default)]
+    pub ground: Biome,
     pub goal: Option<Goal>,
     pub task: Task,
     /// Ce que l'on fera ensuite.
@@ -212,6 +215,9 @@ pub struct Unit {
     pub lost: u8,
     /// Vrai pendant que les mains travaillent ou frappent.
     pub busy: bool,
+    /// Depuis combien de pas on court : une monture lancée charge.
+    #[serde(default)]
+    pub run: u8,
 }
 
 impl Unit {
@@ -310,6 +316,9 @@ pub struct Arrow {
     /// L'époque de l'arme : un javelot, une flèche, une balle, un rayon.
     #[serde(default)]
     pub age: u8,
+    /// Ce que lance un engin : un rocher, un boulet, une fusée.
+    #[serde(default)]
+    pub heavy: bool,
 }
 
 /// Ce qui vient de se passer, pour les images et les sons. Ne compte pas dans l'empreinte.
@@ -345,6 +354,7 @@ pub enum Event {
     /// Quelqu'un tire, d'ici, avec une arme de cette époque.
     Loosed {
         age: u8,
+        heavy: bool,
         x: i32,
         z: i32,
     },
@@ -563,7 +573,7 @@ impl World {
         for u in &self.units {
             add(&[u.id as i32, i32::from(u.owner), u.kind as i32, u.x, u.z, u.hp, i32::from(u.wait), i32::from(u.cool)]);
             add(&u.load);
-            add(&[i32::from(u.age)]);
+            add(&[i32::from(u.age), u.ground as i32, i32::from(u.run)]);
             add(&[i32::from(u.lost), i32::from(u.busy), u.next.len() as i32]);
             add(&u.task.digits());
             add(&u.habit.map_or([0; 4], Task::digits));
@@ -635,7 +645,7 @@ impl World {
     /// Le propriétaire, la place et la taille de ce que l'on vise.
     pub fn locate(&self, target: Target) -> Option<(u8, i32, i32, i32)> {
         match target {
-            Target::Unit(id) => self.unit(id).filter(|u| u.hp > 0).map(|u| (u.owner, u.x, u.z, UNIT_RADIUS)),
+            Target::Unit(id) => self.unit(id).filter(|u| u.hp > 0).map(|u| (u.owner, u.x, u.z, u.kind.girth())),
             Target::Building(id) => self.building(id).filter(|b| b.hp > 0).map(|b| (b.owner, b.x, b.z, b.make.plan().radius)),
             Target::Node(_) | Target::Post(_) => None,
             Target::Beast(id) => self.beast(id).filter(|b| !b.dead()).map(|b| (NOBODY, b.x, b.z, b.species.nature().radius)),
@@ -778,6 +788,24 @@ impl World {
         }
     }
 
+    /// Met quelqu'un sur l'île sans l'avoir formé : pour les essais et les films.
+    pub fn enlist(&mut self, owner: u8, (kind, ground, age): (Kind, Biome, u8), (x, z): (i32, i32)) -> u32 {
+        let k = self.born(owner, kind, x, z);
+        let u = &mut self.units[k];
+        (u.age, u.ground) = (age, ground);
+        u.hp = u.full();
+        u.id
+    }
+
+    /// De même, un bâtiment fini, à l'époque de ce foyer.
+    pub fn erect(&mut self, owner: u8, make: Make, (x, z): (i32, i32), turn: u8) -> u32 {
+        let id = self.found(owner, make, x, z, turn);
+        if let Some(b) = self.buildings.last_mut() {
+            (b.built, b.hp) = (b.whole(), b.full());
+        }
+        id
+    }
+
     pub(crate) fn born(&mut self, owner: u8, kind: Kind, x: i32, z: i32) -> usize {
         let id = self.new_id();
         self.units.push(Unit {
@@ -788,6 +816,7 @@ impl World {
             z,
             hp: kind.trade().hp,
             age: 0,
+            ground: Biome::default(),
             goal: None,
             task: Task::Idle,
             next: Vec::new(),
@@ -798,6 +827,7 @@ impl World {
             foe: None,
             lost: 0,
             busy: false,
+            run: 0,
         });
         self.units.len() - 1
     }
@@ -978,20 +1008,24 @@ impl World {
         // Les places déjà prises par ceux qui ne bougent pas.
         let near = |u: &Unit| u.goal.is_none() && length(u.x - x, u.z - z) < 12 * HEX;
         let still = self.units.iter().enumerate().filter(|(k, u)| near(u) && !group.contains(k));
-        let taken: Vec<(i32, i32)> = still.map(|(_, u)| (u.x, u.z)).collect();
+        let mut taken: Vec<(i32, i32, i32)> = still.map(|(_, u)| (u.x, u.z, u.kind.room())).collect();
         for ring in 0..24 {
             for (sx, sz) in slots(ring) {
                 let (px, pz) = (x + sx, z + sz);
                 let Some(at) = self.land.cell(px, pz) else { continue };
-                if flow[at] > 30 + ring * 14
-                    || !self.land.free(px, pz)
-                    || taken.iter().any(|(tx, tz)| length(px - tx, pz - tz) < 300)
-                {
+                if flow[at] > 30 + ring * 14 || !self.land.free(px, pz) {
                     continue;
                 }
+                if group.is_empty() {
+                    return;
+                }
+                // Ce qu'il reste de place ici, jusqu'au plus proche de ceux qui y sont.
+                let room = taken.iter().map(|(tx, tz, r)| length(px - tx, pz - tz) - r).min().unwrap_or(i32::MAX);
                 let away = |k: usize| (length(self.units[k].x - px, self.units[k].z - pz), k);
-                let Some(best) = (0..group.len()).min_by_key(|&g| away(group[g])) else { return };
+                let fit = (0..group.len()).filter(|&g| self.units[group[g]].kind.room() <= room);
+                let Some(best) = fit.min_by_key(|&g| away(group[g])) else { continue };
                 let k = group.swap_remove(best);
+                taken.push((px, pz, self.units[k].kind.room()));
                 let place = Place { x: px, z: pz, cell: cell as u32 };
                 let u = &self.units[k];
                 let task = match how {

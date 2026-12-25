@@ -1,10 +1,10 @@
 //! Le combat : repérer, poursuivre, frapper.
 
-use crate::ages::{AGES, arms};
+use crate::ages::AGES;
 use crate::fauna::Beast;
 use crate::grid::HEX;
-use crate::land::{Spot, UNIT_RADIUS};
-use crate::lore::{Creed, Gift, arm};
+use crate::land::Spot;
+use crate::lore::{Creed, Gift};
 use crate::math::length;
 use crate::walk::Goal;
 use crate::works::Kind;
@@ -15,8 +15,6 @@ const LOOK: u32 = 8;
 /// On corrige sa course vers une cible qui bouge tous les combien de pas.
 const AIM: u32 = 6;
 const TRIES: u8 = 5;
-/// Au-delà de cette allonge, on tire au lieu de frapper.
-const THROWN: i32 = 1000;
 /// Le chemin d'un trait en un pas, par époque : du javelot au rayon.
 const FLIGHT: [i32; AGES] = [700, 700, 900, 1800, 2200, 2800];
 
@@ -24,7 +22,7 @@ impl World {
     /// Ce qui sépare le bord de cette unité du bord de sa cible.
     fn gap(&self, k: usize, on: Target) -> Option<i32> {
         let u = &self.units[k];
-        self.locate(on).map(|(_, x, z, r)| length(x - u.x, z - u.z) - r - UNIT_RADIUS)
+        self.locate(on).map(|(_, x, z, r)| length(x - u.x, z - u.z) - r - u.kind.girth())
     }
 
     /// Celui que l'on attaque de soi-même : on laisse passer les caravanes de qui commerce avec nous.
@@ -35,11 +33,13 @@ impl World {
     /// L'ennemi qui presse le plus : d'abord ceux qui se battent, puis les autres, puis les murs.
     fn look(&self, k: usize) -> Option<Target> {
         let u = &self.units[k];
-        let trade = u.kind.trade();
-        let sight = if u.task == Task::Hold { trade.range } else { trade.sight };
-        let seen = |x: i32, z: i32, r: i32| length(x - u.x, z - u.z) - r - UNIT_RADIUS;
+        let sight = if u.task == Task::Hold { self.reach(u) } else { u.kind.trade().sight };
+        let seen = |x: i32, z: i32, r: i32| length(x - u.x, z - u.z) - r - u.kind.girth();
         let foes = self.units.iter().filter(|v| self.hostile(u.owner, v));
-        let foes = foes.map(|v| (!v.kind.soldier() as u8, seen(v.x, v.z, UNIT_RADIUS), Target::Unit(v.id)));
+        // Un engin est fait pour les murs : il ne s'en détourne pas pour qui le harcèle.
+        let siege = u.kind == Kind::Engine;
+        let calm = |v: &Unit| if siege { 3 } else { u8::from(!v.kind.soldier()) };
+        let foes = foes.map(|v| (calm(v), seen(v.x, v.z, v.kind.girth()), Target::Unit(v.id)));
         let raids = matches!(u.task, Task::March(_) | Task::Patrol(..));
         let walls = self.buildings.iter().filter(|b| raids && b.owner != u.owner && b.hp > 0);
         let walls = walls.map(|b| {
@@ -52,7 +52,7 @@ impl World {
     /// Rend `true` tant que cette unité se bat : elle ne fait alors rien d'autre.
     pub(crate) fn fight(&mut self, k: usize) -> bool {
         let u = &self.units[k];
-        let trade = u.kind.trade();
+        let (reach, sight) = (self.reach(u), u.kind.trade().sight);
         let beast = |on: &Target| matches!(on, Target::Beast(_));
         let hunting = matches!(u.task, Task::Hunt(_));
         let ordered = match u.task {
@@ -77,9 +77,9 @@ impl World {
             self.lose(k, (x, z));
             return true;
         }
-        if ordered.is_none() && u.kind.soldier() && far.is_none_or(|d| d > trade.range) {
+        if ordered.is_none() && u.kind.soldier() && far.is_none_or(|d| d > reach) {
             let watch = matches!(u.task, Task::Idle | Task::Hold | Task::March(_) | Task::Patrol(..));
-            if far.is_none_or(|d| d > trade.sight * 5 / 4) {
+            if far.is_none_or(|d| d > sight * 5 / 4) {
                 foe = None;
             }
             if watch && beat.is_multiple_of(LOOK) {
@@ -98,10 +98,10 @@ impl World {
         if u.foe != Some(on) {
             (u.foe, u.goal, u.lost) = (Some(on), None, 0);
         }
-        if far <= trade.range {
+        if far <= reach {
             (u.goal, u.busy, u.lost) = (None, true, 0);
             if u.cool == 0 {
-                u.cool = trade.rest;
+                u.cool = u.rest();
                 self.strike(k, on);
             }
             return true;
@@ -131,7 +131,7 @@ impl World {
                 if near { Spot::Prey(cell as u32) } else { Spot::Cell(cell as u32) }
             }),
         };
-        let reach = u.kind.trade().range * 9 / 10 + r + UNIT_RADIUS;
+        let reach = self.reach(u) * 9 / 10 + r + u.kind.girth();
         // Arriver là où elle n'est plus, ce n'est pas être bloqué : une cible qui court se poursuit.
         let runs = match on {
             Target::Unit(id) => self.unit(id).is_some_and(|u| u.goal.is_some()),
@@ -151,24 +151,32 @@ impl World {
 
     fn strike(&mut self, k: usize, on: Target) {
         let u = &self.units[k];
-        let (trade, by, from) = (u.kind.trade(), Target::Unit(u.id), (u.x, u.z));
-        let mut damage = self.might(u);
-        if let Target::Beast(_) = on {
-            damage += u.damage() * self.gift(u.owner, Gift::Hunt) / 100;
+        let (by, from) = (Target::Unit(u.id), (u.x, u.z));
+        let (mut damage, mut raze) = (self.might(u), self.wreck(u));
+        match on {
+            Target::Beast(_) => damage += u.damage() * self.gift(u.owner, Gift::Hunt) / 100,
+            Target::Unit(id) => damage = damage * self.unit(id).map_or(100, |v| u.kind.edge(v.kind)) / 100,
+            _ => {}
         }
-        let (raze, age) = (self.more(u.owner, arm(u.kind), trade.raze * arms(u.age) / 100), u.age);
-        if trade.range > THROWN {
-            self.loose((from, age), on, by, damage, raze);
+        if u.charges() {
+            (damage, raze) = (2 * damage, 2 * raze);
+        }
+        let (age, heavy, shoots) = (u.age, u.kind == Kind::Engine, u.shoots());
+        self.units[k].run = 0;
+        if shoots {
+            self.loose((from, age, heavy), on, by, damage, raze);
         } else {
             self.hurt(on, Some(by), damage, raze);
         }
     }
 
-    fn loose(&mut self, (from, age): ((i32, i32), u8), on: Target, by: Target, damage: i32, raze: i32) {
+    fn loose(&mut self, (from, age, heavy): ((i32, i32), u8, bool), on: Target, by: Target, damage: i32, raze: i32) {
         let Some((_, x, z, _)) = self.locate(on) else { return };
-        let land = self.tick + 1 + (length(x - from.0, z - from.1) / FLIGHT[usize::from(age)]) as u32;
-        self.arrows.push(Arrow { from, on, by, damage, raze, start: self.tick, land, age });
-        self.events.push(Event::Loosed { age, x: from.0, z: from.1 });
+        // Un boulet monte, et retombe : il lui faut trois fois plus de temps.
+        let flight = FLIGHT[usize::from(age)] / if heavy { 3 } else { 1 };
+        let land = self.tick + 1 + (length(x - from.0, z - from.1) / flight) as u32;
+        self.arrows.push(Arrow { from, on, by, damage, raze, start: self.tick, land, age, heavy });
+        self.events.push(Event::Loosed { age, heavy, x: from.0, z: from.1 });
     }
 
     /// `by` : `None` quand le coup ne vient de personne.
@@ -181,7 +189,8 @@ impl World {
         match on {
             Target::Unit(id) => {
                 let Ok(k) = self.units.binary_search_by_key(&id, |u| u.id) else { return };
-                let armor = self.armor(&self.units[k]);
+                let u = &self.units[k];
+                let (armor, damage) = (self.armor(u), damage * 100 / (100 + self.war(u, Gift::Plate)));
                 let u = &mut self.units[k];
                 let stood = u.hp > 0;
                 u.hp -= (damage - armor).max(1);
@@ -244,7 +253,7 @@ impl World {
             let Some((.., id)) = near.filter(|(d, ..)| *d <= guard.range).min_by_key(|(d, calm, id)| (*calm, *d, *id)) else {
                 continue;
             };
-            let (from, by) = (((b.x, b.z), b.age), Target::Building(b.id));
+            let (from, by) = (((b.x, b.z), b.age, false), Target::Building(b.id));
             self.buildings[i].cool = guard.rest;
             self.loose(from, Target::Unit(id), by, self.more(self.buildings[i].owner, Gift::Watch, guard.damage), 0);
         }

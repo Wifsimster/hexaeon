@@ -46,6 +46,8 @@ impl Make {
             Self::Tower => Self::Lore,
             Self::Market => Self::Hearth,
             Self::Hearth => Self::Market,
+            Self::Den => Self::Arsenal,
+            Self::Arsenal => Self::Den,
             Self::Wonder => return None,
         })
     }
@@ -56,7 +58,7 @@ impl Make {
             Self::Hut => Boon::Room(self.room(when) / 6),
             Self::Field | Self::Workshop | Self::Smelter | Self::Factory | Self::Lore => Boon::Work(10),
             Self::Store => Boon::Keep(10),
-            Self::Hearth | Self::Camp | Self::Barracks => Boon::Drill(15),
+            Self::Hearth | Self::Camp | Self::Barracks | Self::Den | Self::Arsenal => Boon::Drill(15),
             Self::Market => Boon::Cargo(15),
             Self::Tower => Boon::Reach(15),
             Self::Wonder => return None,

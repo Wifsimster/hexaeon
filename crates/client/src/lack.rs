@@ -104,7 +104,7 @@ pub fn lack(play: &Play, b: &Building) -> Option<Lack> {
         Make::Market if world.caravans(b.id) + b.queue.len() == 0 => Some(Lack::Caravan),
         Make::Market if b.route.is_none() => trade::posts(play).next().map(|(_, post)| Lack::Route(trade::stall(post.ground))),
         Make::Lore if world.studious(b) => {
-            mind::shelf(play).into_iter().find(|l| world.may_learn(me, *l).is_ok()).map(Lack::Study)
+            mind::shelf(play, b.make).into_iter().find(|l| world.may_learn(me, *l).is_ok()).map(Lack::Study)
         }
         _ => None,
     }

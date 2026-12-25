@@ -2,7 +2,8 @@
 //! donnent.
 //!
 //! Une découverte s'étudie dans une maison du savoir. À chaque époque, cinq sont à tout le monde, et une n'est connue que
-//! du terrain où l'on est né. Une tradition se choisit à chaque changement d'époque, parmi les trois que l'on a le plus
+//! du terrain où l'on est né. S'y ajoutent les travaux de guerre : trois à la forge, pour les armes, les cuirasses et les
+//! murs, et un à la maison du savoir. Une tradition se choisit à chaque changement d'époque, parmi les trois que l'on a le plus
 //! méritées depuis le précédent. Aucune n'est obligatoire. Tous les chiffres sont ici.
 
 use serde::{Deserialize, Serialize};
@@ -12,8 +13,8 @@ use crate::grid::HEX;
 use crate::mapgen::Fog;
 use crate::math::length;
 use crate::terrain::Biome;
-use crate::works::{GOODS, Good, Kind, Make, Stock};
-use crate::world::{Building, Event, Target, Unit, World};
+use crate::works::{GOODS, Good, Make, Stock};
+use crate::world::{Building, Event, Target, World};
 
 /// Ce que donne une découverte ou une tradition. Sauf mention contraire, en centièmes ajoutés à l'ordinaire ; ce qui vient
 /// de plusieurs s'additionne.
@@ -33,7 +34,7 @@ pub enum Gift {
     Load,
     /// Ce qu'un chasseur rapporte, et ce qu'il fait aux bêtes.
     Hunt,
-    /// Ce que frappent les chasseurs, puis les guerriers.
+    /// Ce que frappent les chasseurs, puis les guerriers et les cavaliers.
     Bow,
     Blade,
     /// Ce que l'on retire de chaque coup reçu par un soldat, en points.
@@ -60,9 +61,19 @@ pub enum Gift {
     Trail,
     /// Les champs poussent l'hiver. Oui ou non.
     Frost,
+    /// Ce que frappe toute l'armée, puis ce que ses cuirasses arrêtent.
+    Arms,
+    Plate,
+    /// L'allure des cavaliers, et ce que frappent les engins.
+    Mount,
+    Siege,
+    /// L'allonge de ceux qui tirent.
+    Reach,
+    /// Ce qu'un soldat blessé reprend où qu'il soit, en centièmes de sa santé, tant qu'il ne se bat pas.
+    Medic,
 }
 
-pub const GIFTS: usize = 24;
+pub const GIFTS: usize = 30;
 
 /// Une découverte telle qu'on la fait quelque part.
 pub struct Find {
@@ -79,7 +90,10 @@ const fn find(key: &'static str, gift: Gift, by: i32, with: Good, n: i32) -> Fin
 
 /// Par époque : combien en tout, et parmi elles celle du pays, la dernière.
 pub const EACH: usize = 6;
-pub const LESSONS: usize = AGES * EACH;
+/// Combien de travaux de guerre s'y ajoutent, à la suite : trois se font à la forge, et le dernier à la maison du savoir.
+pub const WORKS: usize = 4;
+const FINDS: usize = AGES * EACH;
+pub const LESSONS: usize = FINDS + AGES * WORKS;
 
 static COMMON: [[Find; EACH - 1]; AGES] = [
     [
@@ -170,11 +184,53 @@ static NATIVE: [[Find; AGES]; 5] = [
     ],
 ];
 
+/// Les travaux de guerre, époque par époque : l'arme, la cuirasse, les murs, puis l'étude.
+static WAR: [[Find; WORKS]; AGES] = [
+    [
+        find("hardened", Gift::Arms, 8, Good::Wood, 50),
+        find("rawhide", Gift::Plate, 8, Good::Food, 60),
+        find("joinery", Gift::Walls, 10, Good::Wood, 60),
+        find("whistle", Gift::Mount, 12, Good::Food, 60),
+    ],
+    [
+        find("hammered", Gift::Arms, 8, Good::Wood, 80),
+        find("scales", Gift::Plate, 8, Good::Food, 100),
+        find("ballista", Gift::Watch, 20, Good::Wood, 120),
+        find("axle", Gift::Siege, 20, Good::Wood, 120),
+    ],
+    [
+        find("quench", Gift::Arms, 10, Good::Wood, 120),
+        find("riveted", Gift::Plate, 10, Good::Food, 150),
+        find("portcullis", Gift::Walls, 12, Good::Stone, 160),
+        find("drum", Gift::March, 10, Good::Food, 180),
+    ],
+    [
+        find("crucible", Gift::Arms, 10, Good::Wood, 180),
+        find("breastplate", Gift::Plate, 10, Good::Food, 220),
+        find("repeater", Gift::Watch, 20, Good::Stone, 220),
+        find("rangefinder", Gift::Reach, 12, Good::Metal, 45),
+    ],
+    [
+        find("tungsten", Gift::Arms, 12, Good::Stone, 260),
+        find("composite", Gift::Plate, 12, Good::Food, 300),
+        find("rebar", Gift::Walls, 15, Good::Stone, 300),
+        find("fieldkit", Gift::Medic, 2, Good::Food, 340),
+    ],
+    [
+        find("monoblade", Gift::Arms, 15, Good::Stone, 320),
+        find("forcefield", Gift::Plate, 15, Good::Food, 420),
+        find("railgun", Gift::Watch, 25, Good::Stone, 380),
+        find("simulator", Gift::Drill, 25, Good::Metal, 80),
+    ],
+];
+
 /// Par époque : le savoir et les pièces que demande une découverte, et le temps de l'étudier dans une maison de pierre.
 const PRICE: [(i32, i32); AGES] = [(20, 0), (45, 20), (80, 40), (120, 70), (170, 110), (230, 160)];
+/// Les outils, le métal et les pièces que demande un travail à la forge.
+const FORGE: [(i32, i32, i32); AGES] = [(15, 15, 0), (20, 25, 10), (25, 40, 20), (35, 55, 40), (45, 75, 60), (60, 100, 90)];
 const TIME: [u32; AGES] = [500, 700, 900, 1100, 1300, 1500];
 
-/// Une découverte, de la première de l'âge de pierre à la dernière des étoiles.
+/// Une découverte, de la première de l'âge de pierre à la dernière des étoiles, puis les travaux de guerre dans le même ordre.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
 pub struct Lesson(u8);
 
@@ -183,9 +239,10 @@ impl Lesson {
         (0..LESSONS as u8).map(Self)
     }
 
-    /// La énième de cette époque.
+    /// La énième de cette époque : les découvertes, celle du pays, puis les travaux de guerre.
     pub fn new(age: u8, k: usize) -> Self {
-        Self(age * EACH as u8 + k as u8)
+        let age = usize::from(age);
+        Self(if k < EACH { age * EACH + k } else { FINDS + age * WORKS + k - EACH } as u8)
     }
 
     pub fn index(self) -> usize {
@@ -193,11 +250,22 @@ impl Lesson {
     }
 
     pub fn age(self) -> u8 {
-        self.0 / EACH as u8
+        (match self.index().checked_sub(FINDS) {
+            Some(work) => work / WORKS,
+            None => self.index() / EACH,
+        }) as u8
     }
 
     pub fn rank(self) -> usize {
-        usize::from(self.0) % EACH
+        match self.index().checked_sub(FINDS) {
+            Some(work) => EACH + work % WORKS,
+            None => self.index() % EACH,
+        }
+    }
+
+    /// Là où cela s'étudie : les travaux d'armes à la forge, tout le reste à la maison du savoir.
+    pub fn house(self) -> Make {
+        if (EACH..EACH + WORKS - 1).contains(&self.rank()) { Make::Smelter } else { Make::Lore }
     }
 
     /// Celle du pays.
@@ -208,15 +276,22 @@ impl Lesson {
     /// Ce qu'elle est pour qui est né sur ce terrain. Personne ne naît sur la côte.
     pub fn find(self, home: Biome) -> &'static Find {
         let age = usize::from(self.age());
-        if self.native() { &NATIVE[home as usize % NATIVE.len()][age] } else { &COMMON[age][self.rank()] }
+        match self.rank() {
+            k if k >= EACH => &WAR[age][k - EACH],
+            _ if self.native() => &NATIVE[home as usize % NATIVE.len()][age],
+            k => &COMMON[age][k],
+        }
     }
 
     pub fn price(self, home: Biome) -> Stock {
-        let (lore, coin) = PRICE[usize::from(self.age())];
-        let (good, n) = self.find(home).with;
+        let (age, (good, n)) = (usize::from(self.age()), self.find(home).with);
         let mut cost = [0; GOODS];
-        cost[Good::Lore as usize] = lore;
-        cost[Good::Coin as usize] = coin;
+        if self.house() == Make::Smelter {
+            let (tools, metal, coin) = FORGE[age];
+            (cost[Good::Tools as usize], cost[Good::Metal as usize], cost[Good::Coin as usize]) = (tools, metal, coin);
+        } else {
+            (cost[Good::Lore as usize], cost[Good::Coin as usize]) = PRICE[age];
+        }
         cost[good as usize] = n;
         cost
     }
@@ -486,15 +561,15 @@ impl World {
         if self.affords(player, &cost) { Ok(cost) } else { Err(Snag::Poor) }
     }
 
-    /// Une maison du savoir prête à étudier.
+    /// Une maison du savoir ou une forge prête à étudier.
     pub fn studious(&self, b: &Building) -> bool {
-        b.make == Make::Lore && b.open() && b.hp > 0 && b.study.is_none()
+        matches!(b.make, Make::Lore | Make::Smelter) && b.open() && b.hp > 0 && b.study.is_none()
     }
 
     pub(crate) fn study(&mut self, player: u8, id: u32, lesson: Lesson) {
         // Vient du réseau : une découverte qui n'existe pas n'apprend rien.
-        let free = self.building(id).is_some_and(|b| b.owner == player && self.studious(b));
-        if usize::from(lesson.0) >= LESSONS || !free {
+        let fits = |b: &Building| b.owner == player && self.studious(b) && b.make == lesson.house();
+        if lesson.index() >= LESSONS || !self.building(id).is_some_and(fits) {
             return;
         }
         let Ok(cost) = self.may_learn(player, lesson) else { return };
@@ -518,7 +593,7 @@ impl World {
             let b = &self.buildings[i];
             let Some(study) = b.study.filter(|_| b.open() && b.hp > 0) else { continue };
             let owner = b.owner;
-            let pace = self.haste(owner, Gift::Study);
+            let pace = self.haste(owner, if b.make == Make::Smelter { Gift::Craft } else { Gift::Study });
             let left = study.left.saturating_sub(u32::from(pace) * b.brisk(false) as u32);
             if left > 0 {
                 self.buildings[i].study = Some(Study { left, ..study });
@@ -572,19 +647,21 @@ impl World {
                 }
             }
         }
-        if !self.tick.is_multiple_of(CARE) || self.gifts.iter().all(|g| g[Gift::Heal as usize] == 0) {
+        if !self.tick.is_multiple_of(CARE) || self.gifts.iter().all(|g| g[Gift::Heal as usize] + g[Gift::Medic as usize] == 0) {
             return;
         }
         for k in 0..self.units.len() {
             let u = &self.units[k];
-            let (heal, full) = (self.gift(u.owner, Gift::Heal), u.full());
-            if heal == 0 || u.hp <= 0 || u.hp >= full || u.foe.is_some() {
+            let full = u.full();
+            if u.hp <= 0 || u.hp >= full || u.foe.is_some() {
                 continue;
             }
             let near = |b: &Building| b.owner == u.owner && b.done() && length(b.x - u.x, b.z - u.z) < BEDSIDE;
-            if self.buildings.iter().any(near) {
+            let care = self.gift(u.owner, Gift::Heal);
+            let care = if care > 0 && self.buildings.iter().any(near) { care } else { 0 } + self.war(u, Gift::Medic);
+            if care > 0 {
                 let u = &mut self.units[k];
-                u.hp = (u.hp + (full * heal / 100).max(1)).min(full);
+                u.hp = (u.hp + (full * care / 100).max(1)).min(full);
             }
         }
     }
@@ -634,27 +711,10 @@ impl World {
         }
     }
 
-    // ------------------------------------------------------------ ce que valent les gens
-
-    /// Ce que frappe cette personne.
-    pub fn might(&self, u: &Unit) -> i32 {
-        self.more(u.owner, arm(u.kind), u.damage())
-    }
-
-    /// Ce qu'elle retire de chaque coup.
-    pub fn armor(&self, u: &Unit) -> i32 {
-        u.kind.trade().armor + if u.kind.soldier() { self.gift(u.owner, Gift::Armor) } else { 0 }
-    }
-
     /// Jusqu'où voient les siens, pour qui verrait d'ordinaire jusque-là.
     pub fn eyes(&self, player: u8, far: i32) -> i32 {
         self.more(player, Gift::Sight, far)
     }
-}
-
-/// Le don qui rend ses coups plus forts.
-pub(crate) fn arm(kind: Kind) -> Gift {
-    if kind == Kind::Hunter { Gift::Bow } else { Gift::Blade }
 }
 
 #[cfg(test)]
@@ -665,13 +725,15 @@ mod tests {
     use crate::mapgen::{MapSize, Setup};
     use crate::math::around;
     use crate::season::{FAIR, Home};
+    use crate::works::Kind;
     use crate::world::{Command, Order, Walk};
 
     #[test]
     fn every_find_is_its_own() {
         let homes = Biome::INLAND;
-        let keys: Vec<&str> = COMMON.iter().flatten().chain(NATIVE.iter().flatten()).map(|f| f.key).collect();
-        assert_eq!(keys.len(), 60);
+        let all = COMMON.iter().flatten().chain(NATIVE.iter().flatten()).chain(WAR.iter().flatten());
+        let keys: Vec<&str> = all.map(|f| f.key).collect();
+        assert_eq!(keys.len(), 84);
         assert_eq!(keys.iter().collect::<BTreeSet<_>>().len(), keys.len());
         assert_eq!(Creed::ALL.map(Creed::key).into_iter().collect::<BTreeSet<_>>().len(), CREEDS);
         for (k, home) in homes.into_iter().enumerate() {
@@ -683,7 +745,14 @@ mod tests {
         for (age, finds) in COMMON.iter().enumerate() {
             assert_eq!(finds.iter().map(|f| f.gift.0).collect::<BTreeSet<_>>().len(), EACH - 1, "époque {age}");
         }
-        assert_eq!(Gift::Frost as usize + 1, GIFTS);
+        // Une à une, elles retombent sur leurs pieds, et chaque époque a trois travaux à la forge.
+        for l in Lesson::all() {
+            assert_eq!(Lesson::new(l.age(), l.rank()), l);
+        }
+        for age in 0..AGES as u8 {
+            assert_eq!(Lesson::all().filter(|l| l.age() == age && l.house() == Make::Smelter).count(), WORKS - 1);
+        }
+        assert_eq!(Gift::Medic as usize + 1, GIFTS);
         assert!(Creed::ALL.into_iter().enumerate().all(|(k, c)| c as usize == k));
     }
 
@@ -752,9 +821,9 @@ mod tests {
         world.units[k].id
     }
 
-    /// Le chemin que fait un guerrier en deux secondes, parti d'ici vers le foyer.
-    fn stride(world: &mut World, (x, z): (i32, i32)) -> i32 {
-        let id = put(world, 0, Kind::Warrior, (x, z));
+    /// Le chemin que fait un soldat en deux secondes, parti d'ici vers le foyer.
+    fn stride(world: &mut World, kind: Kind, (x, z): (i32, i32)) -> i32 {
+        let id = put(world, 0, kind, (x, z));
         let (hx, hz) = (world.buildings[0].x, world.buildings[0].z);
         act(world, Command::Move { units: vec![id], x: hx, z: hz, how: Walk::Go, after: false });
         (0..40).for_each(|_| world.step(&[]));
@@ -784,7 +853,7 @@ mod tests {
                 (0..600).map(|_| (world.step(&[]), held(world)).1).max().unwrap()
             }
             Gift::Hunt => world.game(0),
-            Gift::Bow | Gift::Blade => {
+            Gift::Bow | Gift::Blade | Gift::Arms => {
                 let kind = if gift == Gift::Bow { Kind::Hunter } else { Kind::Warrior };
                 let (me, foe) = (put(world, 0, kind, near), put(world, 1, Kind::Warrior, (near.0 + 900, near.1)));
                 act(world, Command::Use { units: vec![me], on: Target::Unit(foe), after: false });
@@ -806,13 +875,32 @@ mod tests {
                 let ours = world.arrows.iter().filter(|a| matches!(a.by, Target::Building(_)));
                 ours.map(|a| a.damage).max().unwrap()
             }
-            Gift::March => stride(world, (home.0 + 9 * HEX, home.1)),
+            Gift::Plate => {
+                let me = put(world, 0, Kind::Warrior, near);
+                world.hurt(Target::Unit(me), None, 50, 0);
+                world.unit(me).unwrap().hp
+            }
+            Gift::Siege => {
+                let b = world.buildings.iter().find(|b| b.owner == 1).unwrap();
+                let (foe, full, at) = (b.id, b.hp, (b.x + b.make.plan().radius + 400, b.z));
+                let ram = put(world, 0, Kind::Engine, at);
+                act(world, Command::Use { units: vec![ram], on: Target::Building(foe), after: false });
+                (0..12).for_each(|_| world.step(&[]));
+                full - world.building(foe).unwrap().hp
+            }
+            Gift::Reach => {
+                let me = put(world, 0, Kind::Hunter, near);
+                world.reach(world.unit(me).unwrap())
+            }
+            Gift::March | Gift::Mount => {
+                stride(world, if gift == Gift::Mount { Kind::Rider } else { Kind::Warrior }, (home.0 + 9 * HEX, home.1))
+            }
             Gift::Trail => {
                 let t = &world.land.terrain;
                 let wood = |&c: &usize| t.forest[c] && t.grid.within(c, 2).iter().all(|j| t.forest[*j]);
                 let deep = (0..t.grid.len()).filter(wood).map(|c| t.grid.center(c));
                 let at = deep.min_by_key(|(x, z)| (length(x - home.0, z - home.1), *x)).unwrap();
-                stride(world, at)
+                stride(world, Kind::Warrior, at)
             }
             Gift::Caravan | Gift::Price => {
                 raise(world, Make::Store);
@@ -838,8 +926,9 @@ mod tests {
                 world.charted(0) as i32
             }
             Gift::Room => world.people(0).2 as i32,
-            Gift::Heal => {
-                let me = put(world, 0, Kind::Warrior, near);
+            Gift::Heal | Gift::Medic => {
+                // Près d'une maison, ou loin de tout.
+                let me = put(world, 0, Kind::Warrior, if gift == Gift::Heal { near } else { (home.0 + 9 * HEX, home.1) });
                 world.hurt(Target::Unit(me), None, 60, 0);
                 (0..200).for_each(|_| world.step(&[]));
                 world.unit(me).unwrap().hp
@@ -857,7 +946,8 @@ mod tests {
     #[test]
     fn every_gift_does_what_it_says() {
         let all = Creed::ALL.iter().flat_map(|c| c.gifts());
-        let all = all.chain(COMMON.iter().flatten().chain(NATIVE.iter().flatten()).map(|f| f.gift));
+        let finds = COMMON.iter().flatten().chain(NATIVE.iter().flatten()).chain(WAR.iter().flatten());
+        let all = all.chain(finds.map(|f| f.gift));
         // Le plus petit de chaque : s'il ne se sent pas, il ne sert à rien.
         let mut least = BTreeMap::new();
         for (gift, by) in all {

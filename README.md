@@ -37,7 +37,7 @@ lui-même, deux bâtiments à la fois, les plus utiles d'abord.
 
 ![Le village passe seul du bronze au Moyen Âge, bâtiment après bâtiment](docs/transformer.webp)
 
-![La frise des six époques : les bâtiments, les six découvertes et les forces de chacune, les traditions choisies, et ce qu'il faut pour la suivante](docs/frise.jpg)
+![La frise des six époques : les bâtiments, les découvertes et les forces de chacune, les traditions choisies, et ce qu'il faut pour la suivante](docs/frise.jpg)
 
 La frise s'ouvre d'un clic sur le nom de l'époque, en haut à gauche. Le minerai de l'île s'épuise ? À partir de l'âge industriel, tous
 les comptoirs vendent du métal.
@@ -50,6 +50,27 @@ Personne n'est à former de nouveau. Transforme ta caserne, et tous tes guerrier
 chasseurs, le foyer les colons. Du javelot au rayon, on tire de plus en plus vite.
 
 ![Six fois le même village et ses habitants, d'une époque à l'autre](docs/habitants.webp)
+
+### Une armée de son terrain et de son temps
+
+![Six cavaliers, de l'âge de pierre aux étoiles : sur l'aurochs, le cerf, l'élan, le bouquetin, le grand lézard et le crabe géant](docs/cavaliers.jpg)
+
+L'enclos dresse la bête du sol où il est bâti. L'aurochs lancé frappe double, le cerf file à travers bois, l'élan ignore la vase, le
+bouquetin voit de loin, les écailles du lézard arrêtent les coups, le crabe abat les murs. Un enclos posé sur une autre terre donne
+une autre monture.
+
+![Du bronze aux étoiles : bélier, trébuchet, canon à vapeur, lance-missiles et colosse](docs/engins.jpg)
+
+Dès le bronze, l'arsenal sort l'engin de son époque. Du trébuchet au lance-missiles, il tire de plus loin que les tours.
+
+![Des trébuchets prennent une tour pendant que les cavaliers les couvrent](docs/siege.webp)
+
+Chacun craint quelqu'un : le chasseur use le guerrier, le guerrier arrête le cavalier, le cavalier rattrape le chasseur et l'engin, et
+l'engin n'est fait que pour les murs. La fiche de chaque soldat le dit.
+
+Là où l'on fond le métal, on forge aussi : à chaque époque, des lames plus dures, des armures, et des tours ou des murs plus solides.
+Le cercle des anciens y ajoute une découverte pour l'armée : des montures plus vives, des engins plus forts, des blessés qui guérissent
+partout. Une fois l'ouvrage fait, tout le monde en profite.
 
 ### Une époque, une matière
 
@@ -88,7 +109,7 @@ côte, tous deux font mieux. On le voit en posant, et la fiche le rappelle.
 
 Le cercle des anciens étudie une découverte à la fois, contre du savoir, des matières et, dès le bronze, des pièces. L'araire donne
 de meilleures récoltes, la dynamite ouvre la roche, la serre fait pousser le blé en plein hiver. Six par époque, dont une que seul
-le terrain de ton foyer enseigne ; aucune n'est obligatoire.
+le terrain de ton foyer enseigne, et une de plus pour l'armée ; aucune n'est obligatoire.
 
 ### Ce que l'on garde
 

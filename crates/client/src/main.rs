@@ -31,6 +31,7 @@ mod palette;
 mod pose;
 mod puff;
 mod relief;
+mod riders;
 mod saves;
 mod script;
 mod season;
@@ -72,7 +73,7 @@ fn main() {
         land::LandPlugin,
         (earth::EarthPlugin, fire::FirePlugin),
         eye::EyePlugin,
-        (units::UnitsPlugin, leisure::LeisurePlugin, wild::WildPlugin, critters::CrittersPlugin),
+        (units::UnitsPlugin, riders::RidersPlugin, leisure::LeisurePlugin, wild::WildPlugin, critters::CrittersPlugin),
         ui::UiPlugin,
         (menu::MenuPlugin, news::NewsPlugin),
         hud::HudPlugin,

@@ -23,14 +23,14 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use bevy::winit::WinitSettings;
 use sim::wonder::AWAKEN;
-use sim::{Kind, Mood, Task};
+use sim::{Biome, Kind, Make, Mood, Task};
 
 use crate::eye::{Eye, Lens, Posed};
 use crate::game::{Isle, Play, Session};
 use crate::lack;
 use crate::marks::{self, Marks};
 use crate::options::Options;
-use crate::relief::{place, smooth};
+use crate::relief::{place, smooth, unplace};
 use crate::settings::option;
 use crate::units::between;
 
@@ -76,6 +76,10 @@ enum Step {
     Works(u32),
     /// Amène les Merveilles finies à ce centième de leur éveil.
     Awaken(u16),
+    /// Pose un bâtiment fini à cette distance du foyer, tourné de tant de 256e de tour ; et à qui.
+    Raise(Make, Vec2, u8, u8),
+    /// Met des gens là : leur métier, la bête qu'ils monteraient, leur époque ; combien, où, et à qui.
+    Enlist((Kind, Biome, u8), u8, Vec2, u8),
     /// Attend ce tour, puis note l'empreinte de la partie.
     Mark(u32),
     /// Masque l'interface, pour filmer l'île seule.
@@ -142,6 +146,11 @@ fn code(name: &str) -> Option<KeyCode> {
     })
 }
 
+/// Celui qui porte ce nom dans le code, majuscule ou pas.
+fn called<T: std::fmt::Debug>(all: impl IntoIterator<Item = T>, name: &str) -> Option<T> {
+    all.into_iter().find(|one| format!("{one:?}").eq_ignore_ascii_case(name))
+}
+
 fn parse(text: &str) -> Result<VecDeque<Step>, String> {
     let one = |s: &str| {
         let (what, rest) = s.split_once(' ').unwrap_or((s, ""));
@@ -183,6 +192,21 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "epoque" => Step::Age(few.parse().ok().filter(|n| (1..=6).contains(n))?, all),
             "donne" => Step::Give(few.parse().ok()?, all),
             "chantier" => Step::Works(rest.parse().ok().filter(|n| (0..=100).contains(n))?),
+            // « leve tower 6,3 40 1 » : une tour chez l'autre joueur, tournée de 40 256e
+            "leve" => {
+                let make = called(Make::ALL, rest.split(' ').next()?)?;
+                let &[x, z, ref more @ ..] = numbers.as_slice() else { return None };
+                let more = |k: usize| more.get(k).copied().unwrap_or(0.0) as u8;
+                Step::Raise(make, vec2(x, z), more(0), more(1))
+            }
+            // « troupe rider marsh 3 6 5,2 1 » : six cavaliers d'élan du Moyen Âge, chez l'autre joueur
+            "troupe" => {
+                let mut names = rest.split(' ');
+                let (kind, ground) = (called(Kind::ALL, names.next()?)?, called(Biome::ALL, names.next()?)?);
+                let &[age, many, x, z, ref owner @ ..] = numbers.as_slice() else { return None };
+                let owner = owner.first().copied().unwrap_or(0.0) as u8;
+                Step::Enlist((kind, ground, (age as u8).clamp(1, 6) - 1), many as u8, vec2(x, z), owner)
+            }
             "eveil" => Step::Awaken(rest.parse().ok().filter(|n| *n <= 100)?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
             "cache" => Step::Bare,
@@ -637,6 +661,24 @@ fn play(
                 for b in play.world.buildings.iter_mut().filter(|b| b.owner == play.me && !b.done()) {
                     b.built = (b.whole() * part / 100).min(b.whole() - 1);
                     b.hp = (b.full() * part as i32 / 100 - 1).max(1);
+                }
+            }
+            true
+        }
+        Step::Raise(make, at, turn, owner) => {
+            if let Some(play) = session.play.as_mut() {
+                let at = unplace(&play.world.map, hearth(play) + at);
+                play.world.erect(owner, make, at, turn);
+            }
+            true
+        }
+        Step::Enlist(who, many, at, owner) => {
+            if let Some(play) = session.play.as_mut() {
+                let middle = hearth(play) + at;
+                for k in 0..many {
+                    let spot = middle + (vec2(f32::from(k % 5), f32::from(k / 5)) - vec2(2.0, 0.0)) * 0.95;
+                    let spot = unplace(&play.world.map, spot);
+                    play.world.enlist(owner, who, spot);
                 }
             }
             true

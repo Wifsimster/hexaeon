@@ -431,8 +431,8 @@ impl World {
         if let Target::Beast(id) = on {
             let known = |b: &&Beast| self.sees(owner, b.x, b.z) || self.haunt(k, id).is_some();
             let b = self.beast(id).filter(|b| b.meat > 0).filter(known)?;
-            // Un guerrier l'abat, mais ne la rapporte pas.
-            return if u.kind != Kind::Warrior { Some(Task::Hunt(id)) } else { (!b.dead()).then_some(Task::Attack(on)) };
+            // Un guerrier ou un cavalier l'abat, mais ne la rapporte pas.
+            return if u.kind.hunts() { Some(Task::Hunt(id)) } else { (!b.dead()).then_some(Task::Attack(on)) };
         }
         if self.locate(on).is_some_and(|(whose, ..)| whose != owner) {
             return Some(Task::Attack(on));
@@ -529,10 +529,10 @@ impl World {
         let ahead = ahead.unwrap_or(front);
         let sides = (0..24).map(|k| ahead + if k % 2 == 0 { k / 2 } else { -(k + 1) / 2 });
         let (x, z) = sides.map(exit).find(|&(x, z)| self.land.free(x, z)).unwrap_or((b.x, b.z));
-        let age = b.age;
+        let (age, ground) = (b.age, b.ground);
         let k = self.born(owner, kind, x, z);
         let u = &mut self.units[k];
-        u.age = age;
+        (u.age, u.ground) = (age, ground);
         u.hp = u.full();
         self.events.push(Event::Trained(self.units[k].id));
         if kind == Kind::Caravan {

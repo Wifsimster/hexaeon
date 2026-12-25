@@ -12,7 +12,9 @@ use bevy::window::PrimaryWindow;
 use sim::soil::{POOR, RICH};
 use sim::wonder::AWAKEN;
 use sim::works::{ENOUGH_STEP, Recipe};
-use sim::{AGES, Building, Command, Fog, Gift, Good, Kind, Lesson, Make, No, Soil, Species, Stock, Target, Task, Unit, Walk};
+use sim::{
+    AGES, Biome, Building, Command, Fog, Gift, Good, Kind, Lesson, Make, No, Soil, Species, Stock, Target, Task, Unit, Walk,
+};
 
 use crate::about::{self, Sign};
 use crate::epoch::{Frieze, Unroll, hearth};
@@ -148,13 +150,25 @@ pub struct Hint {
     pub makes: Option<&'static Recipe>,
     /// Son bon voisin, et ce qu'il apporte.
     pub tie: Option<(Shot, String)>,
+    /// Celui que l'on y forme : contre qui il vaut, et qui il craint.
+    pub drill: Option<Drill>,
     pub warn: String,
+}
+
+/// Un combattant, son époque et le sol où on le forme.
+#[derive(Clone, Copy)]
+pub struct Drill {
+    kind: Kind,
+    ground: Biome,
+    age: u8,
+    /// C'est de son école que l'on parle : il faut encore dire qui il est.
+    school: bool,
 }
 
 impl Hint {
     pub fn new(title: T, text: T) -> Self {
         let (gives, key, cost) = (Vec::new(), String::new(), Stock::default());
-        Self { title, text, gives, key, cost, makes: None, tie: None, warn: String::new() }
+        Self { title, text, gives, key, cost, makes: None, tie: None, drill: None, warn: String::new() }
     }
 }
 
@@ -738,7 +752,8 @@ fn portrait(play: &Play, on: Target) -> Option<Portrait> {
     Some(match on {
         Target::Unit(id) => {
             let (u, team) = play.unit(id).map(|u| (u, usize::from(u.owner)))?;
-            Portrait { sign: Sign::Photo(Shot::Folk(u.kind), team), name: about::kind(u.kind, u.age).name, team: Some(team) }
+            let name = about::kind(u.kind, u.age, u.ground).name;
+            Portrait { sign: Sign::Photo(Shot::of(u.kind, u.ground), team), name, team: Some(team) }
         }
         Target::Building(id) => {
             let (b, team) = play.building(id).map(|b| (b, usize::from(b.owner)))?;
@@ -758,6 +773,27 @@ fn portrait(play: &Play, on: Target) -> Option<Portrait> {
             Portrait { sign: Sign::Stall(trade::stall(post.ground)), name: T::Outpost, team: None }
         }
     })
+}
+
+/// Contre qui il vaut, et qui il craint, en photo. Rien pour qui ne se bat pas.
+fn duel(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: Lang, (kind, age): (Kind, u8), team: usize) {
+    // Personne n'a encore croisé d'engin à l'âge de pierre.
+    let met = |k: &Kind| *k != Kind::Engine || age > 0;
+    let sides =
+        [(T::Beats, GOOD, kind.beats().filter(met).collect::<Vec<_>>()), (T::Fears, WARN, kind.fears().filter(met).collect())];
+    if sides.iter().all(|(.., who)| who.is_empty()) {
+        return;
+    }
+    p.spawn((row(14.0), Pickable::IGNORE)).with_children(|p| {
+        for (text, ink, who) in sides.into_iter().filter(|(.., who)| !who.is_empty()) {
+            p.spawn((row(5.0), Pickable::IGNORE)).with_children(|p| {
+                p.spawn(look.strong(lang.get(text), 15.0, ink));
+                for k in who {
+                    p.spawn(studio.photo(Shot::Folk(k), team, 32.0, 1.0));
+                }
+            });
+        }
+    });
 }
 
 /// Un bon voisin : sa photo, et ce qu'il apporte.
@@ -836,10 +872,11 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             });
         }
     }
-    if b.make == Make::Lore && b.rise.is_none() {
+    // Une forge a déjà de quoi s'occuper : elle ne réclame pas d'étude.
+    if (b.make == Make::Lore || b.study.is_some()) && b.rise.is_none() {
         p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
             let Some(study) = b.study else {
-                let none = mind::shelf(play).is_empty();
+                let none = mind::shelf(play, b.make).is_empty();
                 let (text, ink) = if none { (T::StudyAll, SOFT) } else { (T::StudyNone, WARN) };
                 p.spawn(look.text(lang.get(text), 15.0, ink));
                 return;
@@ -868,10 +905,10 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
                 let node = Node { width: px(54), height: px(54), ..default() };
                 p.spawn((
                     look.button(node, look.choice(k == 0), Do::Cancel),
-                    Hint::new(about::kind(*kind, b.age).name, T::QueueHint),
+                    Hint::new(about::kind(*kind, b.age, b.ground).name, T::QueueHint),
                 ))
                 .with_children(|p| {
-                    p.spawn(studio.photo(Shot::Folk(*kind), usize::from(b.owner), 48.0, 1.0));
+                    p.spawn(studio.photo(Shot::of(*kind, b.ground), usize::from(b.owner), 48.0, 1.0));
                 });
             }
             if b.queue.is_empty() {
@@ -901,7 +938,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 let full = b.recipe().is_some_and(|r| world.full(play.me, r.gives.0));
                 let halt = (world.asleep(b), !b.queue.is_empty() && world.weary(play.me));
                 let ash = (b.make == Make::Field).then(|| world.earth(b.x, b.z));
-                let study = (b.study.map(|s| s.lesson), b.make == Make::Lore && mind::shelf(play).is_empty());
+                let study = (b.study.map(|s| s.lesson), mind::shelf(play, b.make).is_empty());
                 let need = b.recipe().and_then(|r| lack::short(play, b, r));
                 let when = (b.age, world.age(play.me), b.rise.map(|r| r.to), study, need);
                 format!("{}{}{:?}{}{full}{halt:?}{ash:?}{when:?}", b.done(), b.paired, b.queue, world.staff(id) == 0)
@@ -951,7 +988,11 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                     let face = picked.face(play);
                     for (kind, n) in &faces {
                         let (shot, text) = match *kind {
-                            Face::Folk(k) => (Shot::Folk(k), about::kind(k, picked.age_of(play, k)).name),
+                            Face::Folk(k, mount) => {
+                                let (ground, age) = picked.born(play, k);
+                                let ground = mount.unwrap_or(ground);
+                                (Shot::of(k, ground), about::kind(k, age, ground).name)
+                            }
                             Face::House(make) => {
                                 let (ground, age) = picked.kind_of(play, make);
                                 (Shot::House(make, ground, age), about::make(make, ground, age).name)
@@ -961,7 +1002,10 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                         let tone = look.choice(faces.len() > 1 && face == Some(*kind));
                         p.spawn((look.button(node, tone, Do::Keep(*kind)), Hint::new(text, T::KeepHint))).with_children(|p| {
                             p.spawn(studio.photo(shot, usize::from(play.me), 50.0, 1.0));
-                            p.spawn(look.text(lang.get(text), 17.0, SOFT));
+                            // Six montures et leurs noms ne tiendraient pas : au-delà de quatre sortes, le portrait suffit.
+                            if faces.len() <= 4 {
+                                p.spawn(look.text(lang.get(text), 17.0, SOFT));
+                            }
                             p.spawn(look.title(&format!("×{n}"), 22.0));
                         });
                     }
@@ -1058,6 +1102,14 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                             p.spawn((Live::Load, look.strong("", 15.0, INK)));
                         }
                     });
+                    if let Target::Unit(id) = on
+                        && let Some(u) = play.unit(id).filter(|u| u.kind.soldier())
+                    {
+                        if matches!(u.kind, Kind::Rider | Kind::Engine) {
+                            p.spawn(look.text(lang.get(about::kind(u.kind, u.age, u.ground).hint), 15.0, SOFT));
+                        }
+                        duel(p, (look, studio), lang, (u.kind, play.world.age(play.me)), usize::from(play.me));
+                    }
                     if let Target::Building(id) = on
                         && play.building(id).is_some_and(|b| b.slumber().is_some())
                     {
@@ -1090,6 +1142,7 @@ struct Slot {
     cost: Stock,
     makes: Option<&'static Recipe>,
     tie: Option<(Shot, String)>,
+    drill: Option<Drill>,
     on: bool,
     /// Pourquoi on ne peut pas, pour l'instant.
     warn: String,
@@ -1097,7 +1150,20 @@ struct Slot {
 
 fn slot(what: Do, sign: impl Into<Sign>, (name, hint): (T, T), key: String) -> Slot {
     let (gives, cost) = (Vec::new(), Stock::default());
-    Slot { what, sign: sign.into(), name, hint, gives, key, cost, makes: None, tie: None, on: false, warn: String::new() }
+    Slot {
+        what,
+        sign: sign.into(),
+        name,
+        hint,
+        gives,
+        key,
+        cost,
+        makes: None,
+        tie: None,
+        drill: None,
+        on: false,
+        warn: String::new(),
+    }
 }
 
 fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
@@ -1126,10 +1192,12 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
             let (about, cost) = (about::make(make, picked.ground, age), make.price(picked.ground, age));
             let warn = world.knows(me, make).map_or_else(|no| about::no(no, lang, age), |()| poor(&cost));
             let on = mode == Mode::Place(make);
+            let fighter = make.plan().trains.iter().copied().find(|k| k.soldier());
             Slot {
                 cost,
                 on,
                 warn,
+                drill: fighter.map(|kind| Drill { kind, ground: picked.ground, age, school: true }),
                 makes: make.recipe(picked.ground, age),
                 tie: about::tie(make, picked.ground, age, lang),
                 ..slot(
@@ -1204,14 +1272,14 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
             });
             here.into_iter().chain(ready).chain([build, everyone, army]).chain(repair).chain(old).collect()
         }
-        Some(Face::Folk(Kind::Settler)) => {
+        Some(Face::Folk(Kind::Settler, _)) => {
             vec![build, repair(T::RepairHint), aim(Walk::March), aim(Walk::Go), stop]
         }
-        Some(Face::Folk(Kind::Caravan)) => vec![route(), aim(Walk::Go), stop],
-        Some(Face::Folk(kind)) => {
+        Some(Face::Folk(Kind::Caravan, _)) => vec![route(), aim(Walk::Go), stop],
+        Some(Face::Folk(kind, _)) => {
             let hold = order(Do::Hold, Order::Hold, (T::Hold, T::HoldHint), Action::Hold);
             // Une île que l'on connaît d'avance n'a rien à découvrir.
-            let explore = (world.rules.fog == Fog::Full).then(|| Slot {
+            let explore = (world.rules.fog == Fog::Full && kind != Kind::Engine).then(|| Slot {
                 on: picked.soldiers(world).all(|u| matches!(u.task, Task::Scout(_))),
                 ..order(Do::Explore, Order::Explore, (T::Explore, T::ExploreHint), Action::Explore)
             });
@@ -1256,7 +1324,8 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
             let mut all: Vec<Slot> = trains
                 .iter()
                 .map(|&kind| {
-                    let (about, cost) = (about::kind(kind, picked.kind_of(play, make).1), kind.trade().cost);
+                    let (ground, age) = picked.kind_of(play, make);
+                    let (about, cost) = (about::kind(kind, age, ground), kind.trade().cost);
                     let full = kind != Kind::Caravan && here + coming >= room;
                     let enough = kind == Kind::Caravan && trade::market(play, picked).is_none_or(|b| !world.hires(b));
                     let warn = match () {
@@ -1264,11 +1333,10 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                         () if enough => lang.get(T::EnoughCaravans).into(),
                         () => poor(&cost),
                     };
-                    Slot {
-                        cost,
-                        warn,
-                        ..slot(Do::Train(kind), photo(Shot::Folk(kind)), (about.name, about.hint), about.letter.into())
-                    }
+                    let sign = photo(Shot::of(kind, ground));
+                    let drill = kind.soldier().then_some(Drill { kind, ground, age, school: false });
+                    let act = slot(Do::Train(kind), sign, (about.name, about.hint), about.letter.into());
+                    Slot { cost, warn, drill, ..act }
                 })
                 .collect();
             if let Some(market) = trade::market(play, picked) {
@@ -1283,8 +1351,8 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                 let rally = order(Do::Rally, Order::Rally, (T::Rally, T::RallyHint), Action::Rally);
                 all.push(Slot { on: mode == Mode::Rally, ..rally });
             }
-            if make == Make::Lore {
-                all.extend(mind::shelf(play).into_iter().map(|lesson| {
+            if matches!(make, Make::Lore | Make::Smelter) {
+                all.extend(mind::shelf(play, make).into_iter().map(|lesson| {
                     let Hint { title, text, gives, cost, warn, .. } = mind::hint(play, lesson, lang);
                     let on = world.studied(me, lesson).is_some();
                     let act = slot(Do::Study(lesson), photo(Shot::Lesson(lesson)), (title, text), String::new());
@@ -1367,7 +1435,7 @@ fn card(mut canvas: Canvas, picked: Res<Picked>, map: Res<Keymap>, guide: Res<Gu
             let ink = if blocked { SOFT } else { INK };
             let cost = if s.what == Do::Repair { Stock::default() } else { s.cost };
             let (title, text, key) = (s.name, s.hint, s.key.clone());
-            let hint = Hint { title, text, gives: s.gives, key, cost, makes: s.makes, tie: s.tie, warn: s.warn };
+            let hint = Hint { title, text, gives: s.gives, key, cost, makes: s.makes, tie: s.tie, drill: s.drill, warn: s.warn };
             p.spawn((look.button(node, tone, s.what), hint)).with_children(|p| {
                 match s.sign {
                     Sign::Photo(shot, team) if blocked => {
@@ -1696,7 +1764,18 @@ fn tip(
         for by in &hint.gives {
             p.spawn(look.strong(&mind::gift(*by, lang), 16.0, GOOD));
         }
+        // Celui que l'on forme là, avant ce qu'il sait faire.
+        let team = session.play.as_ref().map_or(0, |play| usize::from(play.me));
+        if let Some(d) = hint.drill.filter(|d| d.school) {
+            p.spawn((row(8.0), Pickable::IGNORE)).with_children(|p| {
+                p.spawn(studio.photo(Shot::of(d.kind, d.ground), team, 44.0, 1.0));
+                p.spawn(look.strong(lang.get(about::kind(d.kind, d.age, d.ground).name), 16.0, INK));
+            });
+        }
         p.spawn(look.text(lang.get(hint.text), 16.0, SOFT));
+        if let Some(d) = hint.drill {
+            duel(p, (look, studio), lang, (d.kind, d.age), team);
+        }
         if let Some(r) = hint.makes.filter(|r| r.takes.iter().any(|n| *n > 0)) {
             recipe(p, (look, studio), r);
         }

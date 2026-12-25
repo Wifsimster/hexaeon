@@ -132,8 +132,15 @@ pub struct Tap(pub Vec2);
 /// Une sorte de choses choisies.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Face {
-    Folk(Kind),
+    /// Un métier, et la monture de qui en a une.
+    Folk(Kind, Option<Biome>),
     House(Make),
+}
+
+impl Face {
+    fn of(u: &Unit) -> Self {
+        Self::Folk(u.kind, u.steed().map(|_| u.ground))
+    }
 }
 
 /// Le bâtiment que l'on s'apprête à poser.
@@ -225,9 +232,11 @@ impl Picked {
     /// Les sortes choisies, avec leur nombre.
     pub fn faces(&self, play: &Play) -> Vec<(Face, usize)> {
         let world = &play.world;
-        let folk = |k: Kind| self.units.iter().filter_map(|id| world.unit(*id)).filter(|u| u.kind == k).count();
+        let folk = |face: Face| self.units.iter().filter_map(|id| world.unit(*id)).filter(|u| Face::of(u) == face).count();
         let house = |m: Make| self.buildings.iter().filter_map(|id| world.building(*id)).filter(|b| b.make == m).count();
-        let folks = Kind::ALL.into_iter().map(|k| (Face::Folk(k), folk(k)));
+        let mounts = |k| Biome::ALL.into_iter().filter(move |_| k == Kind::Rider).map(move |g| Face::Folk(k, Some(g)));
+        let folks = Kind::ALL.into_iter().flat_map(|k| std::iter::once(Face::Folk(k, None)).chain(mounts(k)));
+        let folks = folks.map(|face| (face, folk(face)));
         let all = folks.chain(Make::ALL.into_iter().map(|m| (Face::House(m), house(m))));
         all.filter(|(_, n)| *n > 0).collect()
     }
@@ -244,9 +253,10 @@ impl Picked {
         all.find(|b| b.make == make).map_or((play.home(), 0), |b| (b.ground, b.age))
     }
 
-    /// L'époque des armes du premier choisi de ce métier.
-    pub fn age_of(&self, play: &Play, kind: Kind) -> u8 {
-        self.units.iter().filter_map(|id| play.world.unit(*id)).find(|u| u.kind == kind).map_or(0, |u| u.age)
+    /// Le sol où l'on a formé le premier choisi de ce métier, et l'époque de ses armes.
+    pub fn born(&self, play: &Play, kind: Kind) -> (Biome, u8) {
+        let mut all = self.units.iter().filter_map(|id| play.world.unit(*id));
+        all.find(|u| u.kind == kind).map_or((play.home(), 0), |u| (u.ground, u.age))
     }
 
     /// Ceux de ce groupe qui sont encore là : des unités, ou des bâtiments s'il n'y a qu'eux.
@@ -353,8 +363,12 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
     let near = play.units().filter_map(|u| {
         let p = seen(play, u);
         let foot = relief.floor(p);
-        let gap = (1..5).map(|k| far(vec3(p.x, foot + k as f32 * 0.2, p.y))).fold(f32::MAX, f32::min);
-        let wide = if u.kind == Kind::Caravan { 0.6 } else { 0.34 };
+        let (wide, high) = match u.kind {
+            Kind::Caravan | Kind::Engine => (0.6, 1.0),
+            Kind::Rider => (0.45, 1.8),
+            _ => (0.34, 1.0),
+        };
+        let gap = (1..5).map(|k| far(vec3(p.x, foot + k as f32 * 0.2 * high, p.y))).fold(f32::MAX, f32::min);
         (gap < wide).then_some((gap / wide, u.id))
     });
     if let Some((_, id)) = near.min_by(|a, b| a.0.total_cmp(&b.0)) {
@@ -478,8 +492,11 @@ fn listen(
             asks.write(Ask(Do::Place(make)));
             return;
         }
-    } else if !picked.buildings.is_empty()
-        && let Some(kind) = Kind::ALL.into_iter().find(|k| keys.letter(about::kind(*k, 0).letter))
+    } else if let Some(play) = &session.play
+        && let Some(kind) = Kind::ALL.into_iter().find(|k| {
+            // Une lettre ne vaut que là où l'on forme ceux qu'elle appelle.
+            !picked.schools(&play.world, *k).is_empty() && keys.letter(about::kind(*k, 0, play.home()).letter)
+        })
     {
         asks.write(Ask(Do::Train(kind)));
         return;
@@ -621,7 +638,7 @@ fn obey(
                 let left = if keys.shift() && !caravan { QUEUE_MAX - school.queue.len() } else { 1 };
                 orders.extend((0..left).map(|_| Command::Train { building: school.id, kind }));
             }
-            Do::Study(lesson) => match (mind::hold(play, lesson, lang), mind::desk(play, &picked.buildings)) {
+            Do::Study(lesson) => match (mind::hold(play, lesson, lang), mind::desk(play, lesson, &picked.buildings)) {
                 (no, Some(house)) if no.is_empty() => orders.push(Command::Study { building: house.id, lesson }),
                 (no, _) => herald.refuse(no),
             },
@@ -719,7 +736,7 @@ fn obey(
             }
             Do::NextKind => picked.focus = (picked.focus + 1) % picked.faces(play).len().max(1),
             Do::Keep(face) => {
-                let folk = |id: &u32| world.unit(*id).is_some_and(|u| face == Face::Folk(u.kind));
+                let folk = |id: &u32| world.unit(*id).is_some_and(|u| face == Face::of(u));
                 let house = |id: &u32| world.building(*id).is_some_and(|b| face == Face::House(b.make));
                 let units = picked.units.iter().filter(|id| folk(id)).copied().collect();
                 let buildings = picked.buildings.iter().filter(|id| house(id)).copied().collect();

@@ -11,7 +11,7 @@ use crate::lore::{Gift, Lesson};
 use crate::mapgen::{Fog, Level};
 use crate::math::{HASH, around, hash_int, length};
 use crate::season::ERRAND;
-use crate::tactics::{Chief, nearest, power, toward, troops};
+use crate::tactics::{ARMY, Chief, nearest, power, toward, troops};
 use crate::temper::Temper;
 use crate::terrain::Biome;
 use crate::trade::Route;
@@ -72,8 +72,9 @@ struct Skill {
     gentle: bool,
     /// Combien de chantiers à la fois.
     sites: usize,
-    /// Combien de découvertes il veut faire avant de quitter chaque époque.
+    /// Combien de découvertes il veut faire avant de quitter chaque époque, et combien de travaux à la forge.
     lessons: usize,
+    works: usize,
     /// Combien d'éclaireurs cherchent les autres, au plus, et à partir de quand. Les premières minutes sont pour la viande.
     scouts: (usize, u32),
     /// Il compte les bras qu'il faut, va droit à la caserne, et mène son armée d'un bloc : voir `tactics.rs`.
@@ -81,7 +82,7 @@ struct Skill {
 }
 
 /// Ce qu'il bâtit, dans l'ordre : quoi, combien en tout, et à partir de combien d'habitants.
-const WISHES: [(Make, usize, usize); 22] = [
+const WISHES: [(Make, usize, usize); 24] = [
     (Make::Store, 1, 8),
     (Make::Field, 1, 9),
     (Make::Camp, 1, 10),
@@ -96,7 +97,9 @@ const WISHES: [(Make, usize, usize); 22] = [
     (Make::Lore, 1, 20),
     (Make::Factory, 1, 20),
     (Make::Tower, 2, 24),
+    (Make::Den, 1, 25),
     (Make::Field, 5, 26),
+    (Make::Arsenal, 1, 28),
     (Make::Barracks, 2, 30),
     (Make::Smelter, 2, 32),
     (Make::Field, 7, 34),
@@ -107,7 +110,7 @@ const WISHES: [(Make, usize, usize); 22] = [
 ];
 
 /// Celui qui sait jouer va droit à la caserne : un guerrier vaut plus de trois chasseurs.
-const SHARP: [(Make, usize, usize); 29] = [
+const SHARP: [(Make, usize, usize); 32] = [
     (Make::Store, 1, 8),
     (Make::Field, 1, 9),
     (Make::Field, 2, 11),
@@ -127,8 +130,10 @@ const SHARP: [(Make, usize, usize); 29] = [
     (Make::Tower, 1, 29),
     (Make::Field, 7, 30),
     (Make::Barracks, 3, 32),
+    (Make::Arsenal, 1, 33),
     (Make::Tower, 2, 33),
     (Make::Camp, 1, 34),
+    (Make::Den, 1, 35),
     (Make::Field, 9, 36),
     (Make::Tower, 3, 38),
     (Make::Market, 2, 40),
@@ -136,14 +141,17 @@ const SHARP: [(Make, usize, usize); 29] = [
     (Make::Camp, 2, 44),
     (Make::Barracks, 4, 46),
     (Make::Smelter, 3, 47),
+    (Make::Arsenal, 2, 48),
     (Make::Camp, 3, 50),
 ];
 
 /// Ce qu'il aime le mieux apprendre : de quoi manger et se battre, puis de quoi produire.
-const LIKED: [Gift; 24] = [
+const LIKED: [Gift; 30] = [
     Gift::Field,
     Gift::Blade,
+    Gift::Arms,
     Gift::Armor,
+    Gift::Plate,
     Gift::Meal,
     Gift::Wood,
     Gift::Craft,
@@ -157,7 +165,11 @@ const LIKED: [Gift; 24] = [
     Gift::March,
     Gift::Frost,
     Gift::Heal,
+    Gift::Medic,
+    Gift::Siege,
     Gift::Bow,
+    Gift::Reach,
+    Gift::Mount,
     Gift::Fire,
     Gift::Watch,
     Gift::Hunt,
@@ -230,6 +242,7 @@ impl Bot {
                 gentle: true,
                 sites: 1,
                 lessons: 0,
+                works: 0,
                 scouts: (1, 4 * 1200),
                 sharp: false,
             },
@@ -243,6 +256,7 @@ impl Bot {
                 gentle: false,
                 sites: 1,
                 lessons: 2,
+                works: 1,
                 scouts: (2, 2400),
                 sharp: false,
             },
@@ -257,6 +271,7 @@ impl Bot {
                 gentle: false,
                 sites: 2,
                 lessons: 3,
+                works: 2,
                 scouts: (3, 2400),
                 sharp: true,
             },
@@ -273,7 +288,7 @@ impl Bot {
         if turn.hearth.is_none() {
             return vec![];
         }
-        turn.lessons = if self.studies { skill.lessons } else { 0 };
+        (turn.lessons, turn.works) = if self.studies { (skill.lessons, skill.works) } else { (0, 0) };
         turn.humble = skill.gentle;
         turn.study();
         // Tant que personne n'attaque, une époque vaut mieux que quelques guerriers de plus.
@@ -500,7 +515,8 @@ struct Turn<'a> {
     orders: Vec<Command>,
     trades: bool,
     lessons: usize,
-    /// Il ne bâtira pas de Merveille.
+    works: usize,
+    /// Il ne bâtira ni enclos, ni arsenal, ni Merveille.
     humble: bool,
 }
 
@@ -523,6 +539,7 @@ impl<'a> Turn<'a> {
             orders: Vec::new(),
             trades,
             lessons: 0,
+            works: 0,
             humble: false,
         }
     }
@@ -588,18 +605,29 @@ impl<'a> Turn<'a> {
         self.stock[good as usize]
     }
 
-    /// Ce qu'il apprendrait ensuite.
-    fn lesson(&self) -> Option<Lesson> {
+    /// Combien il veut en apprendre dans cette maison à chaque époque.
+    fn thirst(&self, house: Make) -> usize {
+        if house == Make::Smelter { self.works } else { self.lessons }
+    }
+
+    /// Ce qu'il apprendrait ensuite dans cette maison.
+    fn lesson(&self, house: Make) -> Option<Lesson> {
         let (mind, home) = (self.w.mind(self.me), self.w.map.home(usize::from(self.me)));
         let open = |l: &Lesson| l.age() <= self.age() && !mind.knows(*l) && self.w.studied(self.me, *l).is_none();
         let rank = |l: &Lesson| (LIKED.iter().position(|g| *g == l.find(home).gift.0), *l);
-        Lesson::all().filter(|l| self.lessons > 0 && open(l)).min_by_key(rank)
+        Lesson::all().filter(|l| self.thirst(house) > 0 && l.house() == house && open(l)).min_by_key(rank)
     }
 
     /// Ce que cela lui coûterait. Rien tant qu'il n'a pas où étudier.
-    fn tuition(&self) -> Stock {
-        let lesson = self.lesson().filter(|_| self.count(Make::Lore) > 0);
+    fn tuition(&self, house: Make) -> Stock {
+        let lesson = self.lesson(house).filter(|_| self.count(house) > 0);
         lesson.map_or([0; GOODS], |l| l.price(self.w.map.home(usize::from(self.me))))
+    }
+
+    /// Le prochain prix à payer dans toutes ses maisons.
+    fn learning(&self) -> Stock {
+        let (lore, forge) = (self.tuition(Make::Lore), self.tuition(Make::Smelter));
+        std::array::from_fn(|g| lore[g] + forge[g])
     }
 
     /// Quelques découvertes à chaque époque, puis les autres avec ce que la prochaine époque ne demande pas. Et la
@@ -609,15 +637,17 @@ impl<'a> Turn<'a> {
         if let Some((creed, _)) = mind.offer.first() {
             self.orders.push(Command::Follow { creed: *creed });
         }
-        let house = self.buildings.iter().find(|b| self.w.studious(b)).map(|b| b.id);
-        let (Some(building), Some(lesson)) = (house, self.lesson()) else { return };
-        let known = Lesson::all().filter(|l| mind.knows(*l)).count();
-        let early = known < self.lessons * (usize::from(self.age()) + 1);
-        let aside = if early { [0; GOODS] } else { self.passage() };
-        let cost = self.tuition();
-        if (0..GOODS).all(|g| cost[g] == 0 || self.stock[g] >= cost[g] + aside[g]) {
-            self.spend(&cost);
-            self.orders.push(Command::Study { building, lesson });
+        for house in [Make::Lore, Make::Smelter] {
+            let free = self.buildings.iter().find(|b| b.make == house && self.w.studious(b)).map(|b| b.id);
+            let (Some(building), Some(lesson)) = (free, self.lesson(house)) else { continue };
+            let known = Lesson::all().filter(|l| l.house() == house && mind.knows(*l)).count();
+            let early = known < self.thirst(house) * (usize::from(self.age()) + 1);
+            let aside = if early { [0; GOODS] } else { self.passage() };
+            let cost = self.tuition(house);
+            if (0..GOODS).all(|g| cost[g] == 0 || self.stock[g] >= cost[g] + aside[g]) {
+                self.spend(&cost);
+                self.orders.push(Command::Study { building, lesson });
+            }
         }
     }
 
@@ -704,6 +734,7 @@ impl<'a> Turn<'a> {
         let most = move |make: Make, n: usize| match make {
             Make::Field if short => n + n / 2,
             Make::Market if !self.trades => 0,
+            Make::Den | Make::Arsenal if self.humble => 0,
             _ => n,
         };
         let list: &'static [_] = if self.sharp { &SHARP } else { &WISHES };
@@ -886,7 +917,7 @@ impl<'a> Turn<'a> {
             let gives = recipe.gives.0 as usize;
             let plenty = self.w.stock[self.me as usize][gives] > 150 + self.keep[gives];
             let plenty = match recipe.gives.0 {
-                Good::Lore => self.w.stock[self.me as usize][gives] >= self.passage()[gives] + self.tuition()[gives],
+                Good::Lore => self.w.stock[self.me as usize][gives] >= self.passage()[gives] + self.tuition(Make::Lore)[gives],
                 Good::Food if self.sharp => hands[0] >= wants[0],
                 _ => plenty,
             };
@@ -985,20 +1016,37 @@ impl<'a> Turn<'a> {
         }
     }
 
+    /// Combien il veut de cette sorte de soldats, quand il en a déjà tant en tout : une troupe a besoin de quelques engins,
+    /// et de cavaliers surtout si ceux d'en face les craignent.
+    fn share(&self, kind: Kind, soldiers: usize) -> usize {
+        let prey = self.foes.iter().filter(|u| Kind::Rider.edge(u.kind) > 100).count();
+        match kind {
+            Kind::Engine => (soldiers / 6).clamp(1, 4),
+            Kind::Rider if prey * 2 > self.foes.len() => soldiers / 2,
+            Kind::Rider => soldiers / 5,
+            _ => usize::MAX,
+        }
+    }
+
     /// Des soldats avec ce qui reste.
     fn arm(&mut self, skill: &Skill) {
-        let soldiers = self.w.units.iter().filter(|u| u.owner == self.me && u.kind.soldier()).count();
+        let army = self.w.units.iter().filter(|u| u.owner == self.me && u.kind.soldier());
+        let mut ranks: Vec<Kind> = army.map(|u| u.kind).collect();
+        let soldiers = ranks.len();
+        ranks.extend(self.buildings.iter().flat_map(|b| &b.queue));
         let (here, _, room) = self.w.people(self.me);
         let mut space = room.saturating_sub(here + self.queued()).min(skill.army.saturating_sub(soldiers));
-        for make in [Make::Barracks, Make::Camp] {
+        for make in ARMY {
             let ready: Vec<u32> =
                 self.buildings.iter().filter(|b| b.make == make && b.done() && b.queue.len() < 2).map(|b| b.id).collect();
             for building in ready {
                 let kind = make.plan().trains[0];
                 let cost = kind.trade().cost;
-                if space > 0 && self.stock.iter().zip(&cost).all(|(have, need)| have >= need) {
+                let wanted = ranks.iter().filter(|k| **k == kind).count() < self.share(kind, soldiers);
+                if wanted && space > 0 && self.stock.iter().zip(&cost).all(|(have, need)| have >= need) {
                     self.spend(&cost);
                     space -= 1;
+                    ranks.push(kind);
                     self.orders.push(Command::Train { building, kind });
                 }
             }
@@ -1019,15 +1067,16 @@ fn masons(make: Make) -> usize {
 impl Turn<'_> {
     /// Pas plus d'outils ni de métal que l'on n'en dépensera bientôt : ce qu'ils coûtent manquerait ailleurs.
     fn limit(&mut self) {
-        let schools = self.count(Make::Barracks) as i32;
+        let (schools, yards) = (self.count(Make::Barracks) as i32, self.count(Make::Arsenal) as i32);
         // Le savoir est là, ou presque : on met de côté pour la suite.
-        let (next, learn) = (self.passage(), self.tuition());
+        let (next, learn) = (self.passage(), self.learning());
         let soon = self.have(Good::Lore) * 2 > next[Good::Lore as usize];
         let aside = i32::from(soon || self.age() > 0);
         // Ce que la manufacture en refond.
         let melted = self.buildings.iter().filter(|b| b.make == Make::Factory).filter_map(|b| b.recipe());
         let melted = melted.map(|r| r.takes[Good::Metal as usize]).sum::<i32>() * BATCHES;
-        let mut goods = vec![(Good::Tools, 15 + 35 * schools), (Good::Metal, 45 + 45 * schools + melted)];
+        let mut goods =
+            vec![(Good::Tools, 15 + 35 * schools + 20 * yards), (Good::Metal, 45 + 45 * schools + 25 * yards + melted)];
         // De quoi transformer tout le village, et bâtir un peu.
         if let Some(good) = Good::staple(self.age()) {
             goods.push((good, 60 + self.w.stale(self.me).iter().map(|b| b.ascent(self.age())[good as usize]).sum::<i32>()));
@@ -1053,10 +1102,10 @@ impl Turn<'_> {
         let people = self.w.people(self.me).0 as i32;
         // Là où les champs gèlent, on engrange aux beaux jours.
         let larder = if home.freezes() && !self.w.year().winter() { LARDER } else { 0 };
-        let learn = self.tuition();
+        let learn = self.learning();
         let mut need = stock([
-            (Good::Food, 6 * people + 250 + 175 * schools + larder + learn[Good::Food as usize]),
-            (Good::Wood, coming(Good::Wood) + 50 * ovens + 25 * shops + learn[Good::Wood as usize]),
+            (Good::Food, 6 * people + 250 + 175 * schools + 85 * n(Make::Den) + larder + learn[Good::Food as usize]),
+            (Good::Wood, coming(Good::Wood) + 50 * ovens + 25 * shops + 65 * n(Make::Arsenal) + learn[Good::Wood as usize]),
             (Good::Stone, coming(Good::Stone) + 25 * shops + learn[Good::Stone as usize]),
             (Good::Ore, 140 * ovens),
         ]);

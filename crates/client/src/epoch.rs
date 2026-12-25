@@ -5,7 +5,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use sim::ages::{self, AGES};
-use sim::lore::EACH;
+use sim::lore::{EACH, WORKS};
 use sim::{Building, Good, Lesson, Make, Wait};
 
 use crate::about;
@@ -24,7 +24,7 @@ const CARD: f32 = 180.0;
 
 /// Les bâtiments montrés sous chaque foyer, pour voir de quoi l'époque a l'air.
 const TOWN: [Make; 8] =
-    [Make::Hut, Make::Field, Make::Workshop, Make::Smelter, Make::Barracks, Make::Tower, Make::Market, Make::Lore];
+    [Make::Hut, Make::Field, Make::Workshop, Make::Den, Make::Barracks, Make::Arsenal, Make::Market, Make::Lore];
 
 /// Ce qui est déroulé.
 #[derive(Resource, Default)]
@@ -172,7 +172,7 @@ fn card(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: La
         p.spawn(look.text(lang.get(about::make(Make::Hearth, b.ground, age).name), 14.5, SOFT));
         let node = Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, ..row(0.0) };
         p.spawn((node, Pickable::IGNORE)).with_children(|p| {
-            for make in TOWN {
+            for make in TOWN.into_iter().filter(|make| make.since() <= age) {
                 p.spawn(studio.photo(Shot::House(make, b.ground, age), usize::from(play.me), 38.0, light));
             }
         });
@@ -240,7 +240,7 @@ fn finds(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
     let world = &play.world;
     let node = Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, row_gap: px(4), ..row(4.0) };
     p.spawn((node, Pickable::IGNORE)).with_children(|p| {
-        for lesson in (0..EACH).map(|k| Lesson::new(age, k)) {
+        for lesson in (0..EACH + WORKS).map(|k| Lesson::new(age, k)) {
             let known = world.mind(play.me).knows(lesson);
             let (under, hint) = (world.studied(play.me, lesson).is_some(), mind::hint(play, lesson, lang));
             let tone = look.choice(known || under);
@@ -250,9 +250,9 @@ fn finds(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
                 () if age <= world.age(play.me) => 0.65,
                 () => 0.5,
             };
-            let node = Node { width: px(48), height: px(48), ..default() };
+            let node = Node { width: px(36), height: px(36), ..default() };
             p.spawn((look.button(node, tone, Do::Study(lesson)), hint)).with_children(|p| {
-                p.spawn(studio.photo(Shot::Lesson(lesson), 0, 44.0, light));
+                p.spawn(studio.photo(Shot::Lesson(lesson), 0, 33.0, light));
                 let corner = Node { position_type: PositionType::Absolute, right: px(2), bottom: px(2), ..default() };
                 if known {
                     p.spawn((corner, Pickable::IGNORE)).with_children(|p| {

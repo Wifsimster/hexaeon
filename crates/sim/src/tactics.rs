@@ -23,6 +23,8 @@ const RELIEF: i32 = 140;
 /// Quand une Merveille s'éveille ailleurs : ce qu'il faut pour y aller, et combien de retraites cela efface.
 const LAST: i32 = 210;
 const NERVE: i32 = 5;
+/// Là où l'on forme ceux qui se battent.
+pub(crate) const ARMY: [Make; 4] = [Make::Barracks, Make::Arsenal, Make::Den, Make::Camp];
 /// Les retardataires ont une minute pour rejoindre les autres ; après un échec, on souffle une demi-minute.
 const PATIENCE: u32 = 1200;
 const REST: u32 = 600;
@@ -42,11 +44,13 @@ pub(crate) struct Chief {
     tries: i32,
 }
 
-/// Ce que pèse un combattant : un guerrier tient tête à trois chasseurs et demi, un blessé frappe encore.
+/// Ce que pèse un combattant : un guerrier tient tête à trois chasseurs, un engin seul est perdu, un blessé frappe encore.
 pub(crate) fn power(u: &Unit) -> i32 {
     let weight = match u.kind {
         Kind::Settler | Kind::Caravan => 0,
         Kind::Hunter => 20,
+        Kind::Rider => 45,
+        Kind::Engine => 15,
         Kind::Warrior => 70,
     };
     let full = u.full();
@@ -150,7 +154,7 @@ impl Chief {
             orders.extend(go(here.iter().copied().filter(stray), post, Walk::Go));
         }
         // Les nouveaux venus rejoignent l'armée.
-        let schools = mine.iter().filter(|b| b.rally.is_none() && matches!(b.make, Make::Camp | Make::Barracks));
+        let schools = mine.iter().filter(|b| b.rally.is_none() && ARMY.contains(&b.make));
         let buildings: Vec<u32> = schools.map(|b| b.id).collect();
         if !buildings.is_empty() {
             orders.push(Command::Rally { buildings, to: Rally { x: post.0, z: post.1, on: None } });

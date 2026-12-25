@@ -40,7 +40,7 @@ fn chaos(rng: &mut Rng, world: &World) -> Vec<Order> {
             let (x, z) = (near.x + x % 5000, near.z + z % 5000);
             Command::Build { units, make, x, z, turn: id as u8, after }
         }
-        13 => Command::Train { building: id, kind: Kind::ALL[rng.below(4)] },
+        13 => Command::Train { building: id, kind: Kind::ALL[rng.below(Kind::ALL.len())] },
         14 => Command::Untrain { building: id },
         15 => Command::Scout { units, after },
         16 if !world.fauna.beasts.is_empty() => {
@@ -91,7 +91,7 @@ fn the_same_game_on_every_machine() {
     assert_eq!(got, REPLAYS);
 }
 
-const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 2154111037), (Fog::Full, 2573079895)];
+const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 2408781809), (Fog::Full, 451977477)];
 
 #[test]
 fn a_different_order_changes_the_hash() {

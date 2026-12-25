@@ -4,6 +4,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::prelude::*;
+use sim::Biome;
 
 use crate::look::library::{Library, Model};
 
@@ -43,7 +44,7 @@ pub enum Gait {
 }
 
 /// Une pièce et sa place.
-type Part = (&'static str, Transform);
+pub type Part = (&'static str, Transform);
 
 fn at(p: Vec3) -> Transform {
     Transform::from_translation(p)
@@ -379,12 +380,14 @@ impl Bones {
     fn strike(&self, look: usize, f: f32) -> Pose {
         let foot = |z: f32, up: f32| vec4(0.0, up, z, 0.6 * up.min(0.1) * 10.0);
         let ready = Pose { neck: vec3(0.0, 0.1, 0.0), ears: vec3(0.0, 0.0, 0.5), ..default() };
+        // Qui rampe a déjà la tête basse, et une longue queue ne se dresse pas : elle toucherait qui la monte.
+        let (nod, lash) = if self.sprawl > 0.0 { (0.0, 0.25) } else { (1.0, 1.1) };
         let armed = Pose {
             place: vec3(0.0, -0.09, -0.16),
             trunk: vec3(0.0, 0.1, 0.05),
             bend: vec2(0.12, 0.05),
-            neck: vec3(-0.12, 0.5 * self.dig(look).x, 0.0),
-            head: vec3(-0.15, 0.6 - if look == 2 { 0.3 } else { 0.0 }, 0.18),
+            neck: vec3(-0.12, 0.5 * self.dig(look).x * nod, 0.0),
+            head: vec3(-0.15, (0.6 - if look == 2 { 0.3 } else { 0.0 }) * nod, 0.18),
             ears: vec3(0.0, 0.0, 1.0),
             tail: vec2(0.5, 0.3),
             feet: [foot(-0.02, 0.0), foot(0.03, 0.0), foot(0.05, 0.0), foot(-0.04, 0.0)],
@@ -397,7 +400,7 @@ impl Bones {
             neck: vec3(0.15, -0.12, 0.0),
             head: vec3(0.2, -0.55, -0.3),
             ears: vec3(0.0, 0.0, 1.0),
-            tail: vec2(1.1, -0.2),
+            tail: vec2(lash, -0.2),
             feet: [foot(-0.02, 0.0), foot(0.03, 0.0), foot(0.42, 0.0), foot(0.28, 0.12)],
             ..default()
         };
@@ -572,6 +575,9 @@ const IBEX: Bones = Bones {
     looks: [vec2(1.0, 1.2), vec2(0.88, 1.22), vec2(0.58, 1.5)],
     ..DEER
 };
+/// Montés, ils tiennent la tête plus bas et devant eux : cornes et bois laissent la place à qui est en selle.
+const IBEX_RIDDEN: Bones = Bones { hold: vec2(1.2, 0.8), looks: [vec2(1.0, 1.0), vec2(0.88, 1.22), vec2(0.58, 1.5)], ..IBEX };
+const DEER_RIDDEN: Bones = Bones { hold: vec2(0.85, 0.35), ..DEER };
 const GOAT: Bones = Bones {
     name: "goat",
     prick: 1.75,
@@ -1026,7 +1032,121 @@ fn crab(gait: Gait, f: f32) -> Vec<Part> {
 }
 const CRAWL: f32 = 0.17;
 
+/// Le crabe géant, que l'on monte : il va droit devant, trois pattes puis les trois autres, et pince ce qui lui résiste.
+fn bigcrab(gait: Gait, f: f32) -> Vec<Part> {
+    let step = match gait {
+        Gait::Walk => Step { stride: SCUTTLE.x, duty: 0.6, lift: 0.1, ..PACE },
+        _ => Step { stride: SCUTTLE.y, duty: 0.5, lift: 0.13, ..PACE },
+    };
+    let goes = matches!(gait, Gait::Walk | Gait::Run);
+    // Il lève les pinces, puis les abat en se jetant en avant.
+    let (rear, snap) = if gait == Gait::Strike {
+        (ease(f, 0.0, 0.35) - ease(f, 0.4, 0.5), ease(f, 0.4, 0.5) - ease(f, 0.62, 1.0))
+    } else {
+        (0.0, 0.0)
+    };
+    let sink = if gait == Gait::Fall { ease(f, 0.0, 0.7) } else { 0.0 };
+    let bob = if goes { 0.014 * wave(f * 2.0, 0.1) } else { 0.008 * wave(f, 0.3) };
+    let place = vec3(0.0, 0.2465 + bob + 0.05 * rear - 0.115 * sink, 0.13 * snap - 0.06 * rear);
+    let lean = vec3(0.0, 0.14 * snap - 0.16 * rear + 0.1 * sink, 0.03 * wave(f, 0.2) * f32::from(u8::from(goes)) + 0.2 * sink);
+    let body = at(place) * spun(turned(lean));
+    let peek = 0.25 * wave(f * 2.0, 0.0) * (1.0 - sink);
+    let eyes = body * at(vec3(0.0, 0.139, 0.18)) * spun(turned(vec3(0.0, 0.1 + 0.2 * peek + 0.9 * sink, 0.3 * peek)));
+    let mut all = vec![("body", body), ("eyes", eyes)];
+    for (side, claw, wag) in [(-1.0, "clawr", 0.0), (1.0, "clawl", 0.35)] {
+        let hail = match gait {
+            Gait::Rest => 0.15 + 0.5 * bump((f + wag).fract(), 0.1, 0.7),
+            _ => 0.2 + 0.1 * wave(f, wag) + 0.95 * rear - 0.1 * snap - 0.4 * sink,
+        };
+        let turn = side * (0.35 + 0.35 * rear - 0.55 * snap);
+        let set = Quat::from_rotation_y(turn) * Quat::from_rotation_x(-hail);
+        all.push((claw, body * at(vec3(side * 0.29, 0.012, 0.168)).with_rotation(set)));
+        for (k, z) in [0.16, 0.0, -0.16].into_iter().enumerate() {
+            let beat = (k % 2) as f32 / 2.0 + if side > 0.0 { 0.5 } else { 0.0 };
+            let gone = if goes { step.tread(f - beat) } else { Vec4::ZERO };
+            // Mort, il s'affale : ses pattes s'écartent.
+            let foot = vec3(side * (0.6525 - 0.058 * k as f32 + 0.06 * sink), gone.y, z * 1.9 + gone.z);
+            let [thigh, shin] = leg(body * vec3(side * 0.29, -0.035, z * 0.85), foot, [0.2465, 0.3045], Vec3::Y);
+            all.extend([("thigh", thigh), ("shin", shin)]);
+        }
+    }
+    all
+}
+/// Ce qu'il parcourt en un cycle, au pas et lancé.
+const SCUTTLE: Vec2 = vec2(0.5, 0.8);
+
+// ------------------------------------------------------- celles que l'on monte
+
+/// Une bête que l'on monte : toujours une adulte, plus grande que nature quand il le faut.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Steed(pub Biome);
+
+impl Steed {
+    fn bones(self) -> Option<&'static Bones> {
+        Some(match self.0 {
+            Biome::Meadow => &AUROCHS,
+            Biome::Forest => &DEER_RIDDEN,
+            Biome::Marsh => &MOOSE,
+            Biome::Mountain => &IBEX_RIDDEN,
+            Biome::Volcano => &LIZARD,
+            Biome::Coast => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        self.bones().map_or("bigcrab", |b| b.name)
+    }
+
+    /// De combien on l'agrandit.
+    pub fn size(self) -> f32 {
+        match self.0 {
+            Biome::Mountain => 1.35,
+            Biome::Volcano => 2.6,
+            _ => 1.0,
+        }
+    }
+
+    /// Un mouvement : ses images, la durée d'un cycle en secondes, et ce que l'on parcourt pendant ce temps, en tuiles.
+    /// Toutes savent frapper, même celles qui fuient d'ordinaire : le coup porte au milieu du geste.
+    pub fn pace(self, gait: Gait) -> (usize, f32, f32) {
+        let slow = self.bones().map_or(0.6, |b| (b.waist * self.size()).sqrt());
+        let (walk, run) = self.bones().map_or((SCUTTLE.x, SCUTTLE.y), |b| (b.walk.stride, b.run.stride));
+        match gait {
+            Gait::Walk => (12, 1.3 * slow, walk * self.size()),
+            Gait::Run => (12, 0.72 * slow, run * self.size()),
+            Gait::Strike => (10, 0.75, 0.0),
+            Gait::Fall => (12, 0.7 + 0.5 * slow, 0.0),
+            Gait::Graze if self.bones().is_some() => (10, 2.0, 0.0),
+            _ => (10, 2.4, 0.0),
+        }
+    }
+
+    /// Ses pièces à une image de son mouvement, à leur taille, les pieds à y = 0. La première porte la selle.
+    pub fn parts(self, library: &Library, gait: Gait, frame: usize) -> Vec<Part> {
+        let count = self.pace(gait).0;
+        let last = if gait == Gait::Fall { count - 1 } else { count };
+        let f = frame.min(count - 1) as f32 / last as f32;
+        let mut all = self.bones().map_or_else(|| bigcrab(gait, f), |b| b.parts(0, &b.pose(0, gait, f)));
+        let grown = Transform::from_scale(Vec3::splat(self.size()));
+        all.iter_mut().for_each(|(_, t)| *t = grown * *t);
+        if gait == Gait::Fall {
+            let crest = if self.0 == Biome::Volcano { 0.09 * f * self.size() } else { 0.0 };
+            let up = settle(&all, |piece| library.model(&format!("beast:{}:{piece}0", self.name())), crest);
+            all.iter_mut().for_each(|(_, t)| *t = up * *t);
+        }
+        all
+    }
+}
+
 // ------------------------------------------------------- toutes
+
+/// Pose au sol ce qui rampe ou s'écroule : ce qui touche terre en premier y repose. Une corne ou une oreille peut s'y
+/// enfoncer, et de `crest` ce que son dos écrase.
+fn settle<'a>(parts: &[Part], part: impl Fn(&str) -> &'a Model, crest: f32) -> Transform {
+    let firm = parts.iter().filter(|(piece, _)| !matches!(*piece, "ear" | "horns" | "antlers"));
+    let low = firm.flat_map(|(piece, t)| part(piece).points().map(|p| t.transform_point(p).y).collect::<Vec<_>>());
+    at(vec3(0.0, -low.fold(f32::MAX, f32::min) - crest, 0.0))
+}
 
 /// Un mouvement : ses images, la durée d'un cycle en secondes, et ce que l'on parcourt pendant ce temps, en tuiles.
 type Pace = (usize, f32, f32);
@@ -1219,13 +1339,9 @@ pub fn beast(library: &Library, who: Beast, look: usize, gait: Gait, frame: usiz
         if gait == Gait::Fall { frame.min(count - 1) as f32 / (count - 1) as f32 } else { (frame % count) as f32 / count as f32 };
     let parts = who.parts(look, gait, f);
     let part = |piece: &str| library.model(&format!("beast:{}:{piece}{look}{}", who.name(), if light { "~" } else { "" }));
-    // Ce qui rampe ou s'écroule repose sur ce qui touche terre en premier ; une corne ou une oreille peut s'y enfoncer.
     let up = if gait == Gait::Fall || who == Beast::Seal {
-        let firm = parts.iter().filter(|(piece, _)| !matches!(*piece, "ear" | "horns" | "antlers"));
-        let low = firm.flat_map(|(piece, t)| part(piece).points().map(|p| t.transform_point(p).y));
         // Le lézard, sur le dos, écrase sa crête.
-        let crest = if who == Beast::Lizard { 0.09 * f * LIZARD.looks[look].x } else { 0.0 };
-        at(vec3(0.0, -low.fold(f32::MAX, f32::min) - crest, 0.0))
+        settle(&parts, part, if who == Beast::Lizard { 0.09 * f * LIZARD.looks[look].x } else { 0.0 })
     } else {
         Transform::IDENTITY
     };
@@ -1287,6 +1403,32 @@ mod tests {
             let [near, far] = [false, true].map(|light| weigh(beast(&library, who, look, gait, 1, light)));
             if near > most || far * 2 > near {
                 wrong.push(format!("{who:?} {look} {gait:?} : {near} triangles, {far} de loin"));
+            }
+        }
+        none(wrong);
+    }
+
+    /// Celles que l'on monte : leurs pattes posées ne glissent pas, et elles ne s'enfoncent jamais.
+    #[test]
+    fn steeds_go_as_well_as_wild_beasts() {
+        let (library, mut wrong) = (Library::default(), vec![]);
+        for steed in Biome::ALL.map(Steed) {
+            for gait in [Gait::Rest, Gait::Walk, Gait::Run, Gait::Strike, Gait::Fall] {
+                for frame in 0..steed.pace(gait).0 {
+                    let mut all = Model::default();
+                    for (piece, t) in steed.parts(&library, gait, frame) {
+                        all.add(library.model(&format!("beast:{}:{piece}0", steed.name())), t, None);
+                    }
+                    let low = reach(&all, Vec3::Y).0;
+                    let (sunk, over) = match gait {
+                        Gait::Fall => (0.24, 0.02),
+                        Gait::Run => (0.05, 0.3),
+                        _ => (0.05, 0.05),
+                    };
+                    if !(-sunk..over).contains(&low) {
+                        wrong.push(format!("{steed:?} {gait:?} {frame} : {low:.3}"));
+                    }
+                }
             }
         }
         none(wrong);
