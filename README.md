@@ -315,6 +315,13 @@ faut. En facile, ils nous laissent un quart d'heure, préviennent, viennent chac
 Ils ne trichent pas : ils partent en éclaireurs, ne récoltent que ce qu'ils ont vu, et ne peuvent pas attaquer un village
 qu'ils n'ont pas trouvé. Abattre leur éclaireur à temps, c'est gagner quelques minutes.
 
+## Et à chacun son île
+
+![Les réglages avancés : sept choses qui rendent la partie plus rude, chacune avec son interrupteur, trois sont coupées](docs/avances.jpg)
+
+Gardien, caractère de l'île, hiver, faim, terre salie, mercenaires, légendes : tout ce qui rend l'île vivante, et la partie plus rude,
+se coupe avant de la lancer. La partie se joue alors comme si cela n'existait pas, pour tout le monde.
+
 ## Ou à chacun ses alliés
 
 ![L'armée bleue d'un allié accourt là où on l'appelle ; en haut à droite, sa réserve et de quoi lui donner](docs/equipes.jpg)
