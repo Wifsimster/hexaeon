@@ -2,7 +2,7 @@
 
 pub mod cast;
 mod detail;
-mod gale;
+pub mod gale;
 pub mod grass;
 pub mod lamps;
 pub mod library;

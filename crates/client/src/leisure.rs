@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
-use sim::{Kind, Unit};
+use sim::{Building, Good, Kind, Task, Unit, World};
 
 use crate::eye::Lens;
 use crate::folk::{BOWED, CHEER, HEED, LEISURE, SIT, SQUAT, TALK, WAVE};
@@ -69,13 +69,21 @@ pub fn frame(t: f32, long: f32) -> usize {
     ((t / long).rem_euclid(1.0) * LEISURE as f32) as usize % LEISURE
 }
 
-fn toward(from: Vec2, to: Vec2, step: f32) -> Vec2 {
+pub fn toward(from: Vec2, to: Vec2, step: f32) -> Vec2 {
     let gap = to - from;
     if gap.length() <= step { to } else { from + gap.normalize() * step }
 }
 
-fn jobless(u: &Unit) -> bool {
-    u.kind == Kind::Settler && u.idle() && u.carried().is_none()
+/// Sa réserve est pleine : il attend à la porte du dépôt que l'on se serve de ce qu'il fait.
+pub fn waits(world: &World, u: &Unit) -> bool {
+    let Task::Work(shop) = u.task else { return false };
+    let made = |good: Good| world.full(u.owner, good);
+    let done = !u.busy && u.goal.is_none() && u.foe.is_none() && u.carried().is_none();
+    done && world.building(shop).and_then(Building::recipe).is_some_and(|r| made(r.gives.0))
+}
+
+fn jobless(world: &World, u: &Unit) -> bool {
+    u.kind == Kind::Settler && (u.idle() && u.carried().is_none() || waits(world, u))
 }
 
 impl Ease {
@@ -110,11 +118,14 @@ impl Leisure {
 
     /// Une minute de la vie de ceux qui n'ont rien à faire, image par image.
     fn pass(&mut self, play: &mut Play, (relief, eye): (&Relief, Vec2), (now, dt): (f32, f32)) {
-        let idle: BTreeMap<u32, (Vec2, u8)> =
-            play.units().filter(|u| jobless(u)).map(|u| (u.id, (between(play, u.id, (u.x, u.z)), u.owner))).collect();
+        let idle: BTreeMap<u32, (Vec2, u8)> = play
+            .units()
+            .filter(|u| jobless(&play.world, u))
+            .map(|u| (u.id, (between(play, u.id, (u.x, u.z)), u.owner)))
+            .collect();
         self.all.retain(|id, _| idle.contains_key(id));
         play.astray.retain(|id, off| {
-            if !idle.contains_key(id) {
+            if !idle.contains_key(id) && !play.benches.contains_key(id) {
                 *off = toward(*off, Vec2::ZERO, HURRY * dt);
             }
             *off != Vec2::ZERO
@@ -291,7 +302,8 @@ mod tests {
             let relief = Relief::new(&map);
             let mut play = Play::new(map, 0, false);
             let mut leisure = Leisure::default();
-            let mine: Vec<u32> = play.world.units.iter().filter(|u| u.owner == 0 && jobless(u)).map(|u| u.id).collect();
+            let mine: Vec<u32> =
+                play.world.units.iter().filter(|u| u.owner == 0 && jobless(&play.world, u)).map(|u| u.id).collect();
             assert!(mine.len() > 3);
             let (dt, mut seen_doing, mut last) = (1.0 / 60.0, [0u32; 5], BTreeMap::new());
             for n in 0..60 * 90 {

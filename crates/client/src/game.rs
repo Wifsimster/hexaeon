@@ -13,6 +13,7 @@ use sim::{
     World,
 };
 
+use crate::bench::Bench;
 use crate::camp::Camp;
 use crate::dam::Deck;
 use crate::film::Film;
@@ -97,6 +98,9 @@ pub struct Play {
     pub part: f32,
     /// De combien s'écartent, à l'écran seulement, ceux qui n'ont rien à faire : voir `leisure`.
     pub astray: BTreeMap<u32, Vec2>,
+    /// La place de chacun dans son atelier, et ce qu'il y a de chaleur dans chaque four, à l'écran seulement : voir `bench`.
+    pub benches: BTreeMap<u32, Bench>,
+    pub kilns: BTreeMap<u32, f32>,
     /// Ce que l'on contourne, à l'écran seulement, et de combien : voir `noel`.
     pub posts: Vec<(Vec2, f32)>,
     /// Les barrages que l'on passe, à l'écran seulement : voir `dam`.
@@ -178,6 +182,8 @@ impl Play {
             me,
             before: Vec::new(),
             astray: BTreeMap::new(),
+            benches: BTreeMap::new(),
+            kilns: BTreeMap::new(),
             posts: Vec::new(),
             decks: Vec::new(),
             camps: Vec::new(),

@@ -2,6 +2,7 @@
 
 mod about;
 mod beasts;
+mod bench;
 mod brook;
 mod bustle;
 mod camp;
@@ -126,7 +127,7 @@ fn main() {
                 guardian::GuardianPlugin,
                 renown::RenownPlugin,
             ),
-            (noel::NoelPlugin, brook::BrookPlugin),
+            (noel::NoelPlugin, brook::BrookPlugin, bench::BenchPlugin),
         ),
     ));
     if let Some(names) = settings::option("--vitrine") {

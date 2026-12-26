@@ -115,6 +115,10 @@ temps : briqueterie, atelier de tissage, aciérie, raffinerie, cristallerie. Il 
 suivante. La recette dépend du terrain : la forêt fait son acier au charbon de bois, la montagne tisse la laine de ses bêtes.
 Ce qui manque s'achète aux comptoirs.
 
+![Trois colons devant la briqueterie : l'un pétrit l'argile, l'autre empile, le troisième porte les briques, et le four fume](docs/ateliers.webp)
+
+Dans chaque atelier, chacun a son poste devant la façade, et son geste. Le four fume tant que l'on s'en occupe.
+
 | ![Des colons rapportent des barils de pétrole à travers le volcan](docs/petrole.jpg) | ![La fiche d'une raffinerie dans le marais](docs/raffinerie.jpg) |
 | :-: | :-: |
 | le charbon, le pétrole et le cristal se ramassent quand leur époque est venue | la fiche dit ce qui entre, ce qui sort, et jusqu'où remplir la réserve |

@@ -351,7 +351,7 @@ fn raise(
             continue;
         };
         known.push(b.id);
-        dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(world, &lamps, b)));
+        dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(play, &lamps, b)));
         if let Some((mut old, new)) = dam.zip(weir(b)) {
             old.set_if_neq(new);
         }
@@ -410,7 +410,7 @@ fn raise(
         }
         at.translation.y -= sunk(b);
         let house = House { id: b.id, model, light, age: if fresh { 0.0 } else { 1.0 }, low: !b.done(), blaze: 0 };
-        let look = piece(&paints, shape, TEAMS[usize::from(b.owner)], coat(world, &lamps, b));
+        let look = piece(&paints, shape, TEAMS[usize::from(b.owner)], coat(play, &lamps, b));
         let shape = house.model.clone();
         let mut house = commands.spawn((house, look, at));
         house.with_children(|p| mill::hoist(p, &mut library, &mut meshes, &paints, &shape, b.id));
@@ -464,7 +464,7 @@ fn prop(
             continue;
         };
         there.push(id);
-        dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(&play.world, &lamps, b)));
+        dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(play, &lamps, b)));
         // Ils se dressent en un instant.
         let to = raised(b, age).y;
         if at.scale.y < to {
@@ -478,7 +478,7 @@ fn prop(
             &paints,
             library.mesh(&format!("scaffold{}", age + 1), &mut meshes),
             TEAMS[usize::from(b.owner)],
-            coat(&play.world, &lamps, b),
+            coat(play, &lamps, b),
         );
         // Ceux que l'on découvre étaient déjà là.
         let fresh = play.events.iter().any(|e| matches!(e, Event::Rising(id) | Event::Placed(id) if *id == b.id));
@@ -511,7 +511,7 @@ fn beat(
             continue;
         };
         there.push(b.id);
-        dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(&play.world, &lamps, b)));
+        dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(play, &lamps, b)));
         let awake = 1.0 - f32::from(left) / f32::from(AWAKEN);
         heart.turn += time.delta_secs() * (0.35 + awake * awake * 3.0);
         let stand = stand(relief, play, (b.x, b.z), b.turn);
@@ -522,12 +522,8 @@ fn beat(
         at.scale = Vec3::splat((at.scale.x + SIZE * time.delta_secs()).min(SIZE));
     }
     for b in play.buildings().filter(|b| b.slumber().is_some() && !there.contains(&b.id)) {
-        let look = piece(
-            &paints,
-            library.mesh(&heart(b.ground), &mut meshes),
-            TEAMS[usize::from(b.owner)],
-            coat(&play.world, &lamps, b),
-        );
+        let look =
+            piece(&paints, library.mesh(&heart(b.ground), &mut meshes), TEAMS[usize::from(b.owner)], coat(play, &lamps, b));
         let at = stand(relief, play, (b.x, b.z), b.turn).with_scale(Vec3::splat(0.2));
         commands.spawn((Heart { id: b.id, turn: 0.0 }, look, at));
     }

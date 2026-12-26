@@ -47,6 +47,11 @@ const DETAIL: f32 = 20.0;
 /// La seconde teinte d'une maison habitée, et celle d'une lampe allumée : presque blanches, seul le shader des choses les
 /// reconnaît. Voir aussi `snow::coat`.
 pub const HOME: u32 = 0xff_fbff;
+/// Celle d'une maison dont le four n'est qu'à moitié chaud, de 0 à 1 : seul le bleu change, d'un seizième à la fois.
+fn warm(heat: f32) -> u32 {
+    let step = 16 + (heat.clamp(0.0, 1.0) * 15.0).round() as u32;
+    (HOME & 0xff_ff00) | ((step * 255 + 15) / 31)
+}
 const LIT: u32 = 0xf7_ffff;
 const WHITE: u32 = 0xff_ffff;
 /// Ce que montre le verre allumé d'une lampe, par époque.
@@ -269,9 +274,15 @@ pub struct Lamps {
 }
 
 impl Lamps {
-    /// La seconde teinte d'un bâtiment, quand elle n'a rien d'autre à dire : habité, ses vitres s'allument le soir.
-    pub fn coat(&self, b: &Building) -> u32 {
-        if self.from.is_some() && self.lives(b) { HOME } else { WHITE }
+    /// La seconde teinte d'un bâtiment, quand elle n'a rien d'autre à dire : habité, ses vitres s'allument le soir ; et
+    /// son four rougeoie d'autant plus que l'on s'en occupe.
+    pub fn coat(&self, play: &Play, b: &Building) -> u32 {
+        let heat = play.kilns.get(&b.id).map_or(1.0, |heat| *heat);
+        match self.from {
+            Some(_) if self.lives(b) => warm(heat),
+            None if heat < 1.0 && b.done() => warm(heat),
+            _ => WHITE,
+        }
     }
 
     /// Un chantier, un champ, une maison en feu ou vide restent éteints.
@@ -485,6 +496,14 @@ mod tests {
 
     fn to((x, z): (i32, i32)) -> Vec2 {
         vec2(x as f32, z as f32) / HEX as f32
+    }
+
+    /// Le shader des choses lit la chaleur d'un four dans les quatre derniers bits, et reconnaît le reste.
+    #[test]
+    fn a_kiln_cools_by_sixteenths() {
+        let coat = |heat| *tag(0, warm(heat)) >> 16;
+        assert_eq!((coat(0.0), coat(1.0), coat(1.0)), (0xffd0, 0xffdf, *tag(0, HOME) >> 16));
+        assert!((0..=15).all(|k| coat(k as f32 / 15.0) == 0xffd0 + k));
     }
 
     #[test]

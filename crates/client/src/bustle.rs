@@ -152,6 +152,8 @@ fn stroke(play: &Play, u: &Unit, strokes: u32) -> Option<Craft> {
                 Good::Plastic => every(3, Craft::Net),
                 _ => Some(Craft::Carve),
             },
+            // On y étudie à voix basse.
+            (Make::Lore, _) => None,
             (_, Biome::Forest) => every(2, Craft::Berries),
             (_, Biome::Marsh | Biome::Coast) => every(3, Craft::Net),
             (_, Biome::Mountain) => every(6, Craft::Goat),
@@ -175,7 +177,8 @@ impl Ear {
             let mut new = Trace { beat: beat(u, now), load: u.carried().map(|c| c.0), at: p, strokes: u.id, walked: 0.0 };
             if let Some(old) = self.folk.get(&u.id) {
                 (new.strokes, new.walked) = (old.strokes, old.walked + p.distance(old.at));
-                if u.busy && old.beat < TOUCH && new.beat >= TOUCH {
+                let walks = play.benches.get(&u.id).is_some_and(|b| b.walks);
+                if u.busy && !walks && old.beat < TOUCH && new.beat >= TOUCH {
                     new.strokes += 1;
                     heard.extend(stroke(play, u, new.strokes).map(|craft| (craft, p)));
                 }
