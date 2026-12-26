@@ -31,7 +31,7 @@ pub enum Boon {
 
 impl Make {
     /// Le bâtiment qu'il aime avoir à côté de lui. C'est toujours réciproque.
-    /// La Merveille se suffit.
+    /// La Merveille se suffit, et un barrage n'a que sa rivière.
     pub fn mate(self) -> Option<Self> {
         Some(match self {
             Self::Hut => Self::Field,
@@ -48,7 +48,7 @@ impl Make {
             Self::Hearth => Self::Market,
             Self::Den => Self::Arsenal,
             Self::Arsenal => Self::Den,
-            Self::Wonder => return None,
+            Self::Wonder | Self::Dam => return None,
         })
     }
 
@@ -61,7 +61,7 @@ impl Make {
             Self::Hearth | Self::Camp | Self::Barracks | Self::Den | Self::Arsenal => Boon::Drill(15),
             Self::Market => Boon::Cargo(15),
             Self::Tower => Boon::Reach(15),
-            Self::Wonder => return None,
+            Self::Wonder | Self::Dam => return None,
         })
     }
 }

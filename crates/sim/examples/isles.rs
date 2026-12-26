@@ -24,7 +24,7 @@ fn draw(map: &GameMap) {
             _ if map.starts.contains(&i) => '@',
             _ if t.craters.contains(&i) => '*',
             Water::Ocean => ' ',
-            Water::River => '~',
+            Water::River | Water::Bed => '~',
             _ if t.low[i] && t.deposit[i] != sim::terrain::Deposit::None => 'o',
             Water::Ford if t.low[i] => 'x',
             Water::Ford => '=',

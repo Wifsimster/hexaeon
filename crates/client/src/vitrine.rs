@@ -15,10 +15,19 @@
 //! `ship1` à `ship6` et les pontons `quay1` à `quay6` vont à la mer, au bord d'une plage ouverte du côté que dit `--tourne`. Un
 //! navire dont le ponton est là aussi s'y amarre : `--geste quai` le décharge puis le recharge, `depart` le fait partir. Seul,
 //! il navigue, et l'œil le suit : `route`, `vide`, `virage`, `arret`, `chute`. `--geste photo` les montre d'un bloc.
+//!
+//! `dam:marsh@3` pose un barrage en travers d'un bout de rivière taillé pour lui, le lac d'un côté, le lit à sec de l'autre ;
+//! `site1:dam:marsh@3` et `site2:dam:marsh@3` montrent son chantier. `--tourne 0` le regarde d'aval, `180` d'amont.
+//! `--geste ferme|ouvert|manoeuvre|vide` dit où en sont ses vannes (`manoeuvre` les ouvre puis les referme en huit
+//! secondes), `passe` met du monde sur la crête et `photo` le montre d'un bloc. `--creux 0.7` : de combien le lit
+//! descend, en tuiles ; la vraie rivière en fait 0,37.
 
+use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bevy::asset::RenderAssetUsages;
+use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use sim::terrain::{Deposit, Water};
@@ -26,7 +35,8 @@ use sim::{Biome, Fame, Fog, GameMap, Good, Kind};
 
 use crate::beasts::{self, Beast, beast};
 use crate::convoy::{self, Convoy, Gait, Rigs};
-use crate::eye::{Eye, Posed};
+use crate::dam::{self, Weir};
+use crate::eye::{Eye, Posed, half};
 use crate::folk::{Gear, Role, SKINS, carried, deed, person};
 use crate::game::{Isle, Session};
 use crate::look::Paints;
@@ -34,7 +44,7 @@ use crate::look::library::{Library, Model, SIZE, piece};
 use crate::noel::Noel;
 use crate::palette::TEAMS;
 use crate::puff::Puff;
-use crate::relief::{Relief, place};
+use crate::relief::{Relief, dice, place, smooth};
 use crate::riders;
 use crate::script::{FILM, snap};
 use crate::settings::option;
@@ -105,6 +115,161 @@ fn afloat(name: &str) -> Option<(bool, usize)> {
         let age = name.strip_prefix(what)?.parse::<usize>().ok()?;
         (1..=6).contains(&age).then(|| (quay, age - 1))
     })
+}
+
+/// `dam:marsh@3`, ou l'une des deux étapes de son chantier.
+fn weir(name: &str) -> Option<Weir> {
+    let (built, name) = [("site1:", 0.2), ("site2:", 0.7), ("", 1.0)]
+        .into_iter()
+        .find_map(|(step, built)| Some((built, name.strip_prefix(step)?)))?;
+    let (land, age) = name.strip_prefix("dam:")?.split_once('@')?;
+    let ground = Biome::ALL.into_iter().find(|b| format!("{b:?}").eq_ignore_ascii_case(land))?;
+    let age = age.parse::<u8>().ok()?.clamp(2, 6) - 1;
+    let gates = gesture();
+    let (open, fill) = (f32::from(u8::from(gates == "ouvert")), f32::from(u8::from(gates != "vide" && built == 1.0)));
+    Some(Weir { age, ground, open, fill, owner: number("--teinte", 0.0) as u8 % TEAMS.len() as u8, built })
+}
+
+/// Le plus loin de la terre que l'œil sache aller : on y pose les barrages, chacun sur son bout de rivière, sans rien autour.
+fn offing(relief: &Relief, bound: Vec2) -> Vec2 {
+    let sea = (-20..=20).flat_map(|j| (-20..=20).map(move |i| vec2(i as f32, j as f32) / 20.0 * bound));
+    sea.min_by(|a, b| relief.coast(*a).total_cmp(&relief.coast(*b))).unwrap_or_default()
+}
+
+/// À quelle hauteur l'on pose les barrages : leur lit au-dessus de la mer, et sous la neige des sommets.
+const RAISED: f32 = 1.15;
+
+/// L'œil recule et monte d'autant, pour les voir comme s'ils étaient au ras de la rivière.
+fn raise(eye: &mut Eye, high: f32) {
+    let pitch = 0.68_f32.lerp(1.0, eye.zoom());
+    eye.at.y -= high / pitch.tan();
+    eye.far += high / pitch.sin();
+    (eye.to, eye.to_far) = (eye.at, eye.far);
+}
+
+/// La demi-largeur de la rivière, et celles du bout de terrain que l'on taille autour d'un barrage.
+const SHORE: f32 = 0.87;
+const PLOT: Vec2 = vec2(2.9, 1.9);
+
+/// Un bout de rivière et ses rives, coupé net au bord : le même profil que dans `Relief`, le lit creusé de `deep` en aval.
+fn plot(ground: Biome, deep: f32) -> Mesh {
+    let [turf, sand, bed] = match ground {
+        Biome::Meadow => [0x8fae4c, 0xd9c48c, 0xa89878],
+        Biome::Forest => [0x5a8038, 0xa88a5c, 0x86765c],
+        Biome::Marsh => [0x74803f, 0x83704a, 0x5f5138],
+        Biome::Mountain => [0x9a9c5c, 0xb4ab9c, 0x9a948b],
+        Biome::Volcano => [0x5f524a, 0x75655c, 0x4d4345],
+        Biome::Coast => [0xb9b878, 0xe8d19c, 0xd8c08c],
+    };
+    let (lift, marsh) = (|s: f32| smooth(-0.35, 2.0, s) - smooth(-0.35, 2.0, 0.0), f32::from(u8::from(ground == Biome::Marsh)));
+    let own = |x: f32, z: f32, k: u32| dice((x * 97.0 + 700.0) as u32 ^ ((z * 97.0 + 700.0) as u32) << 11 ^ k << 27);
+    let at = |x: f32, z: f32| {
+        let s = x.abs() - SHORE + 0.07 * (z * 2.3 + x.signum()).sin();
+        let y = if s < 0.0 {
+            let shape = (1.0 - (s * 0.42).exp()) / (1.0 - (SHORE * -0.42).exp());
+            let deep = 0.52_f32.lerp(deep, smooth(-0.2, 0.4, z));
+            -deep * shape.powf(0.8) + 0.05 * (own(x, z, 1) - 0.5)
+        } else {
+            (0.34 * lift(s) + 0.02 * s + 0.14 * smooth(0.0, 0.5, s)) * (1.0 - 0.45 * marsh)
+                + 0.03 * (own(x, z, 1) - 0.5) * smooth(0.0, 0.3, s)
+        };
+        (vec3(x, y, z), s)
+    };
+    const N: (i32, i32) = (44, 28);
+    let grid = |i: i32, j: i32| at((i as f32 / N.0 as f32 * 2.0 - 1.0) * PLOT.x, (j as f32 / N.1 as f32 * 2.0 - 1.0) * PLOT.y);
+    let mut faces: Vec<([Vec3; 3], u32)> = Vec::new();
+    for (i, j) in (0..N.0).flat_map(|i| (0..N.1).map(move |j| (i, j))) {
+        let [a, b, c, d] = [grid(i, j), grid(i, j + 1), grid(i + 1, j + 1), grid(i + 1, j)];
+        for f in [[a, b, c], [a, c, d]] {
+            let s = (f[0].1 + f[1].1 + f[2].1) / 3.0 + 0.12 * (own(f[0].0.x, f[0].0.z, 2) - 0.5);
+            faces.push((
+                f.map(|p| p.0),
+                if s < -0.06 {
+                    bed
+                } else if s < 0.24 {
+                    sand
+                } else {
+                    turf
+                },
+            ));
+        }
+    }
+    let down = |p: Vec3| p.with_y(-2.4);
+    let edges = (0..N.0).flat_map(|i| [(grid(i, N.1), grid(i + 1, N.1)), (grid(i + 1, 0), grid(i, 0))]);
+    let edges = edges.chain((0..N.1).flat_map(|j| [(grid(0, j), grid(0, j + 1)), (grid(N.0, j + 1), grid(N.0, j))]));
+    for ((a, _), (b, _)) in edges {
+        faces.extend([([down(a), down(b), b], sand), ([down(a), b, a], sand)]);
+    }
+    facets(&faces, 0.8)
+}
+
+/// Une nappe d'eau, à plat, d'un côté du barrage.
+fn sheet(ground: Biome, way: f32) -> Mesh {
+    let color = if ground == Biome::Marsh { 0x6f9c86 } else { 0x58abc2 };
+    let (w, d) = (1.25, PLOT.y * way);
+    let [a, b, c, e] = [vec3(-w, 0.0, 0.0), vec3(-w, 0.0, d), vec3(w, 0.0, d), vec3(w, 0.0, 0.0)];
+    facets(&if way > 0.0 { [([a, b, c], color), ([a, c, e], color)] } else { [([a, c, b], color), ([a, e, c], color)] }, 0.0)
+}
+
+/// Des triangles nets, chacun de sa couleur, comme les modèles.
+fn facets(faces: &[([Vec3; 3], u32)], snow: f32) -> Mesh {
+    let normal = |f: &[Vec3; 3]| (f[1] - f[0]).cross(f[2] - f[0]).normalize_or(Vec3::Y);
+    let shade = |c: u32, k: usize| {
+        let [_, r, g, b] = c.to_be_bytes().map(|v| f32::from(v) / 255.0 * (0.96 + 0.08 * dice(k as u32) * snow.min(1.0)));
+        [r, g, b, 1.0]
+    };
+    let n = faces.len() * 3;
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, faces.iter().flat_map(|(f, _)| *f).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, faces.iter().flat_map(|(f, _)| [normal(f); 3]).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0_f32, 0.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.0, snow]; n])
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_COLOR,
+            faces.iter().enumerate().flat_map(|(k, (_, c))| [shade(*c, k); 3]).collect::<Vec<_>>(),
+        )
+}
+
+/// Ceux qui passent la crête avec `--geste passe`.
+const PASSERS: [&str; 6] = [
+    "person:warrior:1:14:axe",
+    "rider:marsh:walk:3:0@4",
+    "person:settler:3:2:-",
+    "person:settler:5:9:hoe",
+    "rider:meadow:walk:9:1@3",
+    "person:warrior:7:5:axe",
+];
+
+/// La nappe d'aval d'un barrage de la vitrine : à sec tant qu'il retient l'eau, elle revient quand il s'ouvre.
+#[derive(Component)]
+struct Below {
+    of: Entity,
+    foot: f32,
+    deep: f32,
+    came: f32,
+}
+
+/// Manœuvre les barrages, et fait revenir la rivière quand ils s'ouvrent.
+fn sluice(
+    (time, beat): (Res<Time>, Res<TimeUpdateStrategy>),
+    mut dams: Query<&mut Weir>,
+    mut below: Query<(&mut Below, &mut Transform)>,
+    mut spent: Local<f32>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    if matches!(*beat, TimeUpdateStrategy::ManualDuration(_)) {
+        *spent += dt;
+    }
+    if gesture() == "manoeuvre" {
+        let open = f32::from(u8::from((0.6..4.6).contains(&(*spent % 8.0))));
+        dams.iter_mut().filter(|w| w.built == 1.0).for_each(|mut w| _ = w.set_if_neq(Weir { open, ..*w }));
+    }
+    for (mut below, mut at) in &mut below {
+        let Ok(weir) = dams.get(below.of) else { continue };
+        let runs = weir.built < 1.0 || weir.fill == 0.0 || weir.open > 0.0;
+        below.came = (below.came + if runs { dt } else { -dt } / 3.0).clamp(0.0, 1.0);
+        at.translation.y = below.foot - (below.deep + 0.06) * (1.0 - smooth(0.0, 1.0, below.came));
+    }
 }
 
 fn gesture() -> String {
@@ -211,7 +376,12 @@ fn show(
     *frames += 1;
     let turn = number("--tourne", 0.0).to_radians();
     let wet = names.0.split_whitespace().any(|name| afloat(name).is_some());
-    let middle = *middle.get_or_insert_with(|| if wet { strand(relief, Vec2::from_angle(turn).yx()).0 } else { clearing(map) });
+    let dry = names.0.split_whitespace().any(|name| weir(name).is_some());
+    let middle = *middle.get_or_insert_with(|| match (wet, dry) {
+        (true, _) => strand(relief, Vec2::from_angle(turn).yx()).0,
+        (_, true) => offing(relief, half(map) - 2.0),
+        _ => clearing(map),
+    });
     let light = number("--loin", 9.0) > DETAIL;
     let film = number("--film", 0.0) as u32;
     // Les panneaux arrivent quand leurs portraits sont prêts : on les cache jusqu'au bout.
@@ -225,7 +395,7 @@ fn show(
         2 => session.play.iter_mut().for_each(|play| play.skip(number("--saute", 0.0))),
         3 => {
             let names: Vec<&str> = names.0.split_whitespace().collect();
-            let gap = number("--ecart", 2.6);
+            let gap = number("--ecart", if dry { 6.0 } else { 2.6 });
             let across = number("--rang", (names.len() as f32).sqrt().ceil().max(1.0)) as usize;
             let team = TEAMS[number("--teinte", 0.0) as usize % TEAMS.len()];
             if wet {
@@ -266,10 +436,43 @@ fn show(
                 }
                 return;
             }
+            // Plusieurs rangs de barrages se tiennent autour du milieu, que l'œil regarde ; le reste s'en va vers lui.
+            let rows = if dry { names.len().div_ceil(across) } else { 1 };
             for (k, name) in names.iter().enumerate() {
                 let (i, j) = ((k % across) as f32, (k / across) as f32);
-                let at = middle + (vec2(i, j) - vec2(across as f32 - 1.0, 0.0) / 2.0) * gap;
+                let at = middle + (vec2(i, j) - vec2(across as f32 - 1.0, rows as f32 - 1.0) / 2.0) * gap;
                 let spot = Transform::from_xyz(at.x, relief.height(at), at.y).with_rotation(Quat::from_rotation_y(turn));
+                if let Some(weir) = weir(name) {
+                    let deep = number("--creux", 0.7) * SIZE;
+                    let foot = RAISED;
+                    let spot = spot.with_translation(vec3(at.x, foot, at.y));
+                    let mut lay = |mesh: Mesh| (piece(&paints, meshes.add(mesh), team, SKINS[0]), spot);
+                    if gesture() == "photo" {
+                        let mesh = dam::whole(&library, weir.age, weir.ground, light).mesh();
+                        info!("{name} : {} triangles", mesh.indices().map_or(0, |i| i.len() / 3));
+                        let (look, spot) = lay(mesh);
+                        commands.spawn((look, spot.with_scale(Vec3::splat(SIZE))));
+                    }
+                    if gesture() == "passe" {
+                        // Du monde sur la crête : un cavalier, puis des gens, d'une rive à l'autre.
+                        for (n, who) in PASSERS.into_iter().enumerate() {
+                            let p = vec2(2.3 - 0.92 * n as f32, dam::PATH * (n % 3) as f32 * 0.3 - dam::PATH * 0.3);
+                            let model = whole(&library, who, light).unwrap_or_else(|| someone(&library, who, (light, noel.on)));
+                            let (look, _) = lay(model.mesh());
+                            let along = Transform::from_translation(vec3(p.x, dam::crest(p), p.y));
+                            commands.spawn((look, spot * along.with_rotation(Quat::from_rotation_y(FRAC_PI_2))));
+                        }
+                    }
+                    let of = commands.spawn(spot.with_scale(Vec3::splat(SIZE))).id();
+                    if gesture() != "photo" {
+                        commands.entity(of).insert(weir);
+                    }
+                    commands.spawn(lay(plot(weir.ground, deep)));
+                    commands.spawn(lay(sheet(weir.ground, -1.0)));
+                    let came = if weir.open == 0.0 && weir.fill == 1.0 { 0.0 } else { 1.0 };
+                    commands.spawn((lay(sheet(weir.ground, 1.0)), Below { of, foot, deep, came }));
+                    continue;
+                }
                 let rig = [("convoy", false), ("engine", true)].into_iter().find_map(|(what, war)| {
                     let age = name.strip_prefix(what)?.parse::<usize>().ok()?;
                     Some((war, age - 1))
@@ -296,6 +499,9 @@ fn show(
         4..60 if !wet || gesture() == "photo" => {
             let far = number("--loin", 9.0);
             (eye.at, eye.to, eye.far, eye.to_far) = (middle, middle, far, far);
+            if dry {
+                raise(&mut eye, RAISED);
+            }
         }
         89 => commands.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / FILM))),
         n if n >= 90 && n < 90 + film.max(1) => {
@@ -404,6 +610,6 @@ fn steer(
 
 impl Plugin for Vitrine {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Self(self.0.clone())).add_systems(Update, (show, tread, steer.before(Posed).before(Sailing)));
+        app.insert_resource(Self(self.0.clone())).add_systems(Update, (show, tread, sluice, steer.before(Posed).before(Sailing)));
     }
 }

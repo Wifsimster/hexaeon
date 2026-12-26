@@ -111,9 +111,9 @@ impl World {
         self.soil[cell].into()
     }
 
-    /// Ce qu'un champ gagne ou perd à cet endroit, en centièmes : la terre, et les cendres d'un volcan.
+    /// Ce qu'un champ gagne ou perd à cet endroit, en centièmes : la terre, les cendres d'un volcan, et l'eau d'un barrage.
     pub fn earth(&self, x: i32, z: i32) -> i32 {
-        Soil::of(self.soil(x, z)).yields() + if self.ashes(x, z) { ASHES } else { 0 }
+        Soil::of(self.soil(x, z)).yields() + if self.ashes(x, z) { ASHES } else { 0 } + self.watered(x, z)
     }
 
     pub(crate) fn sooted(&self, cell: usize) -> bool {
@@ -132,8 +132,10 @@ impl World {
         Mark { x, z, radius: make.plan().radius, by: if self.rules.plays(Twist::Soot) { by } else { by.max(0) } }
     }
 
+    /// Un barrage plein fait tourner les ateliers d'à côté, et leurs feux en font deux fois moins.
     fn mark_of(&self, b: &Building) -> Mark {
-        self.mark(b.make, b.age, (b.x, b.z))
+        let mark = self.mark(b.make, b.age, (b.x, b.z));
+        Mark { by: if self.cleaner(b) { mark.by / 2 } else { mark.by }, ..mark }
     }
 
     /// Ce que les bâtiments de ce joueur finiront par faire de la terre à cet endroit, sous le vent le plus fréquent.

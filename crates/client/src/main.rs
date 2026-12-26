@@ -2,10 +2,13 @@
 
 mod about;
 mod beasts;
+mod brook;
 mod bustle;
 mod camp;
 mod convoy;
+mod course;
 mod critters;
+mod dam;
 mod earth;
 mod epoch;
 mod eye;
@@ -76,6 +79,8 @@ fn main() {
         title: "Hexaeon".into(),
         // Une photo a la même taille sur tous les écrans.
         resolution: if script.is_some() { resolution.with_scale_factor_override(1.0) } else { resolution },
+        // Un essai ne prend pas le clavier à qui se sert de la machine.
+        focused: script.is_none(),
         ..default()
     };
     let mut app = App::new();
@@ -111,6 +116,7 @@ fn main() {
             (
                 convoy::ConvoyPlugin,
                 ships::ShipsPlugin,
+                dam::DamPlugin,
                 port::PortPlugin,
                 puff::PuffPlugin,
                 epoch::EpochPlugin,
@@ -120,7 +126,7 @@ fn main() {
                 guardian::GuardianPlugin,
                 renown::RenownPlugin,
             ),
-            noel::NoelPlugin,
+            (noel::NoelPlugin, brook::BrookPlugin),
         ),
     ));
     if let Some(names) = settings::option("--vitrine") {

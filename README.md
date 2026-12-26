@@ -209,6 +209,15 @@ Chaque île a son vent, qui se lit sur les fumées. Il porte la suie des forges 
 L'ébauche montre où ira la fumée avant même de bâtir. Il pousse aussi les flammes d'un toit à l'autre, gonfle les voiles des navires, et
 un moulin que rien n'abrite tourne plus vite et rend davantage. L'hiver, il change de côté.
 
+## Et la rivière change de camp
+
+![Un barrage en travers de la rivière : un lac derrière, le lit à sec devant, puis la vague quand on ouvre les vannes](docs/eau.webp)
+
+Un barrage se pose en travers d'un gué, et l'on passe dessus. Derrière lui monte un lac, qui abreuve les champs d'à côté ; devant, la
+rivière s'assèche : ceux du voisin ont soif, et l'on traverse à pied. Ouvrir les vannes, c'est lâcher une vague sur qui se trouve dans
+le lit. Et si l'on abat le barrage, elle part toute seule. Rondins, moulin, écluse, turbines, voile de lumière : chaque époque retient
+l'eau à sa façon.
+
 ## Les chasseurs ouvrent la voie
 
 ![Deux chasseurs partent chacun de leur côté, et la brume se lève sur l'île](docs/explorer.webp)
@@ -325,10 +334,10 @@ qu'ils n'ont pas trouvé. Abattre leur éclaireur à temps, c'est gagner quelque
 
 ## Et à chacun son île
 
-![Les réglages avancés : huit choses qui rendent la partie plus rude, chacune avec son interrupteur, trois sont coupées](docs/avances.jpg)
+![Les réglages avancés : neuf choses qui rendent la partie plus rude, chacune avec son interrupteur, trois sont coupées](docs/avances.jpg)
 
-Gardien, caractère de l'île, hiver, faim, terre salie, mercenaires, légendes, vent : tout ce qui rend l'île vivante, et la partie plus
-rude, se coupe avant de la lancer. La partie se joue alors comme si cela n'existait pas, pour tout le monde.
+Gardien, caractère de l'île, hiver, faim, terre salie, mercenaires, légendes, vent, barrages : tout ce qui rend l'île vivante, et la
+partie plus rude, se coupe avant de la lancer. La partie se joue alors comme si cela n'existait pas, pour tout le monde.
 
 ## Ou à chacun ses alliés
 

@@ -11,8 +11,9 @@ use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use sim::terrain::{Biome, Deposit, MOUNTAIN, Water};
 use sim::works::{BERRY_CELL, PEAT_CELL, ROCK_CELL};
-use sim::{Building, Event, Fog, GameMap};
+use sim::{Building, Event, Fog, GameMap, Make};
 
+use crate::dam::Deck;
 use crate::fire::{self, Tinder};
 use crate::game::{Isle, Session};
 use crate::look::library::{Library, Model, SIZE, fragile, frail, piece};
@@ -28,7 +29,7 @@ use crate::trade;
 use crate::volcano;
 
 /// Un carré du sol fait un seul maillage ; le sol a tant de mailles par rayon d'hexagone.
-const PATCH: f32 = 16.0;
+pub const PATCH: f32 = 16.0;
 const MESH: usize = 3;
 /// Combien de bosquets différents par région.
 const GROVES: u32 = 7;
@@ -62,11 +63,11 @@ struct Land;
 
 /// Un morceau du sol, et son coin.
 #[derive(Component)]
-struct Turf(Vec2);
+pub struct Turf(pub Vec2);
 
 /// Ce qui pousse ou traîne dessus, refait à neuf à chaque partie.
 #[derive(Component)]
-struct Grown;
+pub struct Grown;
 
 /// Ce que l'on ôte pour bâtir.
 #[derive(Component)]
@@ -377,7 +378,7 @@ fn prepare(mut commands: Commands, library: Res<Library>, mut meshes: ResMut<Ass
 }
 
 /// Un morceau de sol, ou rien s'il est au fond de l'eau.
-fn turf(relief: &Relief, corner: Vec2) -> Option<Mesh> {
+pub fn turf(relief: &Relief, corner: Vec2) -> Option<Mesh> {
     let side = PATCH as usize * MESH;
     let row = side as u32 + 1;
     let (mut pos, mut nrm, mut idx) = (vec![], vec![], vec![]);
@@ -622,7 +623,7 @@ fn raise(
 }
 
 /// Un replat sous chaque bâtiment, et ce qui poussait autour suit le sol. Une autre partie : la nature a repris ses droits.
-fn settle(
+pub fn settle(
     session: Res<Session>,
     mut isle: ResMut<Isle>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -788,6 +789,7 @@ fn harvest(
     mut meshes: ResMut<Assets<Mesh>>,
     mut crops: ResMut<Crops>,
     loose: Query<(Entity, &Transform), With<Loose>>,
+    flowers: Query<(Entity, &Transform), (With<Grown>, With<NotShadowCaster>, Without<Loose>)>,
     mut shapes: Query<(&mut Mesh3d, &Transform)>,
     (mut wait, mut later, mut cleared): (Local<f32>, Local<Vec<u32>>, Local<(u32, HashSet<u32>)>),
     (mut frozen, mut paved): (Local<bool>, Local<u32>),
@@ -854,6 +856,11 @@ fn harvest(
     for b in play.buildings() {
         if cleared.1.insert(b.id) {
             loose.iter().filter(|(_, at)| covers(b, at.translation.xz())).for_each(|(e, _)| commands.entity(e).despawn());
+            if b.make == Make::Dam {
+                let deck = Deck::of(&world.map, b);
+                let under = flowers.iter().filter(|(_, at)| deck.covers(at.translation.xz()));
+                under.for_each(|(e, _)| commands.entity(e).despawn());
+            }
         }
     }
     for (id, p, r) in trade::grounds(play) {
@@ -920,6 +927,52 @@ fn harvest(
             if let Ok((mut shape, _)) = shapes.get_mut(*e) {
                 shape.0 = mesh.clone();
             }
+        }
+    }
+}
+
+/// Un lac gagne un bois : ses arbres tombent à l'eau, et il n'en reste que quelques troncs nus, debout dans l'eau.
+fn drown(
+    mut commands: Commands,
+    (session, isle, paints): (Res<Session>, Res<Isle>, Res<Paints>),
+    (mut library, mut meshes): (ResMut<Library>, ResMut<Assets<Mesh>>),
+    mut crops: ResMut<Crops>,
+    places: Query<&Transform, With<Grown>>,
+) {
+    let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
+    let Some(streams) = &relief.streams else { return };
+    let map = &play.world.map;
+    let t = &map.terrain;
+    // Un lac ne prend aucun gisement : ce qui se récolte là est un bois.
+    for cell in streams.drowned() {
+        let (seed, land) = (cell as u32, t.biome[cell]);
+        let Some((all, _)) = crops.0.remove(&seed) else { continue };
+        let a = dice(seed * 5) * TAU;
+        for e in all {
+            let was = places.get(e).map_or(Quat::IDENTITY, |at| at.rotation);
+            commands.entity(e).insert(Felled(was, vec3(a.cos(), 0.0, a.sin()), -0.5 * dice(seed + 2)));
+        }
+        let (x, z) = t.grid.center(cell);
+        let middle = place(map, x, z);
+        for k in 0..2 {
+            let s = seed * 29 + k * 13;
+            if dice(s) > 0.62 {
+                continue;
+            }
+            let form = (dice(s + 1) * 3.0) as usize;
+            let name = match land {
+                Biome::Meadow => format!("birchTrunk{}", form % 2),
+                Biome::Forest => format!("pineTrunk{form}"),
+                Biome::Marsh => format!("willowTrunk{form}"),
+                Biome::Mountain => format!("gnarledTrunk{form}"),
+                Biome::Volcano => format!("snag{form}"),
+                Biome::Coast => format!("parasolTrunk{form}"),
+            };
+            let p = middle + vec2(dice(s + 2) - 0.5, dice(s + 3) - 0.5) * 1.3;
+            let lean = Quat::from_rotation_z((dice(s + 4) - 0.5) * 0.35) * Quat::from_rotation_y(dice(s + 5) * TAU);
+            let foot = at(p.x, relief.height(p), p.y, 0.0, SIZE * (0.6 + 0.3 * dice(s + 6))).with_rotation(lean);
+            let look = piece(&paints, library.mesh(&name, &mut meshes), 0xff_ffff, 0xff_ffff);
+            commands.spawn((Grown, Loose, look, foot));
         }
     }
 }
@@ -1021,7 +1074,7 @@ fn topple(mut commands: Commands, time: Res<Time>, mut all: Query<(Entity, &mut 
     for (e, mut felled, mut at) in &mut all {
         felled.2 += time.delta_secs() / 0.9;
         let t = felled.2;
-        at.rotation = Quat::from_axis_angle(felled.1, t.min(1.0).powi(3) * FRAC_PI_2) * felled.0;
+        at.rotation = Quat::from_axis_angle(felled.1, t.clamp(0.0, 1.0).powi(3) * FRAC_PI_2) * felled.0;
         at.scale = Vec3::splat(1.0 - ((t - 1.0) / 0.4).clamp(0.0, 1.0));
         if t > 1.4 {
             commands.entity(e).despawn();
@@ -1057,7 +1110,7 @@ impl Plugin for LandPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Crops>()
             .add_systems(Startup, prepare)
-            .add_systems(Update, ((raise, settle, plant, harvest, sprout, tend).chain(), topple));
+            .add_systems(Update, ((raise, settle, plant, harvest, drown, sprout, tend).chain(), topple));
     }
 }
 

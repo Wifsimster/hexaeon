@@ -9,8 +9,11 @@ use sim::grid::HEX;
 use sim::terrain::{Biome, Deposit, MOUNTAIN, Water};
 use sim::{GameMap, Temper};
 
+use crate::course::{Stream, Streams};
+use crate::dam::Deck;
+
 /// Points de mesure par rayon d'hexagone.
-const FINE: f32 = 5.0;
+pub const FINE: f32 = 5.0;
 /// La mer modelée autour de l'île.
 const MARGIN: f32 = 12.0;
 /// La mer est à zéro.
@@ -72,6 +75,17 @@ pub fn value(p: Vec2, seed: u32) -> f32 {
     at(0, 0).lerp(at(1, 0), f.x).lerp(at(0, 1).lerp(at(1, 1), f.x), f.y)
 }
 
+/// Cet endroit, à peine déplacé : les bords de ce que l'on y dessine ondulent, rien ne laisse deviner un hexagone.
+pub fn warped(p: Vec2) -> Vec2 {
+    let bend = vec2(value(p * 0.62, 11), value(p * 0.62, 12)) - 0.5 + (vec2(value(p * 1.7, 13), value(p * 1.7, 14)) - 0.5) * 0.4;
+    p + bend * 1.5
+}
+
+/// Le fond de l'eau, à cette distance négative de la rive.
+pub fn bottom(s: f32) -> f32 {
+    -1.7 * (1.0 - (s * 0.42).exp())
+}
+
 /// Un écart doux, de -0,5 à 0,5 dans chaque sens, pour plier une frontière.
 fn sway(p: Vec2, seed: u32) -> Vec2 {
     vec2(value(p, seed), value(p, seed + 1)) - 0.5
@@ -129,6 +143,9 @@ pub struct Relief {
     pub n: usize,
     /// Distance à la côte (négative en mer), part de sable, hauteur, part de forêt.
     pub shape: Arc<Vec<[f32; 4]>>,
+    /// La même, avant que l'on y retienne une rivière, et les rivières que l'on retient.
+    native: Arc<Vec<[f32; 4]>>,
+    pub streams: Option<Arc<Streams>>,
     /// Bord de mer (sous l'eau : la part de mer, contre celle des rivières), terre battue, montagne, gué.
     pub ways: Arc<Vec<[f32; 4]>>,
     /// La part de chaque région : marais, cendre, roche, sous-bois ; ce qui reste est un pré. Au-delà de 1, la cendre est
@@ -138,6 +155,8 @@ pub struct Relief {
     pub fires: Vec<Vec3>,
     /// Tous les replats, dans l'ordre où ils ont été taillés, puis les mêmes rangés par endroits.
     pads: Vec<Arc<Pad>>,
+    /// Les barrages, où l'on marche au-dessus de l'eau.
+    pub decks: Vec<Deck>,
     drawers: HashMap<IVec2, Vec<Arc<Pad>>>,
 }
 
@@ -200,6 +219,15 @@ fn blur(f: &mut [f32], n: usize, rounds: usize) {
     }
 }
 
+/// La distance à la rive, d'après la part de terre de chaque point.
+pub fn banks(dry: &[f32], n: usize) -> Vec<f32> {
+    let inland = distances(|k| dry[k] > 0.46, n);
+    let offshore = distances(|k| dry[k] <= 0.46, n);
+    let mut shore: Vec<f32> = inland.iter().zip(&offshore).map(|(a, b)| (a.sqrt() - b.sqrt()) / FINE).collect();
+    blur(&mut shore, n, 4);
+    shore
+}
+
 impl Relief {
     pub fn new(map: &GameMap) -> Self {
         let t = &map.terrain;
@@ -222,10 +250,7 @@ impl Relief {
         let tides = map.temper == Temper::Tides;
         for k in 0..n * n {
             let p = at(k);
-            // Les bords ondulent : rien ne laisse deviner un hexagone.
-            let bend =
-                vec2(value(p * 0.62, 11), value(p * 0.62, 12)) - 0.5 + (vec2(value(p * 1.7, 13), value(p * 1.7, 14)) - 0.5) * 0.4;
-            let q = p + bend * 1.5;
+            let q = warped(p);
             let (x, z) = unplace(map, q);
             let Some(own) = t.grid.cell_at(x, z) else { continue };
             let (mut all, mut land, mut sea) = (0.0, 0.0, 0.0);
@@ -268,10 +293,7 @@ impl Relief {
             let salt = sea / (all - land).max(0.001);
             mix[k] = [sum[0] / all, sum[1] / all, sum[2] / land.max(0.001), sum[3] / all, sum[4] / all, salt];
         }
-        let inland = distances(|k| dry[k] > 0.46, n);
-        let offshore = distances(|k| dry[k] <= 0.46, n);
-        let mut shore: Vec<f32> = inland.iter().zip(&offshore).map(|(a, b)| (a.sqrt() - b.sqrt()) / FINE).collect();
-        blur(&mut shore, n, 4);
+        let shore = banks(&dry, n);
         // Les niveaux aussi se fondent l'un dans l'autre, sans marches ni angles.
         let mut shape = vec![[0.0; 4]; n * n];
         let mut ways = vec![[0.0; 4]; n * n];
@@ -314,7 +336,7 @@ impl Relief {
             let coast = salt.min(1.0).lerp(coast, smooth(-0.15, 0.1, s));
             let sandy = if s < 0.0 { 1.0 } else { 1.0 - smooth(0.3, 0.62, green) };
             let y = if s < 0.0 {
-                -1.7 * (1.0 - (s * 0.42).exp())
+                bottom(s)
             } else {
                 // Le marais est plat, la montagne tourmentée.
                 let wild = 1.0 - 0.75 * marsh + 0.7 * rock;
@@ -351,21 +373,59 @@ impl Relief {
             ways[k] = [coast, worn, bare, ford];
             soil[k] = [marsh, if heat > 0.0 { 1.0 + heat } else { ash }, rock, under];
         }
+        let shape = Arc::new(shape);
         Self {
             half,
             n,
-            shape: Arc::new(shape),
+            native: shape.clone(),
+            shape,
+            streams: None,
             ways: Arc::new(ways),
             soil: Arc::new(soil),
             fires: craters.iter().map(|c| vec3(c.x, SUMMIT - DEEP, c.y)).collect(),
             pads: Vec::new(),
+            decks: Vec::new(),
             drawers: HashMap::new(),
         }
     }
 
-    /// Le même sol, avant que l'on y bâtisse.
+    /// Le même sol, avant que l'on y bâtisse et que l'on y retienne l'eau.
     pub fn bare(&self) -> Self {
-        Self { pads: Vec::new(), drawers: HashMap::new(), ..self.clone() }
+        Self { pads: Vec::new(), drawers: HashMap::new(), ..self.undammed() }
+    }
+
+    /// Le même, toutes ses rivières dans leur lit.
+    pub fn undammed(&self) -> Self {
+        Self { shape: self.native.clone(), streams: None, ..self.clone() }
+    }
+
+    /// Le même, ses rivières détournées ainsi. Sans lac ni lit fermé, c'est exactement celui d'avant.
+    pub fn dammed(&self, streams: Vec<Stream>) -> Self {
+        let mut shape = self.native.clone();
+        for stream in streams.iter().filter(|s| s.molds()) {
+            let shape: &mut Vec<_> = Arc::make_mut(&mut shape);
+            stream.mold(&self.native, shape, self.n);
+        }
+        Self { shape, ..self.running(streams) }
+    }
+
+    /// Le même : seule la hauteur de l'eau a changé dans les lits.
+    pub fn running(&self, streams: Vec<Stream>) -> Self {
+        Self { streams: (!streams.is_empty()).then(|| Arc::new(Streams(streams))), ..self.clone() }
+    }
+
+    /// Un point de la carte, avant tout barrage.
+    pub fn untouched(&self, at: IVec2) -> [f32; 4] {
+        let at = at.clamp(IVec2::ZERO, IVec2::splat(self.n as i32 - 1));
+        self.native[at.y as usize * self.n + at.x as usize]
+    }
+
+    /// Le point de la carte où l'on est, avec sa part au-delà, et l'inverse.
+    pub fn texel(&self, p: Vec2) -> Vec2 {
+        (p + self.half) * FINE - 0.5
+    }
+    pub fn spot(&self, texel: IVec2) -> Vec2 {
+        (texel.as_vec2() + 0.5) / FINE - self.half
     }
 
     /// Aplanit le sol à cet endroit, à la hauteur de son milieu.
@@ -381,7 +441,7 @@ impl Relief {
 
     /// Les replats taillés depuis cet état du même sol. Rien si ce n'est pas le même, ou s'il a été remis à nu.
     pub fn since(&self, old: &Self) -> Option<&[Arc<Pad>]> {
-        self.pads.get(old.pads.len()..).filter(|_| Arc::ptr_eq(&self.shape, &old.shape))
+        self.pads.get(old.pads.len()..).filter(|_| Arc::ptr_eq(&self.native, &old.native))
     }
 
     fn read(&self, p: Vec2, layer: usize) -> f32 {
@@ -391,8 +451,17 @@ impl Relief {
         at(0, 0).lerp(at(1, 0), f.x).lerp(at(0, 1).lerp(at(1, 1), f.x), f.y)
     }
 
+    /// La distance au bord de l'eau, négative dessous. Un lit à sec, c'est de la terre.
     pub fn coast(&self, p: Vec2) -> f32 {
+        self.shore(p) + self.streams.as_ref().map_or(0.0, |s| s.cut(self.texel(p)))
+    }
+    /// La même, que ce lit soit à sec ou non.
+    pub fn shore(&self, p: Vec2) -> f32 {
         self.read(p, 0)
+    }
+    /// Le niveau de l'eau, s'il y en a : celui de la mer, sauf dans un lit qui se vide.
+    pub fn water(&self, p: Vec2) -> f32 {
+        self.streams.as_ref().map_or(0.0, |s| bottom(-s.cut(self.texel(p))))
     }
     pub fn sandy(&self, p: Vec2) -> f32 {
         self.read(p, 1)
@@ -405,7 +474,7 @@ impl Relief {
         let wild = self.read(p, 2);
         let Some(pads) = self.drawers.get(&(p / DRAWER).floor().as_ivec2()) else { return wild };
         // La mer reste où elle est.
-        let shore = smooth(0.0, 0.35, self.coast(p));
+        let shore = smooth(0.0, 0.35, self.read(p, 0));
         pads.iter().fold(wild, |y, pad| y.lerp(pad.y, pad.grip(p) * shore))
     }
     fn near(&self, p: Vec2) -> usize {
@@ -435,9 +504,14 @@ impl Relief {
         vec3(slope(vec2(e, 0.0)), 2.0 * e, slope(vec2(0.0, e))).normalize()
     }
 
-    /// Là où l'on marche : jamais sous l'eau.
+    /// Le sol, ou l'eau qui le couvre.
+    pub fn ground(&self, p: Vec2) -> f32 {
+        self.height(p).max(self.water(p))
+    }
+
+    /// Là où l'on marche : jamais sous l'eau, et sur les barrages.
     pub fn floor(&self, p: Vec2) -> f32 {
-        self.height(p).max(0.0)
+        self.decks.iter().fold(self.ground(p), |y, deck| deck.floor(p, y))
     }
 
     /// Là où ce rayon touche le sol ou la mer.
@@ -448,7 +522,8 @@ impl Relief {
         }
         let at = |d: f32| from + way * d;
         let mut d = ((CEILING - from.y) / way.y).max(0.0);
-        let end = -from.y / way.y;
+        // Un lit à sec est plus bas que la mer.
+        let end = -(from.y + if self.streams.is_some() { 1.7 } else { 0.0 }) / way.y;
         while d < end {
             let p = at(d);
             if p.y <= self.floor(p.xz()) {

@@ -114,7 +114,7 @@ impl<'a> Ground<'a> {
     fn new(world: &'a World, age: usize, strict: bool, own: [u32; 2], root: Point) -> Self {
         let trails = &world.trails;
         let mut walls = vec![Wall::Far; trails.w * trails.h];
-        for (id, x, z, r) in world.land.footprints() {
+        for (id, x, z, r) in world.obstacles() {
             for k in trails.around(x, z, r + MARGIN + MESH) {
                 let (px, pz) = trails.middle(k);
                 let wall = match length(px - x, pz - z) - r - MARGIN {
@@ -165,6 +165,10 @@ impl<'a> Ground<'a> {
     fn passes(&self, a: Point, b: Point) -> bool {
         let land = &self.world.land;
         let same = land.cell(a.0, a.1).zip(land.cell(b.0, b.1));
+        // L'eau reviendra dans un lit à sec.
+        if same.is_some_and(|(a, b)| [a, b].iter().any(|c| land.terrain.water[*c] == Water::Bed)) {
+            return false;
+        }
         let same = same.is_some_and(|(a, b)| a == b || !self.strict && land.terrain.linked(a, b));
         let far = |p: Point| self.world.trails.index(p.0, p.1).is_some_and(|k| self.walls[k] == Wall::Far);
         if !self.strict || same && far(a) && far(b) { same } else { a == self.root || both(land, a, b) }
@@ -226,7 +230,8 @@ impl World {
             Target::Building(id) => Some(End::Market(id)),
             _ => None,
         });
-        [(b.make != Make::Hearth).then_some(End::Street), b.harbor.as_ref().map(|_| End::Pier), trade].into_iter().flatten()
+        let street = !matches!(b.make, Make::Hearth | Make::Dam);
+        [street.then_some(End::Street), b.harbor.as_ref().map(|_| End::Pier), trade].into_iter().flatten()
     }
 
     /// Une route qui ne mène plus à rien s'efface, comme celle sur laquelle on vient de bâtir.
@@ -256,7 +261,12 @@ impl World {
             !own && inner.iter().any(|p| length(p.0 - x, p.1 - z) < r - BITES)
         };
         let strict = matches!(end, End::Post(_) | End::Market(_));
-        !self.land.footprints().any(bitten) && (!strict || inner.windows(2).all(|p| both(&self.land, p[0], p[1])))
+        // Un lac est monté dessus.
+        let (was, now) = (&self.map.terrain.water, &self.land.terrain.water);
+        let sunk = |p: &Point| self.land.cell(p.0, p.1).is_some_and(|c| was[c] == Water::Land && now[c] != Water::Land);
+        !inner.iter().any(sunk)
+            && !self.obstacles().any(bitten)
+            && (!strict || inner.windows(2).all(|p| both(&self.land, p[0], p[1])))
     }
 
     /// Celle qu'il faut tracer maintenant : les rues d'abord, en partant du foyer.

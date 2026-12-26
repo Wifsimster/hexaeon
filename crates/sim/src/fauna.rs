@@ -153,6 +153,20 @@ pub struct Fauna {
     herds: Vec<Herd>,
 }
 
+impl Fauna {
+    /// L'eau les porte ailleurs, et les hardes n'y reviennent plus.
+    pub(crate) fn drift(&mut self, to: impl Fn(i32, i32) -> Option<(i32, i32)>) {
+        for b in &mut self.beasts {
+            if let Some(at) = to(b.x, b.z) {
+                ((b.x, b.z), b.way) = (at, at);
+            }
+        }
+        for h in &mut self.herds {
+            (h.x, h.z) = to(h.x, h.z).unwrap_or((h.x, h.z));
+        }
+    }
+}
+
 /// Une harde pour tant de cases de terre, à tant de cases l'une de l'autre et des foyers. Peu de bêtes, et chacune nourrit
 /// bien : à une pour deux habitants, l'île en grouillait.
 const ROOM: usize = 170;

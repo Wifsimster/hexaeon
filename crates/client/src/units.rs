@@ -90,7 +90,9 @@ pub fn seen(play: &Play, u: &Unit) -> Vec2 {
 pub fn between(play: &Play, id: u32, (x, z): (i32, i32)) -> Vec2 {
     let (x0, z0) = play.was(id).unwrap_or((x, z));
     let at = |x, z| place(&play.world.map, x, z);
-    at(x0, z0).lerp(at(x, z), play.part)
+    let here = at(x0, z0).lerp(at(x, z), play.part);
+    // Le gardien ne passe pas sur un barrage : il l'enjambe.
+    if id == GIANT { here } else { play.decks.iter().fold(here, |p, deck| deck.funnel(p)) }
 }
 
 /// L'endroit à l'écran de ce que l'on vise.

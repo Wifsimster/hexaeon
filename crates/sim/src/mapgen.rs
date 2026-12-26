@@ -331,6 +331,8 @@ struct Draft {
     water: Vec<Water>,
     biome: Vec<Biome>,
     craters: Vec<usize>,
+    /// Par où s'en va l'eau de chaque case de rivière.
+    down: Vec<Option<u32>>,
     /// Les cases de l'île, dans l'ordre.
     land: Vec<usize>,
 }
@@ -356,6 +358,7 @@ impl Draft {
             water: vec![Water::Ocean; n],
             biome: vec![Biome::Coast; n],
             craters: Vec::new(),
+            down: vec![None; n],
             land: Vec::new(),
         };
         let grid = &draft.grid;
@@ -624,6 +627,7 @@ impl Draft {
             for (at, &i) in path.iter().enumerate() {
                 self.water[i] = if at % 5 == 3 { Water::Ford } else { Water::River };
                 self.level[i] = 1;
+                self.down[i] = down[i].map(|j| j as u32);
             }
             for &i in path.iter().skip(3).step_by(5) {
                 for j in self.grid.near(i) {
@@ -736,7 +740,7 @@ fn try_map(setup: &Setup, attempt: i32) -> Option<GameMap> {
         }
     }
     let forest = draft.forests(seeds[2], &starts, &clearing, &mut rng)?;
-    let Draft { grid, level, water, biome, craters, land } = draft;
+    let Draft { grid, level, water, biome, craters, down, land } = draft;
     let terrain = Terrain {
         grid,
         level,
@@ -745,6 +749,7 @@ fn try_map(setup: &Setup, attempt: i32) -> Option<GameMap> {
         deposit: vec![Deposit::None; n],
         biome,
         craters,
+        down,
         low: vec![false; n],
         blocked: vec![false; n],
         walls: vec![0; n],

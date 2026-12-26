@@ -32,6 +32,8 @@ struct Sky {
     giant: vec4<f32>,     // un géant qui marche : x, z, jusqu'où les arbres se couchent devant lui, et à quel point
     drift: vec4<f32>,     // ce que le vent a déjà emporté : x, z, et quand on l'a compté
     last: vec4<f32>,      // vers où il allait il y a un moment : x, z
+    brook: vec4<f32>,     // les rivières détournées : où commence leur carte, puis une unité dans cette carte
+    flows: array<vec4<f32>, 24>, // où en est chacune, trois par trois : voir `flow_at`
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -46,6 +48,7 @@ struct Sky {
 @group(constants::MATERIAL_BIND_GROUP) @binding(9) var kerb_map: texture_2d<f32>;  // les routes : la distance à leur bord, négative dedans, et leur époque
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var lay_map: texture_2d<u32>;  // et de quoi y ranger les pierres
 @group(constants::MATERIAL_BIND_GROUP) @binding(11) var glow_map: texture_2d<f32>; // les lampes et les feux : leur force, leur couleur, et de quel côté ils sont
+@group(constants::MATERIAL_BIND_GROUP) @binding(12) var brook_map: texture_2d<f32>; // les cours détournés : voir `flow_at`
 
 const TILE: f32 = 0.7142857;
 
@@ -231,3 +234,70 @@ fn turf(q: vec2<f32>, soil: vec4<f32>, shore: f32) -> vec3<f32> {
     c = mix(c, vec3(0.2, 0.185, 0.062) * (0.62 + 0.75 * bright), soil.z);
     return mix(c, vec3(0.075, 0.066, 0.046), min(soil.y, 1.0));
 }
+
+// Le fond de l'eau, à cette distance négative de la rive. Voir `relief::bottom`.
+fn bottom(s: f32) -> f32 { return -1.7 * (1.0 - exp(s * 0.42)); }
+
+// Une rivière que l'on détourne, à cet endroit.
+struct Flow {
+    cut: f32,    // de combien l'eau s'est retirée de ses rives ; à zéro, elle est à sa place
+    was: f32,    // et sans la vague, qui la ramène
+    bed: f32,    // à quel point on est dans son lit
+    lake: f32,   // à quel point on est dans son lac
+    along: f32,  // où l'on est, en cases le long du courant
+    left: f32,   // et combien il en reste jusqu'à la mer
+    dry: f32,    // combien de cases se sont vidées depuis celle-ci
+    head: f32,   // à combien de cases derrière la tête de la vague on est ; négatif : elle arrive
+    force: f32,  // et ce qu'il lui reste de force
+}
+
+fn flow_at(p: vec2<f32>) -> Flow {
+    var out = Flow(0.0, 0.0, 0.0, 0.0, 0.0, 99.0, 0.0, -99.0, 0.0);
+    if (sky.brook.z <= 0.0) { return out; }
+    let uv = (p - sky.brook.xy) * sky.brook.zw;
+    if (any(abs(uv - 0.5) > vec2(0.5))) { return out; }
+    // Où l'on est le long du courant, de quel cours il s'agit, la part d'une autre eau, le lit ou, en négatif, le lac.
+    let v = textureSampleLevel(brook_map, clamped, uv, 0.0);
+    out.lake = clamp(-v.a, 0.0, 1.0);
+    if (v.a <= 0.0) { return out; }
+    let size = vec2<i32>(textureDimensions(brook_map));
+    let k = i32(textureLoad(brook_map, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2(0), size - 1), 0).g + 0.5) * 3;
+    let a = sky.flows[k];
+    let b = sky.flows[k + 1];
+    let c = sky.flows[k + 2];
+    // Entre deux envois, l'eau continue sur sa lancée.
+    let t = clamp(globals.time - b.z, 0.0, 0.2);
+    let rough = (noise0(p * 0.41).r - 0.5) * 0.9;
+    let along = v.r;
+    let front = a.x + a.y * t;
+    let back = a.z + a.w * t;
+    out.bed = v.a;
+    out.along = along;
+    out.left = c.x - along;
+    out.dry = front - 1.0 - along;
+    if (b.w > 0.0) {
+        let head = b.x + b.y * t;
+        out.force = smoothstep(-0.5, 0.8, head) * (1.0 - smoothstep(c.x - 0.3, c.x + 2.6, head));
+        // Elle traîne sur les bords. Son front ondule, d'un seul tenant : il ne se détache rien devant lui.
+        out.head = head - along + (noise0(p * 0.055 + 0.3).r - 0.5) * 1.5 + (noise0(p * 0.17).g - 0.5) * 0.3 - (1.0 - v.a) * 1.4;
+    }
+    if (front > 0.0) {
+        // Le même calcul que `course::Phase::cut`.
+        let at = along + rough * 0.5 * smoothstep(0.0, 1.5, front) * smoothstep(0.0, 1.0, c.x - along);
+        let ebb = clamp(1.0 - (at - front + 1.0) / min(front * 3.5, 3.5), 0.0, 1.0);
+        let fill = clamp((at - back + 2.5) / 1.5, 0.0, 1.0);
+        out.cut = 2.4 * min(ebb, fill) * (1.0 - smoothstep(0.42, 0.5, v.b));
+        out.was = out.cut;
+        if (b.w > 0.0) { out.cut *= 1.0 - smoothstep(-0.1, 0.12, out.head); }
+        if (sky.tide.x > 0.0) {
+            // À marée haute, la mer passe par-dessus le cordon et reprend le bas du lit ; et ce qu'elle couvre toujours, gués compris.
+            let land = smoothstep(0.02, 0.3, textureSampleLevel(shape_map, clamped, map_at(p), 0.0).r);
+            out.cut *= 1.0 - max(smoothstep(c.y, c.y + 0.6, along), land) * smoothstep(0.0, 0.12, sky.tide.x);
+        }
+    }
+    return out;
+}
+// Le niveau de l'eau à cet endroit : celui de la mer, sauf dans un lit qui se vide. Au raccord, les deux nappes se touchent.
+fn level_of(f: Flow) -> f32 { return mix(sky.tide.x, bottom(-f.cut), clamp(f.cut * 5.0 - 0.6, 0.0, 1.0)); }
+// La nappe lui laisse cet endroit : l'eau y est plus basse qu'elle, ou une vague y passe.
+fn runs(f: Flow) -> bool { return f.bed > 0.5 && (f.cut > 0.0 || (f.force > 0.0 && f.head > -0.6 && f.head < 9.0)); }

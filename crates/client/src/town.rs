@@ -6,19 +6,21 @@ use std::f32::consts::TAU;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
+use sim::dam::FULL;
 use sim::grid::HEX;
 use sim::ties::{NEAR, beside};
 use sim::wonder::AWAKEN;
 use sim::{AGES, Biome, Building, Event, Make, TICK_MS, Target};
 
 use crate::convoy::engines;
+use crate::dam::Weir;
 use crate::eye::{Eye, Lens, Posed};
 use crate::fire::{self, BLAZE, Fire, Tinder};
 use crate::folk::dart;
 use crate::game::{Isle, Play, Session};
 use crate::hand::{Hand, Mode, Picked, facing};
 use crate::look::lamps::Lamps;
-use crate::look::library::{Library, SIZE, piece, tag};
+use crate::look::library::{Library, Model, SIZE, piece, tag};
 use crate::look::snow::coat;
 use crate::look::{Paint, Paints};
 use crate::marks::{Ink, Marks, health};
@@ -70,6 +72,7 @@ pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
         Make::Wonder => return [6.0, 6.0, 6.0, 6.0, 6.0, 6.3][ground as usize],
         Make::Den => [1.7, 1.9, 2.4, 1.8, 2.3],
         Make::Arsenal => [2.0, 2.4, 2.4, 2.6, 2.5],
+        Make::Dam => [2.0, 1.9, 1.7, 1.9, 2.0],
     };
     if age > 0 {
         return later[usize::from(age).min(later.len()) - 1];
@@ -87,7 +90,7 @@ pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
         Make::Market => [1.6, 1.9, 1.5, 1.5, 1.5, 1.7],
         Make::Lore => [1.6, 2.0, 1.6, 1.3, 1.3, 1.6],
         Make::Den => [1.5, 1.5, 1.6, 1.9, 1.5, 1.8],
-        Make::Factory | Make::Wonder | Make::Arsenal => return later[0],
+        Make::Factory | Make::Wonder | Make::Arsenal | Make::Dam => return later[0],
     };
     all[ground as usize]
 }
@@ -109,6 +112,7 @@ fn name(make: Make) -> &'static str {
         Make::Wonder => "wonder",
         Make::Den => "den",
         Make::Arsenal => "arsenal",
+        Make::Dam => "dam",
     }
 }
 
@@ -148,6 +152,9 @@ fn part(b: &Building) -> f32 {
 }
 
 fn model(b: &Building) -> String {
+    if b.make == Make::Dam && part(b) < 1.0 {
+        return format!("site{}:dam", if part(b) < 0.5 { 1 } else { 2 });
+    }
     if b.make == Make::Wonder && part(b) < 1.0 {
         return step(b.ground, if part(b) < RAISED { 1 } else { 2 });
     }
@@ -172,16 +179,46 @@ fn step(ground: Biome, step: u32) -> String {
 fn sunk(b: &Building) -> f32 {
     let high = tall(b.make, b.ground, b.age);
     match b.make {
-        _ if b.age == 0 => 0.0,
+        _ if b.age == 0 || b.make == Make::Dam => 0.0,
         Make::Wonder => (1.0 - part(b) / FOUNDED).max(0.0) * high * 0.6,
         _ => (1.0 - part(b)) * high * 0.92,
     }
 }
 
-/// L'époque de ses échafaudages, s'il en faut.
+/// L'époque de ses échafaudages, s'il en faut. Un barrage a les siens.
 fn scaffolding(b: &Building) -> Option<u8> {
     let site = !b.done() && b.make != Make::Wonder;
-    b.rise.map(|r| r.to).or(site.then_some(b.age)).filter(|age| *age > 0)
+    b.rise.map(|r| r.to).or(site.then_some(b.age)).filter(|age| *age > 0 && b.make != Make::Dam)
+}
+
+/// Un barrage, tel que `dam` le montre : en travaux, c'est déjà le suivant que l'on bâtit.
+fn weir(b: &Building) -> Option<Weir> {
+    let dam = b.dam.as_ref()?;
+    Some(Weir {
+        age: b.rise.map_or(b.age, |r| r.to),
+        ground: b.ground,
+        open: if dam.open || dam.wave.is_some() { 1.0 } else { 0.0 },
+        fill: f32::from(dam.fill) / f32::from(FULL),
+        owner: b.owner,
+        built: if b.rise.is_some() { 0.75 } else { part(b) },
+    })
+}
+
+/// Où il pose le pied : sur le sol, ou sur l'eau si c'est un barrage.
+fn foot(relief: &Relief, play: &Play, b: &Building) -> Transform {
+    let mut at = stand(relief, play, (b.x, b.z), b.turn);
+    if b.make == Make::Dam {
+        at.translation.y = 0.0;
+    }
+    at
+}
+
+/// Son corps, sans ce qui bouge : les ailes d'un moulin, et tout un barrage.
+fn body(library: &mut Library, meshes: &mut Assets<Mesh>, make: Make, model: &str, light: bool) -> Handle<Mesh> {
+    if make == Make::Dam {
+        return library.built("rien", meshes, |_| Model::nothing());
+    }
+    mill::body(library, meshes, model, &format!("{model}{}", if light { "~" } else { "" }))
 }
 
 #[derive(Component)]
@@ -283,7 +320,7 @@ fn raise(
     (isle, eye, stuff, paints, tinder, lamps): (Res<Isle>, Res<Eye>, Res<Puffs>, Res<Paints>, Res<Tinder>, Res<Lamps>),
     mut library: ResMut<Library>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut houses: Query<(Entity, &mut House, &mut Mesh3d, &mut Transform, &mut MeshTag)>,
+    mut houses: Query<(Entity, &mut House, &mut Mesh3d, &mut Transform, &mut MeshTag, Option<&mut Weir>)>,
     mut blazes: Query<(Entity, &Blaze, &ChildOf, &mut Fire)>,
     sails: Query<(Entity, &ChildOf), With<Sails>>,
     remains: Query<Entity, Or<(With<Ruin>, With<Falling>, With<Puff>)>>,
@@ -300,9 +337,8 @@ fn raise(
         houses.iter().map(|h| h.0).chain(&remains).for_each(|e| commands.entity(e).despawn());
         return;
     }
-    let far = |model: &str, light: bool| format!("{model}{}", if light { "~" } else { "" });
     let mut known = Vec::with_capacity(world.buildings.len());
-    for (e, mut house, mut shape, mut at, mut dye) in &mut houses {
+    for (e, mut house, mut shape, mut at, mut dye, dam) in &mut houses {
         let Some(b) = play.building(house.id) else {
             let fell = play.events.iter().find_map(|event| match event {
                 Event::Fell(b) if b.id == house.id && b.done() && play.watches(b) => Some(b),
@@ -316,16 +352,19 @@ fn raise(
         };
         known.push(b.id);
         dye.set_if_neq(tag(TEAMS[usize::from(b.owner)], coat(world, &lamps, b)));
+        if let Some((mut old, new)) = dam.zip(weir(b)) {
+            old.set_if_neq(new);
+        }
         let now = model(b);
         // Une fois de plus quand il est fini : le temps accéléré saute parfois la fin d'un chantier.
         if !b.done() || house.low {
             house.low = !b.done();
-            at.translation.y = stand(relief, play, (b.x, b.z), b.turn).translation.y - sunk(b);
+            at.translation.y = foot(relief, play, b).translation.y - sunk(b);
         }
         if now != house.model {
             stuff.ring(&mut commands, Fluff::Dust, at.translation, radius(b.make), 9);
             (house.model, house.age) = (now, 0.0);
-            shape.0 = mill::body(&mut library, &mut meshes, &house.model, &far(&house.model, light));
+            shape.0 = body(&mut library, &mut meshes, b.make, &house.model, light);
             sails.iter().filter(|(_, on)| on.parent() == e).for_each(|(s, _)| commands.entity(s).despawn());
             commands.entity(e).with_children(|p| mill::hoist(p, &mut library, &mut meshes, &paints, &house.model, b.id));
             house.light = light;
@@ -336,7 +375,7 @@ fn raise(
         }
         if light != house.light {
             house.light = light;
-            shape.0 = mill::body(&mut library, &mut meshes, &house.model, &far(&house.model, light));
+            shape.0 = body(&mut library, &mut meshes, b.make, &house.model, light);
         }
         if house.age < 1.0 {
             house.age = (house.age + time.delta_secs() / 0.5).min(1.0);
@@ -352,7 +391,7 @@ fn raise(
                 (lit[*k], fire.want) = (true, fierce(b, *k, blaze));
             }
             if lit[..blaze].contains(&false) {
-                let roofs = fire::roofs(library.model(&house.model), tall(b.make, b.ground, b.age) / SIZE, BLAZE.len(), b.id);
+                let roofs = fire::roofs(&library.copy(&house.model), tall(b.make, b.ground, b.age) / SIZE, BLAZE.len(), b.id);
                 commands.entity(e).with_children(|p| {
                     for (k, at) in roofs.into_iter().enumerate().take(blaze).filter(|(k, _)| !lit[*k]) {
                         p.spawn((Blaze(k), tinder.light(&paints, BLAZE[k], at, fierce(b, k, blaze))));
@@ -362,8 +401,8 @@ fn raise(
         }
     }
     for b in play.buildings().filter(|b| !known.contains(&b.id)) {
-        let (mut at, model) = (stand(relief, play, (b.x, b.z), b.turn), model(b));
-        let shape = mill::body(&mut library, &mut meshes, &model, &far(&model, light));
+        let (mut at, model) = (foot(relief, play, b), model(b));
+        let shape = body(&mut library, &mut meshes, b.make, &model, light);
         // Celui que l'on découvre était déjà là.
         let fresh = play.events.contains(&Event::Placed(b.id));
         if fresh {
@@ -375,6 +414,9 @@ fn raise(
         let shape = house.model.clone();
         let mut house = commands.spawn((house, look, at));
         house.with_children(|p| mill::hoist(p, &mut library, &mut meshes, &paints, &shape, b.id));
+        if let Some(weir) = weir(b) {
+            house.insert(weir);
+        }
         if b.make == Make::Hearth {
             house.with_children(|p| {
                 p.spawn(tinder.light(&paints, fire::CAMP, FIRE, fire::CAMPFIRE));
@@ -570,7 +612,7 @@ fn mark(
             Bars::Hurt => part < 1.0,
             Bars::Picked => false,
         };
-        let over = vec3(at.x, relief.floor(at) + tall(b.make, b.ground, b.age) + 0.25, at.y);
+        let over = vec3(at.x, relief.ground(at) + tall(b.make, b.ground, b.age) + 0.25, at.y);
         let wide = (radius(b.make) * 1.1).min(1.4);
         if !b.done() && b.owner == play.me {
             marks.bar(camera, over, (wide, 0.1), self::part(b), Ink::White);
@@ -649,7 +691,7 @@ fn haunt(
         return;
     };
     let mut at = upright(relief, ghost.at, ghost.angle);
-    at.translation.y += 0.06;
+    at.translation.y = 0.06 + if ghost.make == Make::Dam { 0.0 } else { at.translation.y };
     let paint = &paints.ghost[usize::from(ghost.no.is_some())];
     // Il prend la forme du terrain que l'on survole.
     let (ground, age) = (picked.ground, play.world.age(play.me));

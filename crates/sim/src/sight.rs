@@ -2,6 +2,7 @@
 //!
 //! Tout se déduit de la partie : rien ici n'entre dans son empreinte.
 
+use crate::dam::Dam;
 use crate::giant::LOOMS;
 use crate::grid::{Grid, HALF_X, STEP_X, STEP_Z};
 use crate::land::No;
@@ -131,8 +132,8 @@ impl World {
             let seen = self.buildings.iter().filter(|b| b.owner != p && clear(b));
             // De loin, on ne sait rien de ce qui s'y prépare.
             let hidden = |b: &Building| {
-                let harbor = b.harbor.as_ref().map(Harbor::glimpsed);
-                Building { queue: Vec::new(), made: 0, rally: None, route: None, study: None, harbor, ..b.clone() }
+                let (harbor, dam) = (b.harbor.as_ref().map(Harbor::glimpsed), b.dam.as_ref().map(Dam::glimpsed));
+                Building { queue: Vec::new(), made: 0, rally: None, route: None, study: None, harbor, dam, ..b.clone() }
             };
             memory.extend(seen.map(hidden));
             memory.sort_unstable_by_key(|b| b.id);
@@ -203,12 +204,20 @@ impl World {
 
     /// Le terrain s'y prête-t-il ? On ne bâtit pas sur ce que l'on n'a jamais vu.
     pub fn fits(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
-        if self.explored(player, x, z) { self.land.fits(make, x, z) } else { Err(No::Unknown) }
+        match make {
+            _ if !self.explored(player, x, z) => Err(No::Unknown),
+            Make::Dam => self.spans(x, z),
+            _ => self.land.fits(make, x, z),
+        }
     }
 
     /// Un premier avis, bien plus vite rendu : on ne sait pas encore si cela fermerait un passage.
     pub fn stands(&self, player: u8, make: Make, x: i32, z: i32) -> Result<(), No> {
-        if self.explored(player, x, z) { self.land.stands(make, x, z) } else { Err(No::Unknown) }
+        match make {
+            _ if !self.explored(player, x, z) => Err(No::Unknown),
+            Make::Dam => self.spans(x, z),
+            _ => self.land.stands(make, x, z),
+        }
     }
 
     /// La cible est sortie de notre vue : on va voir là où elle était.

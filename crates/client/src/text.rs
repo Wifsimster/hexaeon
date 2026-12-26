@@ -326,6 +326,11 @@ texts! {
     Arsenal4: "Gun roundhouse", "Rotonde des canons", "Rotonda de cañones";
     Arsenal5: "Missile silo", "Silo", "Silo de misiles";
     Arsenal6: "Colossus cradle", "Berceau du colosse", "Cuna del coloso";
+    Dam2: "Log dam", "Barrage de rondins", "Presa de troncos";
+    Dam3: "Dike and mill", "Digue et moulin", "Dique y molino";
+    Dam4: "Stone lock", "Écluse de pierre", "Esclusa de piedra";
+    Dam5: "Power dam", "Barrage électrique", "Presa eléctrica";
+    Dam6: "Veil of light", "Voile de lumière", "Velo de luz";
     Tower2: "Ballista tower", "Tour à baliste", "Torre de balista";
     Tower3: "Battlement tower", "Tour à créneaux", "Torre almenada";
     Tower4: "Searchlight tower", "Tour à projecteur", "Torre de reflector";
@@ -551,6 +556,9 @@ texts! {
     TooPoor: "Not enough resources", "Pas assez de ressources", "Faltan recursos";
     NeedsFirst: "First build: {}", "Il faut d'abord : {}", "Primero construye: {}";
     OnWater: "Not on water", "Pas sur l'eau", "No sobre el agua";
+    OnStream: "A dam goes across a river ford", "Un barrage se pose en travers d'un gué", "Una presa se pone sobre un vado del río";
+    OnLake: "A lake will cover this spot", "Un lac recouvrira cet endroit", "Un lago cubrirá este lugar";
+    OnBed: "The river will flow here again", "La rivière repassera par ici", "El río volverá a pasar por aquí";
     OnRock: "Not on a mountain", "Pas sur une montagne", "No en la montaña";
     OnTrees: "Trees are in the way", "Des arbres gênent", "Hay árboles en medio";
     OnDeposit: "Too close to a deposit", "Trop près d'un gisement", "Demasiado cerca de un yacimiento";
@@ -646,12 +654,6 @@ texts! {
     DaysAgo: "{} d ago", "il y a {} j", "hace {} d";
     NoLonger: "This game can no longer be resumed", "Cette partie ne peut plus être reprise", "Esta partida ya no se puede reanudar";
     Controls: "Controls", "Commandes", "Controles";
-    HelpSelect: "Left click or drag: select", "Clic gauche ou glisser : choisir", "Clic izquierdo o arrastrar: elegir";
-    HelpMove: "Right click: move, gather, build or attack", "Clic droit : aller, récolter, bâtir ou attaquer", "Clic derecho: ir, recolectar, construir o atacar";
-    HelpTrade: "Right click a trading post, market selected: open a route", "Clic droit sur un comptoir, marché choisi : ouvrir une route", "Clic derecho en un puesto comercial, con el mercado elegido: abrir una ruta";
-    HelpCamera: "{}, arrows, edges or middle button: camera", "{}, flèches, bords ou clic molette : caméra", "{}, flechas, bordes o botón central: cámara";
-    HelpZoom: "Wheel: zoom, or turn the building you place", "Molette : zoom, ou tourner le bâtiment que l'on pose", "Rueda: zoom, o girar el edificio que colocas";
-    HelpGroups: "Ctrl + 1 to 9: create a group", "Ctrl + 1 à 9 : créer un groupe", "Ctrl + 1 a 9: crear un grupo";
     Updating: "Update: {}%", "Mise à jour : {} %", "Actualización: {} %";
     UpdateReady: "Version {} is ready. Restart", "La version {} est prête. Relancer", "La versión {} está lista. Reiniciar";
     UpdateManual: "Version {} is available. Download", "La version {} est disponible. Télécharger", "La versión {} está disponible. Descargar";
@@ -663,6 +665,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteDams: "The river changes sides", "La rivière change de camp", "El río cambia de bando";
+    NoteDamsText: "From the Bronze Age, a dam goes up across a ford, and you walk over it. Behind it a lake rises, and your fields drink. Below it the river runs dry: your neighbour's fields go thirsty, and anyone can cross on foot. Open the gates, and all that water leaves at once: the wave sweeps away whoever stands in the bed, your own people too. If someone knocks the dam down, it is the same wave, and it breaks the walls along the banks. Mill, lock, turbines, then a veil of light: each age holds the river back in its own way. Rather do without? “Advanced settings”.", "Dès l'âge du bronze, un barrage se dresse en travers d'un gué, et l'on passe dessus. Derrière, un lac monte, et tes champs boivent. Devant, la rivière s'assèche : les champs du voisin ont soif, et l'on traverse à pied. Ouvre les vannes, et toute cette eau repart d'un coup : la vague emporte qui se trouve dans le lit, les tiens aussi. Si quelqu'un abat le barrage, c'est la même vague, et elle abîme les murs sur les rives. Moulin, écluse, turbines, puis voile de lumière : chaque époque retient la rivière à sa façon. Tu préfères t'en passer ? « Réglages avancés ».", "Desde la Edad del Bronce, una presa se alza sobre un vado, y se pasa por encima. Detrás crece un lago, y tus campos beben. Delante, el río se seca: los campos del vecino pasan sed, y se cruza a pie. Abre las compuertas y toda esa agua se va de golpe: la ola se lleva a quien esté en el lecho, también a los tuyos. Si alguien derriba la presa, es la misma ola, y daña los muros de las orillas. Molino, esclusa, turbinas y luego un velo de luz: cada época retiene el río a su manera. ¿Prefieres prescindir de ella? «Ajustes avanzados».";
     NoteWind: "The wind rises", "Le vent se lève", "Se levanta el viento";
     NoteWindText: "Each island now has its wind: look at the smoke. It carries the soot of your forges over the land, yours or your neighbour's, and the guardian goes after whoever sent it. Before you build, you see where the smoke will go. The wind takes flames from one roof to the next, drives ships at full sail and turns the mills faster where nothing shelters them. In winter it changes sides. Rather do without? Switch it off in “Advanced settings”.", "Chaque île a maintenant son vent : regarde les fumées. Il porte la suie de tes forges sur la terre, la tienne ou celle du voisin, et le gardien s'en prend à qui l'a envoyée. Avant de bâtir, tu vois où la fumée ira. Le vent pousse les flammes d'un toit à l'autre, gonfle les voiles des navires et fait tourner plus vite les moulins que rien n'abrite. L'hiver, il change de côté. Tu préfères t'en passer ? Coupe-le dans « Réglages avancés ».", "Cada isla tiene ahora su viento: mira el humo. Lleva el hollín de tus fraguas sobre la tierra, la tuya o la del vecino, y el guardián va a por quien lo envió. Antes de construir, ves adónde irá el humo. El viento empuja las llamas de un tejado a otro, hincha las velas de los barcos y hace girar más deprisa los molinos que nada resguarda. En invierno cambia de lado. ¿Prefieres prescindir de él? Quítalo en «Ajustes avanzados».";
     NoteTwists: "The game you want", "La partie que tu veux", "La partida que quieres";
@@ -677,8 +681,6 @@ texts! {
     NoteNightText: "Every few minutes, evening comes softly over the island. Windows light up one by one, and lamps line the streets: torches, lanterns, gas lamps, street lights, then floating beacons, one kind for each age. The night stays bright, and nothing changes in the rules. Rather have daylight all the time? Settings, Graphics.", "Toutes les quelques minutes, le soir tombe doucement sur l'île. Les fenêtres s'allument une à une, et des lampes bordent les rues : torches, lanternes, becs de gaz, lampadaires, puis balises qui flottent, à chaque époque la sienne. La nuit reste claire, et rien ne change dans les règles. Tu préfères le plein jour ? Réglages, Image.", "Cada pocos minutos, la tarde cae suavemente sobre la isla. Las ventanas se encienden una a una, y las calles se llenan de luces: antorchas, faroles, lámparas de gas, farolas y balizas que flotan, una para cada época. La noche sigue siendo clara, y nada cambia en las reglas. ¿Prefieres que siempre sea de día? Ajustes, Imagen.";
     NoteFilm: "The film of your game", "Le film de ta partie", "La película de tu partida";
     NoteFilmText: "When a game ends, click “Watch the film”: the island plays it all again in less than a minute, from the first hut to the last day. Seasons fly by, the village moves from age to age, roads draw themselves, and time slows down where a battle raged, a Wonder rose or a village fell. “Save the video” puts it in your Videos folder, with its music, small enough to send to your friends.", "À la fin d'une partie, clique sur « Voir le film » : l'île la rejoue tout entière en moins d'une minute, de la première hutte au dernier jour. Les saisons défilent, le village passe d'une époque à l'autre, les routes se tracent, et le temps ralentit là où une bataille a fait rage, où une Merveille s'est dressée, où un village est tombé. « Garder la vidéo » la range dans ton dossier Vidéos, avec sa musique, assez légère pour l'envoyer à tes amis.", "Al terminar una partida, haz clic en «Ver la película»: la isla la repite entera en menos de un minuto, de la primera choza al último día. Las estaciones vuelan, la aldea pasa de una era a otra, los caminos se trazan solos y el tiempo se frena donde hubo una gran batalla, donde se alzó una Maravilla o donde cayó una aldea. «Guardar el vídeo» lo deja en tu carpeta Vídeos, con su música y lo bastante ligero para enviarlo a tus amigos.";
-    NoteRanks: "An army that marches together", "Une armée qui marche ensemble", "Un ejército que marcha unido";
-    NoteRanksText: "Those who leave together arrive together: warriors and riders in front, engines in the middle, archers behind, at the pace of the slowest. At the first enemy, everyone charges. In a hurry? Right-click twice: everyone runs at their own pace. The computer's armies march the same way.", "Ceux qui partent ensemble arrivent ensemble : guerriers et cavaliers devant, engins au milieu, tireurs derrière, au pas du plus lent. Au premier ennemi, chacun charge. Pressé ? Deux clics droits, et chacun court à son allure. Les armées de l'ordinateur marchent de la même façon.", "Quienes salen juntos llegan juntos: guerreros y jinetes delante, máquinas en medio, tiradores detrás, al paso del más lento. Ante el primer enemigo, todos cargan. ¿Con prisa? Dos clics derechos y cada uno corre a su ritmo. Los ejércitos del ordenador marchan igual.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";
@@ -894,6 +896,8 @@ texts! {
     TwistWindHint: "It carries smoke and sparks away, drives the sails, and turns in winter.", "Il emporte les fumées et les flammèches, pousse les voiles, et tourne l'hiver.", "Se lleva el humo y las chispas, empuja las velas y cambia en invierno.";
     TwistLegends: "Legends", "Légendes", "Leyendas";
     TwistLegendsHint: "Whoever fights, hunts or explores enough makes a name and grows stronger, on every side.", "Qui se bat, chasse ou explore assez se fait un nom et devient plus fort, dans chaque camp.", "Quien lucha, caza o explora lo suficiente se hace un nombre y se vuelve más fuerte, en todos los bandos.";
+    TwistDams: "Dams", "Barrages", "Presas";
+    TwistDamsHint: "They raise a lake, dry up the river below, and let go of a wave if they break.", "Ils montent un lac, assèchent la rivière en aval, et lâchent une vague s'ils cèdent.", "Forman un lago, secan el río aguas abajo y sueltan una ola si ceden.";
     Without: "Without: {}", "Sans : {}", "Sin: {}";
     SeasonsMild: "In this game the year has no winter: fields grow all year round.", "Dans cette partie, l'année n'a pas d'hiver : les champs poussent tout le temps.", "En esta partida el año no tiene invierno: los campos crecen siempre.";
     // Changer d'époque.
@@ -1115,6 +1119,27 @@ texts! {
     SmokesOver: "Its smoke would soil a rival's fields: {}", "Ses fumées iraient salir les champs d'un rival : {}", "Su humo ensuciaría los campos de un rival: {}";
     WindyHere: "In full wind: this mill would yield {}% more", "En plein vent : ce moulin rendrait {} % de plus", "A pleno viento: este molino rendiría un {} % más";
     WindyMill: "Mill in full wind: {}% more food", "Moulin en plein vent : {} % de nourriture en plus", "Molino a pleno viento: {} % más de comida";
+    DamHint: "Across a ford. The lake waters your fields, the river dries up below. Open the gates: the wave sweeps away whoever is there.", "En travers d'un gué. Le lac abreuve tes champs, la rivière s'assèche en aval. Ouvre les vannes : la vague emporte qui s'y trouve.", "Sobre un vado. El lago riega tus campos y el río se seca aguas abajo. Abre las compuertas: la ola se lleva a quien esté allí.";
+    OpenGates: "Open the gates", "Ouvrir les vannes", "Abrir las compuertas";
+    OpenGatesHint: "From half full on, the lake rushes out: the wave sweeps away everyone in the riverbed, your people too.", "Dès qu'il est à moitié plein, le lac part d'un coup : la vague emporte tous ceux du lit, les tiens aussi.", "Desde la mitad, el lago sale de golpe: la ola se lleva a todos los que estén en el cauce, también a los tuyos.";
+    CloseGates: "Close the gates", "Fermer les vannes", "Cerrar las compuertas";
+    CloseGatesHint: "The lake fills in a minute, and the riverbed dries up below.", "Le lac se remplit en une minute, et le lit s'assèche en aval.", "El lago se llena en un minuto y el cauce se seca aguas abajo.";
+    LakeRises: "The lake is rising", "Le lac monte", "El lago sube";
+    LakeFull: "The lake is full", "Le lac est plein", "El lago está lleno";
+    LakeOpen: "Gates open: the river runs", "Vannes ouvertes : la rivière coule", "Compuertas abiertas: el río corre";
+    LakeWave: "The wave is on its way", "La vague est partie", "La ola va bajando";
+    LakeStarved: "The river no longer comes this far", "La rivière n'arrive plus jusqu'ici", "El río ya no llega hasta aquí";
+    DamDrinks: "Your fields that would drink: {}", "Tes champs qui boiraient : {}", "Campos tuyos que beberían: {}";
+    DamThirst: "Your fields that would go thirsty: {}", "Tes champs qui auraient soif : {}", "Campos tuyos que pasarían sed: {}";
+    DamRivals: "Rival fields that would go thirsty: {}", "Champs d'un rival qui auraient soif : {}", "Campos rivales que pasarían sed: {}";
+    DamWheels: "Workshops it would drive: {}", "Ateliers qu'il ferait tourner : {}", "Talleres que movería: {}";
+    LakeWaters: "The lake waters it: {}% more food", "Le lac l'abreuve : {} % de nourriture en plus", "El lago lo riega: {} % más de comida";
+    BedThirsts: "The river is dry: {}% less food", "La rivière est à sec : {} % de nourriture en moins", "El río está seco: {} % menos de comida";
+    WaterDrives: "The dam drives it: {}% faster", "Le barrage le fait tourner : {} % plus vite", "La presa lo mueve: {} % más rápido";
+    DamBroke: "Our dam has burst!", "Notre barrage a cédé !", "¡Nuestra presa ha cedido!";
+    WaveComes: "A wave is rushing down the river!", "Une vague dévale la rivière !", "¡Una ola baja por el río!";
+    WaveTakes: "The wave is sweeping our people away!", "La vague emporte les nôtres !", "¡La ola se lleva a los nuestros!";
+    WaveHits: "The wave is battering our walls!", "La vague frappe nos murs !", "¡La ola golpea nuestros muros!";
     Caught: "The wind carries the fire to our roofs!", "Le vent porte le feu sur nos toits !", "¡El viento lleva el fuego a nuestros tejados!";
     FieldSooted: "{}: soiled by smoke", "{} : la fumée salit la terre", "{}: el humo ensucia la tierra";
     AshHere: "Ash: half as much food again", "Cendres : moitié plus de nourriture", "Ceniza: la mitad más de comida";

@@ -78,7 +78,7 @@ const SORTED: i32 = 10;
 
 /// Ce qu'il vaut mieux transformer d'abord : la manufacture, dont tout le reste attend la matière, puis de quoi se battre
 /// et de quoi produire.
-const FIRST: [Make; 13] = [
+const FIRST: [Make; 14] = [
     Make::Factory,
     Make::Barracks,
     Make::Camp,
@@ -92,6 +92,7 @@ const FIRST: [Make; 13] = [
     Make::Tower,
     Make::Store,
     Make::Hut,
+    Make::Dam,
 ];
 
 /// Les travaux d'un bâtiment qui change d'époque.

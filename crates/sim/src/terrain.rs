@@ -8,6 +8,8 @@ pub enum Water {
     Ocean,
     River,
     Ford,
+    /// Une rivière qu'un barrage a mise à sec : on y marche. Une île n'en a jamais en naissant : voir `dam`.
+    Bed,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -70,6 +72,8 @@ pub struct Terrain {
     pub biome: Vec<Biome>,
     /// Le milieu de chaque volcan.
     pub craters: Vec<usize>,
+    /// De chaque case de rivière, gués compris, la suivante vers la mer. Les étangs n'en ont pas.
+    pub down: Vec<Option<u32>>,
     /// Les plages et les bancs de sable que la mer couvre à marée haute.
     pub low: Vec<bool>,
     pub blocked: Vec<bool>,
@@ -82,7 +86,7 @@ pub const SHUT: u8 = 0x3f;
 
 impl Terrain {
     pub fn walkable(&self, i: usize) -> bool {
-        matches!(self.water[i], Water::Land | Water::Ford)
+        matches!(self.water[i], Water::Land | Water::Ford | Water::Bed)
             && self.level[i] < MOUNTAIN
             && self.deposit[i] == Deposit::None
             && !self.blocked[i]
@@ -101,7 +105,7 @@ impl Terrain {
 
     fn cost(&self, from: usize, to: usize) -> i32 {
         let base = match (self.water[to], self.forest[to]) {
-            (Water::Ford, _) => 18,
+            (Water::Ford | Water::Bed, _) => 18,
             (_, true) => 16,
             _ if self.biome[to] == Biome::Marsh => 12,
             _ => 10,

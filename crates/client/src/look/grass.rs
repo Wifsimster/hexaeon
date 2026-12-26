@@ -93,6 +93,8 @@ pub fn grow(
 }
 
 fn sow(relief: &Relief, c: IVec2, dense: f32, fade: f32) -> Option<Mesh> {
+    // Un lac que l'on retient la noie sans la refaire : voir `grass.wesl`.
+    let relief = &relief.undammed();
     let mut seed = (c.x as u32).wrapping_mul(7919) ^ (c.y as u32).wrapping_mul(104_729);
     let mut next = || {
         seed = seed.wrapping_add(1);

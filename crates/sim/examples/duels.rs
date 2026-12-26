@@ -17,12 +17,14 @@
 //! comment cela finit.
 //! `cargo run --release -p sim --example duels -- légendes [parties] [niveau]` : qui se fait un nom, quand, et ce qu'il devient.
 //! `cargo run --release -p sim --example duels -- époques [parties] [niveau]` : quand on y entre, si personne n'attaque.
+//! `cargo run --release -p sim --example duels -- barrages [parties] [niveau]` : combien d'îles ont un gué près d'un foyer, ce que
+//! les barrages y font, puis qui en bâtit contre qui n'en bâtit pas.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use sim::grid::HEX;
+use sim::grid::{HEX, STEP_X};
 use sim::lore::CREEDS;
 use sim::math::length;
 use sim::{
@@ -529,6 +531,99 @@ fn legends(games: u32, level: Level) {
 /// Une sorte de soldats, et la monture des cavaliers.
 type Troop = (Kind, Biome);
 
+/// Sur cent îles de chaque taille : combien ont un gué où bâtir un barrage à moins de douze hexagones d'un foyer, ce que l'eau y
+/// prendrait, et ce que prend de le savoir.
+fn rivers() {
+    for (size, players) in MapSize::ALL.into_iter().zip(2u8..) {
+        let (mut some, mut every, mut fords, mut lakes, mut beds, mut worst) = (0, 0, 0, 0, 0, 0);
+        for k in 0..100 {
+            let world = World::new(&Setup::new(format!("GUE{k}"), size, players));
+            let homes: Vec<(i32, i32)> = world.map.starts.iter().map(|&s| world.land.grid().center(s)).collect();
+            let near = |home: &(i32, i32)| world.fords().filter(|f| length(f.0 - home.0, f.1 - home.1) < 12 * STEP_X).count();
+            let served = homes.iter().filter(|home| near(home) > 0).count();
+            some += u32::from(served > 0);
+            every += u32::from(served == homes.len());
+            for (x, z) in world.fords() {
+                let start = std::time::Instant::now();
+                let dam = world.reservoir(x, z).expect("un gué libre");
+                worst = worst.max(start.elapsed().as_micros());
+                (fords, lakes, beds) = (fords + 1, lakes + dam.lake.len(), beds + dam.bed.len());
+            }
+        }
+        println!(
+            "{size:?} : {some} îles sur 100 ont un gué près d'un foyer, {every} près de chacun ; {:.1} gués par île, un lac de {:.1} cases, un lit de {:.1} ; au pire {worst} µs",
+            fords as f32 / 100.0,
+            lakes as f32 / fords.max(1) as f32,
+            beds as f32 / fords.max(1) as f32
+        );
+    }
+}
+
+/// Deux ordinateurs, sur une île de chaque taille à tour de rôle : ce que deviennent leurs barrages, et qui l'eau emporte.
+fn floods(games: u32, level: Level) {
+    let (next, all) = (AtomicU32::new(0), Mutex::new([0u64; 10]));
+    std::thread::scope(|s| {
+        for _ in 0..threads() {
+            s.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    if k >= games {
+                        return;
+                    }
+                    let mut world = World::new(&Setup::new(format!("BARRAGE{k}"), MapSize::ALL[k as usize % 3], 2));
+                    world.bots = (0..2).map(|p| Bot::new(p, level)).collect();
+                    let mut sum = [0u64; 10];
+                    while world.winner().is_none() && world.tick < LONG {
+                        world.step(&[]);
+                        let mut swept = Vec::new();
+                        for event in &world.events {
+                            match event {
+                                Event::Built(id) if world.building(*id).is_some_and(|b| b.make == Make::Dam) => {
+                                    sum[1] += u64::from(sum[0] == 0);
+                                    sum[2] += if sum[0] == 0 { u64::from(world.tick) } else { 0 };
+                                    sum[0] += 1;
+                                }
+                                Event::Brimmed(_) => sum[3] += 1,
+                                Event::Burst { broke, .. } => sum[if *broke { 5 } else { 4 }] += 1,
+                                Event::Swept { on: Target::Unit(id), .. } => {
+                                    sum[6] += 1;
+                                    swept.push(*id);
+                                }
+                                Event::Swept { .. } => sum[7] += 1,
+                                Event::Died(u) if swept.contains(&u.id) => sum[8] += 1,
+                                _ => {}
+                            }
+                        }
+                        let field = |b: &&Building| b.make == Make::Field && b.done() && world.watered(b.x, b.z) > 0;
+                        if world.tick.is_multiple_of(1200) && world.buildings.iter().any(|b| field(&b)) {
+                            sum[9] += 1;
+                        }
+                    }
+                    all.lock().unwrap().iter_mut().zip(sum).for_each(|(all, n)| *all += n);
+                }
+            });
+        }
+    });
+    let all = all.into_inner().unwrap();
+    let each = |k: usize| all[k] as f32 / games as f32;
+    println!(
+        "{level:?} : {:.2} barrages par partie, dans {} sur {games}, le premier à {:.1} min ; {:.2} lacs pleins",
+        each(0),
+        all[1],
+        all[2] as f32 / 1200.0 / all[1].max(1) as f32,
+        each(3)
+    );
+    println!(
+        "vagues par partie : {:.2} lâchées, {:.2} d'un barrage abattu ; emportés {:.2}, dont {:.2} noyés, et {:.2} bêtes ; {:.1} minutes avec un champ qui boit",
+        each(4),
+        each(5),
+        each(6),
+        each(8),
+        each(7),
+        each(9)
+    );
+}
+
 /// Ce que coûte ce soldat, un outil comptant pour trois et le métal pour quatre.
 fn worth(kind: Kind) -> i32 {
     let weigh = [(Good::Food, 1), (Good::Wood, 1), (Good::Tools, 3), (Good::Metal, 4)];
@@ -667,6 +762,11 @@ fn main() {
         Some("légendes") => return legends(games, level(3).unwrap_or(Level::Normal)),
         Some("allure") => return pace(said(2).and_then(|n| n.parse().ok()).unwrap_or(4)),
         Some("époques") => return epochs(games, level(3).unwrap_or(Level::Normal)),
+        Some("barrages") => {
+            rivers();
+            floods(games, level(3).unwrap_or(Level::Normal));
+            return versus(games, level(3).unwrap_or(Level::Normal), |bot| bot.dams = false);
+        }
         _ => {}
     }
     let wanted: u32 = std::env::args().nth(1).and_then(|n| n.parse().ok()).unwrap_or(6);

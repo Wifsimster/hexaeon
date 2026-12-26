@@ -19,26 +19,26 @@ import { landed, type Change } from './plans.ts';
 
 // ------------------------------------------------------------- matières
 
-const TRUNK = { low: '#5a3d28', mid: '#76543a', high: '#8d6846' } as const;
-const MOSS = ['#5f7236', '#6d8a3a', '#809c43'] as const;
-const CUT = '#e2b981';
+export const TRUNK = { low: '#5a3d28', mid: '#76543a', high: '#8d6846' } as const;
+export const MOSS = ['#5f7236', '#6d8a3a', '#809c43'] as const;
+export const CUT = '#e2b981';
 const HUMUS = '#8d6b44';
 const LEAVES = { low: '#4c9440', high: '#8cc552' } as const;
 /** Les poutres équarries du bronze, et leurs bardeaux d'écorce. */
-const HEWN = ['#a06f43', '#8c5f38', '#b27f50'] as const;
-const BARKED = ['#6b4a32', '#7b573b', '#5d402b'] as const;
+export const HEWN = ['#a06f43', '#8c5f38', '#b27f50'] as const;
+export const BARKED = ['#6b4a32', '#7b573b', '#5d402b'] as const;
 /** Le pin goudronné des églises de bois debout. */
-const TAR = ['#5b4131', '#6a4c38', '#4e372a'] as const;
-const STAVE = ['#8f5f38', '#9d6b41', '#815430'] as const;
+export const TAR = ['#5b4131', '#6a4c38', '#4e372a'] as const;
+export const STAVE = ['#8f5f38', '#9d6b41', '#815430'] as const;
 /** Le bardage miel de l'industrie, sa dentelle, ses bardeaux verts. */
 const SIDING = '#d3a05c';
 const LACE = '#f8edd4';
-const GREEN = ['#4a6b50', '#567a5b', '#3f5e46'] as const;
+export const GREEN = ['#4a6b50', '#567a5b', '#3f5e46'] as const;
 /** Le séquoia de l'atome. */
-const REDWOOD = ['#a5583a', '#96492e', '#b4664a'] as const;
-const CEDAR = ['#7a5a44', '#8a684f', '#6b4d3a'] as const;
+export const REDWOOD = ['#a5583a', '#96492e', '#b4664a'] as const;
+export const CEDAR = ['#7a5a44', '#8a684f', '#6b4d3a'] as const;
 /** Le bois vivant des étoiles, et ce qui luit dessous. */
-const ALIVE = ['#a27a52', '#916a45', '#b38a5f'] as const;
+export const ALIVE = ['#a27a52', '#916a45', '#b38a5f'] as const;
 const LILAC = '#c9a6f5';
 
 const pick = <T>(b: Builder, list: readonly T[]): T => list[Math.floor(b.random() * list.length)];
@@ -49,9 +49,9 @@ const wood = (b: Builder, tones: readonly string[], snow = 0.3): void => void b.
 type Lobe = readonly [x: number, y: number, z: number, r: number, squash?: number];
 
 /** Un coussin de mousse. */
-const pad = (b: Builder, r: number, h = r * 0.42): void => void b.use(pick(b, MOSS), { vary: 0.07, snow: 1 }).lathe([[r, -0.006], [r * 0.8, h * 0.65], [0, h]], 6, { rough: 0.14 });
+export const pad = (b: Builder, r: number, h = r * 0.42): void => void b.use(pick(b, MOSS), { vary: 0.07, snow: 1 }).lathe([[r, -0.006], [r * 0.8, h * 0.65], [0, h]], 6, { rough: 0.14 });
 /** Un tronc vivant, cannelé, évasé sur ses racines ; la mousse au pied et d'un côté. */
-function bole(b: Builder, path: readonly Vec3[], r: readonly number[], o: { around?: number; roots?: number; moss?: number; free?: number; tone?: { low: string; mid: string } } = {}): void {
+export function bole(b: Builder, path: readonly Vec3[], r: readonly number[], o: { around?: number; roots?: number; moss?: number; free?: number; tone?: { low: string; mid: string } } = {}): void {
   const { around = 10, roots = 5, moss = 2, free = -1, tone: { low, mid } = TRUNK } = o;
   const at = (k: number, i: number, f = 1): Vec3 => {
     const a = (i / around) * TAU + k * 0.09;
@@ -85,7 +85,7 @@ const bough = (b: Builder, from: Vec3, to: Vec3, r: number, lift = 0.05, tone: s
   b.use(tone, { vary: 0.05, snow: 0.8, sway: 0.01 }).tube([from, [m[0], m[1] - lift, m[2]], to], [r, r * 0.72, r * 0.35], 5);
 };
 /** Une ramure : un cœur sombre par boule, puis des feuilles, plus claires vers le ciel. Aucune ne passe `reach`, l'emprise. */
-function foliage(b: Builder, lobes: readonly Lobe[], count: number, o: { reach?: number; size?: number; low?: string; high?: string } = {}): void {
+export function foliage(b: Builder, lobes: readonly Lobe[], count: number, o: { reach?: number; size?: number; low?: string; high?: string } = {}): void {
   const { reach = 0.72, size: long = 0.13, low: dark = LEAVES.low, high: pale = LEAVES.high } = o;
   const r = b.random;
   const sway = 0.07;
@@ -145,14 +145,14 @@ function pine(b: Builder, x: number, z: number, y0: number, y1: number, rad: num
 
 // ------------------------------------------------------------ sous-bois
 
-function fern(b: Builder, x: number, z: number, s = 1, y = -0.012): void {
+export function fern(b: Builder, x: number, z: number, s = 1, y = -0.012): void {
   for (let k = 0; k < 7; k++) {
     const a = k * 2.4 + x * 9;
     b.use(k % 2 ? '#5f9440' : '#7fb04e', { vary: 0.08, sway: 0.05, snow: 0.8 }).blade([x, y, z], [Math.cos(a), 0.8 - (k % 3) * 0.2, Math.sin(a)], (0.13 + b.random() * 0.04) * s, 0.045 * s, [Math.cos(a) * -0.4, 1, Math.sin(a) * -0.4], 0.95, 0.06, 0.035 * s);
   }
 }
 /** Un champignon rouge à pois, ou d'une autre teinte. */
-function cap(b: Builder, x: number, y: number, z: number, s = 1, hue = '#d8452f', spots = true): void {
+export function cap(b: Builder, x: number, y: number, z: number, s = 1, hue = '#d8452f', spots = true): void {
   b.move(x, y, z, () => b.size(s, s, s, () => {
     b.use('#f3e8d4', { snow: 0.2 }).lathe([[0.014, -0.01], [0.012, 0.045]], 5);
     b.use(hue, { vary: 0.08, snow: 0.8 }).move(0, 0.036, 0, () => b.lathe([[0.012, 0], [0.042, 0.004], [0.034, 0.024], [0, 0.036]], 7));
@@ -160,7 +160,7 @@ function cap(b: Builder, x: number, y: number, z: number, s = 1, hue = '#d8452f'
   }));
 }
 /** Un champignon en tablette, sur l'écorce. */
-const shelf = (b: Builder, x: number, y: number, z: number, r = 0.045, hue = b.random() < 0.5 ? '#e6a54e' : '#f0d3a0', glow: 0 | 3 = 0): void => {
+export const shelf = (b: Builder, x: number, y: number, z: number, r = 0.045, hue = b.random() < 0.5 ? '#e6a54e' : '#f0d3a0', glow: 0 | 3 = 0): void => {
   b.use(hue, { vary: 0.07, snow: 0.9 }).move(x, y, z, () => b.lathe([[r * 0.4, -r * 0.35], [r, 0], [r * 0.85, r * 0.28], [0, r * 0.4]], 8));
   if (glow) b.use(AQUA, { glow: 3, snow: 0, vary: 0 }).move(x, y - 0.004, z, () => b.lathe([[r * 0.35, -r * 0.4], [r * 0.93, -0.004]], 8));
 };
@@ -194,7 +194,7 @@ function rounds(b: Builder, spots: ReadonlyArray<readonly [number, number, numbe
 // ---------------------------------------------------------------- bois
 
 /** Un rondin couché, ses deux bouts frais. */
-function log(b: Builder, from: Vec3, to: Vec3, r: number, color: string = pick(b, [TRUNK.mid, TRUNK.high, '#9f744a']), around = 6): void {
+export function log(b: Builder, from: Vec3, to: Vec3, r: number, color: string = pick(b, [TRUNK.mid, TRUNK.high, '#9f744a']), around = 6): void {
   b.use(color, { vary: 0.09, snow: 0.5 }).tube([from, to], [r * 1.04, r * 0.97], around);
   const d = unit(sub(to, from));
   const side = unit(cross(Math.abs(d[1]) > 0.95 ? [0, 0, 1] : [0, 1, 0], d));
@@ -217,7 +217,7 @@ function stack(b: Builder, x: number, z: number, yaw: number, n: number, s = 1, 
   }));
 }
 /** Une poutre équarrie, ses deux bouts frais sciés. */
-function balk(b: Builder, a: Vec3, c: Vec3, t: number, h: number, tones: readonly string[] = HEWN, ends = true): void {
+export function balk(b: Builder, a: Vec3, c: Vec3, t: number, h: number, tones: readonly string[] = HEWN, ends = true): void {
   wood(b, tones, 0.4);
   bar(b, a, c, t, h);
   if (!ends) return;
@@ -241,7 +241,7 @@ function hewn(b: Builder, w: number, d: number, y0: number, y1: number, rows: nu
   }
 }
 /** Une rangée de planches debout sur un mur droit, en z = 0, leurs couvre-joints ; `top` donne la hauteur en x. */
-function staves(b: Builder, len: number, y0: number, top: (x: number) => number, n: number, tones: readonly string[] = STAVE, joint = true): void {
+export function staves(b: Builder, len: number, y0: number, top: (x: number) => number, n: number, tones: readonly string[] = STAVE, joint = true): void {
   for (let k = 0; k < n; k++) {
     const [x0, x1] = [(k / n - 0.5) * len, ((k + 1) / n - 0.5) * len];
     wood(b, tones, 0.2);
@@ -272,7 +272,7 @@ function lap(b: Builder, y0: number, y1: number, rows: number, half: (y: number)
   }
 }
 /** Une dentelle de bois découpé qui pend de `a` à `c`. */
-function lace(b: Builder, a: Vec3, c: Vec3, n: number, h: number, color = LACE): void {
+export function lace(b: Builder, a: Vec3, c: Vec3, n: number, h: number, color = LACE): void {
   const d = unit(sub(c, a));
   const out = unit(cross(d, [0, 1, 0]));
   const at = (f: number, y: number, w = 0): Vec3 => { const p = along(a, c, f); return [p[0] + out[0] * w, p[1] - y * h, p[2] + out[2] * w]; };
@@ -298,7 +298,7 @@ function sunburst(b: Builder, half: number, drop: number, color = LACE): void {
 // -------------------------------------------------------------- toits
 
 /** Ce qui couvre : une essence, le collier du joueur en dents de scie à partir du rang `collar`, et la mousse qui gagne par taches. */
-function shingled(b: Builder, tones: readonly string[], o: { collar?: number; full?: number; deep?: number; moss?: number; rows?: number; seed?: number } = {}) {
+export function shingled(b: Builder, tones: readonly string[], o: { collar?: number; full?: number; deep?: number; moss?: number; rows?: number; seed?: number } = {}) {
   const { collar = -9, full = 1, deep = 2, moss = 0.35, rows = 6, seed = 0 } = o;
   const spots = [0, 1, 2, 3].map((k) => [(seed * 0.37 + k * 0.29) % 1, k ? (seed * 0.61 + k * 0.43) % 0.9 : 0.05, 0.15 + 0.1 * ((k * 0.7 + seed) % 1)] as const);
   return (row: number, k: number, n = 8): void => {
@@ -313,7 +313,7 @@ function shingled(b: Builder, tones: readonly string[], o: { collar?: number; fu
   };
 }
 /** Des écailles à bout rond, celles des églises de bois debout : l'arrondi prend tout ce que l'on voit. */
-function scales(b: Builder, roof: Spot, o: { rows: number; wide: number; paint: (row: number, k: number, n: number) => void; closed?: boolean; under?: string }): void {
+export function scales(b: Builder, roof: Spot, o: { rows: number; wide: number; paint: (row: number, k: number, n: number) => void; closed?: boolean; under?: string }): void {
   const { rows, wide, paint, closed = false, under = '#38271c' } = o;
   const [nu, nv] = closed ? [12, 2] : [4, 2];
   b.use(under, { vary: 0, snow: 0 });
@@ -343,7 +343,7 @@ function scales(b: Builder, roof: Spot, o: { rows: number; wide: number; paint: 
   }
 }
 /** Une faîtière de rondin et ses coussins de mousse. */
-function mossRidge(b: Builder, from: Vec3, to: Vec3, r: number, n: number, tone: string = TRUNK.mid): void {
+export function mossRidge(b: Builder, from: Vec3, to: Vec3, r: number, n: number, tone: string = TRUNK.mid): void {
   log(b, from, to, r, tone);
   for (let k = 0; k < n; k++) { const p = along(from, to, (k + 0.3 + b.random() * 0.4) / n); b.move(p[0], p[1] + r * 0.7, p[2], () => pad(b, 0.045 + b.random() * 0.03, 0.026)); }
 }
@@ -368,7 +368,7 @@ function verge(b: Builder, roof: readonly Spot[], u: number, r: number, paint: (
   }
 }
 /** Une tête de cerf sculptée au bout du faîte, tournée vers +x. */
-function stag(b: Builder, s = 1, fur: string = PATINA, horn: string = CREAM): void {
+export function stag(b: Builder, s = 1, fur: string = PATINA, horn: string = CREAM): void {
   b.size(s, s, s, () => {
     b.use(fur, { vary: 0.03, snow: 0.5 }).tube([[-0.05, -0.04, 0], [0.01, 0.03, 0], [0.05, 0.1, 0]], [0.036, 0.034, 0.028], 6);
     b.tube([[0.03, 0.125, 0], [0.08, 0.12, 0], [0.145, 0.085, 0]], [0.026, 0.033, 0.014], 6);
@@ -382,7 +382,7 @@ function stag(b: Builder, s = 1, fur: string = PATINA, horn: string = CREAM): vo
   });
 }
 /** Une tête de dragon au bout du faîte : long cou, crête, langue. Tournée vers +x. */
-function dragon(b: Builder, s = 1, hue: string = TAR[1], trim: string = GOLD): void {
+export function dragon(b: Builder, s = 1, hue: string = TAR[1], trim: string = GOLD): void {
   b.size(s, s, s, () => {
     b.use(hue, { vary: 0.04, snow: 0.5 }).tube([[-0.05, -0.03, 0], [0.02, 0.015, 0], [0.055, 0.075, 0], [0.05, 0.145, 0], [0.085, 0.19, 0], [0.135, 0.18, 0], [0.19, 0.195, 0]], [0.026, 0.026, 0.023, 0.02, 0.026, 0.017, 0.005], 5);
     b.tube([[0.09, 0.17, 0], [0.135, 0.15, 0], [0.17, 0.15, 0]], [0.016, 0.01, 0.004], 4);
@@ -481,7 +481,7 @@ function gable(b: Builder, y0: number, y1: number, half: (y: number) => number, 
 // -------------------------------------------------- les étoiles, vivantes
 
 /** Des troncs qui montent en se tressant : `line(v)` donne rayon et hauteur, `twist` en tours. `skip` laisse passer la porte. */
-function braid(b: Builder, n: number, line: (v: number) => Flat, twist: number, r: (v: number) => number, o: { steps?: number; around?: number; ways?: readonly number[]; from?: (k: number, way: number) => number; tones?: readonly string[]; spin?: number; squash?: number } = {}): void {
+export function braid(b: Builder, n: number, line: (v: number) => Flat, twist: number, r: (v: number) => number, o: { steps?: number; around?: number; ways?: readonly number[]; from?: (k: number, way: number) => number; tones?: readonly string[]; spin?: number; squash?: number } = {}): void {
   const { steps = 7, around = 5, ways = [1, -1], from = () => 0, tones = ALIVE, spin = 0, squash = 1 } = o;
   for (const way of ways) for (let k = 0; k < n; k++) {
     const start = from(k, way);
@@ -492,7 +492,7 @@ function braid(b: Builder, n: number, line: (v: number) => Flat, twist: number, 
 }
 const drumOf = (line: (v: number) => Flat): Spot => (u, v) => { const [r, y] = line(v); return [Math.sin(u * TAU) * r, y, Math.cos(u * TAU) * r]; };
 /** Un champignon des étoiles : le chapeau bombé, les lamelles qui luisent dessous, des pois de lumière. `stripes` : à la couleur du joueur. */
-function glowcap(b: Builder, x: number, y: number, z: number, r: number, h: number, o: { hue?: string; light?: string; stripes?: number; lean?: number; dots?: number; around?: number } = {}): void {
+export function glowcap(b: Builder, x: number, y: number, z: number, r: number, h: number, o: { hue?: string; light?: string; stripes?: number; lean?: number; dots?: number; around?: number } = {}): void {
   const { hue = '#e9dcc3', light = AQUA, stripes = 0, lean = 0, dots = 5, around = 14 } = o;
   const [tx, ty] = [lean * h, h];
   b.move(x, y, z, () => {

@@ -190,7 +190,7 @@ impl Unit {
         match self.steed().map(|s| s.knack) {
             Some(Knack::Woods) => forest && water == Water::Land,
             Some(Knack::Mire) => !forest,
-            Some(Knack::Lookout | Knack::Claws) => water == Water::Ford,
+            Some(Knack::Lookout | Knack::Claws) => matches!(water, Water::Ford | Water::Bed),
             _ => false,
         }
     }

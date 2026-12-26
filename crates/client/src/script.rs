@@ -29,11 +29,12 @@ use sim::grid::HEX;
 use sim::legend::{BATTLES, BEASTS};
 use sim::sea::{Harbor, Leg};
 use sim::wonder::AWAKEN;
-use sim::{Biome, Fame, Kind, Make, Mood, Phase, Task};
+use sim::{Biome, Fame, Kind, Make, Mood, Phase, Task, dam};
 
 use crate::eye::{Eye, Lens, Posed, aim};
 use crate::film::Gaze;
 use crate::game::{GIANT, Isle, Play, Session};
+use crate::hand::facing;
 use crate::lack;
 use crate::look::night::Hour;
 use crate::marks::{self, Marks};
@@ -109,6 +110,9 @@ enum Step {
     Dolly(Sight, Sight, f32),
     /// Fixe l'heure que l'on voit, ou la fait passer de l'une à l'autre en tant de secondes.
     Hour(f32, f32, f32),
+    /// Un barrage de ce joueur, au gué le plus proche de son foyer, et le repère y va, tourné vers l'amont : son lac en est à ce
+    /// centième. Ou bien il ouvre ses vannes.
+    Dam(u8, Option<f32>),
     /// Amène à ce centième la colère du gardien.
     Wrath(i32),
     /// Avance jusqu'à ce que cela arrive, et y place le repère de la caméra.
@@ -161,6 +165,8 @@ struct Shot {
     /// La personne ou la bête que le repère suit.
     after: Option<u32>,
     bare: bool,
+    /// Ce dont le repère est tourné, en degrés.
+    turned: f32,
 }
 
 fn code(name: &str) -> Option<KeyCode> {
@@ -264,6 +270,12 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             }
             "port" => Step::Quay(rest.parse().ok()?),
             "eveil" => Step::Awaken(rest.parse().ok().filter(|n| *n <= 100)?),
+            // « barrage 0 60 », puis « barrage 0 ouvre »
+            "barrage" => {
+                let (owner, what) = rest.split_once(' ')?;
+                let part = if what == "ouvre" { None } else { Some(what.parse().ok().filter(|n| (0.0..=100.0).contains(n))?) };
+                Step::Dam(owner.parse().ok()?, part)
+            }
             "geant" => Step::Wrath(rest.parse().ok().filter(|n| (0..=100).contains(n))?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
             "cache" => Step::Bare,
@@ -390,7 +402,7 @@ fn dolly(
     let [x, z, far, turn, tilt]: Sight = std::array::from_fn(|k| from[k].lerp(to[k], part));
     let on = shot.around.unwrap_or_else(|| hearth(play)) + vec2(x, z);
     (eye.at, eye.to, eye.far, eye.to_far) = (on, on, far, far);
-    *at = aim(relief, Gaze { at: on, far, turn, tilt });
+    *at = aim(relief, Gaze { at: on, far, turn: turn + shot.turned, tilt });
 }
 
 fn bare(shot: Res<Shot>, mut marks: ResMut<Marks>, mut panels: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>) {
@@ -832,6 +844,30 @@ fn play(
             }
             true
         }
+        Step::Dam(owner, part) => {
+            if let Some(play) = session.play.as_mut() {
+                let world = &mut play.world;
+                let home = world.buildings.iter().find(|b| b.owner == owner && b.make == Make::Hearth).map(|b| (b.x, b.z));
+                let (hx, hz) = home.unwrap_or_default();
+                let near = |&(x, z): &(i32, i32)| (i64::from(x - hx).pow(2) + i64::from(z - hz).pow(2), x, z);
+                let up = world.buildings.iter().find(|b| b.owner == owner && b.make == Make::Dam).map(|b| b.id);
+                let id = up.or_else(|| {
+                    let ford = world.fords().min_by_key(near)?;
+                    Some(world.erect(owner, Make::Dam, ford, 0))
+                });
+                if let Some(b) = world.buildings.iter_mut().find(|b| Some(b.id) == id)
+                    && let Some(held) = &mut b.dam
+                {
+                    held.open = part.is_none();
+                    held.fill = part.map_or(held.fill, |part| (f32::from(dam::FULL) * part / 100.0) as u16);
+                    let at = place(&world.map, b.x, b.z);
+                    (shot.around, shot.after, shot.turned) = (Some(at), None, facing(b.turn).to_degrees());
+                    let far = at - place(&world.map, hx, hz);
+                    info!("Un barrage à {far:.1} du foyer : {} cases noyées, {} à sec", held.lake.len(), held.bed.len());
+                }
+            }
+            true
+        }
         Step::Enlist(who, many, at, owner) => {
             if let Some(play) = session.play.as_mut() {
                 let middle = hearth(play) + at;
@@ -924,6 +960,8 @@ mod tests {
         assert_eq!(parse("geant 95; cherche geant frappe").unwrap(), [Step::Wrath(95), Step::Seek(Scene::Giant(Deed::Strikes))]);
         let known = Step::Praise(Fame::Hunt, (Kind::Hunter, Biome::Marsh, 3), vec2(3.0, -2.0), 0);
         assert_eq!(parse("legende hunt hunter marsh 4,3,-2; legende tombe").unwrap(), [known, Step::Mourn]);
+        assert_eq!(parse("barrage 1 60; barrage 0 ouvre").unwrap(), [Step::Dam(1, Some(60.0)), Step::Dam(0, None)]);
+        assert!(parse("barrage 0").is_err() && parse("barrage 0 101").is_err());
         assert!(parse("geant 200").is_err() && parse("cherche geant danse").is_err());
         assert!(parse("danse").unwrap_err().contains("danse") && parse("clique 3").is_err());
     }

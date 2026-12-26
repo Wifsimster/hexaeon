@@ -96,6 +96,7 @@ pub fn letter(make: Make) -> char {
         Make::Wonder => 'V',
         Make::Den => 'P',
         Make::Arsenal => 'R',
+        Make::Dam => 'U',
     }
 }
 
@@ -117,6 +118,7 @@ fn later(make: Make) -> [T; 5] {
         Make::Wonder => [T::Wonder; 5],
         Make::Den => [T::Den2, T::Den3, T::Den4, T::Den5, T::Den6],
         Make::Arsenal => [T::Arsenal2, T::Arsenal3, T::Arsenal4, T::Arsenal5, T::Arsenal6],
+        Make::Dam => [T::Dam2, T::Dam3, T::Dam4, T::Dam5, T::Dam6],
     }
 }
 
@@ -164,6 +166,7 @@ pub fn make(make: Make, ground: Biome, age: u8) -> About {
         }
         Make::Den => (T::Den, steed(ground)),
         Make::Arsenal => (T::Arsenal2, kind(Kind::Engine, age, ground).hint),
+        Make::Dam => (T::Dam2, T::DamHint),
     };
     let name = if age == 0 || make == Make::Wonder { name } else { later(make)[usize::from(age).min(5) - 1] };
     About { name, hint, letter: letter(make) }
@@ -234,6 +237,9 @@ pub fn no(no: No, lang: Lang, age: u8) -> String {
         No::Needs(need) => return lang.with(T::NeedsFirst, lang.get(make(need, Biome::Meadow, age).name).to_lowercase()),
         No::Poor => T::TooPoor,
         No::Water => T::OnWater,
+        No::Stream => T::OnStream,
+        No::Lake => T::OnLake,
+        No::Bed => T::OnBed,
         No::Rock => T::OnRock,
         No::Trees => T::OnTrees,
         No::Deposit => T::OnDeposit,

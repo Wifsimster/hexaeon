@@ -55,6 +55,9 @@ pub struct Bot {
     /// Il bâtit ses marchés au bord de la mer, s'il n'en est pas loin.
     #[serde(default = "yes")]
     pub docks: bool,
+    /// Il barre une rivière, si un gué est à sa portée. Sans cela, on mesure ce que vaut un barrage.
+    #[serde(default = "yes")]
+    pub dams: bool,
     /// Il n'attaque jamais, et ne forme pas un soldat de plus. C'est ce que fait quelqu'un qui débute, et cela mesure ce
     /// que l'on tient face aux autres.
     #[serde(default)]
@@ -205,6 +208,12 @@ pub const CLAIM: i32 = 18 * HEX;
 const STORES: usize = 6;
 /// Jusqu'où il cherche la mer pour son marché, en pas de 700.
 const HARBORS: i32 = 14;
+/// Un barrage : à partir de combien de colons, jusqu'où du foyer, et tous les combien de pas il y songe. Et combien d'ennemis
+/// dans le lit pour ouvrir ses vannes.
+const SETTLED: usize = 20;
+const RIVER: i32 = 12 * STEP_X;
+const SURVEY: u32 = 200;
+const CAUGHT: usize = 3;
 /// Ce que sa manufacture fait en une minute, en fournées.
 const BATCHES: i32 = 14;
 /// Des colons à cette distance de plus fort qu'eux courent au foyer, s'ils en sont loin.
@@ -251,6 +260,7 @@ impl Bot {
             studies: true,
             hires: true,
             docks: true,
+            dams: true,
             meek: false,
         }
     }
@@ -314,7 +324,8 @@ impl Bot {
             return vec![];
         }
         (turn.lessons, turn.works) = if self.studies { (skill.lessons, skill.works) } else { (0, 0) };
-        (turn.humble, turn.docks) = (skill.gentle, self.docks);
+        (turn.humble, turn.docks, turn.dams) =
+            (skill.gentle, self.docks, self.dams && !skill.gentle && w.tick % SURVEY < skill.every);
         turn.study();
         // Tant que personne n'attaque, une époque vaut mieux que quelques guerriers de plus.
         let calm = turn.calm();
@@ -332,6 +343,9 @@ impl Bot {
         }
         turn.build(&skill);
         turn.mend();
+        if skill.sharp {
+            turn.sluice();
+        }
         turn.flee();
         turn.employ();
         let prey = self.raid.or(self.chief.aim()).and_then(|id| w.building(id));
@@ -565,6 +579,7 @@ struct Turn<'a> {
     /// Il met des pièces de côté pour des mercenaires, tant qu'il ne manque de rien.
     saves: bool,
     docks: bool,
+    dams: bool,
 }
 
 impl<'a> Turn<'a> {
@@ -590,6 +605,7 @@ impl<'a> Turn<'a> {
             humble: false,
             saves: false,
             docks: false,
+            dams: false,
         }
     }
 
@@ -757,6 +773,9 @@ impl<'a> Turn<'a> {
             self.raise(Make::Store);
             return;
         }
+        if plant.is_none() && self.detour() {
+            return;
+        }
         // Quand la réserve déborde, on voit plus grand.
         let rich = [Good::Food, Good::Wood, Good::Stone].iter().all(|&g| self.have(g) > 250);
         let size = self.settlers.len() + if rich { 12 } else { 0 };
@@ -774,6 +793,27 @@ impl<'a> Turn<'a> {
                 None => self.raise(*make),
             }
         }
+    }
+
+    /// Une fois à l'aise, un barrage, sur le gué connu qui servira le plus ses champs et ses ateliers.
+    fn detour(&mut self) -> bool {
+        let Some(hearth) = self.hearth else { return false };
+        let ready = self.dams && self.age() >= Make::Dam.since() && self.settlers.len() >= SETTLED;
+        if !ready || self.count(Make::Dam) > 0 {
+            return false;
+        }
+        let price = Make::Dam.price(hearth.ground, self.age());
+        if self.stock.iter().zip(&price).any(|(have, need)| *need > 0 && *have < need * 3 / 2) {
+            return false;
+        }
+        let far = |(x, z): (i32, i32)| length(x - hearth.x, z - hearth.z);
+        let fords = self.w.fords().filter(|at| far(*at) < RIVER && self.w.fits(self.me, Make::Dam, at.0, at.1).is_ok());
+        let fords = fords.filter(|(x, z)| !self.risky(*x, *z)).map(|at| (-self.w.worth(self.me, at.0, at.1), far(at), at));
+        let Some((.., (x, z))) = fords.filter(|(worth, ..)| *worth < 0).min() else { return false };
+        self.spend(&price);
+        let units = self.hands(x, z, masons(Make::Dam));
+        self.orders.push(Command::Build { units, make: Make::Dam, x, z, turn: 0, after: false });
+        true
     }
 
     /// Ce qu'il reste à bâtir de sa liste, dans l'ordre.
@@ -1225,6 +1265,19 @@ impl Turn<'_> {
         let all = lack.iter().sum::<i32>().max(1);
         let hands = (self.settlers.len() as i32 - 2 * shops - 3 * (ovens + n(Make::Factory))).max(4);
         lack.map(|n| (n * hands + all / 2) / all)
+    }
+
+    /// Une troupe ennemie passe dans le lit à sec, et aucun des siens : l'eau s'en charge. Puis on referme.
+    fn sluice(&mut self) {
+        for (id, dam) in self.buildings.iter().filter(|b| b.done()).filter_map(|b| Some((b.id, b.dam.as_ref()?))) {
+            let within = |u: &Unit| self.w.land.cell(u.x, u.z).is_some_and(|c| dam.bed.contains(&(c as u32)));
+            let ours = || self.w.units.iter().any(|u| self.w.allied(u.owner, self.me) && within(u));
+            let caught = dam.half() && dam.wave.is_none() && self.foes.iter().filter(|u| within(u)).count() >= CAUGHT;
+            let open = if dam.open { dam.wave.is_none() && dam.half() } else { caught && !ours() };
+            if open != dam.open {
+                self.orders.push(Command::Sluice { dam: id, open });
+            }
+        }
     }
 
     /// Y a-t-il là plus de soldats adverses que des nôtres ?

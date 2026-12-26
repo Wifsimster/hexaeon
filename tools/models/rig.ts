@@ -17,10 +17,13 @@ export class Rig extends Builder {
   private readonly runs: Array<[number, number, number]> = [];
   private on = -1;
   private readonly ao: number;
+  /** De combien on le dessine plus haut que sa place : l'ombre prend tout ce qui est sous zéro pour enterré. */
+  private readonly up: number;
 
-  constructor(seed: number, ao = 0.5) {
+  constructor(seed: number, ao = 0.5, up = 0) {
     super(seed);
     this.ao = ao;
+    this.up = up;
   }
 
   private begin(k: number): void {
@@ -57,7 +60,7 @@ export class Rig extends Builder {
       if (idx.length === 0) throw new Error(`${way} : une pièce vide`);
       const mesh = { ...whole, pos, idx, nrm: four(whole.nrm, new Int8Array(old.length * 4)), col: four(whole.col, new Uint8Array(old.length * 4)), mat: four(whole.mat, new Uint8Array(old.length * 4)) };
       const short = (v: number): string => String(Math.round(v * 1e4) / 1e4);
-      return [[String(k).padStart(2, '0'), way, on, at.map(short).join(','), short(much), short(when)].join(':'), mesh];
+      return [[String(k).padStart(2, '0'), way, on, at.map((v, q) => short(q === 1 ? v - this.up : v)).join(','), short(much), short(when)].join(':'), mesh];
     });
   }
 }

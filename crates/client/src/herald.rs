@@ -1,7 +1,7 @@
 //! Le héraut : ce qui arrive loin des yeux, et pourquoi un ordre n'est pas suivi.
 
 use bevy::prelude::*;
-use sim::{Act, Band, Building, End, Event, Good, Kind, Make, Stock, Target, Task};
+use sim::{Act, Band, Building, Dam, End, Event, Good, Kind, Make, Stock, Target, Task, Unit, World};
 
 use crate::about::{self, Sign};
 use crate::bustle;
@@ -37,6 +37,8 @@ const CALMER: u32 = 1200;
 const SETTLED: u32 = 200;
 /// Jusqu'où, autour d'un de ses bâtiments, on est encore chez soi.
 const HOME: f32 = 9.0;
+/// Jusqu'où une vague qui passe explique un coup que personne n'a porté.
+const WASH: f32 = 4.0;
 /// Le temps que l'endroit clignote sur la petite carte.
 pub const PULSE: f32 = 4.0;
 
@@ -48,6 +50,11 @@ pub struct Notice {
     pub color: u32,
     pub place: Option<Vec2>,
     pub age: f32,
+}
+
+/// Est-il dans le lit que ce barrage tient à sec ?
+fn wades(world: &World, dam: &Dam, u: &Unit) -> bool {
+    world.land.cell(u.x, u.z).is_some_and(|c| dam.bed.contains(&(c as u32)))
 }
 
 #[derive(Resource, Default)]
@@ -146,8 +153,16 @@ impl Herald {
                 if *owner == me {
                     // Le feu du volcan n'est la faute de personne.
                     let near = |e: &Event| matches!(e, Event::Blast { x: bx, z: bz } if at(*bx, *bz).distance(at(*x, *z)) < 4.0);
+                    let wave = |h: sim::Held| {
+                        let head = h.dam.head().map(|k| world.map.terrain.grid.center(h.dam.bed[k] as usize));
+                        head.is_some_and(|(hx, hz)| at(hx, hz).distance(at(*x, *z)) < WASH)
+                    };
                     let text = match by {
                         _ if play.events.iter().any(near) => T::Burned,
+                        None if world.waters().any(wave) => match event {
+                            Event::Hurt { on: Target::Building(_), .. } => T::WaveHits,
+                            _ => T::WaveTakes,
+                        },
                         Some(Target::Beast(_)) => T::Mauled,
                         Some(Target::Giant) => T::Trampled,
                         // Personne n'a frappé : des flammèches, d'un toit à l'autre.
@@ -327,6 +342,24 @@ impl Herald {
                 let (noise, color) = if play.ours(b.owner) { (Noise::Alert, BAD) } else { (Noise::Triumph, GOOD) };
                 sound.play(noise);
                 self.say(photo(b), lang.with(T::WonderFell, session.name(b.owner, lang)), color, Some(at(b.x, b.z)));
+            }
+            Event::Brimmed(id) => {
+                if let Some(b) = world.building(*id).filter(|b| b.owner == me) {
+                    self.say(photo(b), lang.get(T::LakeFull).into(), GOOD, Some(at(b.x, b.z)));
+                }
+            }
+            // Nos propres vannes, on sait que l'on vient de les ouvrir.
+            Event::Burst { dam, owner, x, z, broke } => {
+                let sign = Sign::Photo(Shot::Sluice, usize::from(*owner));
+                let ours = |u: &Unit| play.ours(u.owner) && world.waters().any(|h| h.id == *dam && wades(world, h.dam, u));
+                if *owner == me && *broke {
+                    sound.play(Noise::Alert);
+                    self.say(sign, lang.get(T::DamBroke).into(), BAD, Some(at(*x, *z)));
+                } else if *owner != me && world.units.iter().any(ours) {
+                    sound.play(Noise::Alert);
+                    self.pulses.push((at(*x, *z), 0.0));
+                    self.say(sign, lang.get(T::WaveComes).into(), BAD, Some(at(*x, *z)));
+                }
             }
             // Celui que l'on démolit soi-même n'est pas une nouvelle.
             Event::Fell(b) if b.owner == me && b.done() && self.near_fight(at(b.x, b.z)) => {
