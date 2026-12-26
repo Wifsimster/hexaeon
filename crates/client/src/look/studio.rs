@@ -26,7 +26,7 @@ use crate::palette::{CREAM, TEAMS};
 use crate::relics;
 use crate::trade::{self, STALLS};
 use crate::ui::Look;
-use crate::{convoy, giant, riders, ships, statue, town, wild};
+use crate::{convoy, dam, giant, riders, ships, statue, town, wild};
 
 /// Le côté d'une photo, en points.
 const CELL: usize = 192;
@@ -426,7 +426,11 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
         }
         // Presque de profil : il est bien plus long que haut.
         Shot::Ship => (ships::whole(library, age), SIZE, 1.05),
-        Shot::Sluice => dressed(library, Shot::House(Make::Dam, home, age.max(1) as u8), Scene { age, home }),
+        Shot::Sluice => {
+            let mut model = dam::opened(library, age.max(1) as u8, home);
+            model.trim(-SOIL);
+            (model, SIZE, TURN)
+        }
         Shot::Good(Good::Coin) => (library.copy(&trade::coin(age)), SIZE, TURN),
         Shot::Stall(k) => {
             let mut model = library.copy(&format!("outpost{k}"));

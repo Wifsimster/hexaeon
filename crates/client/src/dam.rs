@@ -130,10 +130,18 @@ fn named(age: u8, ground: Biome, built: f32) -> String {
 
 /// Un barrage fini, vannes fermées, d'un bloc : pour son portrait, son ombre avant de bâtir, ou ses ruines.
 pub fn whole(library: &Library, age: u8, ground: Biome, light: bool) -> Model {
+    stood(library, (age, ground), light, &Flow::default())
+}
+
+/// Le même, vannes grandes ouvertes, et l'eau qui en tombe.
+pub fn opened(library: &Library, age: u8, ground: Biome) -> Model {
+    stood(library, (age, ground), false, &Flow { open: 1.0, gush: 1.0, ..default() })
+}
+
+fn stood(library: &Library, (age, ground): (u8, Biome), light: bool, flow: &Flow) -> Model {
     let mut model = Model::default();
-    let shut = Flow::default();
     for (name, joint) in parts(library, &named(age, ground, 1.0), light, &WAYS) {
-        let at = Transform::from_translation(joint.at) * shut.pose(&joint);
+        let at = Transform::from_translation(joint.at) * flow.pose(&joint);
         if at.scale.min_element() > 0.0 {
             model.add(&library.copy(&name), at, None);
         }

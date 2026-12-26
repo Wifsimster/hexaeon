@@ -868,15 +868,15 @@ impl Draw<'_> {
             }
         });
         p.spawn(self.look.text(self.t(T::TwistsHint), 16.0, SOFT));
-        self.look.scroll(p, (7.0, self.at), Body, |p| {
+        self.look.scroll(p, (6.0, self.at), Body, |p| {
             for twist in Twist::ALL {
                 let ((name, hint), on) = (twists::words(twist), !cuts.has(twist));
                 let node = Node {
-                    min_height: px(66),
+                    min_height: px(58),
                     flex_shrink: 0.0,
                     justify_content: JustifyContent::FlexStart,
                     column_gap: px(14),
-                    padding: UiRect::axes(px(12), px(5)),
+                    padding: UiRect::axes(px(12), px(3)),
                     ..default()
                 };
                 let tone = if open { self.look.quiet() } else { self.look.quiet().still() };
@@ -886,7 +886,7 @@ impl Draw<'_> {
                 }
                 line.with_children(|p| {
                     let light = if on { 1.0 } else { 0.3 };
-                    p.spawn(self.studio.photo(self.portrait(twist), 0, 54.0, light));
+                    p.spawn(self.studio.photo(self.portrait(twist), 0, 50.0, light));
                     p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
                         p.spawn(self.look.strong(self.t(name), 18.0, if on { INK } else { SOFT }));
                         p.spawn(self.look.text(self.t(hint), 14.0, SOFT));
