@@ -20,8 +20,8 @@ pub struct Format {
     pub size: Size,
     /// Images par seconde.
     pub rate: u32,
-    /// Bits par seconde, pour l'image.
-    pub bits: u32,
+    /// La finesse de l'image, de 1 à 100. Le poids en dépend, et de ce qu'elle montre.
+    pub fine: u32,
 }
 
 /// Combien d'oreilles a le son, et ce qu'il pèse, en octets par seconde.
@@ -50,6 +50,11 @@ impl Movie {
         self.writer.sound(data)
     }
 
+    /// Combien d'octets jusqu'ici, à peu près.
+    pub fn weight(&self) -> Result<u64> {
+        self.writer.weight()
+    }
+
     pub fn finish(self) -> Result<()> {
         self.writer.finish()
     }
@@ -67,6 +72,10 @@ impl Movie {
 
     pub fn sound(&mut self, _: &[i16]) -> Result<()> {
         Ok(())
+    }
+
+    pub fn weight(&self) -> Result<u64> {
+        Ok(0)
     }
 
     pub fn finish(self) -> Result<()> {

@@ -156,7 +156,8 @@ impl Writer {
             (MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32),
         ];
         let ears = [(MF_MT_AUDIO_SAMPLES_PER_SECOND, RATE), (MF_MT_AUDIO_NUM_CHANNELS, EARS), (MF_MT_AUDIO_BITS_PER_SAMPLE, 16)];
-        let packed = [(MF_MT_AVG_BITRATE, format.bits), (MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)];
+        // Il veut un débit même quand la finesse décide : celui-ci ne sert à rien d'autre.
+        let packed = [(MF_MT_AVG_BITRATE, 4_000_000), (MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)];
         let h264 = studio.kind(MFMediaType_Video, MFVideoFormat_H264, &[&look[..], &packed].concat(), &shape)?;
         let plain = [(MF_MT_DEFAULT_STRIDE, w), (MF_MT_ALL_SAMPLES_INDEPENDENT, 1)];
         let nv12 = studio.kind(MFMediaType_Video, MFVideoFormat_NV12, &[&look[..], &plain].concat(), &shape)?;
@@ -168,10 +169,11 @@ impl Writer {
         unsafe {
             let sink: IMFSinkWriter = made(|out| (studio.open)(name.as_ptr(), null_mut(), null_mut(), out))?;
             ensure!(sink.AddStream(&h264)? == PICTURE && sink.AddStream(&aac)? == SOUNDS, "les pistes sont mêlées");
-            // On n'est pas pressé : le codeur prend le temps de bien faire, et garde des bits pour ce qui bouge.
+            // La même finesse partout. Quand on lui donne un poids à tenir, ce codeur dépense tout au début, et la suite tombe
+            // en petits carrés.
             let care: IMFAttributes = made(|out| (studio.attributes)(out, 5))?;
-            care.SetUINT32(&CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32)?;
-            care.SetUINT32(&CODECAPI_AVEncCommonMeanBitRate, format.bits)?;
+            care.SetUINT32(&CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_Quality.0 as u32)?;
+            care.SetUINT32(&CODECAPI_AVEncCommonQuality, format.fine)?;
             care.SetUINT32(&CODECAPI_AVEncCommonQualityVsSpeed, 100)?;
             care.SetUINT32(&CODECAPI_AVEncMPVDefaultBPictureCount, 2)?;
             care.SetUINT32(&CODECAPI_AVEncMPVGOPSize, format.rate * 4)?;
@@ -201,6 +203,13 @@ impl Writer {
         self.heard = next;
         // SAFETY : comme pour l'image.
         Ok(unsafe { self.sink.WriteSample(SOUNDS, &sample) }?)
+    }
+
+    pub fn weight(&self) -> Result<u64> {
+        let mut all = MF_SINK_WRITER_STATISTICS { cb: size_of::<MF_SINK_WRITER_STATISTICS>() as u32, ..Default::default() };
+        // SAFETY : la structure dit sa taille, comme la documentation le demande.
+        unsafe { self.sink.GetStatistics(PICTURE, &mut all) }?;
+        Ok(all.qwByteCountProcessed + self.heard * u64::from(SOUND) / u64::from(RATE))
     }
 
     pub fn finish(self) -> Result<()> {
@@ -235,7 +244,7 @@ mod tests {
         let file = std::env::temp_dir().join(format!("hexaeon-essai-{}.mp4", std::process::id()));
         let (screen, size) = ((640, 360), (320, 180));
         let write = || -> Result<()> {
-            let mut movie = Movie::create(&file, Format { size, rate: 30, bits: 600_000 })?;
+            let mut movie = Movie::create(&file, Format { size, rate: 30, fine: 40 })?;
             for k in 0..60u32 {
                 let point = |i: u32| {
                     let (x, y) = (i % screen.0, i / screen.0);
@@ -247,6 +256,7 @@ mod tests {
                 let ears: Vec<i16> = (0..1470).flat_map(|i| [tone(i) as i16; 2]).collect();
                 movie.sound(&ears)?;
             }
+            assert!(movie.weight()? > 5_000);
             movie.finish()
         };
         let done = write();
