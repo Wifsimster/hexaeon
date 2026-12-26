@@ -41,7 +41,7 @@ use crate::marks::{self, Marks};
 use crate::options::Options;
 use crate::relics;
 use crate::relief::{place, smooth, unplace};
-use crate::settings::option;
+use crate::settings::{Settings, option};
 use crate::units::between;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -512,9 +512,10 @@ fn play(
     ),
     (mut typed, mut pointer, mut wheel): (MessageWriter<KeyboardInput>, MessageWriter<WindowEvent>, MessageWriter<MouseWheel>),
     mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
-    (lit, costs, mut isle, mut session, mut options, mut shot, mut hour): (
+    (lit, costs, settings, mut isle, mut session, mut options, mut shot, mut hour): (
         Res<Lit>,
         Res<DiagnosticsStore>,
+        Res<Settings>,
         ResMut<Isle>,
         ResMut<Session>,
         ResMut<Options>,
@@ -579,8 +580,10 @@ fn play(
             spent > 0.2
         }
         Step::Start(seed) => {
-            if isle.wanted.seed != seed {
-                isle.wanted.seed = seed;
+            // Comme par le menu, d'après les réglages : l'accueil, lui, garde ceux de la dernière partie.
+            let setup = settings.setup(seed);
+            if isle.wanted != setup {
+                isle.wanted = setup;
             }
             let map = isle.chosen().filter(|_| isle.relief.is_some());
             let ready = map.is_some();
