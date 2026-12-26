@@ -17,6 +17,7 @@ use crate::tactics::{ARMY, Chief, answer, nearest, power, toward, troops};
 use crate::temper::Temper;
 use crate::terrain::Biome;
 use crate::trade::{Post, Route};
+use crate::twist::Twist;
 use crate::wonder::MASONS;
 use crate::works::{GOODS, Good, Kind, Make, Stock, stock};
 use crate::world::{Building, Command, Target, Task, Unit, Walk, World};
@@ -778,7 +779,7 @@ impl<'a> Turn<'a> {
     /// Ce qu'il reste à bâtir de sa liste, dans l'ordre.
     fn missing(&self) -> impl Iterator<Item = &'static (Make, usize, usize)> {
         // Là où l'hiver arrête les champs, il en faut plus aux beaux jours.
-        let short = self.hearth.is_some_and(|b| b.ground.freezes());
+        let short = self.hearth.is_some_and(|b| b.ground.freezes()) && self.w.year().cold();
         let most = move |make: Make, n: usize| match make {
             Make::Field if short => n + n / 2,
             Make::Market if !self.trades => 0,
@@ -863,7 +864,7 @@ impl<'a> Turn<'a> {
             !(fire && self.w.map.foothill(x, z)) && !smoke(x, z) && self.w.fits(self.me, make, x, z).is_ok()
         };
         // Là où l'on gèle, un champ se pose d'abord sur un sol qui nourrit toute l'année, s'il y en a près d'un dépôt.
-        let picky = make == Make::Field && hearth.ground.freezes();
+        let picky = make == Make::Field && hearth.ground.freezes() && self.w.year().cold();
         let depots = self.buildings.iter().filter(|b| picky && b.make.depot());
         let hardy = depots.flat_map(|b| (0..7).flat_map(|k| ring((b.x, b.z), 2000 + k * 700)));
         let hardy = hardy.filter(|(x, z)| !self.w.land.ground(*x, *z).freezes()).find(fits);
@@ -1196,9 +1197,10 @@ impl Turn<'_> {
             self.missing().take(2).map(|(make, ..)| price(*make)).sum::<i32>() + price(Make::Hut) * 3 / 2
         };
         // Ce qui part en une minute : des repas, des colons, des guerriers, des murs, et ce que brûlent les ateliers.
-        let people = self.w.people(self.me).0 as i32;
+        let people = if self.w.rules.plays(Twist::Hunger) { self.w.people(self.me).0 as i32 } else { 0 };
         // Là où les champs gèlent, on engrange aux beaux jours.
-        let larder = if home.freezes() && !self.w.year().winter() { LARDER } else { 0 };
+        let year = self.w.year();
+        let larder = if home.freezes() && year.cold() && !year.winter() { LARDER } else { 0 };
         let learn = self.learning();
         let mut need = stock([
             (Good::Food, 6 * people + 250 + 175 * schools + 85 * n(Make::Den) + larder + learn[Good::Food as usize]),

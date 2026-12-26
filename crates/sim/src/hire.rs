@@ -12,6 +12,7 @@ use crate::land::Spot;
 use crate::math::{HASH, around, hash_int, length};
 use crate::terrain::Biome;
 use crate::trade::{POST_RADIUS, Post, ground_id, value};
+use crate::twist::Twist;
 use crate::works::{Good, Kind, stock};
 use crate::world::{Event, Task, Unit, World};
 
@@ -96,6 +97,10 @@ impl World {
     }
 
     pub fn band(&self, player: u8, post: u32) -> Band {
+        // Dans cette partie, aucun comptoir n'en a.
+        if !self.rules.plays(Twist::Bands) {
+            return Band::Away(None, u32::MAX);
+        }
         let left = |until: u32| until.saturating_sub(self.tick);
         if let Some(u) = self.serving(post).next() {
             let until = u.hire.map_or(0, |h| h.until);

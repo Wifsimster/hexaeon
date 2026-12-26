@@ -14,7 +14,8 @@ use sim::soil::{POOR, RICH};
 use sim::wonder::AWAKEN;
 use sim::works::{ENOUGH_STEP, Recipe};
 use sim::{
-    AGES, Biome, Building, Command, Fog, Gift, Good, Kind, Lesson, Make, No, Soil, Species, Stock, Target, Task, Unit, Walk,
+    AGES, Biome, Building, Command, Fog, Gift, Good, Kind, Lesson, Make, No, Soil, Species, Stock, Target, Task, Twist, Unit,
+    Walk,
 };
 
 use crate::about::{self, Sign};
@@ -46,6 +47,7 @@ use crate::tale::{Curve, Show};
 use crate::temper::{Isleland, plate};
 use crate::text::{Lang, T, clock};
 use crate::trade;
+use crate::twists;
 use crate::ui::*;
 
 const SPEEDS: [u8; 3] = [1, 2, 3];
@@ -611,9 +613,10 @@ fn age(mut canvas: Canvas, isle: Res<Isle>) {
             });
         });
         let node = Node { padding: UiRect::left(px(3)), ..row(13.0) };
-        p.spawn((node, Hovered::default(), Hint::new(T::Seasons, T::SeasonsHint))).with_children(|p| {
-            season::wheel(p, look, year);
-        });
+        p.spawn((node, Hovered::default(), Hint::new(T::Seasons, if year.cold() { T::SeasonsHint } else { T::SeasonsMild })))
+            .with_children(|p| {
+                season::wheel(p, look, year);
+            });
     });
 }
 
@@ -937,7 +940,8 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             };
             let name = mind::name(study.lesson, play.home());
             let node = Node { width: px(54), height: px(54), ..default() };
-            let hint = Hint { gives: vec![study.lesson.find(play.home()).gift], ..Hint::new(name, T::ShelveHint) };
+            let hint =
+                Hint { gives: mind::gives(play, &[study.lesson.find(play.home()).gift]), ..Hint::new(name, T::ShelveHint) };
             p.spawn((look.button(node, look.choice(true), Do::Cancel), hint)).with_children(|p| {
                 p.spawn(studio.photo(Shot::Lesson(study.lesson), 0, 48.0, 1.0));
             });
@@ -1377,7 +1381,8 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                 cost: all.cost,
                 ..slot(Do::RenewAll, all.sign, texts, key)
             });
-            let band = if let Some(Target::Post(post)) = picked.look { Some(hire(post)) } else { None };
+            let bands = world.rules.plays(Twist::Bands);
+            let band = if let Some(Target::Post(post)) = picked.look.filter(|_| bands) { Some(hire(post)) } else { None };
             here.into_iter().chain(band).chain(ready).chain([build, everyone, army]).chain(repair).chain(old).collect()
         }
         Some(Face::Folk(Kind::Settler, _)) => {
@@ -2118,8 +2123,11 @@ fn overlay(
             // En ligne, la partie continue.
             p.spawn(look.title(lang.get(if play.online() { T::Menu } else { T::Pause }), 34.0));
             let world = &play.world;
-            let isle = Isleland { map: &world.map, fog: world.rules.fog, me: usize::from(play.me) };
+            let isle = Isleland { map: &world.map, rules: &world.rules, me: usize::from(play.me) };
             plate(p, look, studio, lang, isle);
+            if let Some(text) = twists::missing(world.rules.cuts, lang) {
+                p.spawn(look.text(&text, 15.0, SOFT));
+            }
             choice(p, true, T::Resume, Act::Resume);
             choice(p, false, T::Settings, Act::Settings);
             if play.over() {

@@ -6,6 +6,7 @@ use crate::grid::HEX;
 use crate::labor::ASHES;
 use crate::math::length;
 use crate::terrain::Water;
+use crate::twist::Twist;
 use crate::works::Make;
 use crate::world::{Building, Event, World};
 
@@ -79,10 +80,6 @@ struct Mark {
 }
 
 impl Mark {
-    fn of(b: &Building) -> Self {
-        Self { x: b.x, z: b.z, radius: b.make.plan().radius, by: b.make.marks(b.age) }
-    }
-
     /// De moins en moins, à mesure que l'on s'éloigne de ses murs.
     fn at(&self, x: i32, z: i32) -> i32 {
         let far = self.radius + REACH;
@@ -120,14 +117,24 @@ impl World {
         self.land.cell(x, z).is_some_and(|c| self.sooted(c)) || Soil::of(fate) == Soil::Sooted
     }
 
+    /// Ce que ce bâtiment fait à la terre, ou ferait. Les fumées peuvent ne rien salir, si l'on s'en est passé.
+    fn mark(&self, make: Make, age: u8, (x, z): (i32, i32)) -> Mark {
+        let by = make.marks(age);
+        Mark { x, z, radius: make.plan().radius, by: if self.rules.plays(Twist::Soot) { by } else { by.max(0) } }
+    }
+
+    fn mark_of(&self, b: &Building) -> Mark {
+        self.mark(b.make, b.age, (b.x, b.z))
+    }
+
     /// Ce que les bâtiments de ce joueur finiront par faire de la terre à cet endroit.
     fn fate(&self, player: u8, x: i32, z: i32) -> i32 {
-        self.buildings.iter().filter(|b| b.owner == player).map(|b| Mark::of(b).at(x, z)).sum()
+        self.buildings.iter().filter(|b| b.owner == player).map(|b| self.mark_of(b).at(x, z)).sum()
     }
 
     /// Combien de ses champs ce bâtiment-là finirait par salir, posé ici.
     pub fn smothers(&self, player: u8, (make, x, z): (Make, i32, i32)) -> usize {
-        let new = Mark { x, z, radius: make.plan().radius, by: make.marks(self.age(player)) };
+        let new = self.mark(make, self.age(player), (x, z));
         let spoilt = |b: &&Building| {
             let fate = self.fate(player, b.x, b.z);
             Soil::of(fate) != Soil::Sooted && Soil::of(fate + new.at(b.x, b.z)) == Soil::Sooted
@@ -139,7 +146,7 @@ impl World {
     /// Combien de cases les fumées de chacun ont salies.
     pub fn soot(&self) -> Vec<i32> {
         let mut all = vec![0; self.out.len()];
-        let fires = self.buildings.iter().filter(|b| b.done() && b.hp > 0).map(|b| (b.owner, Mark::of(b)));
+        let fires = self.buildings.iter().filter(|b| b.done() && b.hp > 0).map(|b| (b.owner, self.mark_of(b)));
         let fires: Vec<(u8, Mark)> = fires.filter(|(_, m)| m.by < 0).collect();
         for cell in (0..self.soil.len()).filter(|&c| self.sooted(c)) {
             let (x, z) = self.land.grid().center(cell);
@@ -164,7 +171,7 @@ impl World {
 
     /// Une part des cases à chaque pas : chacune va vers ce qu'en font les bâtiments d'alentour.
     pub(crate) fn weather(&mut self) {
-        let marks = self.buildings.iter().filter(|b| b.done() && b.hp > 0).map(Mark::of);
+        let marks = self.buildings.iter().filter(|b| b.done() && b.hp > 0).map(|b| self.mark_of(b));
         // Autour d'un gardien qui dort, la terre se soigne d'elle-même.
         let hill = self.giant.iter().filter(|g| g.asleep()).map(|g| Mark { x: g.x, z: g.z, radius: GIRTH, by: DREAM });
         let marks: Vec<Mark> = marks.filter(|m| m.by != 0).chain(hill).collect();

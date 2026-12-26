@@ -535,7 +535,7 @@ impl World {
         let finds = Lesson::all().filter(|l| mind.knows(*l)).map(|l| l.find(home).gift);
         let creeds = mind.creeds.iter().flat_map(|c| c.gifts());
         let mut all = [0; GIFTS];
-        finds.chain(creeds).for_each(|(gift, by)| all[gift as usize] += by);
+        finds.chain(creeds).map(|gift| self.rules.given(gift)).for_each(|(gift, by)| all[gift as usize] += by);
         self.gifts[p] = all;
     }
 

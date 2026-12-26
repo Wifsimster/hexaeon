@@ -12,6 +12,7 @@ use crate::labor::{ARM, SLACK, TRIES};
 use crate::land::Spot;
 use crate::math::{hash_int, length};
 use crate::terrain::{Biome, FAR};
+use crate::twist::Twist;
 use crate::walk::Goal;
 use crate::works::{Good, Stock, stock};
 use crate::world::{Building, Event, Target, World};
@@ -230,6 +231,9 @@ fn first(all: &[i32]) -> Option<u8> {
 impl World {
     /// Il était là avant tout le monde : loin de chacun, et aussi loin de l'un que de l'autre.
     pub(crate) fn nestle(&mut self) {
+        if !self.rules.plays(Twist::Guardian) {
+            return;
+        }
         let (map, t) = (self.map.clone(), &self.land.terrain);
         let grid = self.land.grid();
         let fields: Vec<Vec<i32>> = map.starts.iter().map(|&s| t.flow_to(&[s])).collect();

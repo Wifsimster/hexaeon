@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use sim::grid::HEX;
 use sim::math::{Rng, hash_text};
 use sim::temper::{ASHES, BLAST, FERTILE, FLOOD, RUMBLE, SALVO, SWELL, TIDE};
-use sim::{Event, Fog, GameMap, Make, Temper, World};
+use sim::{Event, GameMap, Make, Rules, Temper, World};
 
 use crate::about;
 use crate::eye::Posed;
@@ -63,7 +63,7 @@ pub fn christen(seed: &str) -> String {
 }
 
 /// Son signe, son nom, et ce qu'il change en deux phrases.
-fn words(temper: Temper) -> (Token, T, T) {
+pub fn words(temper: Temper) -> (Token, T, T) {
     match temper {
         Temper::Calm => (Token::Calm, T::CalmName, T::CalmHint),
         Temper::Tides => (Token::Tides, T::TidesName, T::TidesHint),
@@ -77,7 +77,7 @@ fn words(temper: Temper) -> (Token, T, T) {
 /// L'île que l'on regarde, et ce que l'on en dit.
 pub struct Isleland<'a> {
     pub map: &'a GameMap,
-    pub fog: Fog,
+    pub rules: &'a Rules,
     pub me: usize,
 }
 
@@ -92,7 +92,7 @@ impl Isleland<'_> {
     ) {
         let home = self.map.home(self.me);
         let (land, soil) = about::ground(home);
-        let (sign, name, hint) = words(self.map.temper.under(self.fog));
+        let (sign, name, hint) = words(self.map.temper.under(self.rules));
         let born = lang.with(T::BornIn, lang.get(land).to_lowercase());
         for (k, name, hint) in [(0, born.as_str(), soil), (1, lang.get(name), hint)] {
             p.spawn((row(size * 0.24), Pickable::IGNORE)).with_children(|p| {
@@ -154,7 +154,7 @@ fn welcome(
     *last = now;
     old.iter().for_each(|e| commands.entity(e).despawn());
     let (Some(play), lang) = (play, settings.lang) else { return };
-    let isle = Isleland { map: &play.world.map, fog: play.world.rules.fog, me: usize::from(play.me) };
+    let isle = Isleland { map: &play.world.map, rules: &play.world.rules, me: usize::from(play.me) };
     let across = Node {
         position_type: PositionType::Absolute,
         top: percent(15),

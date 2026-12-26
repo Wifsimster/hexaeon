@@ -873,6 +873,27 @@ texts! {
     FastOff: "Normal", "Normal", "Normal";
     FastOn: "Fast", "Rapide", "Rápido";
     FastHint: "Fast: gathering, building and training go 1.5 times faster.", "Rapide : récolte, chantiers et recrutement vont 1,5 fois plus vite.", "Rápido: recolección, obras y reclutamiento van 1,5 veces más rápido.";
+    // Les réglages avancés.
+    Twists: "Advanced settings", "Réglages avancés", "Ajustes avanzados";
+    TwistsHint: "What makes this island unusual, and the game tougher. Switch off what you would rather do without.", "Ce qui rend l'île vivante, et la partie plus rude. Coupe ce dont tu veux te passer.", "Lo que da vida a la isla y endurece la partida. Quita lo que no quieras.";
+    TwistsNone: "Switch all off", "Tout couper", "Quitar todo";
+    TwistsBack: "All back on", "Tout remettre", "Ponerlo todo";
+    TwistGuardian: "Guardian", "Gardien", "Guardián";
+    TwistGuardianHint: "A giant sleeps on the island. Too much smoke, or a blow, and it wakes up.", "Un géant dort sur l'île. Trop de fumées, ou un coup, et il se lève.", "Un gigante duerme en la isla. Demasiado humo, o un golpe, y se levanta.";
+    TwistTemper: "Island's character", "Caractère de l'île", "Carácter de la isla";
+    TwistTemperHint: "Tides, rampant forest, returning mist, eruptions or a long winter: each island has its own.", "Marées, forêt envahissante, brume, éruptions ou long hiver : à chaque île le sien.", "Mareas, bosque invasor, niebla, erupciones o un largo invierno: cada isla tiene el suyo.";
+    TwistWinter: "Winter", "Hiver", "Invierno";
+    TwistWinterHint: "Two minutes of snow every year: meadow and forest fields stop growing.", "Deux minutes de neige par an : les champs des prairies et des forêts s'arrêtent.", "Dos minutos de nieve al año: los campos de praderas y bosques se detienen.";
+    TwistHunger: "Hunger and cold", "Faim et froid", "Hambre y frío";
+    TwistHungerHint: "Everyone eats, and homes burn wood in winter. Run out, and the village slows down.", "Chacun mange, et les maisons brûlent du bois l'hiver. S'il en manque, le village ralentit.", "Todos comen y las casas queman leña en invierno. Si falta, la aldea se frena.";
+    TwistSoot: "Soiled land", "Terre salie", "Tierra sucia";
+    TwistSootHint: "The smoke of industry soils the land around it, and its fields give less.", "Les fumées de l'industrie salissent la terre autour d'elles, et les champs y donnent moins.", "El humo de la industria ensucia la tierra a su alrededor, y sus campos dan menos.";
+    TwistBands: "Mercenaries", "Mercenaires", "Mercenarios";
+    TwistBandsHint: "Bands camp by the trading posts. Anyone can hire them, your rivals too.", "Des bandes campent aux comptoirs. N'importe qui peut les engager, tes rivaux aussi.", "Hay bandas acampadas junto a los puestos. Cualquiera puede contratarlas, tus rivales también.";
+    TwistLegends: "Legends", "Légendes", "Leyendas";
+    TwistLegendsHint: "Whoever fights, hunts or explores enough makes a name and grows stronger, on every side.", "Qui se bat, chasse ou explore assez se fait un nom et devient plus fort, dans chaque camp.", "Quien lucha, caza o explora lo suficiente se hace un nombre y se vuelve más fuerte, en todos los bandos.";
+    Without: "Without: {}", "Sans : {}", "Sin: {}";
+    SeasonsMild: "In this game the year has no winter: fields grow all year round.", "Dans cette partie, l'année n'a pas d'hiver : les champs poussent tout le temps.", "En esta partida el año no tiene invierno: los campos crecen siempre.";
     // Changer d'époque.
     Ages: "The six ages", "Les six époques", "Las seis edades";
     AgesHint: "The hearth leads the way. Everything you build then belongs to its age, and what you already have can be converted.", "Le foyer ouvre la voie. Tout ce que tu bâtis ensuite est de son âge, et ce que tu as déjà se transforme.", "El hogar abre el camino. Todo lo que construyas después será de su edad, y lo que ya tienes se puede transformar.";

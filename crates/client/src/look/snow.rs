@@ -51,7 +51,9 @@ impl Weather {
         let into = day - FAIR as f32;
         // La première année commence sans neige à fondre.
         let melt = if tick > year.day { 1.0 - smooth(0.0, TURN, day) } else { 0.0 };
-        let snow = smooth(-160.0, TURN, into).max(melt);
+        // Sans hiver, les feuilles roussissent, et rien d'autre.
+        let cold = f32::from(u8::from(year.cold()));
+        let snow = cold * smooth(-160.0, TURN, into).max(melt);
         let ending = if year.winter() { smooth(60.0, 360.0, left) } else { 1.0 };
         // Tout n'est refait que lorsque cela se voit.
         let step = |v: f32| (v * 200.0).round() / 200.0;
@@ -59,7 +61,7 @@ impl Weather {
             snow: step(snow),
             // Les feuilles rousses restent sous la neige, et partent avec elle.
             autumn: step(smooth(FAIR as f32 * 0.62, FAIR as f32 * 0.8, day).max(melt)),
-            flakes: step(smooth(-300.0, 300.0, into) * (1.0 - 0.45 * smooth(TURN, 1.6 * TURN, into)) * ending),
+            flakes: step(cold * smooth(-300.0, 300.0, into) * (1.0 - 0.45 * smooth(TURN, 1.6 * TURN, into)) * ending),
         }
     }
 

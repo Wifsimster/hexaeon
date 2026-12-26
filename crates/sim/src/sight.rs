@@ -6,7 +6,7 @@ use crate::giant::LOOMS;
 use crate::grid::{Grid, HALF_X, STEP_X, STEP_Z};
 use crate::land::No;
 use crate::lore::Gift;
-use crate::mapgen::Fog;
+use crate::mapgen::{Fog, Rules};
 use crate::sea::Harbor;
 use crate::temper::{FADE, Temper};
 use crate::terrain::Water;
@@ -31,10 +31,10 @@ pub struct Sight {
 }
 
 impl Sight {
-    pub(crate) fn new(cells: usize, players: usize, fog: Fog, temper: Temper) -> Self {
+    pub(crate) fn new(cells: usize, players: usize, rules: &Rules, temper: Temper) -> Self {
         let all = |yes| vec![if yes { u8::MAX } else { 0 }; cells];
-        let unseen = if temper.under(fog) == Temper::Mist { vec![0; cells * players] } else { vec![] };
-        Self { now: all(fog == Fog::Clear), ever: all(fog != Fog::Full), memory: vec![Vec::new(); players], unseen }
+        let unseen = if temper.under(rules) == Temper::Mist { vec![0; cells * players] } else { vec![] };
+        Self { now: all(rules.fog == Fog::Clear), ever: all(rules.fog != Fog::Full), memory: vec![Vec::new(); players], unseen }
     }
 
     /// Une seconde de plus : la brume recouvre ce que l'on a quitté des yeux depuis trop longtemps, bâtiments compris.

@@ -651,7 +651,7 @@ impl World {
             soil: vec![0; map.terrain.grid.len()],
             saplings: Vec::new(),
             fauna: Fauna::default(),
-            sight: Sight::new(map.terrain.grid.len(), players, rules.fog, map.temper),
+            sight: Sight::new(map.terrain.grid.len(), players, &rules, map.temper),
             map,
             tick: 0,
             units: Vec::new(),

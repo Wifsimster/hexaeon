@@ -91,6 +91,18 @@ pub fn gift((gift, by): (Gift, i32), lang: Lang) -> String {
     lang.with(text, by)
 }
 
+/// Ce que donnent vraiment ces dons dans cette partie : ceux qui y font la même chose n'en font qu'un.
+pub fn gives(play: &Play, gifts: &[(Gift, i32)]) -> Vec<(Gift, i32)> {
+    let mut all: Vec<(Gift, i32)> = Vec::new();
+    for (gift, by) in gifts.iter().map(|gift| play.world.rules.given(*gift)) {
+        match all.iter_mut().find(|(known, _)| *known == gift) {
+            Some((_, sum)) => *sum += by,
+            None => all.push((gift, by)),
+        }
+    }
+    all
+}
+
 /// Une tradition : son nom, et ce qui la mérite.
 fn told(creed: Creed) -> (T, T) {
     match creed {
@@ -156,7 +168,7 @@ pub fn hint(play: &Play, lesson: Lesson, lang: Lang) -> Hint {
         _ if lesson.native() => T::NativeHint,
         _ => T::FindHint,
     };
-    Hint { gives: vec![lesson.find(home).gift], cost, warn, ..Hint::new(name(lesson, home), text) }
+    Hint { gives: gives(play, &[lesson.find(home).gift]), cost, warn, ..Hint::new(name(lesson, home), text) }
 }
 
 /// Ce que propose une maison du savoir ou une forge : ce que l'on ignore encore, l'époque du moment d'abord.
@@ -261,7 +273,7 @@ fn choose(
                         p.spawn(look.title(lang.get(creed(one)), 18.0));
                         p.spawn(look.strong(&deed(one, n, lang), 14.0, look.accent()));
                         p.spawn(Node { height: px(4), ..default() });
-                        for by in one.gifts() {
+                        for by in gives(play, &one.gifts()) {
                             p.spawn(look.text(&gift(by, lang), 14.5, INK))
                                 .insert(TextLayout::new(Justify::Center, LineBreak::WordBoundary));
                         }

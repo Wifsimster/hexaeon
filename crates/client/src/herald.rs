@@ -269,7 +269,7 @@ impl Herald {
             Event::Learned { player, house, lesson } if *player == me => {
                 let home = play.home();
                 let text = lang.with(T::Learned, lang.get(mind::name(*lesson, home)));
-                let text = format!("{text} · {}", mind::gift(lesson.find(home).gift, lang));
+                let text = format!("{text} · {}", mind::gift(world.rules.given(lesson.find(home).gift), lang));
                 sound.play(Noise::Idea);
                 self.say(Sign::Photo(Shot::Lesson(*lesson), 0), text, GOOD, world.building(*house).map(|b| at(b.x, b.z)));
             }
@@ -278,7 +278,7 @@ impl Herald {
                 let (sign, text) = match lesson {
                     Some(lesson) => {
                         let text = lang.with(T::Unearthed, lang.get(mind::name(*lesson, home)));
-                        let gift = mind::gift(lesson.find(home).gift, lang);
+                        let gift = mind::gift(world.rules.given(lesson.find(home).gift), lang);
                         (Shot::Lesson(*lesson), format!("{text} · {gift}"))
                     }
                     None => (Shot::Ruin, lang.get(T::UnearthedAll).into()),
