@@ -100,7 +100,7 @@ interface Chisel {
 }
 
 /** Pose un bloc taillé, et rend celles de ses faces que l'on verra. */
-function hew(b: Builder, cuts: readonly Cut[], hues: readonly string[], o: Chisel = {}): Face[] {
+export function hew(b: Builder, cuts: readonly Cut[], hues: readonly string[], o: Chisel = {}): Face[] {
   const { rim = 0.012, edge = '#fff4e0', vary = 0.07, snow = 1, shine = false } = o;
   const plain = rim === 0 || far();
   const faces = carve(cuts).filter(({ n }) => n[1] > -0.7);
@@ -127,7 +127,7 @@ function hew(b: Builder, cuts: readonly Cut[], hues: readonly string[], o: Chise
 }
 
 /** Un bloc rond posé à y = 0 : des pans tout autour, d'autres rabattus vers le ciel, un dessus à peine de travers. */
-function boulder(r: Dice, w: number, h: number, d: number, o: { low?: number; high?: number; box?: number; wild?: number; taper?: number; foot?: number; lid?: number } = {}): Cut[] {
+export function boulder(r: Dice, w: number, h: number, d: number, o: { low?: number; high?: number; box?: number; wild?: number; taper?: number; foot?: number; lid?: number } = {}): Cut[] {
   const { low = 7, high = 5, box = 0.35, wild = 0.2, taper = 0.16, foot = 0.12, lid = 1 } = o;
   const spin = r() * TAU;
   const cut = (n: Vec3): Cut => [n, lerp(Math.hypot((n[0] * w) / 2, n[1] * h, (n[2] * d) / 2), (Math.abs(n[0]) * w) / 2 + Math.abs(n[1]) * h + (Math.abs(n[2]) * d) / 2, box) * (1 + any(r, wild * 0.35))];
@@ -139,7 +139,7 @@ function boulder(r: Dice, w: number, h: number, d: number, o: { low?: number; hi
 }
 
 /** Une corne de roche, haute de `h` : ses pans se rejoignent en pointe, et la cime a cassé en biseau. */
-function horn(r: Dice, wide: number, h: number, sides = 6): Cut[] {
+export function horn(r: Dice, wide: number, h: number, sides = 6): Cut[] {
   const spin = r() * TAU;
   const cuts: Cut[] = [[[0, -1, 0], 0.42]];
   const pan = (a: number, up: number, out: number): void => {
@@ -211,13 +211,13 @@ function strata(b: Builder, r: Dice, cuts: readonly Cut[], o: Beds): Face[] {
 
 const area = ({ ring }: Face): number => ring.reduce((s, p, k) => (k > 1 ? s + Math.hypot(...cross(sub(ring[k - 1], ring[0]), sub(p, ring[0]))) / 2 : s), 0);
 /** Les faces tournées vers le ciel, la plus grande d'abord ; puis les flancs. */
-const lids = (all: readonly Face[]): Face[] => all.filter(({ n }) => n[1] > 0.8).sort((p, q) => area(q) - area(p));
-const flanks = (all: readonly Face[]): Face[] => all.filter(({ n }) => n[1] < 0.8 && n[1] > -0.2).sort((p, q) => area(q) - area(p));
+export const lids = (all: readonly Face[]): Face[] => all.filter(({ n }) => n[1] > 0.8).sort((p, q) => area(q) - area(p));
+export const flanks = (all: readonly Face[]): Face[] => all.filter(({ n }) => n[1] < 0.8 && n[1] > -0.2).sort((p, q) => area(q) - area(p));
 
 const LICHENS = [['#c08a45', '#d2a05a'], ['#b5b867', '#c9ca86'], ['#d0d0bd', '#b9beaa']] as const;
 
 /** Du lichen collé sur une face : une tache aux bords mangés, et ses rejetons. Il ne dépasse jamais du bord. */
-function lichen(b: Builder, r: Dice, { n, ring }: Face, size: number, kind: number): void {
+export function lichen(b: Builder, r: Dice, { n, ring }: Face, size: number, kind: number): void {
   const heart = middle(ring);
   const u = unit(sub(ring[0], heart));
   const v = cross(n, u);
@@ -239,7 +239,7 @@ function lichen(b: Builder, r: Dice, { n, ring }: Face, size: number, kind: numb
 }
 
 /** Une fissure : un trait d'ombre qui part du bord et s'amincit en zigzag. */
-function crack(b: Builder, r: Dice, { n, ring }: Face, hue: string): void {
+export function crack(b: Builder, r: Dice, { n, ring }: Face, hue: string): void {
   const k = Math.floor(r() * ring.length);
   const [from, heart] = [middle([ring[k], ring[(k + 1) % ring.length]]), middle(ring)];
   const way = unit(sub(heart, from));
@@ -256,7 +256,7 @@ const MOSS = ['#6e8238', '#7f9440', '#8fa34a', '#5f7434'] as const;
 const TURF = ['#7d9244', '#8b9d4a', '#a0b058', '#c9b76c'] as const;
 
 /** Un tapis de mousse ou d'herbe rase sur le dessus d'une roche : il en couvre la part `keep` du côté `way`, et déborde. */
-function carpet(b: Builder, r: Dice, { n, ring }: Face, way: Vec3, keep: number, hues: readonly string[], thick: number): Vec3 {
+export function carpet(b: Builder, r: Dice, { n, ring }: Face, way: Vec3, keep: number, hues: readonly string[], thick: number): Vec3 {
   const reach = ring.map((p) => dot(p, way));
   const lim = lerp(Math.max(...reach), Math.min(...reach), keep);
   const bed = clip(ring, (p) => lim - dot(p, way));

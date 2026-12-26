@@ -9,7 +9,8 @@ use bevy::prelude::*;
 use net::{CHECK_EVERY, Door, Entry, FromHost, Link, News, Reach, Refusal, Room, Ticket, ToHost, Who};
 use sim::mapgen::seed_from;
 use sim::{
-    Beast, Biome, Bot, Building, Command, Event, Fog, GameMap, Order, Relic, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World,
+    Beast, Biome, Bot, Building, Command, Event, Fog, GameMap, Giant, Order, Relic, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit,
+    World,
 };
 
 use crate::camp::Camp;
@@ -80,6 +81,9 @@ struct Net {
     /// Il n'en viendra plus : on joue ceux qui restent, puis on continue sans les autres.
     cut: bool,
 }
+
+/// Le numéro du gardien parmi tout ce qui bouge : personne d'autre ne l'aura.
+pub const GIANT: u32 = u32::MAX;
 
 pub struct Play {
     pub world: World,
@@ -291,7 +295,7 @@ impl Play {
         match on {
             Target::Unit(id) => self.unit(id).filter(|u| !u.leaving()).map(|u| u.owner),
             Target::Building(id) => self.building(id).map(|b| b.owner),
-            Target::Node(_) | Target::Beast(_) | Target::Post(_) | Target::Ruin(_) => None,
+            Target::Node(_) | Target::Beast(_) | Target::Post(_) | Target::Ruin(_) | Target::Giant => None,
         }
     }
 
@@ -302,6 +306,12 @@ impl Play {
 
     pub fn beast(&self, id: u32) -> Option<&Beast> {
         self.world.beast(id).filter(|b| self.sees(b.x, b.z))
+    }
+
+    /// Le gardien de l'île, si l'on sait où il est : sa colline, une fois trouvée ; lui, dès qu'il est debout.
+    pub fn giant(&self) -> Option<&Giant> {
+        let near = |g: &&Giant| if g.asleep() { self.knows(g.x, g.z) } else { self.sees(g.x, g.z) };
+        self.world.giant.as_ref().filter(near)
     }
 
     pub fn online(&self) -> bool {
@@ -358,6 +368,7 @@ impl Play {
         self.before.clear();
         self.before.extend(self.world.units.iter().map(|u| (u.id, u.x, u.z)));
         self.before.extend(self.world.fauna.beasts.iter().map(|b| (b.id, b.x, b.z)));
+        self.before.extend(self.world.giant.iter().map(|g| (GIANT, g.x, g.z)));
         self.before.sort_unstable();
         self.record.send(self.world.tick, &orders);
         self.world.step(&orders);

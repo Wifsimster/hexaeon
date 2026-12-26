@@ -1,7 +1,12 @@
 //! Les bruitages, un par un : du bois, de la corde, de la terre, jamais rien de criard.
 
+use std::f32::consts::PI;
+
+use sim::Biome;
+
 use super::Bus;
-use super::synth::{Clip, Wave, breath, hz, knock, ping, swell, tune};
+use super::synth::{Clip, Dice, RATE, Wave, breath, hz, knock, ping, swell, tune};
+use crate::relief::smooth;
 use Wave::{Reed, Sine, Tri};
 
 /// Ce que le jeu fait entendre. Pour jouer un bruit : `Sound::play`.
@@ -66,10 +71,42 @@ pub enum Noise {
     Offer,
     Soon,
     Triumph,
+    /// Les géants : le souffle de celui qui dort, la terre qui gronde quand il remue, son pas, son coup, puis leurs cris.
+    Slumber,
+    Stir,
+    Tread,
+    Slam,
+    Bison,
+    Stag,
+    Turtle,
+    Bear,
+    Salamander,
+    Crab,
+}
+
+/// Une très grosse gorge : `rate(u)` battements par seconde, jamais tout à fait réguliers, de force `shape(u)`. Lents, on
+/// les compte ; plus vite, c'est une voix.
+fn throat(seconds: f32, seed: u32, rate: impl Fn(f32) -> f32, shape: impl Fn(f32) -> f32) -> Vec<f32> {
+    let (n, mut dice) = ((seconds * RATE) as usize, Dice::new(seed + 900));
+    let (mut p, mut was, mut stray, mut loud) = (0.0_f32, 0.0, 1.0, 1.0);
+    (0..n)
+        .map(|k| {
+            let u = k as f32 / n as f32;
+            p += rate(u) * stray / RATE;
+            if p >= 1.0 {
+                (p, stray, loud) = (p - 1.0, dice.range(0.93, 1.07), dice.range(0.6, 1.0));
+            }
+            // Elle s'ouvre peu à peu, et se ferme d'un coup.
+            let gap = if p < 0.55 { 0.5 - 0.5 * (PI * p / 0.55).cos() } else { (1.0 - (p - 0.55) / 0.12).max(0.0) };
+            let push = gap - was + (dice.next() - 0.5) * 0.05 * gap;
+            was = gap;
+            push * loud * shape(u)
+        })
+        .collect()
 }
 
 impl Noise {
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 48] = [
         Self::Click,
         Self::Tick,
         Self::Refused,
@@ -108,7 +145,29 @@ impl Noise {
         Self::Offer,
         Self::Soon,
         Self::Triumph,
+        Self::Slumber,
+        Self::Stir,
+        Self::Tread,
+        Self::Slam,
+        Self::Bison,
+        Self::Stag,
+        Self::Turtle,
+        Self::Bear,
+        Self::Salamander,
+        Self::Crab,
     ];
+
+    /// Le cri d'un géant qui s'éveille.
+    pub fn roar(ground: Biome) -> Self {
+        match ground {
+            Biome::Meadow => Self::Bison,
+            Biome::Forest => Self::Stag,
+            Biome::Marsh => Self::Turtle,
+            Biome::Mountain => Self::Bear,
+            Biome::Volcano => Self::Salamander,
+            Biome::Coast => Self::Crab,
+        }
+    }
 
     /// Ce que fait une arme de cette époque quand on tire.
     pub fn shot(age: u8, heavy: bool) -> Self {
@@ -158,16 +217,17 @@ impl Noise {
     pub fn force(self) -> f32 {
         match self {
             Self::Click | Self::Tick => -36.0,
-            Self::Rumble => -35.0,
-            Self::Fall | Self::Placed => -33.0,
+            Self::Rumble | Self::Stir | Self::Slumber => -35.0,
+            Self::Fall | Self::Placed | Self::Tread => -33.0,
             Self::Hit | Self::Arrow => -32.0,
             Self::Bolt | Self::Beam | Self::Zap | Self::Shot | Self::Rifle | Self::Refused | Self::Bells => -31.0,
             Self::Clash | Self::Ram => -30.0,
             Self::Heave | Self::Coin => -29.0,
-            Self::Order | Self::Cannon | Self::Blast => -28.0,
+            Self::Order | Self::Cannon | Self::Blast | Self::Slam => -28.0,
             Self::Rocket | Self::Lance => -27.0,
             Self::Ready | Self::Rival | Self::Offer | Self::Collapse | Self::Rubble => -26.0,
             Self::Season | Self::Surf | Self::Built => -25.0,
+            Self::Bison | Self::Stag | Self::Turtle | Self::Bear | Self::Salamander | Self::Crab => -25.0,
             Self::Idea => -24.0,
             Self::Soon | Self::Triumph | Self::Defeat => -22.0,
             Self::Epoch | Self::Victory => -21.0,
@@ -182,6 +242,8 @@ impl Noise {
             Self::Hit | Self::Fall | Self::Arrow | Self::Bolt | Self::Shot | Self::Rifle | Self::Beam => 4,
             Self::Clash | Self::Zap => 4,
             Self::Heave | Self::Cannon | Self::Rocket | Self::Lance | Self::Ram | Self::Collapse | Self::Rubble => 3,
+            Self::Tread | Self::Slumber => 4,
+            Self::Stir | Self::Slam => 3,
             _ => 1,
         };
         (0..count).map(|take| self.make(take).data).collect()
@@ -571,6 +633,127 @@ impl Noise {
                     v = v.tone((0.98, 1.9), 0.12, Reed, move |_| hz(note), breath);
                 }
                 v.dark(4200.0).room(0.35, 1.5)
+            }
+            // L'air entre, longtemps ; un silence ; il ressort en ronflant à peine.
+            Self::Slumber => {
+                let snore = throat(2.6, take + 40, |u| k * (31.0 - 7.0 * u), |u| swell(u.powf(0.6)));
+                c(6.4)
+                    .hiss((0.1, 2.4), 0.5, |u| (260.0 + 190.0 * u, 0.8), |u| swell(u.powf(1.3)))
+                    .hiss((3.0, 3.1), 0.9, |u| (330.0 - 190.0 * u, 0.7), |u| swell(u.powf(0.55)))
+                    .ring(3.1, 0.05, &snore, &[(74.0 * k, 1.0, 0.06), (148.0 * k, 0.7, 0.04), (310.0 * k, 0.4, 0.02)])
+                    .dark(900.0)
+                    .room(0.2, 1.0)
+            }
+            // La terre bouge au-dessous : un roulement, des mottes qui glissent.
+            Self::Stir => {
+                let roll = |u: f32| swell(u.powf(0.7)) * (0.65 + 0.35 * (u * 47.0).sin() * (u * 19.0).cos());
+                c(3.0)
+                    .hiss((0.0, 2.7), 1.0, move |u| (96.0 * k + 34.0 * (u * 13.0).sin(), 0.8), roll)
+                    .tone((0.1, 2.3), 0.7, Tri, move |u| k * (52.0 - 9.0 * u), swell)
+                    .hiss((0.3, 2.0), 0.35, |u| (330.0 - 120.0 * u, 0.7), roll)
+                    .grains((0.5, 1.9), 0.3, 20 + take as usize * 5, 0.04, (220.0, 900.0))
+                    .dark(1100.0)
+                    .room(0.25, 1.2)
+            }
+            // Beaucoup de poids sur un sol mou.
+            Self::Tread => c(0.95)
+                .tone((0.0, 0.5), 1.3, Sine, slide(78.0, 33.0), ping)
+                .hiss((0.0, 0.14), 1.1, move |_| (210.0 * k, 0.7), ping)
+                .hiss((0.05, 0.5), 0.3, |u| (420.0 - 220.0 * u, 0.7), ping)
+                .grains((0.05, 0.42), 0.24, 12, 0.028, (260.0, 1000.0))
+                .dark(1300.0)
+                .room(0.22, 0.8),
+            // Tout son poids d'un coup, et la terre qui retombe.
+            Self::Slam => c(1.8)
+                .tone((0.0, 0.8), 1.5, Sine, slide(98.0, 29.0), ping)
+                .hiss((0.0, 0.24), 1.2, move |u| (520.0 * k * (1.0 - 0.6 * u), 0.6), ping)
+                .hiss((0.06, 1.1), 0.4, |u| (300.0 - 170.0 * u, 0.7), ping)
+                .grains((0.16, 0.95), 0.34, 34, 0.03, (300.0, 1500.0))
+                .dark(2200.0)
+                .room(0.3, 1.3),
+            // Un mugissement qui part du ventre, et finit en grondant.
+            Self::Bison => {
+                let voice = throat(
+                    2.3,
+                    1,
+                    |u| 58.0 + 22.0 * swell(u.powf(0.8)) - 12.0 * u,
+                    |u| breath(u) * (0.75 + 0.25 * (u * 46.0).sin()),
+                );
+                c(3.4)
+                    .ring(
+                        0.05,
+                        0.05,
+                        &voice,
+                        &[(150.0, 1.0, 0.03), (235.0, 1.0, 0.022), (520.0, 0.55, 0.014), (930.0, 0.2, 0.01)],
+                    )
+                    .hiss((0.0, 2.4), 0.25, |u| (300.0 + 160.0 * swell(u), 0.8), breath)
+                    .hiss((2.45, 0.5), 0.5, |u| (520.0 - 260.0 * u, 0.7), ping)
+                    .dark(1500.0)
+                    .room(0.35, 1.7)
+            }
+            // Le brame : une plainte rauque qui monte, tient, et se casse en deux coups de gorge.
+            Self::Stag => {
+                let rise = |u: f32| 92.0 + 62.0 * smooth(0.0, 0.35, u) - 38.0 * smooth(0.7, 1.0, u) + 3.0 * (u * 60.0).sin();
+                let voice = throat(2.2, 2, rise, |u| breath(u) * (0.8 + 0.2 * (u * 71.0).sin()));
+                let modes = [(290.0, 1.0, 0.024), (640.0, 0.75, 0.015), (1080.0, 0.35, 0.01), (150.0, 0.7, 0.03)];
+                let mut s = c(4.0).ring(0.05, 0.045, &voice, &modes).hiss((0.1, 2.1), 0.22, |u| (560.0 + 200.0 * u, 0.9), breath);
+                for (n, at) in [2.42, 2.86].into_iter().enumerate() {
+                    let bark = throat(0.3, 3 + n as u32, |u| 104.0 - 34.0 * u, |u| ping(u * 0.7));
+                    s = s.ring(at, 0.05, &bark, &modes).hiss((at, 0.22), 0.3, |_| (420.0, 0.8), ping);
+                }
+                s.dark(1900.0).room(0.42, 2.0)
+            }
+            // Une vieille charpente sous l'eau : un long gémissement, des bulles.
+            Self::Turtle => {
+                let voice = throat(2.9, 5, |u| 41.0 - 11.0 * u + 7.0 * (u * 9.0).sin(), |u| swell(u.powf(0.7)));
+                let mut s = c(4.0)
+                    .ring(0.05, 0.07, &voice, &[(96.0, 1.0, 0.07), (182.0, 0.9, 0.05), (365.0, 0.6, 0.03), (700.0, 0.2, 0.015)])
+                    .hiss((0.2, 2.6), 0.3, |u| (240.0 - 90.0 * u, 0.8), swell);
+                for n in 0..11_usize {
+                    let (at, f) = (0.9 + 0.21 * n as f32, 170.0 + 90.0 * (n as f32 * 2.3).sin());
+                    s = s.tone((at, 0.09), 0.22, Sine, move |u| f * (1.0 + 0.7 * u), swell);
+                }
+                s.dark(1200.0).room(0.4, 1.9)
+            }
+            // Un grondement de pierres qui roulent dans une gorge.
+            Self::Bear => {
+                let voice = throat(2.3, 6, |u| 37.0 + 25.0 * swell(u.powf(0.6)), |u| breath(u) * (0.7 + 0.3 * (u * 83.0).sin()));
+                c(3.4)
+                    .ring(
+                        0.03,
+                        0.06,
+                        &voice,
+                        &[(175.0, 1.0, 0.025), (330.0, 0.95, 0.018), (690.0, 0.5, 0.012), (1150.0, 0.2, 0.008)],
+                    )
+                    .hiss((0.0, 2.4), 0.45, |u| (380.0 + 240.0 * swell(u), 0.7), breath)
+                    .grains((0.25, 2.2), 0.24, 46, 0.03, (240.0, 1100.0))
+                    .dark(1800.0)
+                    .room(0.36, 1.8)
+            }
+            // La vapeur s'échappe, la lave gargouille au-dessous.
+            Self::Salamander => {
+                let boils = throat(2.6, 7, |u| 27.0 + 12.0 * (u * 7.0).sin(), |u| swell(u.powf(0.6)));
+                c(3.6)
+                    .hiss((0.0, 2.7), 0.9, |u| (260.0 + 520.0 * swell(u.powf(0.5)) - 160.0 * u, 0.7), |u| swell(u.powf(0.5)))
+                    .ring(0.1, 0.06, &boils, &[(66.0, 1.0, 0.06), (128.0, 0.9, 0.04), (420.0, 0.35, 0.015)])
+                    .grains((0.4, 2.4), 0.3, 40, 0.018, (300.0, 1500.0))
+                    .dark(1700.0)
+                    .room(0.3, 1.5)
+            }
+            // Pas de voix : la carapace racle, puis les pinces claquent.
+            Self::Crab => {
+                let rasp = throat(1.7, 8, |u| 24.0 + 34.0 * swell(u), |u| swell(u.powf(0.7)));
+                let mut s = c(3.2).ring(0.0, 0.05, &rasp, &[(210.0, 1.0, 0.012), (440.0, 0.8, 0.01), (820.0, 0.45, 0.007)]).hiss(
+                    (0.0, 1.8),
+                    0.3,
+                    |u| (330.0 + 180.0 * u, 0.8),
+                    swell,
+                );
+                for (at, f) in [(1.72, 215.0), (1.9, 262.0), (2.3, 190.0)] {
+                    let modes = [(f, 1.0, 0.12), (f * 1.9, 0.6, 0.07), (f * 3.3, 0.35, 0.04)];
+                    s = s.ring(at, 0.05, &knock(0.0016), &modes).tone((at, 0.25), 0.6, Sine, |u| 88.0 * 0.5_f32.powf(u), ping);
+                }
+                s.dark(2000.0).room(0.34, 1.5)
             }
         };
         clip = clip.closed();

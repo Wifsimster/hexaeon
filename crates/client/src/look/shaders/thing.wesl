@@ -9,6 +9,46 @@ struct Out {
     @location(6) heat: f32,
     @location(7) rise: f32,         // la hauteur au-dessus de son pied
     @location(8) lamp: vec4<f32>,   // une vitre allumée : sa couleur, et à quel point
+    @location(9) ember: f32,        // à quel point ce qui luit de lui-même est éveillé
+}
+
+// La seconde teinte d'un géant. La première ne dit alors plus une couleur, mais son terrain, à quel point il dort, et combien
+// ses yeux et sa lave luisent. Voir `library::giant`.
+const GIANT: u32 = 0xfffbu;
+
+// La cendre d'un volcan, sans son détail : voir `ground.wesl`.
+fn cinders(p: vec2<f32>) -> vec3<f32> {
+    let dust = mix(vec3(0.036, 0.031, 0.033), vec3(0.098, 0.079, 0.07), smoothstep(0.3, 0.72, noise0(p * 0.11).r));
+    let rust = noise0(vec2(p.x * 0.3 + p.y * 0.17, p.y * 0.09 - p.x * 0.15)).g;
+    return mix(dust, vec3(0.142, 0.058, 0.036), smoothstep(0.54, 0.78, rust) * 0.6);
+}
+
+// La terre et l'herbe d'un géant : endormi, celles du sol où il est ; debout, celles de son terrain, qu'il emporte avec lui.
+fn mantle(P: vec2<f32>, own: vec2<f32>, land: u32, rest: f32) -> vec3<f32> {
+    var c = vec3(0.0);
+    if (rest < 1.0) {
+        let soil = vec4(f32(land == 2u), f32(land == 4u), f32(land == 3u), f32(land == 1u));
+        c = select(turf(own + f32(land) * 37.0, soil, 0.0), sky.sand.rgb * (0.86 + 0.2 * noise0(own * 0.3).r), land == 5u);
+        c = select(c, cinders(own), land == 4u);
+    }
+    if (rest > 0.0) {
+        let here = lands(shore_at(P), soil_at(P), 0.0);
+        let care = care_at(P, 0.0);
+        var g = turf(P, here.soil, here.shore);
+        g = mix(g, meadow(P) * vec3(0.78, 1.08, 0.66), care.x * 0.55);
+        g = mix(g, vec3(0.105, 0.088, 0.05), care.y * 0.85);
+        g = mix(g, cinders(P), min(here.soil.y, 1.0));
+        g = mix(g, sky.sand.rgb * (0.86 + 0.2 * noise0(P * 0.3).r), smoothstep(0.42, 0.58, textureSampleLevel(shape_map, clamped, map_at(P), 0.0).g));
+        c = mix(c, g, rest);
+    }
+    // Les brins qui poussent alentour éclaircissent le sol.
+    return c * 1.1;
+}
+
+// Ce qui tenait debout penche vers `to`, d'un angle `a`.
+fn bowed(v: vec3<f32>, to: vec3<f32>, a: f32) -> vec3<f32> {
+    let along = dot(v, to);
+    return v + to * (along * (cos(a) - 1.0) + v.y * sin(a)) + vec3(0.0, v.y * (cos(a) - 1.0) - along * sin(a), 0.0);
 }
 
 @vertex
@@ -29,7 +69,10 @@ fn vertex(v: Vertex) -> Out {
     }
     var P = (m * vec4(v.position * alive, 1.0)).xyz;
     let size = length(m[0].xyz);
-    let seed = fract(m[3].x * 0.137 + m[3].z * 0.291);
+    // Un géant marche : ce qui est peint sur lui ne dépend pas de l'endroit.
+    let giant = coat == GIANT;
+    let rest = select(0.0, f32((tag >> 3u) & 31u) / 31.0, giant);
+    let seed = select(fract(m[3].x * 0.137 + m[3].z * 0.291), 0.37, giant);
     let sway = v.uv.x;
     if (sway > 0.0) {
         let t = globals.time;
@@ -42,12 +85,25 @@ fn vertex(v: Vertex) -> Out {
         P += (vec3(push.x, 0.0, push.y) * 0.8 + flutter) * size;
     }
     out.nrm = normalize(mesh_functions::mesh_normal_local_to_world(v.normal, v.instance_index));
+    // Dans un bosquet, chaque point sait où est le pied de son arbre. Voir `land::foothold`.
+    let tree = v.uv_b.x > 1.5;
+    if (tree && sky.giant.w > 0.0) {
+        // Un géant passe : les arbres se couchent devant lui, chacun autour de son pied, et se relèvent derrière.
+        let mark = u32(v.uv_b.x) - 2u;
+        let foot = (m * vec4(f32(mark & 255u) / 100.0 - 1.0, 0.0, f32(mark >> 8u) / 100.0 - 1.0, 1.0)).xyz;
+        let way = foot.xz - sky.giant.xy;
+        let far = length(way);
+        let bow = sky.giant.w * 1.4 * smoothstep(sky.giant.z, 0.45 * sky.giant.z, far);
+        let to = vec3(way.x, 0.0, way.y) / max(far, 0.01);
+        P = foot + bowed(P - foot, to, bow);
+        out.nrm = bowed(out.nrm, to, bow);
+    }
     out.pos = P;
     out.own = v.position * size * TILE + seed * 7.3;
     var tint = vec3(1.0);
-    let which = v.uv_b.x;
+    let which = select(v.uv_b.x, 0.0, tree);
     let raw = select(tag & 0xffffu, tag >> 16u, which > 0.75);
-    if (which > 0.25) {
+    if (which > 0.25 && !giant) {
         tint = vec3(f32(raw >> 11u) / 31.0, f32((raw >> 5u) & 63u) / 63.0, f32(raw & 31u) / 31.0);
     }
     // Un champ endormi est couvert de neige et de paille ; celui qui donne encore s'en dégage. Voir `snow::coat`.
@@ -84,19 +140,33 @@ fn vertex(v: Vertex) -> Out {
         }
     }
     out.col = vec4(lin(hue) * lin(tint), v.color.a);
+    out.ember = select(1.0, f32((tag >> 8u) & 31u) / 31.0, giant);
+    if (giant && which > 0.25) {
+        out.col = vec4(out.col.rgb * mantle(P.xz, v.position.xz * size, tag & 7u, rest), v.color.a);
+    } else if (rest > 0.0 && sway <= 0.0 && v.uv.y < 0.1) {
+        // Il dort depuis si longtemps que la terre l'a recouvert, partout où elle tient.
+        let dust = smoothstep(0.0, 0.7, out.nrm.y + 0.7 * (noise0(v.position.xz * 1.9 + v.position.y).r - 0.5));
+        out.col = vec4(mix(out.col.rgb, mantle(P.xz, vec2(0.0), 0u, 1.0) * 0.92, dust * rest * 0.88), v.color.a);
+    }
     out.sway_glow = v.uv;
     // La neige tient en altitude, jamais sur un volcan, et partout l'hiver.
     let winter = cover * select(select(1.0, 0.12, coat == 0xfffdu), 1.35, asleep);
     var high = smoothstep(2.4, 3.0, m[3].y);
     out.heat = 0.0;
-    if (m[3].y > 2.4) {
+    if (giant) {
+        // Lui n'a de la neige que celle du sol où il dort.
+        let floor = textureSampleLevel(shape_map, clamped, map_at(P.xz), 0.0).b;
+        high = smoothstep(2.6, 3.1, floor) * rest * (1.0 - min(soil_at(P.xz).y, 1.0));
+    } else if (m[3].y > 2.4) {
         let ash = soil_at(m[3].xz).y;
         high *= 1.0 - min(ash, 1.0);
         // Ce qui entoure la lave rougeoie du côté du feu.
         let fire = m[3].xyz - P;
         out.heat = clamp(ash - 1.0, 0.0, 1.0) * clamp(dot(out.nrm, normalize(fire)) + 0.1, 0.0, 1.0) * smoothstep(1.0, -0.3, (P.y - m[3].y) / size * 1.6);
     }
-    out.snow = clamp(v.uv_b.y * max(high, winter), 0.0, 1.0);
+    // Elle tient aussi sur un géant qui dort, jamais sur ce qui luit en lui.
+    let holds = max(v.uv_b.y, rest * 0.95 * step(v.uv.y, 0.1));
+    out.snow = clamp(holds * max(high, winter), 0.0, 1.0);
     out.clip = position_world_to_clip(P);
     return out;
 }
@@ -126,11 +196,11 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         // Derrière la vitre, la lampe est quelque part : tout n'y est pas aussi clair.
         c = mix(c, in.lamp.rgb * mix(0.42, 1.35, smoothstep(0.34, 0.66, n)), in.lamp.a);
     } else if (glow == 2) {
-        c = in.col.rgb * (1.9 + 0.6 * sky.lamps.y);
+        c = mix(c * 0.4, in.col.rgb * (1.9 + 0.6 * sky.lamps.y), in.ember);
     } else if (glow == 3) {
         // Une pierre qui luit de l'intérieur, plus claire sur ses arêtes.
         let V = normalize(view.world_position.xyz - in.pos);
-        c += in.col.rgb * (0.4 + 0.9 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0));
+        c += in.col.rgb * (0.4 + 0.9 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0)) * in.ember;
     }
     if (sky.wash.a > 0.0) {
         // Une ébauche : le voile est plus dense sur les bords.

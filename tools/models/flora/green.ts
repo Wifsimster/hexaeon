@@ -90,7 +90,7 @@ const bead = (b: Builder, p: Vec3, r: number, tall = 1): void => void b.move(...
 
 // ---------------------------------------------------------- feuillages
 
-type Lobe = readonly [x: number, y: number, z: number, r: number, squash: number];
+export type Lobe = readonly [x: number, y: number, z: number, r: number, squash: number];
 
 interface Leafage {
   seed: number;
@@ -110,7 +110,7 @@ interface Leafage {
 }
 
 /** Une cime : des boules sombres, couvertes de feuilles posées comme des écailles, plus claires vers le ciel. */
-function foliage(b: Builder, lobes: readonly Lobe[], o: Leafage): void {
+export function foliage(b: Builder, lobes: readonly Lobe[], o: Leafage): void {
   const { leaves, size, sway, wide = 0.36, lift = 0.3, under = -0.6, hues = ['#7f8f78', '#bcd6dc', '#fffde0'], tint = 1, fine = 0.12 } = o;
   const [heart, cool, warm] = hues;
   const lite = far();

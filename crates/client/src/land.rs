@@ -120,8 +120,15 @@ struct Stand {
     lean: f32,
 }
 
+/// Le pied d'un arbre, à un rayon au plus du milieu de sa case, en un seul nombre qui ne passe pas pour une teinte : le géant
+/// qui marche couche les arbres un par un. Voir `thing.wesl`.
+fn foothold(foot: Vec3) -> f32 {
+    let part = |v: f32| ((v.clamp(-1.0, 1.0) + 1.0) * 100.0).round();
+    2.0 + part(foot.x) + 256.0 * part(foot.z)
+}
+
 /// Quelques arbres autour du milieu de la case, que l'on traverse à pied.
-fn grove(library: &Library, land: Biome, variant: u32, detail: usize) -> Model {
+fn grove(library: &Library, land: Biome, variant: u32, detail: usize) -> Mesh {
     let stand = |count, far, size, lean| Stand { count, far, size, lean };
     let Stand { count, far, size, lean } = match land {
         Biome::Meadow => stand(3, (0.5, 0.72), (0.78, 1.2), 0.0),
@@ -131,7 +138,7 @@ fn grove(library: &Library, land: Biome, variant: u32, detail: usize) -> Model {
         Biome::Volcano => stand(2, (0.35, 0.75), (0.85, 1.3), 0.08),
         Biome::Coast => stand(2, (0.35, 0.7), (0.62, 0.95), 0.04),
     };
-    let mut all = Model::default();
+    let (mut all, mut feet) = (Model::default(), vec![]);
     for k in 0..count {
         let s = variant * 41 + k * 7 + land as u32 * 577;
         let a = (k as f32 + dice(s) * 0.7) / count as f32 * TAU;
@@ -174,8 +181,13 @@ fn grove(library: &Library, land: Biome, variant: u32, detail: usize) -> Model {
             };
             all.add(library.model(far), foot, color);
         }
+        feet.resize(all.points().count(), foothold(foot.translation));
     }
-    all
+    let mut mesh = all.mesh();
+    if let Some(VertexAttributeValues::Float32x2(marks)) = mesh.attribute_mut(Mesh::ATTRIBUTE_UV_1) {
+        marks.iter_mut().zip(feet).for_each(|(mark, foot)| mark[0] = foot);
+    }
+    mesh
 }
 
 /// Une plante ou une pierre : son modèle et ses formes, la part des cases où on la trouve, et sa taille.
@@ -358,8 +370,7 @@ fn berries(library: &Library, variant: u32, full: bool) -> Model {
 }
 
 fn prepare(mut commands: Commands, library: Res<Library>, mut meshes: ResMut<Assets<Mesh>>) {
-    let groves =
-        Biome::ALL.map(|b| (0..GROVES).map(|v| [0, 1, 2].map(|d| meshes.add(grove(&library, b, v, d).mesh()))).collect());
+    let groves = Biome::ALL.map(|b| (0..GROVES).map(|v| [0, 1, 2].map(|d| meshes.add(grove(&library, b, v, d)))).collect());
     let dark = (0..3).map(|k| meshes.add(charred(library.model(&format!("crag{k}")).mesh()))).collect();
     let [berries, picked] = [true, false].map(|full| (0..3).map(|v| meshes.add(berries(&library, v, full).mesh())).collect());
     commands.insert_resource(Props { groves, dark, berries, picked });
@@ -1053,6 +1064,27 @@ impl Plugin for LandPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Chaque point d'un bosquet dit le pied de son arbre, comme `thing.wesl` le relit : aucun arbre n'est loin du sien.
+    #[test]
+    fn every_tree_knows_its_foot() {
+        let library = Library::default();
+        for (land, detail) in Biome::ALL.iter().flat_map(|&b| (0..3).map(move |d| (b, d))) {
+            let mesh = grove(&library, land, 1, detail);
+            let places = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|a| a.as_float3()).unwrap();
+            let Some(VertexAttributeValues::Float32x2(marks)) = mesh.attribute(Mesh::ATTRIBUTE_UV_1) else { panic!("sans pied") };
+            let mut feet = HashMap::<u32, f32>::new();
+            for (at, mark) in places.iter().zip(marks) {
+                assert!(mark[0] > 1.5);
+                let n = mark[0] as u32 - 2;
+                let foot = vec2((n & 255) as f32, (n >> 8) as f32) / 100.0 - 1.0;
+                let low = feet.entry(n).or_insert(f32::MAX);
+                *low = low.min(vec2(at[0], at[2]).distance(foot) + at[1].max(0.0));
+            }
+            assert!((2..=4).contains(&feet.len()), "{land:?} : {feet:?}");
+            assert!(detail == 2 || feet.values().all(|&low| low < 0.25), "{land:?} : {feet:?}");
+        }
+    }
 
     /// Chaque plante du semis existe dans toutes ses formes, et une case n'en promet jamais plus qu'une.
     #[test]

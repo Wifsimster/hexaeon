@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::giant::{GIRTH, Giant};
 use crate::grid::HEX;
 use crate::land::UNIT_RADIUS;
 use crate::mapgen::{Fog, GameMap, HOME_RADIUS};
@@ -474,7 +475,9 @@ impl World {
         let yard = |b: &Building| if wild && b.make == Make::Hearth { HOME_YARD } else { YARD[usize::from(wild)] };
         let apart = |b: &Building| length(x - b.x, z - b.z) - b.make.plan().radius > yard(b);
         let stall = |p: &Post| length(x - p.x, z - p.z) - POST_RADIUS > YARD[usize::from(wild)];
+        let hill = |g: &Giant| length(x - g.nest.0, z - g.nest.1) > GIRTH + HEX;
         bare && clean
+            && self.giant.iter().all(hill)
             && self.buildings.iter().all(apart)
             && self.posts.iter().all(stall)
             && quiet((x, z))

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use sim::{Make, TICK_MS};
+use sim::{Biome, Make, TICK_MS};
 
 use super::video::{self, Desk};
 use super::{Film, LEAD, TITLE};
@@ -244,6 +244,10 @@ impl Ui<'_> {
             }
             What::Battle(n) => ((Shot::Order(Order::Attack), usize::from(self.play.me)), self.lang.with(T::FilmBattle, n)),
             What::Fell(who) => ((Shot::Token(Token::Fallen), 0), self.lang.with(T::FilmFell, self.who(who))),
+            What::Giant(_) => {
+                let ground = self.play.world.giant.as_ref().map_or(Biome::Meadow, |g| g.ground);
+                ((Shot::Giant(ground), 0), self.lang.get(T::FilmGiant).into())
+            }
             What::Wonder(who) | What::Crowned(who) => {
                 let shot = Shot::House(Make::Wonder, home(who), Make::Wonder.since());
                 ((shot, usize::from(who)), self.lang.with(T::FilmWonder, self.who(who)))

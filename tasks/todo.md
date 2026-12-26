@@ -46,7 +46,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **12. La nuit** : le soir tombe, les fenêtres s'allument, et chaque époque éclaire ses rues
 - [x] **13. Le film de la partie** : à la fin, l'île grandit en accéléré, de la première hutte aux étoiles, et s'enregistre pour ses amis
 - [x] **14. Les vestiges** : une nouvelle île garde les ruines des villages de ses parties passées ; on les fouille, on y gagne du savoir
-- [ ] **15. Le gardien** : un géant dort sur chaque île, comme une colline ; il s'éveille contre qui salit trop la terre, et s'apaise si on la soigne
+- [x] **15. Le gardien** : un géant dort sur chaque île, comme une colline ; il s'éveille contre qui salit trop la terre, et s'apaise si on la soigne
 - [ ] **16. Les légendes** : pas de héros à acheter, ils naissent de ce qu'ils ont fait : un nom, une allure, un petit don, et une statue s'ils tombent
 
 ## Étape 2 : ce qui a été fait
@@ -371,6 +371,21 @@ Un village fini ne disparaît plus : la partie d'après, on en retrouve les ruin
 - [x] Note des nouveautés avec son film, README, trois langues, `duo.py`.
 
 Ce que l'on ne fait pas : l'ordinateur ne fouille pas, et n'apporte rien.
+
+## Étape 15 : le gardien de l'île
+
+Au milieu de l'île dort un géant que l'on prend pour une colline. L'industrie qui salit trop la terre le réveille.
+
+- [x] **Où il dort** (`crates/sim/src/giant.rs`). À mi-chemin des villages, sur le terrain que le sort désigne : d'une île à l'autre, ce n'est pas le même. On ne bâtit pas sur lui, la forêt n'y repousse pas, et la terre d'alentour se porte bien.
+- [x] **Ce qui l'éveille.** Les cases salies par les fumées, donc l'industrie et l'atome, jamais les époques d'avant. Sa colère monte et retombe avec elles. Une minute avant de se lever, il remue, et tout le monde l'apprend, avec le nom de qui le gêne le plus.
+- [x] **Ce qu'il fait.** Il marche sur le village qui salit le plus, et n'y abat que ce qui fume, en quatre coups chacun. Trois bâtiments tombés, et sa colère est passée : il rentre dormir quelques minutes. Il se voit de partout.
+- [x] **Ce que l'on y peut.** Avec des soldats, le repousser : ce qui poussait sur son dos est à qui l'a le plus frappé. Avec des colons, l'apaiser : quatre suffisent à l'arrêter, et la terre guérit sous ses pas quand il rentre. Avant qu'il ne se lève, deux ou trois colons autour de sa colline.
+- [x] **Les ordinateurs** se défendent contre lui, et ceux qui attaquent vont l'attendre devant chez eux. Ceux du niveau facile ne font que se défendre.
+- [x] **À voir** (`tools/models/giants/`, `giant.rs`) : six géants, un par terrain, qui respirent sous l'herbe, s'ébrouent, laissent un nid ouvert et des traces de pas ; leurs cris, leur souffle. Les arbres se couchent un par un sur leur passage, et se relèvent.
+- [x] **À lire** (`guardian.rs`) : sa carte dit son humeur, sa colère, à cause de qui, et quoi faire ; un refus s'explique. Le film de la partie s'arrête sur son réveil.
+- [x] Note des nouveautés avec son film, README, trois langues, `duo.py`.
+
+Ce que l'on ne fait pas : un géant à dresser, ni un géant à soi.
 
 ## À décider en jouant
 

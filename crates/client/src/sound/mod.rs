@@ -81,6 +81,11 @@ impl Sound<'_> {
         self.ask(Track::Noise(noise), Some(place), 1.0, 1.0);
     }
 
+    /// Le souffle d'un géant qui dort, à cette force. Chacun a sa hauteur.
+    pub fn breathe(&mut self, place: Vec2, id: u32, loud: f32) {
+        self.ask(Track::Noise(Noise::Slumber), Some(place), 0.94 + 0.03 * (id % 5) as f32, loud);
+    }
+
     /// Un geste de métier, à cette force. Chaque endroit a sa hauteur : deux bûcherons ne sonnent pas pareil.
     pub fn work(&mut self, craft: Craft, place: Vec2, loud: f32) {
         let speed = 0.94 + 0.12 * (place.x * 3.7 + place.y * 5.3).sin().abs();

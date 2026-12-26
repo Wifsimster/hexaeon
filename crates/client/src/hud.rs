@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
+use sim::giant::FULL;
 use sim::soil::{POOR, RICH};
 use sim::wonder::AWAKEN;
 use sim::works::{ENOUGH_STEP, Recipe};
@@ -21,6 +22,7 @@ use crate::camp;
 use crate::epoch::{Frieze, Unroll, hearth};
 use crate::film::Roll;
 use crate::game::{Isle, Play, Session, Status, live};
+use crate::guardian;
 use crate::guide::{Guide, teaches};
 use crate::hand::{Ask, CLICK, Do, Face, Hand, Mode, Picked, vacant};
 use crate::herald::{Herald, Notice};
@@ -129,6 +131,8 @@ pub enum Live {
     Idle,
     /// De la seule chose choisie.
     Hp,
+    /// La colère du gardien.
+    Wrath,
     Site,
     /// Des travaux qui le changent d'époque.
     Works,
@@ -379,8 +383,10 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
     let unit = on.and_then(|on| if let Target::Unit(id) = on { play.unit(id) } else { None });
     let house = on.and_then(|on| if let Target::Building(id) = on { play.building(id) } else { None });
     let beast = on.and_then(|on| if let Target::Beast(id) = on { play.beast(id) } else { None });
+    let giant = play.giant().filter(|_| on == Some(Target::Giant));
     let plain = |text: String| (text, 0.0, None);
     match live {
+        Live::Wrath => (String::new(), giant.map_or(0.0, |g| g.wrath as f32 / FULL as f32), None),
         Live::Clock => plain(clock(play.seconds())),
         // Le savoir se compte jusqu'à la prochaine époque.
         Live::Stock(Good::Lore) => {
@@ -419,6 +425,7 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
         Live::Hp => {
             let hp = unit.map(|u| (u.hp, u.full())).or(house.map(|b| (b.hp, b.full())));
             let hp = hp.or(beast.map(|b| (b.hp.max(0), b.species.nature().hp)));
+            let hp = hp.or(giant.map(|g| (g.hp, g.full)));
             let Some((hp, full)) = hp else { return plain(String::new()) };
             let part = hp as f32 / full as f32;
             (
@@ -813,6 +820,10 @@ fn portrait(play: &Play, on: Target) -> Option<Portrait> {
             Portrait { sign: Sign::Stall(trade::stall(post.ground)), name: T::Outpost, team: None }
         }
         Target::Ruin(_) => Portrait { sign: Sign::Photo(Shot::Ruin, 0), name: T::Relics, team: None },
+        Target::Giant => {
+            let ground = play.giant()?.ground;
+            Portrait { sign: Sign::Photo(Shot::Giant(ground), 0), name: guardian::name(ground), team: None }
+        }
     })
 }
 
@@ -993,6 +1004,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
             }
             Some(Target::Beast(id)) => format!("{}", play.beast(id)?.dead()),
             Some(Target::Ruin(k)) => format!("{}", world.ruins.get(k as usize)?.left == 0),
+            Some(Target::Giant) => guardian::state(play),
             Some(Target::Post(_)) | None => String::new(),
         };
         let about = format!("{about}{}", on.map_or(String::new(), |on| trade::state(play, on)));
@@ -1099,6 +1111,9 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                         if let Some(age) = age {
                             p.spawn(look.text(lang.get(T::AGES[usize::from(age)]), 15.0, SOFT));
                         }
+                        if on == Target::Giant {
+                            p.spawn(look.text(lang.get(T::Guardian), 15.0, SOFT));
+                        }
                     });
                     if let Some(b) = if let Target::Beast(id) = on { play.beast(id) } else { None } {
                         p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
@@ -1142,6 +1157,9 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                     }
                     if let Target::Ruin(k) = on {
                         return relics::board(p, (look, studio), lang, (session, play), k);
+                    }
+                    if on == Target::Giant {
+                        return guardian::board(p, look, lang, (session, play));
                     }
                     let caravan =
                         |on| if let Target::Unit(id) = on { play.unit(id).filter(|u| u.kind == Kind::Caravan) } else { None };

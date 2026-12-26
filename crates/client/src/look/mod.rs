@@ -51,6 +51,8 @@ pub struct Sky {
     pub ash: [Vec4; 4],
     /// La nuit : la force des lampes, et combien de fenêtres sont allumées. Zéro le jour.
     lamps: Vec4,
+    /// Un géant qui marche : sa place, jusqu'où les arbres se couchent devant lui, et à quel point.
+    pub giant: Vec4,
 }
 
 /// Une couleur de la palette, en lumière.
@@ -106,6 +108,7 @@ impl Default for Sky {
             tide: Vec4::ZERO,
             ash: [Vec4::ZERO; 4],
             lamps: Vec4::ZERO,
+            giant: Vec4::ZERO,
         }
     }
 }

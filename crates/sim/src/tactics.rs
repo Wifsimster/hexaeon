@@ -23,6 +23,8 @@ const RELIEF: i32 = 140;
 /// Quand une Merveille s'éveille ailleurs : ce qu'il faut pour y aller, et combien de retraites cela efface.
 const LAST: i32 = 210;
 const NERVE: i32 = 5;
+/// Ce qu'il faut pour s'en prendre au gardien de l'île : trois guerriers.
+const STAND: i32 = 210;
 /// Là où l'on forme ceux qui se battent.
 pub(crate) const ARMY: [Make; 4] = [Make::Barracks, Make::Arsenal, Make::Den, Make::Camp];
 /// Les retardataires ont une minute pour rejoindre les autres ; après un échec, on souffle une demi-minute.
@@ -162,6 +164,10 @@ impl Chief {
                 // Trop nombreux : on les attend au pied de ses murs.
                 orders.extend(go(here.iter().copied().filter(|u| from(home, u) > CAMP), home, Walk::Go));
             }
+        } else if let Some((x, z)) = w.trampled(me) {
+            // Contre le géant, tous ensemble ou pas du tout.
+            let ready = total(here.iter().copied()) >= STAND;
+            orders.extend(go(here.iter().copied().filter(|u| ready && !fights(u)), (x, z), Walk::March));
         } else if w.plea(me).is_some() {
             orders.extend(answer(w, me, here.iter().copied().filter(|u| !fights(u))));
         } else {

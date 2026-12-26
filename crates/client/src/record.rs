@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use net::PROTOCOL;
 use serde::{Deserialize, Serialize};
-use sim::{Event, GameMap, Make, Order, Relic, Save, World};
+use sim::giant::RISE;
+use sim::{Act, Event, GameMap, Make, Order, Relic, Save, World};
 
 use crate::game::opening;
 
@@ -28,6 +29,8 @@ pub enum What {
     /// Sa Merveille est debout, puis elle s'est éveillée.
     Wonder(u8),
     Crowned(u8),
+    /// Le gardien se lève, à cause de ce joueur.
+    Giant(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -107,6 +110,11 @@ impl Record {
                     None => continue,
                 },
                 Event::Crowned(p) => (What::Crowned(*p), wonder(*p)),
+                Event::Giant(Act::Wakes, p) => {
+                    let at = world.giant.as_ref().map_or(home(*p), |g| g.nest);
+                    self.peaks.push(Peak { what: What::Giant(*p), from: now, to: now + RISE, at });
+                    continue;
+                }
                 _ => continue,
             };
             self.peaks.push(Peak { what, from: now, to: now, at });

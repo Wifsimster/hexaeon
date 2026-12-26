@@ -15,11 +15,11 @@ use crate::world::{Building, Event, Target, Task, Walk, World};
 /// À cette distance du bord d'un bâtiment, on y travaille.
 pub(crate) const ARM: i32 = UNIT_RADIUS + 30;
 /// Bousculé d'autant, on travaille encore.
-const SLACK: i32 = 300;
+pub(crate) const SLACK: i32 = 300;
 /// Du milieu d'un gisement à qui le creuse.
 const FACE: i32 = 1300;
 /// Au bout de tant d'essais, on renonce.
-const TRIES: u8 = 4;
+pub(crate) const TRIES: u8 = 4;
 /// Combien de personnes tiennent autour d'une case de forêt, et d'un gisement.
 const CREW: [u8; 2] = [3, 5];
 /// En cases : jusqu'où l'on cherche seul la suite de son travail.
@@ -78,6 +78,7 @@ impl World {
                 Task::Trade(market, away) => self.trade(k, market, away),
                 Task::Leave(post) => self.go_home(k, post),
                 Task::Dig(ruin) => self.dig(k, ruin),
+                Task::Soothe => self.soothe(k),
                 Task::Haul => {
                     if self.deliver(k) != Step::Walking {
                         self.finish(k);
@@ -436,6 +437,12 @@ impl World {
             // Un guerrier ou un cavalier l'abat, mais ne la rapporte pas.
             return if u.kind.hunts() { Some(Task::Hunt(id)) } else { (!b.dead()).then_some(Task::Attack(on)) };
         }
+        if on == Target::Giant {
+            // On se bat avec lui, ou on le soigne.
+            let g = self.meets_giant(owner)?;
+            let fit = if soldier { g.fights() } else { g.sore() };
+            return fit.then_some(if soldier { Task::Attack(on) } else { Task::Soothe });
+        }
         if let Some((whose, ..)) = self.locate(on).filter(|(whose, ..)| *whose != owner) {
             // Chez un allié, on ne fait que venir.
             return (!self.allied(whose, owner)).then_some(Task::Attack(on));
@@ -444,7 +451,7 @@ impl World {
             return None;
         }
         match on {
-            Target::Unit(_) | Target::Beast(_) | Target::Post(_) => None,
+            Target::Unit(_) | Target::Beast(_) | Target::Post(_) | Target::Giant => None,
             Target::Ruin(k) => {
                 let site = self.ruins.get(k as usize).filter(|site| site.left > 0)?;
                 self.explored(owner, site.x, site.z).then_some(Task::Dig(k))
@@ -476,6 +483,7 @@ impl World {
             Target::Beast(id) => self.beast(id).map(|b| (b.x, b.z)),
             Target::Post(n) => self.posts.get(n as usize).map(|p| (p.x, p.z)),
             Target::Ruin(k) => self.ruins.get(k as usize).map(|r| (r.x, r.z)),
+            Target::Giant => self.giant.as_ref().map(|g| (g.x, g.z)),
             _ => self.locate(on).map(|(_, x, z, _)| (x, z)),
         };
         let Some((x, z)) = place else {

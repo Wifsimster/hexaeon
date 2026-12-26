@@ -2,6 +2,7 @@
 //!
 //! Tout se déduit de la partie : rien ici n'entre dans son empreinte.
 
+use crate::giant::LOOMS;
 use crate::grid::{Grid, HALF_X, STEP_X, STEP_Z};
 use crate::land::No;
 use crate::lore::Gift;
@@ -108,6 +109,10 @@ impl World {
         // Une Merveille qui s'éveille se voit de partout.
         for b in self.buildings.iter().filter(|b| b.slumber().is_some()) {
             disc(grid, (b.x, b.z), SHINES, |cell| now[cell] = u8::MAX);
+        }
+        // Un géant debout aussi.
+        for g in self.giant.iter().filter(|g| !g.asleep()) {
+            disc(grid, (g.x, g.z), LOOMS, |cell| now[cell] = u8::MAX);
         }
         ever.iter_mut().zip(&*now).for_each(|(ever, now)| *ever |= now);
         for (p, memory) in memory.iter_mut().enumerate() {

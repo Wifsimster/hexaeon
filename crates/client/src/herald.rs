@@ -1,13 +1,14 @@
 //! Le héraut : ce qui arrive loin des yeux, et pourquoi un ordre n'est pas suivi.
 
 use bevy::prelude::*;
-use sim::{Band, Building, Event, Good, Kind, Make, Target, Task};
+use sim::{Act, Band, Building, End, Event, Good, Kind, Make, Stock, Target, Task};
 
 use crate::about::{self, Sign};
 use crate::bustle;
 use crate::camp;
 use crate::eye::Eye;
 use crate::game::{Play, Ran, Session, live};
+use crate::guardian;
 use crate::hud::WARN;
 use crate::look::studio::{Order, Shot, Token};
 use crate::mind;
@@ -73,6 +74,8 @@ pub struct Herald {
     offered: bool,
     /// Les ruines que l'on a déjà trouvées. `None` : on n'a pas encore regardé.
     ruins: Option<Vec<u32>>,
+    /// Et le gardien.
+    giant: Option<bool>,
     /// On a dit que l'armée marche en rang.
     ranked: bool,
     ending: Vec<(u32, u32)>,
@@ -144,6 +147,7 @@ impl Herald {
                     let text = match by {
                         _ if play.events.iter().any(near) => T::Burned,
                         Some(Target::Beast(_)) => T::Mauled,
+                        Some(Target::Giant) => T::Trampled,
                         _ => T::Attacked,
                     };
                     self.alarm(at(*x, *z), (lang.get(text).into(), BAD), sound);
@@ -282,6 +286,7 @@ impl Herald {
                 let site = world.ruins.get(*ruin as usize).map(|r| at(r.x, r.z));
                 self.say(Sign::Photo(sign, 0), text, GOOD, site);
             }
+            Event::Giant(act, who) => self.rouse((session, play), *act, *who, lang, sound),
             Event::Followed(who, creed) => {
                 let (sign, name) = (Sign::Photo(Shot::Creed(*creed), 0), lang.get(mind::creed(*creed)));
                 if *who == me {
@@ -384,9 +389,7 @@ impl Herald {
                 if *from == me {
                     self.say(caravan, lang.get(lost).into(), BAD, Some(at(*x, *z)));
                 } else if *to == Some(me) {
-                    let got = Good::ALL.into_iter().filter(|g| load[*g as usize] > 0);
-                    let got: Vec<String> = got.map(|g| format!("+{} {}", load[g as usize], lang.get(about::good(g)))).collect();
-                    self.say(caravan, lang.with(T::Loot, got.join(", ")), GOOD, Some(at(*x, *z)));
+                    self.say(caravan, lang.with(T::Loot, gains(load, lang)), GOOD, Some(at(*x, *z)));
                 }
             }
             _ => {}
@@ -523,9 +526,56 @@ impl Herald {
         }
     }
 
+    /// Ce qui arrive au gardien : toute l'île le sent, et l'on dit à cause de qui, ou grâce à qui.
+    fn rouse(&mut self, (session, play): (&Session, &Play), act: Act, who: u8, lang: Lang, sound: &mut Sound) {
+        let Some(g) = &play.world.giant else { return };
+        let (mine, ours) = (who == play.me, play.ours(who));
+        let at = play.giant().map(|g| place(&play.world.map, g.x, g.z));
+        let (me, them, ink, noise) = match act {
+            Act::Stirs => {
+                (T::StirsYou, T::StirsThem, if mine { WARN } else { INK }, if mine { Noise::Alert } else { Noise::Rival })
+            }
+            Act::Wakes => (T::WakesYou, T::WakesThem, if ours { BAD } else { WARN }, Noise::Alert),
+            Act::Goes(End::Sated) => (T::GoesSated, T::GoesSated, INK, Noise::Ready),
+            Act::Goes(End::Beaten) => (T::BeatenYou, T::BeatenThem, if ours { GOOD } else { INK }, Noise::Triumph),
+            Act::Goes(End::Soothed) => (T::SoothedYou, T::SoothedThem, if ours { GOOD } else { INK }, Noise::Triumph),
+            Act::Settles => (T::SettlesYou, T::SettlesThem, if ours { GOOD } else { INK }, Noise::Ready),
+        };
+        let text = match act {
+            Act::Goes(End::Beaten) if mine => lang.with(me, gains(&g.spoils(), lang)),
+            _ if mine => lang.get(me).into(),
+            _ => lang.with(them, session.name(who, lang)),
+        };
+        sound.play(noise);
+        if matches!(act, Act::Stirs | Act::Wakes) {
+            self.pulses.extend(at.map(|at| (at, 0.0)));
+        }
+        self.say(Sign::Photo(Shot::Giant(g.ground), 0), text, ink, at);
+    }
+
+    /// Sa colline, que l'on vient de trouver.
+    fn unearth(&mut self, play: &Play, lang: Lang, sound: &mut Sound) {
+        let known = play.giant().is_some();
+        let was = self.giant.replace(known).unwrap_or(known && play.world.tick > SETTLED);
+        if let Some(g) = play.giant().filter(|g| !was && g.asleep() && !play.over()) {
+            let at = place(&play.world.map, g.x, g.z);
+            sound.play(Noise::Offer);
+            self.pulses.push((at, 0.0));
+            let text = lang.with(T::GiantFound, lang.get(guardian::name(g.ground)));
+            self.say(Sign::Photo(Shot::Giant(g.ground), 0), text, INK, Some(at));
+        }
+    }
+
     fn near_fight(&self, at: Vec2) -> bool {
         self.alarms.iter().any(|(p, _)| p.distance(at) < SAME)
     }
+}
+
+/// Ce que l'on gagne d'un coup : +400 nourriture, +100 bois.
+fn gains(load: &Stock, lang: Lang) -> String {
+    let got = Good::ALL.into_iter().filter(|g| load[*g as usize] > 0);
+    let got: Vec<String> = got.map(|g| format!("+{} {}", load[g as usize], lang.get(about::good(g)))).collect();
+    got.join(", ")
 }
 
 /// La photo d'une bande aux couleurs de ce joueur, et son comptoir, si on le connaît.
@@ -537,7 +587,9 @@ fn band(play: &Play, post: u32, player: u8) -> Option<(Sign, Vec2)> {
 
 /// Un coup entre joueurs, à l'écran ou près de chez soi. Une chasse n'en est pas un, ni le feu du volcan.
 fn fought(play: &Play, eye: &Eye, event: &Event) -> bool {
-    let Event::Hurt { owner, x, z, by: Some(Target::Unit(_) | Target::Building(_)), .. } = event else { return false };
+    let Event::Hurt { owner, x, z, by: Some(Target::Unit(_) | Target::Building(_) | Target::Giant), .. } = event else {
+        return false;
+    };
     let at = place(&play.world.map, *x, *z);
     let ours = |b: &&Building| b.owner == play.me && b.done();
     let home = || play.world.buildings.iter().filter(ours).any(|b| place(&play.world.map, b.x, b.z).distance(at) < HOME);
@@ -582,6 +634,7 @@ fn listen(
         herald.hire(play, settings.lang, &mut sound);
         herald.ranks(play, settings.lang);
         herald.unveil(play, settings.lang, &mut sound);
+        herald.unearth(play, settings.lang, &mut sound);
     }
 }
 
