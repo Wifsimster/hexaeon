@@ -73,7 +73,7 @@ fn tag(make: Make, age: u8, wind: bool) -> MeshTag {
 }
 
 /// Le haut de sa cheminée : son point le plus haut, sans ce qui flotte au vent.
-fn crest(model: &Model) -> Vec3 {
+pub fn crest(model: &Model) -> Vec3 {
     let still = model.points().zip(&model.mat).filter(|(_, m)| m[0] == 0).map(|(p, _)| p);
     still.max_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or(Vec3::Y)
 }

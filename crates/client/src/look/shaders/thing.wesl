@@ -59,6 +59,9 @@ fn vertex(v: Vertex) -> Out {
     // Fleurs et fougères (seconde teinte noire) ne poussent pas sous les pas.
     var alive = 1.0;
     let coat = tag >> 16u;
+    // Une maison habitée, et ce qu'il y a de chaleur dans son four. Voir `lamps.rs`.
+    let home = (coat & 0xfff0u) == 0xffd0u;
+    let heat = select(1.0, f32(coat & 15u) / 15.0, home);
     let cover = snow_at(m[3].xz);
     if (coat == 0u) {
         alive = 1.0 - smoothstep(0.2, 0.45, trod_at(m[3].xz));
@@ -127,7 +130,7 @@ fn vertex(v: Vertex) -> Out {
     out.lamp = vec4(0.0);
     // La nuit, le verre s'éclaire : celui d'une maison habitée à son heure, celui d'une lampe quand on l'allume. Le laiton et
     // le chrome brillent aussi, mais ne sont pas bleutés ; une flaque l'est, mais elle est à plat par terre. Voir `lamps.rs`.
-    if (sky.lamps.y > 0.0 && (coat == 0xffdfu || coat == 0xf7ffu) && i32(v.uv.y * 3.0 + 0.5) == 1) {
+    if (sky.lamps.y > 0.0 && (home || coat == 0xf7ffu) && i32(v.uv.y * 3.0 + 0.5) == 1) {
         let glass = step(0.1, min(v.color.g, v.color.b) - v.color.r);
         if (coat == 0xf7ffu) {
             let own = vec3(f32((tag >> 11u) & 31u) / 31.0, f32((tag >> 5u) & 63u) / 63.0, f32(tag & 31u) / 31.0);
@@ -140,7 +143,7 @@ fn vertex(v: Vertex) -> Out {
         }
     }
     out.col = vec4(lin(hue) * lin(tint), v.color.a);
-    out.ember = select(1.0, f32((tag >> 8u) & 31u) / 31.0, giant);
+    out.ember = select(heat, f32((tag >> 8u) & 31u) / 31.0, giant);
     if (giant && which > 0.25) {
         out.col = vec4(out.col.rgb * mantle(P.xz, v.position.xz * size, tag & 7u, rest), v.color.a);
     } else if (rest > 0.0 && sway <= 0.0 && v.uv.y < 0.1) {

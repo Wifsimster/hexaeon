@@ -9,7 +9,7 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use sim::season::{FAIR, Year};
-use sim::{Building, Good, Make, World};
+use sim::{Building, Good, Make};
 
 use super::lamps::Lamps;
 use super::night::Night;
@@ -120,11 +120,11 @@ pub(super) fn dress(
 
 /// La seconde teinte d'un bâtiment : l'hiver recouvre le champ qui dort, et laisse voir celui qui donne encore ; la nuit
 /// éclaire les fenêtres de ce qui est habité.
-pub fn coat(world: &World, lamps: &Lamps, b: &Building) -> u32 {
+pub fn coat(play: &Play, lamps: &Lamps, b: &Building) -> u32 {
     match b.make {
-        Make::Field if world.asleep(b) => ASLEEP,
+        Make::Field if play.world.asleep(b) => ASLEEP,
         Make::Field if !b.ground.freezes() => AWAKE,
-        _ => lamps.coat(b),
+        _ => lamps.coat(play, b),
     }
 }
 

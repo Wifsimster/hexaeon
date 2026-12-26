@@ -138,6 +138,7 @@ fn doing(play: &Play, u: &Unit) -> (Gear, Option<Vec2>) {
         Task::Gather(cell, Good::Oil) => (Gear::Hoe, Some(Target::Node(cell))),
         Task::Gather(cell, _) => (Gear::Pick, Some(Target::Node(cell))),
         Task::Build(site) | Task::Mend(site) => (Gear::Hammer, Some(Target::Building(site))),
+        Task::Work(_) if let Some(bench) = play.benches.get(&u.id) => return (bench.gear, bench.faces),
         Task::Work(shop) => {
             let field = play.world.building(shop).is_some_and(|b| b.make == Make::Field);
             (if field { Gear::Hoe } else { Gear::Hammer }, Some(Target::Building(shop)))
@@ -200,6 +201,7 @@ fn show(
         let step = to - at.translation.xz();
         let gone = step.length();
         let (gear, toward) = doing(play, u);
+        let at_work = play.benches.get(&u.id).filter(|_| u.busy);
         let strays = play.astray.contains_key(&u.id);
         let moving = (u.goal.is_some() || strays) && gone > 0.0005 && gone < 2.0;
         // Sans travail, il fait autre chose.
@@ -228,7 +230,9 @@ fn show(
         }
         let pose = if let Some(feat) = feat {
             feat
-        } else if u.busy {
+        } else if let Some(pose) = at_work.and_then(|b| b.pose(now)) {
+            pose
+        } else if u.busy && at_work.is_none_or(|b| !b.walks) {
             1 + WALK + (beat(u, now) * WORK as f32) as usize % WORK
         } else if body.walked > 0.0 {
             // Une foulée complète tous les 0,75 rayon d'hexagone.
