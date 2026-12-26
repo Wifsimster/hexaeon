@@ -10,6 +10,7 @@ use crate::giant::{Act, GIRTH, Giant};
 use crate::grid::HEX;
 use crate::hire::Hire;
 use crate::land::{Land, No, Spot};
+use crate::lava::Spill;
 use crate::legend::{Deeds, Fame, Legend};
 use crate::lore::{Creed, GIFTS, Gift, Lesson, Mind, Study};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
@@ -524,6 +525,10 @@ pub enum Event {
         x: i32,
         z: i32,
     },
+    /// La lave atteint ce bâtiment, qui commence à brûler.
+    Scorched {
+        building: u32,
+    },
     /// Un éclaireur de ce joueur n'a plus rien à découvrir.
     Charted(u8),
     /// Ce joueur engage les mercenaires de ce comptoir, ou les garde un contrat de plus.
@@ -593,6 +598,8 @@ pub struct World {
     pub buildings: Vec<Building>,
     /// L'eau des barrages tombés, tant qu'elle n'est pas passée.
     pub breaches: Vec<Breach>,
+    /// La lave de la dernière éruption.
+    pub(crate) spill: Spill,
     pub arrows: Vec<Arrow>,
     pub posts: Vec<Post>,
     /// Ce qu'il reste des villages d'autrefois.
@@ -686,6 +693,7 @@ impl World {
             units: Vec::new(),
             buildings: Vec::new(),
             breaches: Vec::new(),
+            spill: Spill::default(),
             arrows: Vec::new(),
             stock: vec![stock; players],
             enough: vec![Good::ALL.map(|g| if g.crafted() { ENOUGH } else { i32::MAX }); players],
@@ -768,6 +776,7 @@ impl World {
         self.trails.regrow(self.tick);
         self.haggle();
         self.tick += 1;
+        self.overflow();
         self.watch();
     }
 
@@ -822,6 +831,7 @@ impl World {
             add(&[b.id as i32]);
             add(&b.dam.digits());
         }
+        self.spill.stops.iter().for_each(|s| add(&[i32::from(*s)]));
         for post in &self.posts {
             add(&post.rates);
             if post.rest > 0 {

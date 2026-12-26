@@ -476,7 +476,7 @@ impl World {
     }
 
     /// Qui a les pieds dans une telle case se retrouve sur la rive, bêtes et hardes comprises.
-    fn haul_out(&mut self, wet: impl Fn(usize) -> bool) {
+    pub(crate) fn haul_out(&mut self, wet: impl Fn(usize) -> bool) {
         let ashore = |x: i32, z: i32| self.land.cell(x, z).filter(|&c| wet(c)).and_then(|_| self.land.bank(x, z));
         for u in &mut self.units {
             if let Some(at) = ashore(u.x, u.z) {

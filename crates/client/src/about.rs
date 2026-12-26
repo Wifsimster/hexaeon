@@ -246,6 +246,7 @@ pub fn no(no: No, lang: Lang, age: u8) -> String {
         No::Crowded => T::TooClose,
         No::Path => T::BlocksPath,
         No::Tide => T::OnStrand,
+        No::Lava => T::OnLava,
         No::Unknown => T::NotSeenYet,
         No::Single => T::OneWonder,
     };

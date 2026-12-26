@@ -29,7 +29,7 @@ use sim::grid::HEX;
 use sim::legend::{BATTLES, BEASTS};
 use sim::sea::{Harbor, Leg};
 use sim::wonder::AWAKEN;
-use sim::{Biome, Fame, Kind, Make, Mood, Phase, Task, dam};
+use sim::{Biome, Fame, Kind, Lava, Make, Mood, Phase, Task, Temper, World, dam};
 
 use crate::eye::{Eye, Lens, Posed, aim};
 use crate::film::Gaze;
@@ -117,6 +117,8 @@ enum Step {
     Wrath(i32),
     /// Avance jusqu'à ce que cela arrive, et y place le repère de la caméra.
     Seek(Scene),
+    /// Avance jusqu'au prochain grondement du volcan, et place le repère au milieu de la coulée la plus proche du foyer.
+    Lava,
 }
 
 /// Ce que fait le gardien.
@@ -313,6 +315,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
                 ("retour", _) => Scene::Ship(true),
                 _ => return None,
             }),
+            "lave" => Step::Lava,
             _ => return None,
         })
     };
@@ -925,6 +928,29 @@ fn play(
             }
             found.is_some() || play.over()
         }),
+        Step::Lava => session.play.as_mut().is_none_or(|play| {
+            if play.world.temper() != Temper::Fire {
+                warn!("lave : le volcan de cette île ne se réveille pas ({:?})", play.world.temper());
+                return true;
+            }
+            let rumbles = |world: &World| world.lavas().iter().any(|l| l.head(world.tick).is_none());
+            if !rumbles(&play.world) {
+                play.skip(1.0);
+            }
+            let (world, home) = (&play.world, hearth(play));
+            let middle = |l: Lava| {
+                let (x, z) = world.map.terrain.grid.center(l.taken()[l.taken().len() / 2] as usize);
+                place(&world.map, x, z)
+            };
+            let gap = |p: &Vec2| p.distance(home);
+            let all = world.lavas().into_iter().filter(|_| rumbles(world)).map(middle);
+            let near = all.min_by(|a, b| gap(a).total_cmp(&gap(b)));
+            if let Some(at) = near {
+                info!("lave à {} s, à {:?} du foyer", play.seconds(), at - home);
+                (shot.around, shot.after) = (Some(at), None);
+            }
+            near.is_some() || play.over()
+        }),
     };
     if let Some(input) = press {
         pointer.write(WindowEvent::MouseButtonInput(input));
@@ -961,6 +987,7 @@ mod tests {
         let known = Step::Praise(Fame::Hunt, (Kind::Hunter, Biome::Marsh, 3), vec2(3.0, -2.0), 0);
         assert_eq!(parse("legende hunt hunter marsh 4,3,-2; legende tombe").unwrap(), [known, Step::Mourn]);
         assert_eq!(parse("barrage 1 60; barrage 0 ouvre").unwrap(), [Step::Dam(1, Some(60.0)), Step::Dam(0, None)]);
+        assert_eq!(parse("lave; attend 2").unwrap(), [Step::Lava, Step::Wait(2.0)]);
         assert!(parse("barrage 0").is_err() && parse("barrage 0 101").is_err());
         assert!(parse("geant 200").is_err() && parse("cherche geant danse").is_err());
         assert!(parse("danse").unwrap_err().contains("danse") && parse("clique 3").is_err());

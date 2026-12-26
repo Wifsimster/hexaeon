@@ -12,7 +12,7 @@ use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
 use sim::grid::HEX;
 use sim::terrain::Deposit;
-use sim::{Fog, GameMap, Make, Temper};
+use sim::{Fog, GameMap, Lava, Make, Temper};
 
 use crate::camp::livery;
 use crate::eye::{Eye, Lens, Posed};
@@ -51,6 +51,8 @@ const BED: u32 = 0x9c8362;
 /// Un volcan : sa couronne, et le feu dedans.
 const CRATER: u32 = 0x1d1719;
 const LAVA: u32 = 0xff7a2a;
+/// Là où sa lave va passer.
+const DOOM: u32 = 0xff4a3d;
 /// L'anneau autour d'une Merveille qui s'éveille.
 const WONDER: u32 = 0xfff0a8;
 /// Les routes de chaque époque. La première n'en a pas.
@@ -351,6 +353,19 @@ fn draw(
     shroud(sheet, data, &veil, sea.into());
     for leg in roads.all.iter().flat_map(|r| r.path.windows(2)) {
         sheet.line(data, sheet.spot(leg[0]), sheet.spot(leg[1]), 0xfff1c9);
+    }
+    // La lave : là où elle va passer, en points qui battent, puis le feu, puis sa roche noire.
+    for lava in world.lavas() {
+        let taken = lava.taken().iter().enumerate().map(|(rank, &c)| (rank as u32, c as usize, t.grid.center(c as usize)));
+        for (rank, cell, (x, z)) in taken.filter(|(_, _, (x, z))| play.knows(*x, *z)) {
+            let beat = (time.elapsed_secs() * 5.0 - rank as f32 * 0.7).sin();
+            let (r, c) = match lava.head(world.tick) {
+                _ if world.molten(cell) => (2.9, LAVA),
+                Some(since) if since > rank * Lava::PACE => (2.4, CRATER),
+                _ => (2.1 + 0.6 * beat, DOOM),
+            };
+            sheet.dab(data, spot(x, z), r * k, c);
+        }
     }
     for (_, post) in trade::posts(play) {
         sheet.dab(data, spot(post.x, post.z), 4.2 * k, 0x1b2531);

@@ -28,6 +28,7 @@ mod icons;
 mod keys;
 mod lack;
 mod land;
+mod lava;
 mod leisure;
 mod look;
 mod marks;
@@ -127,7 +128,7 @@ fn main() {
                 guardian::GuardianPlugin,
                 renown::RenownPlugin,
             ),
-            (noel::NoelPlugin, brook::BrookPlugin, bench::BenchPlugin),
+            (noel::NoelPlugin, brook::BrookPlugin, bench::BenchPlugin, lava::LavaPlugin),
         ),
     ));
     if let Some(names) = settings::option("--vitrine") {

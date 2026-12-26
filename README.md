@@ -297,9 +297,19 @@ chaque événement s'annonce avant d'arriver.
 | rien ne bouge que toi et tes rivaux | la mer couvre les plages ; à marée basse, un rocher à tailler au large | elle gagne partout ; marcher, bâtir ou couper l'arrête |
 | **Brume qui revient** | **Volcan qui se réveille** | **Long hiver** |
 | ![Un village dans une trouée de brume](docs/ile-brume-revient.jpg) | ![Des cercles rouges autour du volcan qui gronde](docs/ile-eruption.jpg) | ![Un village de pierre sous la neige](docs/ile-long-hiver.jpg) |
-| ce que l'on ne regarde plus se recouvre | fuir les cercles rouges, puis cultiver les cendres | trois minutes au lieu de deux, et tous les champs finissent par geler |
+| ce que l'on ne regarde plus se recouvre | fuir les cercles rouges et la lave, puis cultiver les cendres | trois minutes au lieu de deux, et tous les champs finissent par geler |
 
 Et sur toutes les îles, la forêt repousse là où on la laisse tranquille.
+
+### La lave
+
+![Une coulée de lave descend du volcan, traverse un village, le brûle et s'arrête contre des rochers](docs/lave.webp)
+
+À chaque éruption, le volcan déborde. Le sol se fend sur le trajet vingt-cinq secondes avant, puis la lave descend le relief, brûle les
+bois et les bâtiments, et barre le passage le temps de refroidir. L'eau l'arrête, le lac d'un barrage aussi. Ceux qui travaillent là
+s'écartent d'eux-mêmes ; un soldat à qui l'on a dit de tenir reste, et meurt. Ensuite, tout pousse mieux sur la roche noire.
+Bâtir au pied d'un volcan rapporte, et coûte : un village y perd plus d'un tiers de ses maisons à la première éruption, la moitié
+aux suivantes. Le foyer de départ, lui, ne risque rien.
 
 Rien ne s'annonce par un logo : la marée, l'éruption, le printemps, l'alarme ou la victoire ont chacun leur petit modèle.
 

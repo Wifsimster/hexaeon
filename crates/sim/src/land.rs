@@ -79,6 +79,8 @@ pub enum No {
     Lake,
     /// Le lit d'une rivière à sec : elle y reviendra.
     Bed,
+    /// La lave y est encore brûlante.
+    Lava,
 }
 
 struct Flow {
@@ -101,6 +103,8 @@ pub struct Land {
     courses: Vec<Option<u32>>,
     /// Les rivières, et ce que les barrages en font.
     pub(crate) waters: Waters,
+    /// Les cases que la lave ferme en ce moment, rangées : voir `lava`.
+    hot: Vec<u32>,
     all: BTreeMap<u32, Disc>,
     discs: Vec<Vec<Disc>>,
     /// Change avec les passages.
@@ -137,6 +141,7 @@ impl Land {
             terrain,
             courses,
             waters,
+            hot: Vec::new(),
             left,
             regions: vec![],
             main: (0, 0),
@@ -214,6 +219,42 @@ impl Land {
         // Une vague ferme un passage à chaque instant : personne ne suit un chemin d'avant elle.
         self.flows.clear();
         true
+    }
+
+    /// La lave ferme ces cases, et rend toutes les autres.
+    pub(crate) fn scorch(&mut self, hot: Vec<u32>) {
+        self.hot.iter().for_each(|&c| self.terrain.blocked[c as usize] = false);
+        hot.iter().for_each(|&c| self.terrain.blocked[c as usize] = true);
+        if hot.iter().any(|c| !self.hot.contains(c)) {
+            self.flows.clear();
+        }
+        self.hot = hot;
+        self.changed();
+    }
+
+    pub(crate) fn hot(&self) -> &[u32] {
+        &self.hot
+    }
+
+    pub(crate) fn molten(&self, cell: usize) -> bool {
+        self.hot.binary_search(&(cell as u32)).is_ok()
+    }
+
+    /// Les arbres de cette case brûlent. `false` : il n'y en avait pas.
+    pub(crate) fn burn(&mut self, cell: usize) -> bool {
+        let wood = self.good(cell) == Some(Good::Wood) && self.terrain.deposit[cell] == Deposit::None;
+        if wood {
+            (self.terrain.forest[cell], self.left[cell]) = (false, 0);
+        }
+        wood
+    }
+
+    /// Le milieu de la case la plus proche où l'on peut aller, et où l'on est à l'abri.
+    pub(crate) fn lee(&self, x: i32, z: i32, safe: impl Fn(i32, i32) -> bool) -> Option<(usize, i32, i32)> {
+        let (cell, region) = (self.cell(x, z)?, self.region(x, z)?);
+        let near = self.grid().within(cell, 5).into_iter().filter(|&c| self.regions[c] == region);
+        let near = near.map(|c| (c, self.grid().center(c))).filter(|(_, (cx, cz))| safe(*cx, *cz));
+        near.min_by_key(|(c, (cx, cz))| (length(cx - x, cz - z), *c)).map(|(c, (cx, cz))| (c, cx, cz))
     }
 
     /// La rive la plus proche, là où l'eau ne montera pas.
@@ -604,6 +645,7 @@ impl Land {
         let check = |px: i32, pz: i32, under: bool| {
             let i = self.cell(px, pz).ok_or(No::Water)?;
             match () {
+                () if self.molten(i) => Err(No::Lava),
                 () if t.water[i] == Water::Bed => Err(No::Bed),
                 () if t.water[i] != Water::Land => Err(No::Water),
                 () if self.waters.pools[i] => Err(No::Lake),

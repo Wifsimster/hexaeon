@@ -45,6 +45,9 @@ pub enum Craft {
     /// Une source chaude.
     Spring,
     Water,
+    /// La lave qui coule, et celle qui entre dans l'eau.
+    Lava,
+    Hiss,
     /// Une monture passe : sabots, pattes, pinces. Le dernier engin, lui, marche.
     Hoof,
     Paw,
@@ -200,7 +203,7 @@ impl Bench for Clip {
 }
 
 impl Craft {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 35] = [
         Self::Chop,
         Self::Crack,
         Self::Stone,
@@ -225,6 +228,8 @@ impl Craft {
         Self::Bellows,
         Self::Spring,
         Self::Water,
+        Self::Lava,
+        Self::Hiss,
         Self::Hoof,
         Self::Paw,
         Self::Claw,
@@ -236,9 +241,10 @@ impl Craft {
         Self::Rotor,
     ];
 
-    /// Ce qui dure tourne en boucle : ce qui roule, le feu, les ruches, le soufflet, la source, l'eau.
+    /// Ce qui dure tourne en boucle : ce qui roule, le feu, les ruches, le soufflet, la source, l'eau, la lave.
     pub fn lasts(self) -> bool {
-        self.rolls() || matches!(self, Self::Fire | Self::Bees | Self::Bellows | Self::Spring | Self::Water)
+        let flows = matches!(self, Self::Spring | Self::Water | Self::Lava | Self::Hiss);
+        flows || self.rolls() || matches!(self, Self::Fire | Self::Bees | Self::Bellows)
     }
 
     fn rolls(self) -> bool {
@@ -795,6 +801,38 @@ impl Craft {
                     c = c.bubble(h.dice.range(0.0, long), h.dice.range(0.02, 0.09), h.dice.range(420.0, 1200.0));
                 }
                 (c.dark(3000.0), 0.17)
+            }
+            // Un grondement qui roule sans fin, de grosses bulles lentes, et la croûte qui se fend.
+            Self::Lava => {
+                let long = 5.4 + SEAM;
+                let slow = |u: f32, k: f32| (u * k * TAU + k).sin();
+                let mut c = c(long)
+                    .hiss((0.0, long), 2.4, |_| (62.0, 0.8), move |u| 0.72 + 0.18 * slow(u, 3.0) + 0.1 * slow(u, 8.0))
+                    .hiss((0.0, long), 0.9, |_| (150.0, 0.7), move |u| 0.65 + 0.35 * slow(u, 5.0))
+                    .hiss((0.0, long), 0.07, |_| (1500.0, 0.6), move |u| 0.6 + 0.4 * slow(u, 7.0));
+                for _ in 0..26 {
+                    c = c.bubble(h.dice.range(0.0, long), h.dice.range(0.2, 0.55), h.dice.range(58.0, 150.0));
+                }
+                for _ in 0..44 {
+                    let (at, f) = (h.dice.range(0.0, long), h.dice.range(700.0, 2100.0));
+                    let (loud, life) = (0.05 + 0.2 * h.dice.next().powi(3), h.dice.range(0.008, 0.022));
+                    c = c.ring(at, loud, &h.hit(0.0003, 0.6), &h.body((f, f * 2.4), 4, life, 0.2));
+                }
+                (c.dark(3600.0), 0.34)
+            }
+            // De la vapeur sous pression, qui faiblit et reprend, et l'eau qui bout dessous.
+            Self::Hiss => {
+                let long = 5.0 + SEAM;
+                let slow = |u: f32, k: f32| (u * k * TAU + k).sin();
+                let mut c = c(long)
+                    .hiss((0.0, long), 0.75, |_| (3300.0, 0.6), move |u| 0.6 + 0.25 * slow(u, 4.0) + 0.15 * slow(u, 11.0))
+                    .hiss((0.0, long), 0.5, |_| (900.0, 0.6), move |u| 0.65 + 0.35 * slow(u, 6.0))
+                    .hiss((0.0, long), 0.8, |_| (170.0, 0.7), move |u| 0.7 + 0.3 * slow(u, 3.0));
+                for _ in 0..150 {
+                    let v = h.dice.next();
+                    c = c.bubble(h.dice.range(0.0, long), 0.06 + 0.22 * h.dice.next().powi(2), 120.0 * 5.0_f32.powf(v));
+                }
+                (c.dark(6000.0), 0.24)
             }
         }
     }

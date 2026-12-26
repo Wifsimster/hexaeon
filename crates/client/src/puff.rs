@@ -19,6 +19,10 @@ pub enum Fluff {
     White,
     /// Un souffle de lumière dorée.
     Gold,
+    /// La fumée noire d'une bombe ou de la lave.
+    Black,
+    /// Une boule de feu : jaune, puis orange, et bientôt plus que de la suie.
+    Flame,
 }
 
 /// En combien de fois elle se défait.
@@ -38,7 +42,7 @@ pub struct Puff {
 pub struct Puffs {
     ball: Handle<Mesh>,
     /// Chaque matière, de la plus épaisse à la plus claire.
-    stuff: [[Handle<StandardMaterial>; FADE]; 5],
+    stuff: [[Handle<StandardMaterial>; FADE]; 7],
 }
 
 impl Puffs {
@@ -76,25 +80,34 @@ fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materia
         ball.insert_attribute(Mesh::ATTRIBUTE_NORMAL, lit);
     }
     let ball = meshes.add(ball);
-    let stuff = [
-        ((226, 208, 176), 0.95),
-        ((214, 194, 158), 0.45),
-        ((132, 125, 122), 0.8),
-        ((246, 250, 255), 0.7),
-        ((255, 224, 140), 0.3),
-    ]
-    .map(|((r, g, b), thick)| {
-        std::array::from_fn(|k| {
-            materials.add(StandardMaterial {
-                base_color: Color::srgb_u8(r, g, b).with_alpha(thick * (1.0 - k as f32 / FADE as f32)),
-                alpha_mode: AlphaMode::Blend,
-                perceptual_roughness: 1.0,
-                // Après la mer, dont le milieu est parfois plus près de l'œil : voir `Paint::depth_bias`.
-                depth_bias: 4000.0,
-                ..default()
-            })
+    let mut add = |base_color: Color, unlit: bool| {
+        materials.add(StandardMaterial {
+            base_color,
+            unlit,
+            alpha_mode: AlphaMode::Blend,
+            perceptual_roughness: 1.0,
+            // Après la mer, dont le milieu est parfois plus près de l'œil : voir `Paint::depth_bias`.
+            depth_bias: 4000.0,
+            ..default()
         })
-    });
+    };
+    let mut soft = |(r, g, b): (u8, u8, u8), thick: f32| {
+        std::array::from_fn(|k| add(Color::srgb_u8(r, g, b).with_alpha(thick * (1.0 - k as f32 / FADE as f32)), false))
+    };
+    let stuff = [
+        soft((226, 208, 176), 0.95),
+        soft((214, 194, 158), 0.45),
+        soft((132, 125, 122), 0.8),
+        soft((246, 250, 255), 0.7),
+        soft((255, 224, 140), 0.3),
+        soft((58, 51, 50), 0.72),
+        std::array::from_fn(|k| {
+            let (step, part) = ((k / 3).min(2), (k % 3) as f32 / 3.0);
+            let heat = [vec3(2.6, 1.3, 0.14), vec3(1.7, 0.4, 0.012), vec3(0.5, 0.07, 0.014), vec3(0.05, 0.043, 0.042)];
+            let hue = heat[step].lerp(heat[step + 1], if k == FADE - 1 { 1.0 } else { part });
+            add(Color::linear_rgb(hue.x, hue.y, hue.z).with_alpha((1.0 - k as f32 / FADE as f32).sqrt()), true)
+        }),
+    ];
     commands.insert_resource(Puffs { ball, stuff });
 }
 

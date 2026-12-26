@@ -96,6 +96,9 @@ pub struct Save {
     /// L'eau des barrages tombés qui n'est pas encore passée.
     #[serde(default)]
     breaches: Vec<Breach>,
+    /// Où une eau a arrêté chaque coulée de lave.
+    #[serde(default)]
+    stops: Vec<u16>,
 }
 
 impl World {
@@ -136,6 +139,7 @@ impl World {
             giant: self.giant.clone(),
             legends: self.legends.clone(),
             breaches: self.breaches.clone(),
+            stops: self.spill.stops.clone(),
         }
     }
 
@@ -218,8 +222,9 @@ impl World {
             Some(fauna) => world.fauna = fauna,
             None => world.populate(),
         }
-        // Où était l'eau se déduit des barrages.
+        // Où était l'eau se déduit des barrages, et la lave, presque toute, de l'éruption.
         world.reflow();
+        world.rekindle(save.stops);
         // Ce que l'on voit se retrouve d'un coup d'œil ; ce que l'on sait reste ce que l'on savait.
         world.look_around();
         (world.sight.ever, world.sight.memory) = (save.ever, save.memory);

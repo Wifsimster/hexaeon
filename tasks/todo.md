@@ -148,7 +148,8 @@ Quatre livraisons, chacune jouable seule.
   - **Grandes marées** : toutes les trois minutes, la mer couvre les plages quarante secondes. À marée basse, un rocher de pierre ou de minerai au large de chacun, à la même distance.
   - **Forêt envahissante** : elle repousse en une minute et gagne les terrains vides ; bâtir, marcher ou couper l'arrête.
   - **Brume qui revient** : ce que l'on ne regarde plus se couvre en une minute et demie. Sans brouillard, l'île est paisible.
-  - **Volcan qui se réveille** : toutes les quatre à cinq minutes, vingt-cinq secondes de cercles rouges, puis quatorze bombes par volcan. Les cendres font pousser les champs moitié plus vite pendant trois minutes, mais seulement là où tombent les bombes : plus loin, elles avantageaient celui qui naît sur le volcan (67 % de victoires).
+  - **Volcan qui se réveille** : toutes les quatre à cinq minutes, vingt-cinq secondes de cercles rouges, puis vingt bombes par volcan, et la lave. Les cendres font pousser les champs moitié plus vite pendant trois minutes, mais seulement là où tombent les bombes : plus loin, elles avantageaient celui qui naît sur le volcan (67 % de victoires).
+  - **La lave** (`lava.rs`) : à chaque éruption, une coulée par cratère, puis deux, puis trois, jamais plus de trois sur l'île. Elle descend quatorze cases au plus, s'arrête à la première eau (un lac de barrage aussi) et ne passe jamais à moins de cinq cases d'un foyer de départ. Une case brûle quarante-cinq secondes, puis nourrit la terre. Tout le monde s'en écarte, sauf qui se bat ou tient la position. Les bombes passent de quatorze à vingt par volcan, puis quatre de plus à chaque éruption, et deux abattent une maison. Un village de douze bâtiments au pied du volcan en perd 39 % à la première, 53 à 60 % aux suivantes (29 petites îles) ; un foyer, jamais.
   - **Long hiver** : trois minutes au lieu de deux, dont cinquante secondes de grand froid qui gèlent tous les champs. Sans ce grand froid, seules la prairie et la forêt payaient (moins de 30 % de victoires).
   - **Île paisible** : rien de plus.
   - Une carte au départ dit le nom de l'île, le terrain où l'on naît et son caractère ; la même au menu et dans la pause. Chaque événement s'annonce, avec un compte à rebours et son bruit.
@@ -420,6 +421,16 @@ Un barrage en travers d'un gué : un lac derrière, un lit à sec devant, et une
 - [x] **À voir** (`dam.rs`, `brook.rs`, `course.rs`) : trente barrages, cinq époques sur six terrains, dont les vannes, les roues et les ascenseurs bougent. Le lac gagne la rive et noie les arbres, le lit se vide et laisse ses galets, ses épaves et ses poissons, et la vague emporte tout ça.
 - [x] **À lire**. L'ébauche va d'elle-même au gué le plus proche, dit combien de champs boiraient et auraient soif, les tiens comme ceux d'un rival, et ce que la vague menacerait. Sa carte montre où en est le lac, et un bouton ouvre ou ferme les vannes.
 - [x] **Se coupe** dans les réglages avancés (`Twist::Dams`).
+- [x] Note des nouveautés avec son film, README, trois langues, `duo.py`.
+
+## Étape 19 : la lave
+
+Demandé en jouant : « le volcan devrait faire bien plus de dégâts et avoir de la coulée de lave ».
+
+- [x] **Les règles** (`crates/sim/src/lava.rs`, chiffres plus haut, au volcan qui se réveille). Le trajet se connaît dès le grondement et se déduit de l'île : rien à ranger, sauf où une eau l'a arrêtée.
+- [x] **À voir** (`lava.rs`, `lava/`). Le sol qui se fend, la langue de feu sous ses plaques noires, les arbres et les murs qui s'enflamment, la vapeur dans l'eau, la roche qui durcit puis verdit en trois minutes. Des bombes avec leur chevelure de feu et leur petit cratère.
+- [x] **À lire**. « La lave va passer sur ton village », « La lave brûle nos murs ! », le trajet sur la petite carte, et un refus de bâtir là où c'est brûlant.
+- [x] **Se coupe** avec le caractère de l'île (`Twist::Temper`).
 - [x] Note des nouveautés avec son film, README, trois langues, `duo.py`.
 
 ## À décider en jouant

@@ -34,6 +34,8 @@ struct Sky {
     last: vec4<f32>,      // vers où il allait il y a un moment : x, z
     brook: vec4<f32>,     // les rivières détournées : où commence leur carte, puis une unité dans cette carte
     flows: array<vec4<f32>, 24>, // où en est chacune, trois par trois : voir `flow_at`
+    lava: vec4<f32>,      // les coulées de lave : où commence leur carte, puis une unité dans cette carte
+    melts: array<vec4<f32>, 9>, // où en est chacune, trois par trois : voir `melt`
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -49,6 +51,7 @@ struct Sky {
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var lay_map: texture_2d<u32>;  // et de quoi y ranger les pierres
 @group(constants::MATERIAL_BIND_GROUP) @binding(11) var glow_map: texture_2d<f32>; // les lampes et les feux : leur force, leur couleur, et de quel côté ils sont
 @group(constants::MATERIAL_BIND_GROUP) @binding(12) var brook_map: texture_2d<f32>; // les cours détournés : voir `flow_at`
+@group(constants::MATERIAL_BIND_GROUP) @binding(13) var lava_map: texture_2d<f32>; // les coulées : voir `lava_at`
 
 const TILE: f32 = 0.7142857;
 
@@ -79,7 +82,7 @@ fn noise0(p: vec2<f32>) -> vec4<f32> { return textureSampleLevel(noise_map, tile
 // La neige de l'hiver à cet endroit, de 0 à 1 : elle vient et repart par plaques, et ne tient pas sur une terre chaude.
 fn snow_at(p: vec2<f32>) -> f32 {
     if (sky.frost.x <= 0.0) { return 0.0; }
-    let cold = 1.0 - 0.9 * min(soil_at(p).y, 1.0);
+    let cold = (1.0 - 0.9 * min(soil_at(p).y, 1.0)) * (1.0 - thaw(lava_at(p)));
     let n = noise0(p * TILE * 0.045).r * 0.5 + noise0(p * TILE * 0.23 + 0.3).g * 0.5;
     return smoothstep(n - 0.17, n + 0.17, sky.frost.x * cold * 1.3 - 0.15);
 }
@@ -301,3 +304,94 @@ fn flow_at(p: vec2<f32>) -> Flow {
 fn level_of(f: Flow) -> f32 { return mix(sky.tide.x, bottom(-f.cut), clamp(f.cut * 5.0 - 0.6, 0.0, 1.0)); }
 // La nappe lui laisse cet endroit : l'eau y est plus basse qu'elle, ou une vague y passe.
 fn runs(f: Flow) -> bool { return f.bed > 0.5 && (f.cut > 0.0 || (f.force > 0.0 && f.head > -0.6 && f.head < 9.0)); }
+
+// L'herbe drue d'une terre neuve, puis la même en fleurs.
+fn fresh(p: vec2<f32>) -> vec3<f32> { return meadow(p) * vec3(0.68, 1.03, 0.52) + vec3(0.003, 0.012, 0.002); }
+fn blooming(p: vec2<f32>) -> vec3<f32> {
+    let q = p * TILE;
+    let c = fresh(p) * (0.84 + 0.3 * noise(q * 0.9).g);
+    let petal = noise(q * 1.7 + 0.33);
+    let bloom = smoothstep(0.2, 0.13, petal.a) * smoothstep(0.36, 0.5, noise(q * 0.31 + 0.13).g);
+    return mix(c, mix(mix(vec3(0.66, 0.62, 0.54), vec3(0.72, 0.45, 0.05), step(0.47, petal.r)), vec3(0.5, 0.12, 0.3), step(0.62, petal.g)), bloom);
+}
+
+// Une coulée de lave, à cet endroit et en ce moment.
+struct Melt {
+    near: bool,    // il y en a une dans les parages
+    cover: f32,    // la distance au bord de ce qu'elle a pris, dedans en positif
+    edge: f32,     // au bord de ce qu'elle prendra
+    half: f32,     // la moitié de sa largeur
+    along: f32,    // où l'on est le long du courant, en cases
+    across: f32,   // et de combien à côté de son milieu
+    behind: f32,   // combien de cases elle a faites depuis ici ; négatif : elle arrive
+    fire: f32,     // liquide (1) ou durcie (0)
+    ember: f32,    // ce qui rougeoie encore dans ses fentes
+    split: f32,    // à quel point le sol se fend avant elle
+    age: f32,      // les secondes depuis la fin
+}
+
+// Où en est la k-ième coulée, là où son lit dit que l'on est. Les mêmes durées que dans `lava.rs`.
+fn melt(k: i32, p: vec2<f32>, along: f32, across: f32, edge: f32, half: f32) -> Melt {
+    let a = sky.melts[k * 3];
+    let b = sky.melts[k * 3 + 1];
+    // Entre deux envois, elle continue sur sa lancée.
+    let head = a.x + a.y * clamp(globals.time - b.z, 0.0, 0.2);
+    var m: Melt;
+    m.near = true;
+    // Là où l'on ne regarde pas, on n'en sait rien.
+    let seen = smoothstep(0.1, 0.9, veil_at(p).x);
+    m.edge = edge;
+    m.half = half;
+    m.along = along;
+    m.across = across;
+    m.age = b.x;
+    // Son front avance par lobes.
+    let lobes = noise0(p * 0.1).r * 0.62 + noise0(p * 0.23 + 0.4).g * 0.38 - 0.5;
+    m.behind = head - along + lobes * 2.2 * smoothstep(0.0, 1.0, head) * smoothstep(-0.4, 0.6, along);
+    let nose = clamp(m.behind / 1.15, 0.0, 1.0);
+    m.cover = edge - half * (1.0 - sqrt(nose * (2.0 - nose))) + min(m.behind, 0.0) * 1.73;
+    m.cover = select(m.cover - 3.0 * (1.0 - seen), -9.0, head <= 0.0);
+    // Elle durcit d'amont en aval, et rougeoie encore un moment.
+    let hot = a.z * (1.0 - smoothstep(0.0, 34.0, b.x));
+    let last = 1.0 - smoothstep(20.0, 36.0, b.x);
+    m.fire = (1.0 - smoothstep(hot * 0.72, hot + 0.8, m.behind)) * last;
+    m.ember = (1.0 - smoothstep(hot, hot + 6.0, m.behind)) * (1.0 - smoothstep(26.0, 74.0, b.x));
+    // De fines fentes d'abord, sur tout le trajet, puis de grandes, de plus en plus loin.
+    m.split = max(smoothstep(0.0, 2.2, a.w * (b.y + 2.0) - along - lobes), 0.36) * smoothstep(0.0, 0.3, a.w) * seen;
+    return m;
+}
+
+// La même, lue sur la carte. Loin de toute coulée, il n'en coûte rien.
+fn lava_at(p: vec2<f32>) -> Melt {
+    var none: Melt;
+    none.cover = -9.0;
+    none.edge = -9.0;
+    if (sky.lava.z <= 0.0) { return none; }
+    let uv = (p - sky.lava.xy) * sky.lava.zw;
+    if (any(abs(uv - 0.5) > vec2(0.5))) { return none; }
+    let v = textureSampleLevel(lava_map, clamped, uv, 0.0);
+    if (v.b < -2.6) { return none; }
+    // Celle dont il s'agit et sa largeur ne se mélangent pas d'un point à l'autre.
+    let size = vec2<i32>(textureDimensions(lava_map));
+    let own = textureLoad(lava_map, clamp(vec2<i32>(uv * vec2<f32>(size)), vec2(0), size - 1), 0).g;
+    let k = i32(own / 8.0);
+    return melt(k, p, v.r, v.a, v.b, own - f32(k) * 8.0);
+}
+
+// Autour d'elle, la neige fond ; sur elle, il n'en tient pas tant qu'elle est chaude.
+fn thaw(m: Melt) -> f32 {
+    if (!m.near) { return 0.0; }
+    let warm = 1.0 - smoothstep(50.0, 95.0, m.age);
+    return max(smoothstep(-1.5, -0.4, m.cover) * warm, m.split * smoothstep(-0.7, 0.1, m.edge));
+}
+// L'herbe roussit à son approche, puis noircit ; elle repousse quand tout a refroidi.
+fn singed(m: Melt) -> f32 {
+    if (!m.near) { return 0.0; }
+    let bare = smoothstep(-1.35, -0.2, m.cover) * (1.0 - smoothstep(30.0, 110.0, m.age));
+    return max(bare, 0.75 * m.split * smoothstep(-0.35, 0.35, m.edge));
+}
+// Ce qui repousse après elle est plus vert qu'avant ; à la fin, il n'en reste rien.
+fn renewed(m: Melt) -> f32 {
+    if (!m.near) { return 0.0; }
+    return smoothstep(-0.9, 0.1, m.cover) * smoothstep(28.0, 90.0, m.age) * (1.0 - smoothstep(140.0, 176.0, m.age));
+}

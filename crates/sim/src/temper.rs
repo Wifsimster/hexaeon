@@ -1,9 +1,11 @@
 //! Le caractère d'une île : une règle de plus, tirée avec elle, la même pour tous. Et la forêt, qui repousse partout.
 //!
-//! Les marées et les éruptions ne se rangent nulle part : elles se déduisent de l'île et du pas où l'on en est.
+//! Les marées et les éruptions ne se rangent nulle part : elles se déduisent de l'île et du pas où l'on en est. La lave d'une
+//! éruption est dans `lava`.
 
 use serde::{Deserialize, Serialize};
 
+use crate::ages::arms;
 use crate::giant::{GIRTH, Giant};
 use crate::grid::HEX;
 use crate::land::UNIT_RADIUS;
@@ -203,16 +205,21 @@ const ERUPTION: u32 = 5400;
 const WHIM: u32 = 600;
 /// Le volcan gronde, puis les bombes tombent l'une après l'autre.
 pub const RUMBLE: u32 = 500;
-pub const SALVO: u32 = 260;
-const BOMBS: u32 = 14;
+pub const SALVO: u32 = 600;
+/// Combien, par volcan : à la première éruption, puis de plus à chaque fois, tant de fois.
+const BOMBS: u32 = 20;
+const MORE: (u32, u32) = (4, 3);
 /// Où elles tombent, compté du milieu du volcan ; et jamais aussi près d'un foyer.
 const NEAR: i32 = 5 * HEX;
 const FURTHEST: i32 = 10 * HEX;
-const SPARED: i32 = 9 * HEX;
-/// Ce qu'une bombe brûle autour d'elle.
+const SPARED: i32 = 6 * HEX;
+/// Ce qu'une bombe brûle autour d'elle. En plein dessus, un colon n'en réchappe pas ; plus loin, il y laisse la moitié.
 pub const BLAST: i32 = 1500;
-const BURN: i32 = 18;
-const CRUSH: i32 = 45;
+const HEART: i32 = 900;
+const BURN: i32 = 48;
+/// Ce qu'elle ôte à un bâtiment de l'âge de pierre, et autant de plus que valent les murs des époques suivantes : deux abattent
+/// une maison.
+const CRUSH: i32 = 210;
 /// Les cendres nourrissent les champs là où tombent les bombes, et pas plus loin : né sur le volcan ou non, il faut aller
 /// cultiver à son pied, à ses risques. Et combien de temps.
 pub const ASHES: i32 = FURTHEST;
@@ -231,7 +238,7 @@ pub struct Bomb {
 pub struct Eruption {
     /// Quand le volcan s'est mis à gronder.
     pub start: u32,
-    rank: u32,
+    pub(crate) rank: u32,
 }
 
 impl Eruption {
@@ -304,12 +311,13 @@ impl GameMap {
         let mut bombs = Vec::new();
         for (c, &crater) in self.terrain.craters.iter().enumerate() {
             let mut rng = Rng::new(hash_int(hash_int(self.luck(), eruption.rank as i32), c as i32));
-            for k in 0..BOMBS {
+            let many = BOMBS + MORE.0 * eruption.rank.min(MORE.1);
+            for k in 0..many {
                 let (x, z) = grid.center(crater);
                 let (x, z) = around(x, z, rng.below(24) as i32, NEAR + rng.below((FURTHEST - NEAR) as usize) as i32);
                 let mut aside = || rng.below(900) as i32 - 450;
                 let (x, z) = (x + aside(), z + aside());
-                let land = eruption.start + RUMBLE + k * SALVO / BOMBS + rng.draw() % (SALVO / BOMBS);
+                let land = eruption.start + RUMBLE + k * SALVO / many + rng.draw() % (SALVO / many);
                 let home = |&s: &usize| {
                     let (hx, hz) = grid.center(s);
                     length(hx - x, hz - z) < SPARED
@@ -362,13 +370,14 @@ impl World {
         bombs
     }
 
-    /// Les cendres d'une éruption récente nourrissent-elles le sol ici ?
+    /// Les cendres d'une éruption récente nourrissent-elles le sol ici ? Sa lave aussi, là où elle a passé.
     pub fn ashes(&self, x: i32, z: i32) -> bool {
+        let near = |&c: &usize| {
+            let (cx, cz) = self.map.terrain.grid.center(c);
+            length(cx - x, cz - z) < ASHES
+        };
         self.eruption().is_some_and(|e| (e.end()..e.end() + FERTILE).contains(&self.tick))
-            && self.map.terrain.craters.iter().any(|&c| {
-                let (cx, cz) = self.map.terrain.grid.center(c);
-                length(cx - x, cz - z) < ASHES
-            })
+            && (self.map.terrain.craters.iter().any(near) || self.poured(x, z))
     }
 
     /// La mer est sur cette case, ou va la prendre d'un instant à l'autre.
@@ -376,13 +385,14 @@ impl World {
         self.land.terrain.low[cell] && self.tide().is_some_and(|t| t.high || t.left <= SURGE)
     }
 
-    /// Vaut-il mieux ne pas rester là ? La mer arrive, ou une bombe.
+    /// Vaut-il mieux ne pas rester là ? La mer arrive, ou une bombe, ou la lave.
     pub(crate) fn perils(&self) -> impl Fn(i32, i32) -> bool + '_ {
         let sea = self.tide().is_some_and(|t| !t.high && t.left < SWELL);
-        let bombs = self.bombs();
+        let (bombs, scalding) = (self.bombs(), self.scalding());
         move |x, z| {
             sea && self.land.cell(x, z).is_some_and(|c| self.land.terrain.low[c])
                 || bombs.iter().any(|b| length(b.x - x, b.z - z) < BLAST + UNIT_RADIUS)
+                || scalding(x, z)
         }
     }
 
@@ -390,7 +400,10 @@ impl World {
     pub(crate) fn stir(&mut self) {
         match self.temper() {
             Temper::Tides => self.ebb(),
-            Temper::Fire => self.bombard(),
+            Temper::Fire => {
+                self.bombard();
+                self.sear();
+            }
             _ => {}
         }
         self.sprout();
@@ -425,12 +438,17 @@ impl World {
         let tick = self.tick;
         for bomb in self.bombs().into_iter().filter(|b| b.land == tick) {
             let near = |x: i32, z: i32, r: i32| length(x - bomb.x, z - bomb.z) < BLAST + r;
-            let folk = self.units.iter().filter(|u| u.hp > 0 && near(u.x, u.z, 0)).map(|u| Target::Unit(u.id));
+            // Autant de moins loin du milieu, et autant de plus que valent les armes de son époque.
+            let burn = |x: i32, z: i32| if near(x, z, HEART - BLAST) { BURN } else { BURN / 2 };
+            let folk = self.units.iter().filter(|u| u.hp > 0 && near(u.x, u.z, 0));
+            let folk = folk.map(|u| (Target::Unit(u.id), burn(u.x, u.z) * arms(u.age) / 100));
             let walls = self.buildings.iter().filter(|b| b.hp > 0 && near(b.x, b.z, b.make.plan().radius - HEX / 2));
-            let beasts = self.fauna.beasts.iter().filter(|b| !b.dead() && near(b.x, b.z, 0)).map(|b| Target::Beast(b.id));
-            let hit: Vec<Target> = folk.chain(walls.map(|b| Target::Building(b.id))).chain(beasts).collect();
-            for on in hit {
-                self.hurt(on, None, BURN, CRUSH);
+            let walls = walls.map(|b| (Target::Building(b.id), CRUSH * b.full() / b.make.plan().hp));
+            let beasts = self.fauna.beasts.iter().filter(|b| !b.dead() && near(b.x, b.z, 0));
+            let beasts = beasts.map(|b| (Target::Beast(b.id), burn(b.x, b.z)));
+            let hit: Vec<(Target, i32)> = folk.chain(walls).chain(beasts).collect();
+            for (on, harm) in hit {
+                self.hurt(on, None, harm, harm);
             }
             self.events.push(Event::Blast { x: bomb.x, z: bomb.z });
         }
@@ -475,7 +493,8 @@ impl World {
         let bare = t.water[cell] == Water::Land
             && (2..MOUNTAIN).contains(&t.level[cell])
             && t.deposit[cell] == Deposit::None
-            && !t.forest[cell];
+            && !t.forest[cell]
+            && !t.blocked[cell];
         let quiet = |(x, z): (i32, i32)| self.trails.at(x, z) < TRODDEN;
         let clean = !self.sooted(cell);
         let yard = |b: &Building| if wild && b.make == Make::Hearth { HOME_YARD } else { YARD[usize::from(wild)] };

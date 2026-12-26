@@ -63,12 +63,15 @@ fn vertex(v: Vertex) -> Out {
     let home = (coat & 0xfff0u) == 0xffd0u;
     let heat = select(1.0, f32(coat & 15u) / 15.0, home);
     let cover = snow_at(m[3].xz);
+    let melt = lava_at(m[3].xz);
     if (coat == 0u) {
         alive = 1.0 - smoothstep(0.2, 0.45, trod_at(m[3].xz));
         // Et la neige les recouvre.
         alive *= 1.0 - 0.95 * cover;
         // Rien ne fleurit sur une terre salie.
         alive *= 1.0 - smoothstep(0.3, 0.8, care_at(m[3].xz, 0.0).y);
+        // Ni sous la lave, tant que tout n'a pas refroidi.
+        alive *= 1.0 - smoothstep(0.15, 0.5, singed(melt));
     }
     var P = (m * vec4(v.position * alive, 1.0)).xyz;
     let size = length(m[0].xyz);
@@ -101,6 +104,30 @@ fn vertex(v: Vertex) -> Out {
         P = foot + bowed(P - foot, to, bow);
         out.nrm = bowed(out.nrm, to, bow);
     }
+    if (melt.near && m[3].y > 2.4 && soil_at(m[3].xz).y > 1.2) {
+        // Là où la lave déborde du cratère, sa couronne s'affaisse ; elle se refait en silence, bien après.
+        let gap = lava_at(P.xz);
+        P.y -= 0.85 * smoothstep(-0.1, 0.4, gap.cover) * (1.0 - smoothstep(110.0, 175.0, gap.age));
+    }
+    // Ce que la lave a pris brûle sur pied : le feuillage se consume vers le tronc, par touffes, et rougeoie en se défaisant ;
+    // puis l'arbre s'abîme dedans. D'autres y repoussent, bien après.
+    var burns = 0.0;
+    var spark = 0.0;
+    if (melt.near && tree) {
+        let mark = u32(v.uv_b.x) - 2u;
+        let foot = (m * vec4(f32(mark & 255u) / 100.0 - 1.0, 0.0, f32(mark >> 8u) / 100.0 - 1.0, 1.0)).xyz;
+        let own = lava_at(foot.xz);
+        let caught = smoothstep(-0.08, 0.12, own.edge) * (1.0 - smoothstep(100.0, 112.0, own.age));
+        if (sway > 0.0 && caught > 0.0 && own.age < 60.0) {
+            let tuft = noise0(P.xz * 0.21 + P.y * 0.13);
+            burns = caught * smoothstep(-0.7 + tuft.r, 0.5 + tuft.r, own.behind);
+            let left = mix(P.xz, foot.xz, burns * 0.72);
+            P = vec3(left.x, P.y - 0.12 * burns, left.y);
+            spark = 4.0 * burns * (1.0 - burns) * smoothstep(0.4, 0.62, noise0(P.xz * 0.6 + vec2(P.y * 0.5, globals.time * 0.13)).g) + 0.25 * burns * tuft.b;
+            spark *= own.fire;
+        }
+        P = mix(P, foot, caught * smoothstep(1.5 + seed, 2.4 + seed, own.behind));
+    }
     out.pos = P;
     out.own = v.position * size * TILE + seed * 7.3;
     var tint = vec3(1.0);
@@ -125,6 +152,12 @@ fn vertex(v: Vertex) -> Out {
         // Près des fumées, les feuillages se ternissent.
         let soot = care_at(m[3].xz, seed - 0.5).y;
         hue = mix(hue, vec3(0.44, 0.39, 0.3) * (0.35 + hue.g * 0.85), soot * 0.72);
+        if (melt.near) {
+            // Au bord d'une coulée, ils roussissent.
+            let dried = smoothstep(-2.6, -0.9, melt.cover) * (1.0 - smoothstep(60.0, 140.0, melt.age)) * (1.0 - step(100.0, melt.age) * smoothstep(-0.6, 0.0, melt.edge));
+            hue = mix(hue, mix(vec3(0.78, 0.5, 0.2), vec3(0.52, 0.31, 0.17), smoothstep(0.5, 1.0, dried)) * (0.45 + hue.g * 0.8), dried * 0.85);
+            hue = mix(hue, vec3(0.15, 0.11, 0.1), burns);
+        }
     }
     out.rise = P.y - m[3].y;
     out.lamp = vec4(0.0);
@@ -155,7 +188,7 @@ fn vertex(v: Vertex) -> Out {
     // La neige tient en altitude, jamais sur un volcan, et partout l'hiver.
     let winter = cover * select(select(1.0, 0.12, coat == 0xfffdu), 1.35, asleep);
     var high = smoothstep(2.4, 3.0, m[3].y);
-    out.heat = 0.0;
+    out.heat = spark;
     if (giant) {
         // Lui n'a de la neige que celle du sol où il dort.
         let floor = textureSampleLevel(shape_map, clamped, map_at(P.xz), 0.0).b;

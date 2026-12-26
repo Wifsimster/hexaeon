@@ -269,6 +269,8 @@ pub struct Lamps {
     due: bool,
     /// Sous les guirlandes de Noël. Voir `noel::string`.
     pub strung: Vec<Vec2>,
+    /// La lave qui coule : où, jusqu'où elle éclaire, et combien. Voir `lava/toll.rs`.
+    pub molten: Vec<(Vec2, f32, f32)>,
     /// La carte vient de changer : `veil::lift` la montre avec les siennes.
     pub fresh: Option<Image>,
 }
@@ -318,8 +320,8 @@ impl Lamps {
     fn clear(&mut self, commands: &mut Commands) {
         self.posts.drain(..).for_each(|p| commands.entity(p.body).despawn());
         let shown = !self.lights.is_empty();
-        let strung = std::mem::take(&mut self.strung);
-        *self = Self { strung, fresh: shown.then(unlit).or(self.fresh.take()), ..default() };
+        let (strung, molten) = (std::mem::take(&mut self.strung), std::mem::take(&mut self.molten));
+        *self = Self { strung, molten, fresh: shown.then(unlit).or(self.fresh.take()), ..default() };
     }
 }
 
@@ -474,6 +476,7 @@ fn gather(play: &Play, lamps: &Lamps, night: Night) -> Vec<Light> {
     }));
     // Les guirlandes de Noël, puis le sapin et ses bougies.
     all.extend(lamps.strung.iter().map(|at| Light { at: *at, reach: 2.0, force: 0.32, hue: 0.3 }));
+    all.extend(lamps.molten.iter().map(|&(at, reach, force)| Light { at, reach, force, hue: 0.0 }));
     all.extend(play.posts.iter().filter(|p| p.1 > 0.6).map(|(at, r)| Light { at: *at, reach: r * 2.8, force: 0.55, hue: 0.45 }));
     all
 }

@@ -236,6 +236,9 @@ fn iron(base: Paved, at: vec2<f32>, d: f32, px: f32) -> Paved {
     return out;
 }
 
+// De combien on est sous la mer.
+fn under_sea(P: vec3<f32>) -> f32 { return max(sky.tide.x - P.y, 0.0); }
+
 struct Dry { tone: vec3<f32>, tilt: vec2<f32>, puddle: f32 }
 
 // Le lit d'une rivière dont l'eau est partie : de la vase qui se craquelle en séchant, des galets par bancs, des flaques.
@@ -504,6 +507,39 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         }
     }
 
+    // Une coulée de lave s'annonce, passe, puis se fait oublier.
+    let melt = lava_at(P.xz);
+    var rift = vec3(0.0);
+    if (melt.near) {
+        let fresher = renewed(melt) * (1.0 - 0.3 * ash);
+        if (fresher > 0.0) { c = mix(c, blooming(P.xz), smoothstep(0.1, 0.75, fresher + (n3 - 0.5) * 0.4)); }
+        // L'herbe roussit, puis il n'en reste que du charbon.
+        let burnt = singed(melt) * (1.0 - smoothstep(0.0, 0.2, under_sea(P)));
+        let brown = smoothstep(0.05, 0.4, burnt + (n3 - 0.5) * 0.24);
+        c = mix(c, mix(vec3(0.2, 0.125, 0.055), vec3(0.11, 0.07, 0.04), n1) * (0.7 + 0.6 * n3), brown * 0.8 * (1.0 - 0.6 * ash));
+        c = mix(c, vec3(0.022, 0.018, 0.018) * (0.6 + 0.9 * n3), smoothstep(0.42, 0.78, burnt + (n3 - 0.5) * 0.4 + (n4 - 0.5) * 0.2) * 0.92);
+        if (melt.split > 0.0) {
+            // Une grande fente serpente au milieu de son trajet, et le sol se brise en plaques de part et d'autre.
+            let bend = noise(P.xz * 0.12).rg - 0.5;
+            let slab = textureSample(cobble_map, tiled, P.xz * 0.15 + bend * 0.3);
+            let chip = textureSample(cobble_map, tiled, P.xz * 0.37 + bend * 0.4 + 0.6);
+            let open = melt.split;
+            let inside = smoothstep(-0.1, 0.55, melt.edge + (n3 - 0.5) * 0.7 + 0.35 * (open - 1.0));
+            let main = abs(melt.across + (noise(P.xz * 0.17 + 0.4).r - 0.5) * 1.5 + (n3 - 0.5) * 0.12);
+            let wide = open * open * (0.45 + 0.55 * noise(P.xz * 0.1 + 0.8).g * 1.4);
+            // Loin de son lit, là où une autre coulée est plus proche, le milieu ne veut plus rien dire.
+            let gap = min(min(main * 0.62 + smoothstep(0.15, -0.25, melt.edge), slab.r + 0.3 * (1.0 - inside)), chip.r * 1.6 + 0.05 + 0.4 * (1.0 - inside * open));
+            c *= mix(1.0, 0.3, smoothstep(0.06 + 0.13 * wide, 0.02 * wide, gap));
+            N = normalize(N + vec3(sin(slab.g * 40.0), 0.0, cos(slab.g * 40.0)) * 0.2 * inside * open);
+            let hot = smoothstep(0.1 * wide + 0.004, 0.02 * wide, gap) * smoothstep(0.0, 0.25, open);
+            let beat = 0.86 + 0.28 * noise0(vec2(globals.time * 0.11, melt.along * 0.09)).r;
+            rift = mix(vec3(0.95, 0.07, 0.005), mix(vec3(1.95, 0.42, 0.012), vec3(2.2, 1.15, 0.1), smoothstep(0.75, 1.0, hot * open)), smoothstep(0.25, 0.7, hot)) * hot * beat;
+            rift += vec3(0.42, 0.06, 0.006) * smoothstep(0.3, 0.0, gap) * open * open * beat;
+        }
+        // Tout ce qui la borde prend sa couleur.
+        rift += (c * 4.0 + 0.02) * vec3(2.0, 0.46, 0.05) * pow(smoothstep(-0.8, 0.0, melt.cover), 2.0) * melt.fire * smoothstep(0.0, 0.8, melt.behind + 0.6);
+    }
+
     // La neige tient sur les sommets, bleue dans les creux.
     var snow = smoothstep(2.75, 3.15, P.y + (n1 - 0.5) * 0.9) * (1.0 - ash);
     // L'hiver, partout, mais fondue au bord de l'eau et tassée là où
@@ -558,7 +594,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     var o = lit(c, N, P, ao, 0.0, in.clip.xy) + c * lamp_at(P, N, 0.0);
     let V = normalize(view.world_position.xyz - P);
     let H = normalize(V + sky.sun.xyz);
-    o += (sky.sun_col.rgb * pow(clamp(dot(N, H), 0.0, 1.0), 24.0) * 0.3 + sky.top.rgb * pow(1.0 - clamp(V.y, 0.0, 1.0), 2.0) * 0.4) * shine * (1.0 - snow) + glow;
+    o += (sky.sun_col.rgb * pow(clamp(dot(N, H), 0.0, 1.0), 24.0) * 0.3 + sky.top.rgb * pow(1.0 - clamp(V.y, 0.0, 1.0), 2.0) * 0.4) * shine * (1.0 - snow) + glow + rift;
     o += sky.sun_col.rgb * wet * 0.25 * pow(clamp(dot(N, H), 0.0, 1.0), 60.0) * 1.5 * (1.0 - 0.9 * marsh);
     if (puddle > 0.0 && white < 1.0) {
         // Ce qui reste d'eau rend un peu du ciel.

@@ -14,17 +14,22 @@ use sim::temper::{ASHES, BLAST, FERTILE, FLOOD, RUMBLE, SALVO, SWELL, TIDE};
 use sim::{Event, GameMap, Make, Rules, Temper, World};
 
 use crate::about;
-use crate::eye::Posed;
+use crate::eye::{Eye, Posed};
+use crate::fire::{Heat, Tinder};
 use crate::game::{Isle, Session, Status};
+use crate::giant::Tremor;
 use crate::hand::Hand;
 use crate::herald::Herald;
 use crate::hud::Paused;
 use crate::land::{Afloat, FLOATS};
+use crate::lava::Torch;
+use crate::look::library::{Library, Model, SIZE, piece};
 use crate::look::studio::{Shot, Studio, Token};
 use crate::look::veil::Veil;
 use crate::look::{Paints, Sky};
 use crate::marks::{Ink, Marks};
 use crate::palette::rgb;
+use crate::puff::{Fluff, Puffs};
 use crate::relief::{HIGH, Relief, dice, place, seed_at, smooth, unplace};
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
@@ -32,7 +37,7 @@ use crate::text::{Lang, T, clock};
 use crate::ui::{BAD, INK, Look, NIGHT, Rise, SOFT, column, row};
 use crate::volcano;
 
-const SECOND: u32 = 20;
+pub const SECOND: u32 = 20;
 /// Le temps que la carte de l'île reste à l'écran en arrivant.
 const STAY: f32 = 13.0;
 /// La mer se retire en ce temps-là, à cheval sur la fin de la marée haute.
@@ -280,6 +285,8 @@ struct Told {
     growl: f32,
     mist: f32,
     wild: bool,
+    /// L'éruption dont on a dit que la lave passerait sur notre village.
+    lava: Option<u32>,
 }
 
 /// Le bruit de chaque événement, et ce que l'on apprend quand il finit.
@@ -327,6 +334,18 @@ fn tell(
             sound.play(Noise::Rumble);
         }
     }
+    // Le trajet est déjà connu : on prévient qui a bâti dessus.
+    let rumbling = world.eruption().map(|e| e.start).filter(|_| omen == Omen::Rumble);
+    if rumbling.is_some()
+        && told.lava != rumbling
+        && let Some(b) = world.buildings.iter().find(|b| b.owner == play.me && world.doomed(b))
+    {
+        told.lava = rumbling;
+        let at = place(&world.map, b.x, b.z);
+        sound.play(Noise::Alert);
+        herald.pulses.push((at, 0.0));
+        herald.say(Token::Fire, lang.get(T::LavaComes).into(), BAD, Some(at));
+    }
     told.mist -= dt;
     if veil.closing && told.mist <= 0.0 {
         told.mist = REMIND;
@@ -373,16 +392,16 @@ fn sea(session: Res<Session>, isle: Res<Isle>, mut sky: ResMut<Sky>, mut afloat:
 
 /// De quoi montrer le feu et la fumée.
 #[derive(Resource)]
-struct Forge {
+pub struct Forge {
     ball: Handle<Mesh>,
     rock: Handle<Mesh>,
-    plume: Handle<Mesh>,
-    scorch: Handle<Mesh>,
-    ember: Handle<StandardMaterial>,
-    blaze: Handle<StandardMaterial>,
-    clod: Handle<StandardMaterial>,
+    pub plume: Handle<Mesh>,
+    pub ember: Handle<StandardMaterial>,
+    pub blaze: Handle<StandardMaterial>,
+    pub clod: Handle<StandardMaterial>,
     magma: Handle<StandardMaterial>,
     burnt: Handle<StandardMaterial>,
+    hot: Handle<StandardMaterial>,
     zone: Handle<StandardMaterial>,
 }
 
@@ -391,13 +410,13 @@ struct Forge {
 struct Fiery;
 
 /// Une bouffée ou une braise : sa vitesse, sa chute, son âge et sa vie, sa taille au début et à la fin.
-#[derive(Component)]
-struct Puff {
-    push: Vec3,
-    fall: f32,
-    age: f32,
-    life: f32,
-    size: (f32, f32),
+#[derive(Component, Clone, Copy)]
+pub struct Puff {
+    pub push: Vec3,
+    pub fall: f32,
+    pub age: f32,
+    pub life: f32,
+    pub size: (f32, f32),
 }
 
 /// La fumée d'une éruption, et sa taille quand elle est au plus fort.
@@ -413,12 +432,36 @@ struct Bolide;
 #[derive(Component)]
 struct Zone((i32, i32));
 
-/// Là où une bombe est tombée : depuis combien de temps, et la taille de la tache, ou de sa fumée.
+/// Ce qu'une bombe laisse là où elle est tombée : depuis combien de temps, sa taille, le temps qu'il met à venir, et celui
+/// qu'il reste.
 #[derive(Component)]
-struct Scorch(f32, f32);
+struct Scorch {
+    age: f32,
+    size: f32,
+    grows: f32,
+    long: f32,
+}
 
-/// Un trou de bombe fume un moment, d'une fumée de cette taille.
-const SMOKES: f32 = 0.4;
+/// Une bombe en l'air : sa grosseur, et celle de ses braises.
+const BOLIDE: f32 = 0.36;
+/// Au-delà, chacune fume un peu moins.
+const CROWD: usize = 10;
+
+/// Le bord d'un petit cratère : ce que le choc a soulevé, penché vers le dehors.
+fn pit(library: &Library) -> Model {
+    let mut all = Model::default();
+    for k in 0..13 {
+        let a = (k as f32 + 0.7 * dice(k * 5 + 1)) / 13.0 * TAU;
+        let way = vec3(a.sin(), 0.0, a.cos());
+        let far = 0.4 + 0.09 * dice(k * 5 + 2) + if k % 4 == 3 { 0.22 } else { 0.0 };
+        let size = SIZE * (0.65 + 0.4 * dice(k * 5 + 3)) * if k % 4 == 3 { 0.6 } else { 1.0 };
+        let lean = Quat::from_axis_angle(Vec3::Y.cross(way), 0.35 + 0.5 * dice(k * 5 + 4)) * Quat::from_rotation_y(a * 3.0);
+        let at =
+            Transform::from_translation(way * far - Vec3::Y * 0.03).with_rotation(lean).with_scale(vec3(size, size * 0.8, size));
+        all.add(library.model(["cinder0", "cinder1"][k as usize % 2]), at, None);
+    }
+    all
+}
 
 /// Un rond qui épouse le sol, bosses comprises.
 fn drape(relief: &Relief, middle: Vec2, radius: f32) -> Mesh {
@@ -436,20 +479,19 @@ fn drape(relief: &Relief, middle: Vec2, radius: f32) -> Mesh {
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
 }
 
-/// Une tache aux bords déchirés, noire au milieu et rien au bord.
-fn blot() -> Mesh {
+/// Une tache aux bords déchirés, noire au milieu et rien au bord, couchée sur le sol autour de `at`.
+fn blot(relief: &Relief, at: Vec3, radius: f32, seed: u32) -> Mesh {
     const SIDES: usize = 26;
-    let rim = |k: usize, far: f32| {
-        let a = (k % SIDES) as f32 / SIDES as f32 * TAU;
-        let r = far * (0.72 + 0.28 * dice((k % SIDES) as u32 * 7 + 5));
-        [a.sin() * r, 0.0, a.cos() * r]
+    const INK: [(f32, f32); 5] = [(0.0, 0.82), (0.3, 0.8), (0.55, 0.62), (0.78, 0.3), (1.0, 0.0)];
+    let spot = |ring: usize, side: usize| {
+        let a = (side % SIDES) as f32 / SIDES as f32 * TAU;
+        let torn = 0.72 + 0.28 * dice(seed + (side % SIDES) as u32 * 7);
+        let off = vec2(a.sin(), a.cos()) * radius * INK[ring].0 * torn;
+        ([off.x, relief.floor(at.xz() + off) + 0.05 - at.y, off.y], [1.0, 1.0, 1.0, INK[ring].1])
     };
-    let mut points = Vec::new();
-    for k in 0..SIDES {
-        let (a, b, c, d) = (rim(k, 0.55), rim(k + 1, 0.55), rim(k, 1.0), rim(k + 1, 1.0));
-        points.extend([([0.0; 3], 0.8), (a, 0.62), (b, 0.62), (a, 0.62), (c, 0.0), (d, 0.0), (a, 0.62), (d, 0.0), (b, 0.62)]);
-    }
-    let (at, ink): (Vec<[f32; 3]>, Vec<[f32; 4]>) = points.into_iter().map(|(p, a)| (p, [1.0, 1.0, 1.0, a])).unzip();
+    let piece = |(r, k)| [spot(r, k), spot(r + 1, k), spot(r + 1, k + 1), spot(r, k), spot(r + 1, k + 1), spot(r, k + 1)];
+    let all = (0..INK.len() - 1).flat_map(|r| (0..SIDES).map(move |k| (r, k))).flat_map(piece);
+    let (at, ink): (Vec<[f32; 3]>, Vec<[f32; 4]>) = all.unzip();
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; at.len()])
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
@@ -485,49 +527,89 @@ fn prepare(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materia
         zone: haze(Color::linear_rgba(1.5, 0.1, 0.07, 0.3), true),
         clod: haze(Color::srgb_u8(58, 46, 40), false),
         burnt: haze(Color::srgba_u8(20, 15, 13, 254), true),
+        hot: haze(Color::linear_rgba(2.1, 0.42, 0.02, 0.99), true),
         ball: meshes.add(Sphere::new(1.0).mesh().ico(2).expect("une petite boule")),
-        scorch: meshes.add(blot()),
         plume: meshes.add(volcano::puffs()),
     });
 }
 
 impl Forge {
-    fn puff(&self, commands: &mut Commands, ink: &Handle<StandardMaterial>, at: Vec3, puff: Puff) {
-        let look = (Mesh3d(self.ball.clone()), MeshMaterial3d(ink.clone()), NotShadowCaster);
+    pub fn puff(&self, commands: &mut Commands, ink: &Handle<StandardMaterial>, at: Vec3, puff: Puff) {
+        // Une motte est anguleuse ; une braise, non.
+        let mesh = if *ink == self.clod { &self.rock } else { &self.ball };
+        let look = (Mesh3d(mesh.clone()), MeshMaterial3d(ink.clone()), NotShadowCaster);
         commands.spawn((Fiery, puff, look, Transform::from_translation(at).with_scale(Vec3::splat(0.001))));
     }
 
-    /// Une bombe touche le sol : un éclair, des braises et des mottes qui retombent, et le sol noirci qui fume.
-    fn burst(&self, commands: &mut Commands, paints: &Paints, (at, up): (Vec3, Vec3), seed: u32) {
-        // Des boules de feu inégales : jaunes au cœur, orange autour.
-        for k in 0..15 {
+    /// Une bombe touche le sol : un éclair, des braises et des mottes qui retombent, de la poussière chassée tout autour, et un
+    /// petit cratère qui rougeoie, puis fume. Dans l'eau, une gerbe de vapeur.
+    fn burst(
+        &self,
+        commands: &mut Commands,
+        (paints, puffs, tinder, pit): (&Paints, &Puffs, &Tinder, &Handle<Mesh>),
+        (relief, meshes): (&Relief, &mut Assets<Mesh>),
+        (at, seed): (Vec3, u32),
+    ) {
+        let (up, wet) = (relief.normal(at.xz()), relief.coast(at.xz()) < 0.0);
+        // Un éclair, puis des boules de feu inégales, qui s'éteignent en fumée.
+        puffs.one(commands, Fluff::Flame, at + up * 0.5, Vec3::ZERO, (2.1, 0.3));
+        for k in 0..18 {
             let s = seed.wrapping_mul(31) + k * 7;
-            let (a, core) = ((k as f32 + dice(s)) * 2.4, k < 5);
+            let (a, core) = ((k as f32 + dice(s)) * 2.4, k < 7);
             let way = vec3(a.sin(), 0.35 + dice(s + 1) * 1.1, a.cos());
-            let (ink, far, big) = if core { (&self.blaze, 0.22, 0.42) } else { (&self.ember, 0.55, 0.3) };
-            let (life, size) = (0.2 + dice(s + 2) * 0.22, (0.1, big + dice(s + 3) * 0.34));
-            let push = way * if core { 1.6 } else { 2.2 + dice(s + 4) * 1.6 };
-            self.puff(commands, ink, at + way * far, Puff { push, fall: 0.0, age: 0.0, life, size });
+            let (far, big) = if core { (0.25, 0.8) } else { (0.7, 0.5) };
+            let puff = (big + dice(s + 3) * 0.5, 0.55 + dice(s + 2) * 0.65);
+            puffs.one(commands, Fluff::Flame, at + way * far, way * (1.6 + dice(s + 4) * 2.4), puff);
         }
-        for k in 0..26 {
+        for k in 0..34 {
             let s = seed.wrapping_mul(97) + k * 5;
-            let a = (k as f32 + dice(s)) / 26.0 * TAU * 3.0;
+            let a = (k as f32 + dice(s)) / 34.0 * TAU * 3.0;
             let way = vec3(a.sin(), 0.0, a.cos());
-            let (ink, puff) = if k < 14 {
-                let push = way * (1.4 + dice(s + 1) * 2.6) + Vec3::Y * (2.6 + dice(s + 2) * 3.4);
-                (&self.ember, Puff { push, fall: 10.0, age: 0.0, life: 0.5 + dice(s + 3) * 0.5, size: (0.13, 0.03) })
+            let (ink, puff) = if k < 20 {
+                let push = way * (1.6 + dice(s + 1) * 3.4) + Vec3::Y * (3.2 + dice(s + 2) * 4.4);
+                let ink = if k % 3 == 0 { &self.blaze } else { &self.ember };
+                (ink, Puff { push, fall: 10.0, age: 0.0, life: 0.6 + dice(s + 3) * 0.6, size: (0.14, 0.03) })
             } else {
-                let push = way * (0.7 + dice(s + 1) * 1.7) + Vec3::Y * (2.2 + dice(s + 2) * 2.6);
-                (&self.clod, Puff { push, fall: 9.0, age: 0.0, life: 0.6 + dice(s + 3) * 0.4, size: (0.16, 0.1) })
+                let push = way * (0.9 + dice(s + 1) * 2.2) + Vec3::Y * (2.6 + dice(s + 2) * 3.0);
+                (&self.clod, Puff { push, fall: 9.0, age: 0.0, life: 0.7 + dice(s + 3) * 0.4, size: (0.12, 0.08) })
             };
             self.puff(commands, ink, at + way * 0.3 + Vec3::Y * 0.15, puff);
         }
+        // Le souffle chasse la poussière au ras du sol, et la fumée roule vers le haut.
+        puffs.ring(commands, if wet { Fluff::White } else { Fluff::Soot }, at, 0.9, 16);
+        for k in 0..9 {
+            let s = seed.wrapping_mul(53) + k * 11;
+            let a = (k as f32 + dice(s)) * 2.4;
+            let push = vec3(a.sin() * 0.55, 1.0 + 1.7 * dice(s + 1), a.cos() * 0.55);
+            let from = at + vec3(a.sin(), 0.8, a.cos()) * 0.4 * dice(s + 2);
+            puffs.one(
+                commands,
+                if wet { Fluff::White } else { Fluff::Black },
+                from,
+                push,
+                (0.7 + 0.6 * dice(s + 3), 1.3 + 1.1 * dice(s + 4)),
+            );
+        }
+        if wet {
+            return;
+        }
         let turn = Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(dice(seed) * TAU);
-        let spot = Transform::from_translation(at + up * 0.05).with_rotation(turn).with_scale(Vec3::splat(1.5));
-        let look = (Mesh3d(self.scorch.clone()), MeshMaterial3d(self.burnt.clone()), NotShadowCaster);
-        commands.spawn((Fiery, Scorch(0.0, 1.5), look, spot));
-        let smoke = Transform::from_translation(at).with_scale(Vec3::splat(0.001));
-        commands.spawn((Fiery, Scorch(0.0, SMOKES), volcano::plume(self.plume.clone(), paints), smoke));
+        // Le noir épouse le sol, et rougeoie d'abord au milieu.
+        for (radius, long, ink, above) in [(1.9, BURNT, &self.burnt, 0.0), (0.55, BURNT * 0.2, &self.hot, 0.015)] {
+            let mesh = meshes.add(blot(relief, at, radius, seed));
+            let spot = Transform::from_translation(at + Vec3::Y * above).with_scale(Vec3::splat(0.01));
+            let mark = Scorch { age: 0.0, size: 1.0, grows: 0.01, long };
+            commands.spawn((Fiery, mark, Mesh3d(mesh), MeshMaterial3d(ink.clone()), NotShadowCaster, spot));
+        }
+        let spot = Transform::from_translation(at).with_rotation(turn).with_scale(Vec3::splat(0.01));
+        let rim = Scorch { age: 0.0, size: 1.0 + 0.25 * dice(seed + 9), grows: 0.12, long: BURNT };
+        commands.spawn((Fiery, rim, piece(paints, pit.clone(), 0xff_ffff, 0xff_ffff), spot));
+        // Le feu y couve un instant.
+        let fire = tinder.light(paints, Heat { smoke: 0.0, glow: 0.7, soot: 0.0 }, at, 0.7 + 0.3 * dice(seed + 10));
+        commands.spawn((Fiery, Torch(3.0 + 3.0 * dice(seed + 11)), fire));
+        // La fumée enfle d'un coup, puis s'éteint bien avant que l'herbe revienne.
+        let smoke = Scorch { age: 0.0, size: 0.42, grows: 0.8, long: BURNT * 0.34 };
+        commands.spawn((Fiery, smoke, volcano::plume(self.plume.clone(), paints), spot));
     }
 }
 
@@ -537,12 +619,12 @@ fn erupt(
     mut commands: Commands,
     time: Res<Time>,
     (session, isle, forge, paints): (Res<Session>, Res<Isle>, Res<Forge>, Res<Paints>),
-    (mut marks, mut meshes): (ResMut<Marks>, ResMut<Assets<Mesh>>),
-    mut sound: Sound,
+    (mut marks, mut meshes, mut library): (ResMut<Marks>, ResMut<Assets<Mesh>>, ResMut<Library>),
+    (mut sound, puffs, tinder, eye, mut tremor): (Sound, Res<Puffs>, Res<Tinder>, Res<Eye>, ResMut<Tremor>),
     (old, zones): (Query<Entity, With<Fiery>>, Query<(Entity, &Zone)>),
     mut bolides: Query<(&mut Transform, &mut Visibility), With<Bolide>>,
     mut columns: Query<(&Column, &mut Transform, &mut Visibility), Without<Bolide>>,
-    (mut game, mut beat, mut count): (Local<u32>, Local<[f32; 2]>, Local<u32>),
+    (mut game, mut beat, mut count): (Local<u32>, Local<f32>, Local<u32>),
 ) {
     let now = if session.play.is_some() { session.games } else { 0 };
     if *game != now {
@@ -578,9 +660,9 @@ fn erupt(
         at.scale = Vec3::splat(column.0 * (now + (to - now).clamp(-dt / 9.0, dt / 6.0)));
         seen.set_if_neq(if now < 0.05 { Visibility::Hidden } else { Visibility::Inherited });
     }
-    beat[0] += dt;
-    if beat[0] > every {
-        beat[0] = 0.0;
+    *beat += dt;
+    if *beat > every {
+        *beat = 0.0;
         let known = |at: &&Vec3| {
             let (x, z) = unplace(&world.map, at.xz());
             play.knows(x, z)
@@ -595,11 +677,6 @@ fn erupt(
         }
     }
     // Où cela va tomber : un cercle, et un second qui se resserre jusqu'à la chute.
-    beat[1] += dt;
-    let trail = beat[1] > 0.03;
-    if trail {
-        beat[1] = 0.0;
-    }
     let bombs = world.bombs();
     for (e, zone) in &zones {
         if !bombs.iter().any(|b| (b.x, b.z) == zone.0) {
@@ -607,6 +684,7 @@ fn erupt(
         }
     }
     let mut flying = Vec::new();
+    let crowd = 1 + (bombs.len() / CROWD) as u32;
     let start = world.eruption().map_or(0, |e| e.start);
     for bomb in &bombs {
         let (p, at) = spot(bomb.x, bomb.z);
@@ -624,17 +702,29 @@ fn erupt(
         let from = craters.iter().copied().min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
         if let Some(from) = from.filter(|_| left < FLIGHT) {
             let t = 1.0 - left / FLIGHT;
-            let here = from.lerp(at, t) + Vec3::Y * ARC * 4.0 * t * (1.0 - t);
-            flying.push(Transform::from_translation(here).with_scale(Vec3::splat(0.3)).with_rotation(Quat::from_euler(
-                EulerRot::XYZ,
-                t * 7.0,
-                t * 4.0,
-                0.0,
-            )));
-            if trail && dt > 0.0 {
+            let path = |t: f32| from.lerp(at, t) + Vec3::Y * ARC * 4.0 * t * (1.0 - t);
+            let (here, own) = (path(t), (bomb.x ^ bomb.z) as u32 % 4096);
+            let big = BOLIDE * (0.8 + 0.5 * dice(own));
+            let turn = Quat::from_euler(EulerRot::XYZ, t * 7.0 + dice(own + 1) * TAU, t * 4.0, 0.0);
+            flying.push(Transform::from_translation(here).with_scale(Vec3::splat(big)).with_rotation(turn));
+            // Une chevelure de feu, puis une traînée noire où s'égrènent des braises : serrées pareil, qu'elle aille vite ou non.
+            let was = path((t - dt * SECOND as f32 / FLIGHT).max(0.0));
+            let steps = if dt > 0.0 { (here.distance(was) / 0.2).ceil().min(8.0) as u32 } else { 0 };
+            for k in 0..steps {
                 *count = count.wrapping_add(1);
-                let push = Vec3::Y * 0.2;
-                forge.puff(&mut commands, &forge.ember, here, Puff { push, fall: 0.0, age: 0.0, life: 0.55, size: (0.24, 0.04) });
+                let s = count.wrapping_mul(7);
+                let off = (vec3(dice(s), dice(s + 1), dice(s + 2)) - 0.5) * big;
+                let (at, back) = (here.lerp(was, k as f32 / steps as f32), (was - here).normalize_or_zero());
+                let burns = (big * (1.5 + 0.5 * dice(s + 5)), 0.55 + 0.3 * dice(s + 6));
+                puffs.one(&mut commands, Fluff::Flame, at + back * big * 0.3 + off * 0.4, off * 0.8, burns);
+                if count.is_multiple_of(crowd) {
+                    let puff = (0.36 + 0.3 * dice(s + 3), 0.9 + 0.8 * dice(s + 4));
+                    puffs.one(&mut commands, Fluff::Black, at + back * big * 1.5 + off, vec3(off.x, 0.35, off.z), puff);
+                }
+                if count.is_multiple_of(3 + crowd) {
+                    let spark = Puff { push: off * 5.0 + back * 1.5, fall: 5.0, age: 0.0, life: 0.9, size: (0.06, 0.03) };
+                    forge.puff(&mut commands, &forge.ember, at, spark);
+                }
             }
         }
     }
@@ -652,7 +742,10 @@ fn erupt(
         let (p, at) = spot(*x, *z);
         if play.knows(*x, *z) {
             sound.play_at(Noise::Blast, p);
-            forge.burst(&mut commands, &paints, (at, relief.normal(p)), (*x ^ *z) as u32);
+            let pit = library.built("bomb:pit", &mut meshes, pit);
+            let seed = (*x ^ *z) as u32 % 65_536;
+            forge.burst(&mut commands, (&paints, &puffs, &tinder, &pit), (relief, &mut meshes), (at, seed));
+            tremor.0 = tremor.0.max(0.9 * (1.0 - eye.at.distance(p) / 16.0).max(0.0));
         }
     }
 }
@@ -678,12 +771,11 @@ fn waft(
         }
     }
     for (e, mut scorch, mut at) in &mut scorches {
-        scorch.0 += dt;
-        // La fumée enfle d'un coup, puis s'éteint bien avant que l'herbe revienne.
-        let (grows, long) = if scorch.1 == SMOKES { (0.8, BURNT * 0.3) } else { (0.01, BURNT) };
-        let part = smooth(0.0, grows, scorch.0) * (1.0 - smooth(long * 0.6, long, scorch.0));
-        at.scale = Vec3::splat(scorch.1 * part.max(0.01));
-        if scorch.0 > long {
+        scorch.age += dt;
+        let Scorch { age, size, grows, long } = *scorch;
+        let part = smooth(0.0, grows, age) * (1.0 - smooth(long * 0.6, long, age));
+        at.scale = Vec3::splat(size * part.max(0.01));
+        if age > long {
             commands.entity(e).despawn();
         }
     }

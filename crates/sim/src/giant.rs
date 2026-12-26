@@ -403,18 +403,28 @@ impl World {
         let speed = if end == End::Beaten { STRIDE * LIMP / 100 } else { STRIDE };
         match self.land.cell(g.nest.0, g.nest.1) {
             Some(cell) if far > 2 * HEX => self.lumber(g, g.nest, Spot::Cell(cell as u32), 0, speed),
-            _ => g.stride(g.nest, speed),
+            _ => self.tread(g, g.nest, speed),
         }
         if end == End::Soothed && self.tick.is_multiple_of(4) {
             self.mend_soil((g.x, g.z), BALM, HEAL);
         }
     }
 
-    /// Un pas vers là. S'il n'y a pas de chemin, il va tout droit : rien n'arrête un géant.
+    /// Un pas vers là. S'il n'y a pas de chemin, il va tout droit.
     fn lumber(&mut self, g: &mut Giant, to: (i32, i32), spot: Spot, reach: i32, speed: i32) {
         let goal = Goal::to(to.0, to.1, spot, reach);
         let way = self.land.cell(g.x, g.z).and_then(|at| self.waypoint(g.x, g.z, at, &goal));
-        g.stride(way.filter(|way| *way != (g.x, g.z)).unwrap_or(to), speed);
+        self.tread(g, way.filter(|way| *way != (g.x, g.z)).unwrap_or(to), speed);
+    }
+
+    /// Rien n'arrête un géant, sauf la lave : devant elle, il attend.
+    fn tread(&self, g: &mut Giant, to: (i32, i32), speed: i32) {
+        let was = (g.x, g.z, g.walked);
+        g.stride(to, speed);
+        let hot = |x: i32, z: i32| self.land.cell(x, z).is_some_and(|c| self.molten(c));
+        if hot(g.x, g.z) && !hot(was.0, was.1) {
+            (g.x, g.z, g.walked) = was;
+        }
     }
 
     fn turn_home(&mut self, g: &mut Giant, end: End) {

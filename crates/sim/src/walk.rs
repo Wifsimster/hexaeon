@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
+use crate::lava::scalds;
 use crate::lore::Gift;
 use crate::math::{HASH, hash_int, length};
 use crate::soil::TENDED;
@@ -94,6 +95,7 @@ impl World {
     }
 
     pub(crate) fn walk(&mut self) {
+        let brink = self.brink();
         for k in 0..self.units.len() {
             let u = &self.units[k];
             let (Some(mut goal), x, z) = (u.goal, u.x, u.z) else {
@@ -168,8 +170,14 @@ impl World {
             } else {
                 goal.stuck += 1;
             }
+            let step = self.land.slide((x, z), next, goal.way);
+            // La lave va prendre la case d'à côté : on la laisse passer.
+            if step.is_some_and(|(sx, sz)| scalds(&brink, sx, sz)) && !scalds(&brink, x, z) {
+                self.units[k].run = 0;
+                continue;
+            }
             let u = &mut self.units[k];
-            if let Some(step) = self.land.slide((x, z), next, goal.way) {
+            if let Some(step) = step {
                 (u.x, u.z) = step;
                 if ranked { u.run = 0 } else { u.dash() }
             } else {
