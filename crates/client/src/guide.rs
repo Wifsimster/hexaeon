@@ -16,7 +16,7 @@ use sim::{
 
 use crate::about::{self, Sign};
 use crate::eye::{Eye, Lens};
-use crate::game::{Isle, Play, Session};
+use crate::game::{Isle, Play, Session, live};
 use crate::hand::{Do, Face, Hand, Mode, Picked};
 use crate::hud::{UNDER, draw};
 use crate::icons::Icon;
@@ -639,7 +639,7 @@ impl Plugin for GuidePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Guide>()
             .add_observer(act)
-            .add_systems(Update, ((follow, card, point).chain().after(Hand).before(Steered), measure));
+            .add_systems(Update, ((follow, card, point).chain().after(Hand).before(Steered).run_if(live), measure));
     }
 }
 

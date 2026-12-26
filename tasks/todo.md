@@ -337,6 +337,14 @@ Avant, sur la même route, les cavaliers arrivaient en 17 s, les guerriers en 22
 - [x] **À l'écran** : la première fois, le héraut dit comment courir ; la fiche de « Déplacer » aussi.
 - [x] Parties en ligne identiques des deux côtés (`tools/duo.py` et `duo.py 6600`), partie enregistrée, protocole 27, note des nouveautés avec son film, README.
 
+## Étape 13 : le film de la partie
+
+- [x] **Rien n'est filmé pendant que l'on joue** (`feat/film`, `record.rs`). La partie garde les ordres donnés et ses grands moments : époques, batailles, Merveilles, villages tombés. Le film la recalcule pas à pas, et finit sur la même empreinte. Une partie enregistrée puis reprise garde aussi de quoi se revoir.
+- [x] **Le montage** (`film.rs`). Le premier matin au pas de la vie, puis la caméra tourne et recule à mesure que le village grandit. Elle ralentit sur les trois plus grands moments et va les voir de près, puis finit sur l'île entière. Une partie de sept minutes fait 24 secondes, une de quarante-deux en fait 46.
+- [x] **À l'écran** (`film/screen.rs`) : le nom de l'île et de chacun, une légende avec le vrai modèle de ce dont elle parle, un trait du temps avec ses grands moments. L'habillage change avec l'époque. Échap ferme.
+- [x] **La vidéo** (`film/video.rs`, `crates/movie`). Un clic, et elle est dans le dossier Vidéos, avec la musique de l'époque atteinte. Moins de dix millions d'octets, la limite de Discord : un long film a une image un peu plus petite (544 lignes au lieu de 720) plutôt qu'une image en petits carrés.
+- [x] Note des nouveautés avec son film, README, trois langues.
+
 ## À décider en jouant
 
 - La chaîne du minerai à l'arme est-elle amusante ? À juger souris en main avant les 122 formes de l'étape 3.

@@ -8,13 +8,14 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use sim::GameMap;
 
+use crate::film::Gaze;
 use crate::game::{Isle, Session};
 use crate::hand::{Mode, Picked};
 use crate::keys::Keys;
 use crate::look::{self, Grade, Sky};
 use crate::menu::{Menu, Page};
 use crate::options::Options;
-use crate::relief::place;
+use crate::relief::{Relief, place};
 use crate::settings::Settings;
 use crate::ui::OverUi;
 
@@ -80,6 +81,13 @@ fn open(mut commands: Commands) {
     commands.spawn((Sun, look::sunlight(), CascadeShadowConfig::default()));
 }
 
+/// La caméra qui regarde cet endroit, d'aussi loin et sous ces angles.
+pub fn aim(relief: &Relief, Gaze { at, far, turn, tilt }: Gaze) -> Transform {
+    let (look, tilt) = (vec3(at.x, relief.floor(at) + 0.6, at.y), tilt.to_radians());
+    let back = Quat::from_rotation_y(turn.to_radians()) * vec3(0.0, tilt.sin(), tilt.cos());
+    Transform::from_translation(look + back * far).looking_at(look, Vec3::Y)
+}
+
 /// De combien de crans la molette a tourné. Un pavé tactile en donne des fractions.
 pub fn notches(wheel: &AccumulatedMouseScroll) -> f32 {
     if wheel.unit == MouseScrollUnit::Line { wheel.delta.y } else { wheel.delta.y / 60.0 }
@@ -111,8 +119,8 @@ fn drive(
         eye.playing = true;
         (eye.at, eye.far) = (eye.to, 40.0);
     }
-    // Les réglages sont ouverts : la main n'est plus au jeu.
-    if options.0 {
+    // Les réglages sont ouverts, ou un film passe : la main n'est plus au jeu.
+    if options.0 || play.film.is_some() {
         return;
     }
     let pace = |percent: u16| eye.far * 0.95 * f32::from(percent) / 100.0 * dt;
@@ -152,7 +160,13 @@ fn pose(
 ) {
     let Ok(mut at) = camera.single_mut() else { return };
     let mut reach = FAR;
-    if eye.playing {
+    if let (Some(film), Some(relief)) = (session.film(), &isle.relief) {
+        // Le jeu suit la caméra du film : c'est là qu'il met le détail.
+        let gaze = film.plan.gaze(film.at);
+        (eye.at, eye.to, eye.far, eye.to_far) = (gaze.at, gaze.at, gaze.far, gaze.far);
+        reach = FAR.max(gaze.far * 1.3);
+        *at = aim(relief, gaze);
+    } else if eye.playing {
         let by = 1.0 - (-14.0 * time.delta_secs()).exp();
         let (to, to_far) = (eye.to, eye.to_far);
         eye.at = eye.at.lerp(to, by);

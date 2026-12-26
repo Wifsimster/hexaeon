@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use sim::{Command, MapSize, Order, Setup};
 
 /// À augmenter dès que les messages changent.
-const PROTOCOL: u32 = 27;
+pub const PROTOCOL: u32 = 27;
 pub const NAME_MAX: usize = 16;
 /// Ce que l'on dit au salon, en une fois.
 pub const WORDS_MAX: usize = 120;

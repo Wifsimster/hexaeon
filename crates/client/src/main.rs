@@ -9,6 +9,7 @@ mod critters;
 mod earth;
 mod epoch;
 mod eye;
+mod film;
 mod fire;
 mod folk;
 mod game;
@@ -33,6 +34,7 @@ mod palette;
 mod port;
 mod pose;
 mod puff;
+mod record;
 mod relief;
 mod riders;
 mod saves;
@@ -90,7 +92,7 @@ fn main() {
             marks::MarksPlugin,
             hand::HandPlugin,
             guide::GuidePlugin,
-            tale::TalePlugin,
+            (tale::TalePlugin, film::FilmPlugin),
             town::TownPlugin,
             (trade::TradePlugin, camp::CampPlugin),
             herald::HeraldPlugin,

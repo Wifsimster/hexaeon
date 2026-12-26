@@ -38,6 +38,14 @@ macro_rules! film {
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
     Note {
+        id: 26,
+        fix: false,
+        title: T::NoteFilm,
+        text: T::NoteFilmText,
+        shot: Shot::House(Make::Wonder, Biome::Meadow, 5),
+        film: film!("film"),
+    },
+    Note {
         id: 25,
         fix: false,
         title: T::NoteRanks,
@@ -79,7 +87,6 @@ pub static NOTES: [Note; 8] = [
         shot: Shot::Folk(Kind::Caravan),
         film: film!("sons"),
     },
-    Note { id: 18, fix: false, title: T::NoteNoel, text: T::NoteNoelText, shot: Shot::Token(Token::Merry), film: film!("noel") },
 ];
 
 /// La note, la version qui l'a apportée et le jour de cette version, lus dans git au moment de publier (`tools/journal.py`). La

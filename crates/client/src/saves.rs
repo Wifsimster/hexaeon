@@ -1,7 +1,8 @@
 //! Les parties jouées seul. Chacune s'enregistre toute seule : chaque minute, quand on la quitte et quand on ferme le jeu.
 //! On peut aussi en garder un moment choisi, que rien ne remplacera.
 //!
-//! Un fichier par partie, dans `Hexaeon\parties` : une ligne pour la reconnaître dans la liste, puis tout le reste.
+//! Un fichier par partie, dans `Hexaeon\parties` : une ligne pour la reconnaître dans la liste, une pour la reprendre, une
+//! pour en faire un film.
 
 use std::path::PathBuf;
 use std::thread::JoinHandle;
@@ -17,6 +18,7 @@ use sim::{Biome, Save, Setup};
 use crate::eye::Eye;
 use crate::game::{Play, Session};
 use crate::hand::Picked;
+use crate::record::Record;
 use crate::settings;
 
 /// Entre deux enregistrements, en secondes.
@@ -66,6 +68,8 @@ pub struct Kept {
     pub about: About,
     pub world: Save,
     pub desk: Desk,
+    /// De quoi en faire un film. Les parties d'avant les films n'en ont pas.
+    pub record: Option<Record>,
 }
 
 fn file(name: &str) -> Option<PathBuf> {
@@ -77,20 +81,26 @@ impl Kept {
         let mut text = serde_json::to_vec(&self.about)?;
         text.push(b'\n');
         serde_json::to_writer(&mut text, &(&self.world, &self.desk))?;
+        text.push(b'\n');
+        serde_json::to_writer(&mut text, &self.record)?;
         Ok(compress_to_vec_zlib(&text, 6))
     }
 
     fn unpack(bytes: &[u8]) -> Option<Self> {
         let (about, rest) = unroll(bytes)?;
-        let (world, desk) = serde_json::from_slice(&rest).ok()?;
-        Some(Self { about, world, desk })
+        let (rest, record) = match rest.iter().position(|b| *b == b'\n') {
+            Some(end) => (&rest[..end], serde_json::from_slice(&rest[end..]).ok().flatten()),
+            None => (&rest[..], None),
+        };
+        let (world, desk) = serde_json::from_slice(rest).ok()?;
+        Some(Self { about, world, desk, record })
     }
 }
 
 /// La première ligne, et ce qui la suit.
 fn unroll(bytes: &[u8]) -> Option<(About, Vec<u8>)> {
     let mut text = decompress_to_vec_zlib(bytes).ok()?;
-    let rest = text.split_off(text.iter().position(|b| *b == b'\n')?);
+    let rest = text.split_off(text.iter().position(|b| *b == b'\n')? + 1);
     Some((serde_json::from_slice(&text).ok()?, rest))
 }
 
@@ -142,7 +152,7 @@ impl Shelf {
 
     /// Enregistre cette partie, si elle se joue seul et n'est pas finie.
     pub fn put(&mut self, play: &Play, eye: &Eye, picked: &Picked, wished: bool) {
-        if play.online() || play.over() || !wished && play.seconds() < BRIEF {
+        if play.film.is_some() || play.online() || play.over() || !wished && play.seconds() < BRIEF {
             return;
         }
         // Gardée à l'instant même : une ligne suffit dans la liste.
@@ -159,7 +169,8 @@ impl Shelf {
         let desk = Desk { groups: picked.groups.clone(), eye: Some((eye.to.x, eye.to.y, eye.to_far)) };
         self.all.retain(|a| a.file != about.file);
         self.all.insert(0, about.clone());
-        self.write(about.file.clone(), Some(Kept { about, world, desk }));
+        let record = Some(play.record.clone());
+        self.write(about.file.clone(), Some(Kept { about, world, desk, record }));
     }
 
     pub fn remove(&mut self, name: &str) {
@@ -208,7 +219,7 @@ fn keep(
     mut shelf: ResMut<Shelf>,
 ) {
     let quit = !quit.is_empty();
-    if let Some(play) = session.play.as_ref().filter(|p| !p.online()) {
+    if let Some(play) = session.play.as_ref().filter(|p| !p.online() && p.film.is_none()) {
         shelf.age += if play.paused { 0.0 } else { time.delta_secs() };
         if play.over() {
             shelf.remove(&play.game.to_string());
@@ -238,6 +249,17 @@ mod tests {
 
     use super::*;
 
+    /// Un fichier d'avant les films : deux lignes, et rien après.
+    fn bytes_without_record(play: &Play) -> Vec<u8> {
+        let setup = play.world.map.setup.clone();
+        let (home, generator) = (play.home(), GENERATOR);
+        let about = About { me: 0, setup, seconds: 90, when: 0, wished: false, home, age: 0, generator, file: String::new() };
+        let mut text = serde_json::to_vec(&about).unwrap();
+        text.push(b'\n');
+        serde_json::to_writer(&mut text, &(play.world.save(), Desk::default())).unwrap();
+        compress_to_vec_zlib(&text, 6)
+    }
+
     #[test]
     fn a_game_survives_the_file() {
         let setup = Setup::new("BOUCLE", sim::MapSize::Small, 2);
@@ -247,12 +269,18 @@ mod tests {
         let desk = Desk { groups: std::array::from_fn(|g| (vec![g as u32], vec![])), eye: Some((3.0, -4.5, 21.0)) };
         let (home, generator, file) = (play.home(), GENERATOR, String::new());
         let about = About { me: 0, setup, seconds: 90, when: 1_766_500_000_000, wished: false, home, age: 0, generator, file };
-        let bytes = Kept { about: about.clone(), world: play.world.save(), desk }.pack().unwrap();
+        let bytes =
+            Kept { about: about.clone(), world: play.world.save(), desk, record: Some(play.record.clone()) }.pack().unwrap();
         assert_eq!(unroll(&bytes).unwrap().0, about);
         let kept = Kept::unpack(&bytes).unwrap();
         assert!(kept.desk.groups[4].0 == [4] && kept.desk.eye == Some((3.0, -4.5, 21.0)));
         let back = Play::resume(map, kept).unwrap();
         assert_eq!((back.world.hash(), back.world.bots.len()), (play.world.hash(), 1));
+        // Reprise, elle garde de quoi se revoir depuis le début ; et sans cela, depuis là où on la reprend.
+        assert_eq!(back.record.start(), 0);
+        let old = bytes_without_record(&play);
+        let back = Play::resume(play.world.map.clone(), Kept::unpack(&old).unwrap()).unwrap();
+        assert_eq!((back.world.hash(), back.record.start()), (play.world.hash(), play.world.tick));
         // Un fichier coupé en deux ne se lit pas, et ne fait rien tomber.
         assert!(Kept::unpack(&bytes[..bytes.len() / 2]).is_none() && Kept::unpack(b"").is_none());
     }
@@ -266,7 +294,7 @@ mod tests {
             let file = Shelf::name(&play, wished);
             let (home, generator) = (play.home(), GENERATOR);
             let about = About { me: 0, setup: setup.clone(), seconds: 0, when: 0, wished, home, age: 0, generator, file };
-            Play::resume(map.clone(), Kept { about, world: play.world.save(), desk: Desk::default() }).unwrap()
+            Play::resume(map.clone(), Kept { about, world: play.world.save(), desk: Desk::default(), record: None }).unwrap()
         };
         // Celle qui suivait son cours le reprend ; le moment gardé n'est jamais remplacé.
         assert_eq!(Shelf::name(&again(false), false), Shelf::name(&play, false));

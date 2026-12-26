@@ -778,12 +778,14 @@ fn sail(
     mut all: Query<(Entity, &mut Ship, &mut Transform)>,
     mut wakes: Query<&mut Wake>,
     mut pieces: Query<&mut Transform, (Without<Ship>, Without<Flotsam>)>,
+    mut game: Local<u32>,
 ) {
+    let turned = session.turned(&mut game);
     let dt = time.delta_secs().min(0.05);
     let (light, near) = (eye.far > DETAIL, eye.far < CLOUDY);
     for (e, mut ship, mut at) in &mut all {
         if ship.voyage.lost() {
-            if ship.voyage.wreck > SUNK || session.play.is_none() {
+            if ship.voyage.wreck > SUNK || turned {
                 commands.entity(e).despawn();
                 continue;
             }
@@ -876,12 +878,14 @@ fn drift(
     sky: Res<Sky>,
     session: Res<Session>,
     mut all: Query<(Entity, &mut Flotsam, &mut Transform)>,
+    mut game: Local<u32>,
 ) {
+    let turned = session.turned(&mut game);
     let dt = time.delta_secs().min(0.05);
     for (e, mut thing, mut at) in &mut all {
         thing.age += dt;
         let (t, seed) = (thing.age, thing.seed);
-        if t > 9.0 || session.play.is_none() {
+        if t > 9.0 || turned {
             commands.entity(e).despawn();
             continue;
         }

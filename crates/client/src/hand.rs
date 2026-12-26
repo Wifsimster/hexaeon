@@ -22,7 +22,7 @@ use crate::bustle::{matter, voice};
 use crate::camp;
 use crate::epoch::{self, Frieze};
 use crate::eye::{Eye, Lens, Posed, notches};
-use crate::game::{Isle, Play, Session};
+use crate::game::{Isle, Play, Session, live};
 use crate::herald::Herald;
 use crate::hud::Paused;
 use crate::keys::{Action, DIGITS, Keys};
@@ -1310,6 +1310,7 @@ impl Plugin for HandPlugin {
         app.init_resource::<Picked>()
             .add_message::<Ask>()
             .add_message::<Tap>()
+            .configure_sets(Update, Hand.run_if(live))
             .add_systems(Update, (gather, listen, obey, touch, greet, follow, trace).chain().in_set(Hand).before(Posed));
     }
 }

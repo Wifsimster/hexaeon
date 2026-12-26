@@ -29,7 +29,8 @@ use sim::sea::{Harbor, Leg};
 use sim::wonder::AWAKEN;
 use sim::{Biome, Kind, Make, Mood, Task};
 
-use crate::eye::{Eye, Lens, Posed};
+use crate::eye::{Eye, Lens, Posed, aim};
+use crate::film::Gaze;
 use crate::game::{Isle, Play, Session};
 use crate::lack;
 use crate::marks::{self, Marks};
@@ -92,8 +93,12 @@ enum Step {
     Mark(u32),
     /// Masque l'interface, pour filmer l'île seule.
     Bare,
+    /// Abandonne la partie : on arrive au bilan.
+    Yield,
+    /// Attend que le film en soit à cette seconde.
+    Reel(f32),
     /// Prend la caméra en main : d'un regard à l'autre en tant de secondes, pendant que la suite se joue.
-    Dolly(Gaze, Gaze, f32),
+    Dolly(Sight, Sight, f32),
     /// Avance jusqu'à ce que cela arrive, et y place le repère de la caméra.
     Seek(Scene),
 }
@@ -116,12 +121,12 @@ enum Scene {
 }
 
 /// Un regard : le point visé, à cette distance du repère (le foyer), puis le recul, et l'angle autour et au-dessus, en degrés.
-type Gaze = [f32; 5];
+type Sight = [f32; 5];
 
 /// Le mouvement de caméra en cours.
 #[derive(Resource, Default)]
 struct Shot {
-    way: Option<(Gaze, Gaze, f32)>,
+    way: Option<(Sight, Sight, f32)>,
     spent: f32,
     /// Le repère, quand ce n'est pas le foyer.
     around: Option<Vec2>,
@@ -224,9 +229,11 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             "eveil" => Step::Awaken(rest.parse().ok().filter(|n| *n <= 100)?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
             "cache" => Step::Bare,
+            "abandonne" => Step::Yield,
+            "pellicule" => Step::Reel(rest.parse().ok()?),
             "camera" => {
-                let from = Gaze::try_from(numbers.get(..5)?).ok()?;
-                let to = numbers.get(5..10).and_then(|to| Gaze::try_from(to).ok()).unwrap_or(from);
+                let from = Sight::try_from(numbers.get(..5)?).ok()?;
+                let to = numbers.get(5..10).and_then(|to| Sight::try_from(to).ok()).unwrap_or(from);
                 Step::Dolly(from, to, numbers.get(10).copied().unwrap_or(1.0))
             }
             "cherche" => Step::Seek(match rest.split_once(' ').unwrap_or((rest, "")) {
@@ -325,13 +332,10 @@ fn dolly(
     // Un départ et une arrivée à peine adoucis : les plans se coupent en plein mouvement.
     let part = smooth(0.0, 1.0, shot.spent / long) * 0.35 + (shot.spent / long).min(1.0) * 0.65;
     shot.spent += time.delta_secs();
-    let [x, z, far, turn, tilt]: Gaze = std::array::from_fn(|k| from[k].lerp(to[k], part));
+    let [x, z, far, turn, tilt]: Sight = std::array::from_fn(|k| from[k].lerp(to[k], part));
     let on = shot.around.unwrap_or_else(|| hearth(play)) + vec2(x, z);
     (eye.at, eye.to, eye.far, eye.to_far) = (on, on, far, far);
-    let look = vec3(on.x, relief.floor(on) + 0.6, on.y);
-    let (turn, tilt) = (turn.to_radians(), tilt.to_radians());
-    let back = Quat::from_rotation_y(turn) * vec3(0.0, tilt.sin(), tilt.cos());
-    *at = Transform::from_translation(look + back * far).looking_at(look, Vec3::Y);
+    *at = aim(relief, Gaze { at: on, far, turn, tilt });
 }
 
 fn bare(shot: Res<Shot>, mut marks: ResMut<Marks>, mut panels: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>) {
@@ -754,6 +758,11 @@ fn play(
                 );
             }
             world.is_some_and(|w| w.tick >= tick)
+        }
+        Step::Reel(at) => session.film().is_some_and(|film| film.at >= at),
+        Step::Yield => {
+            session.command(sim::Command::GiveUp);
+            true
         }
         Step::Bare => {
             shot.bare = true;

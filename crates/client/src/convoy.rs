@@ -734,7 +734,9 @@ fn topple(
     session: Res<Session>,
     puffs: Res<Puffs>,
     mut all: Query<(Entity, &mut Convoy, &mut Transform), Without<Driven>>,
+    mut game: Local<u32>,
 ) {
+    let turned = session.turned(&mut game);
     let dt = time.delta_secs().min(0.05);
     for (e, mut convoy, mut at) in &mut all {
         let was = convoy.gait.wreck;
@@ -761,7 +763,7 @@ fn topple(
         if now > WRECK.0 {
             at.translation.y -= dt * 0.25;
         }
-        if now > WRECK.1 || session.play.is_none() {
+        if now > WRECK.1 || turned {
             commands.entity(e).despawn();
         }
     }
