@@ -22,6 +22,7 @@ use crate::look::library::{Library, SIZE, piece, tag};
 use crate::look::snow::coat;
 use crate::look::{Paint, Paints};
 use crate::marks::{Ink, Marks, health};
+use crate::mill::{self, Sails};
 use crate::palette::TEAMS;
 use crate::pose;
 use crate::puff::{Fluff, Puff, Puffs};
@@ -284,6 +285,7 @@ fn raise(
     mut meshes: ResMut<Assets<Mesh>>,
     mut houses: Query<(Entity, &mut House, &mut Mesh3d, &mut Transform, &mut MeshTag)>,
     mut blazes: Query<(Entity, &Blaze, &ChildOf, &mut Fire)>,
+    sails: Query<(Entity, &ChildOf), With<Sails>>,
     remains: Query<Entity, Or<(With<Ruin>, With<Falling>, With<Puff>)>>,
     mut game: Local<u32>,
 ) {
@@ -323,7 +325,9 @@ fn raise(
         if now != house.model {
             stuff.ring(&mut commands, Fluff::Dust, at.translation, radius(b.make), 9);
             (house.model, house.age) = (now, 0.0);
-            shape.0 = library.mesh(&far(&house.model, light), &mut meshes);
+            shape.0 = mill::body(&mut library, &mut meshes, &house.model, &far(&house.model, light));
+            sails.iter().filter(|(_, on)| on.parent() == e).for_each(|(s, _)| commands.entity(s).despawn());
+            commands.entity(e).with_children(|p| mill::hoist(p, &mut library, &mut meshes, &paints, &house.model, b.id));
             house.light = light;
             // Ses toits ont changé de place : le feu y reprend.
             house.blaze = 0;
@@ -332,7 +336,7 @@ fn raise(
         }
         if light != house.light {
             house.light = light;
-            shape.0 = library.mesh(&far(&house.model, light), &mut meshes);
+            shape.0 = mill::body(&mut library, &mut meshes, &house.model, &far(&house.model, light));
         }
         if house.age < 1.0 {
             house.age = (house.age + time.delta_secs() / 0.5).min(1.0);
@@ -359,7 +363,7 @@ fn raise(
     }
     for b in play.buildings().filter(|b| !known.contains(&b.id)) {
         let (mut at, model) = (stand(relief, play, (b.x, b.z), b.turn), model(b));
-        let shape = library.mesh(&far(&model, light), &mut meshes);
+        let shape = mill::body(&mut library, &mut meshes, &model, &far(&model, light));
         // Celui que l'on découvre était déjà là.
         let fresh = play.events.contains(&Event::Placed(b.id));
         if fresh {
@@ -368,7 +372,9 @@ fn raise(
         at.translation.y -= sunk(b);
         let house = House { id: b.id, model, light, age: if fresh { 0.0 } else { 1.0 }, low: !b.done(), blaze: 0 };
         let look = piece(&paints, shape, TEAMS[usize::from(b.owner)], coat(world, &lamps, b));
+        let shape = house.model.clone();
         let mut house = commands.spawn((house, look, at));
+        house.with_children(|p| mill::hoist(p, &mut library, &mut meshes, &paints, &shape, b.id));
         if b.make == Make::Hearth {
             house.with_children(|p| {
                 p.spawn(tinder.light(&paints, fire::CAMP, FIRE, fire::CAMPFIRE));

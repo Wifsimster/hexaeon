@@ -84,6 +84,26 @@ impl Model {
         self.idx.chunks_exact(3).map(|f| [f[0], f[1], f[2]].map(|i| Vec3::from(self.pos[i as usize])))
     }
 
+    /// Ce qu'il en reste si l'on n'en garde que ces triangles.
+    pub fn only(&self, keep: impl Fn([Vec3; 3]) -> bool) -> Model {
+        let (mut new, mut moved) = (Model::default(), HashMap::new());
+        for (face, _) in self.idx.chunks_exact(3).zip(self.faces()).filter(|(_, at)| keep(*at)) {
+            for &i in face {
+                let next = new.pos.len() as u32;
+                let to = *moved.entry(i).or_insert(next);
+                if to == next {
+                    let i = i as usize;
+                    new.pos.push(self.pos[i]);
+                    new.nrm.push(self.nrm[i]);
+                    new.col.push(self.col[i]);
+                    new.mat.push(self.mat[i]);
+                }
+                new.idx.push(to);
+            }
+        }
+        new
+    }
+
     pub fn mesh(&self) -> Mesh {
         let byte = |b: u8| f32::from(b) / 255.0;
         let pairs = |a: usize, b: usize| self.mat.iter().map(|m| [byte(m[a]), byte(m[b])]).collect::<Vec<_>>();

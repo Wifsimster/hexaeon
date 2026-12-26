@@ -8,7 +8,7 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use sim::grid::HEX;
-use sim::{Biome, Building, Make, TICK_MS, Twist};
+use sim::{Biome, Building, Event, Make, TICK_MS, Target, Twist};
 
 use super::library::{Library, Model, SIZE};
 use super::snow::squares;
@@ -18,7 +18,7 @@ use crate::eye::Posed;
 use crate::game::{Isle, Session};
 use crate::hand::{Mode, Picked};
 use crate::relief::dice;
-use crate::town::{shape, stand, upright};
+use crate::town::{shape, stand, tall, upright};
 
 /// Celui du menu, et des parties sans vent.
 const USUAL: Vec2 = Vec2::new(0.86, 0.5);
@@ -32,6 +32,9 @@ const HOUR: f32 = 3600.0;
 const PUFFS: u32 = 48;
 /// Jusqu'où va une fumée que rien n'emporte.
 const STILL: f32 = 2.5;
+/// Combien de flammèches à chaque fois que le feu gagne, et en combien de secondes elles partent : d'une fois à l'autre.
+const EMBERS: u32 = 34;
+const GUST: f32 = 3.0;
 
 impl Sky {
     /// Il change de côté. Ce qu'il a déjà emporté reste où c'est : rien ne saute.
@@ -123,11 +126,87 @@ fn smoke(
     }
 }
 
+/// Une flammèche, d'un toit à l'autre.
+#[derive(Component)]
+struct Ember {
+    from: Vec3,
+    to: Vec3,
+    /// Depuis quand elle vole : moins que rien si elle attend son tour.
+    age: f32,
+    life: f32,
+    seed: u32,
+}
+
+impl Ember {
+    /// Elle monte dans la chaleur, puis le vent la couche.
+    fn at(&self, k: f32) -> Vec3 {
+        let far = self.from.distance(self.to);
+        let wave = (k * 9.0 + self.seed as f32).sin() * 0.12 * far.min(2.0);
+        let side = (self.to - self.from).cross(Vec3::Y).normalize_or_zero() * wave * (1.0 - k);
+        self.from.lerp(self.to, k.powf(1.25)) + Vec3::Y * (0.35 * far + 0.4) * (k * (1.0 - k) * 4.0).powf(0.8) + side
+    }
+}
+
+/// Ce que `sim::wind` fait au feu, on le voit passer.
+fn embers(
+    mut commands: Commands,
+    time: Res<Time>,
+    (session, isle): (Res<Session>, Res<Isle>),
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    mut all: Query<(Entity, &mut Ember, &mut Transform)>,
+    mut stuff: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
+    mut count: Local<u32>,
+) {
+    let (Some(play), Some(relief)) = (&session.play, &isle.relief) else {
+        all.iter().for_each(|(e, ..)| commands.entity(e).despawn());
+        return;
+    };
+    for (e, mut ember, mut at) in &mut all {
+        ember.age += time.delta_secs();
+        let k = ember.age / ember.life;
+        if k >= 1.0 {
+            commands.entity(e).despawn();
+        } else if k >= 0.0 {
+            let (here, next) = (ember.at(k), ember.at(k + 0.03));
+            let size = (0.02 + 0.022 * dice(ember.seed + 7)) * (k * 8.0).min(1.0) * (1.0 - k * k * 0.75);
+            *at = Transform::from_translation(here).with_scale(vec3(size, size, size * 2.4)).looking_at(next, Vec3::Y);
+        }
+    }
+    let roof = |b: &Building| {
+        let stands = stand(relief, play, (b.x, b.z), b.turn);
+        stands.translation + Vec3::Y * tall(b.make, b.ground, b.age) * 0.72
+    };
+    let caught = play.events.iter().filter_map(|e| match e {
+        Event::Hurt { on: Target::Building(id), by: None, .. } => play.building(*id),
+        _ => None,
+    });
+    for b in caught.filter(|b| play.watches(b)) {
+        let lights = |f: &&Building| f.blazing() && play.world.downwind(f).is_some_and(|to| to.id == b.id);
+        for from in play.world.buildings.iter().filter(lights) {
+            for k in 0..EMBERS {
+                *count = count.wrapping_add(1);
+                let s = *count * 11;
+                let around = |s: u32| (vec3(dice(s), dice(s + 1) * 0.5, dice(s + 2)) - vec3(0.5, 0.25, 0.5)) * 0.9;
+                let (from, to) = (roof(from) + around(s), roof(b) + around(s + 3));
+                let age = -(k as f32 + dice(s + 6)) / EMBERS as f32 * GUST;
+                let look = stuff.get_or_insert_with(|| {
+                    let glow = Color::linear_rgb(1.7, 0.36, 0.02);
+                    let ball = Sphere::new(1.0).mesh().ico(1).expect("une petite boule");
+                    (meshes.add(ball), materials.add(StandardMaterial { base_color: glow, unlit: true, ..default() }))
+                });
+                let ember = Ember { from, to, age, life: 1.0 + 0.6 * dice(s + 7), seed: s };
+                let look = (Mesh3d(look.0.clone()), MeshMaterial3d(look.1.clone()), NotShadowCaster);
+                commands.spawn((ember, look, Transform::from_translation(from).with_scale(Vec3::ZERO)));
+            }
+        }
+    }
+}
+
 pub struct GalePlugin;
 
 impl Plugin for GalePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (turn.before(super::veil::lift), smoke.after(Posed)));
+        app.add_systems(Update, (turn.before(super::veil::lift), smoke.after(Posed), embers));
     }
 }
 

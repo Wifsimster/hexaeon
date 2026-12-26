@@ -26,10 +26,11 @@ Assert ((Get-Item $game).VersionInfo.ProductVersion -eq $Version) 'ce n''est pas
 $target = (New-Object -ComObject WScript.Shell).CreateShortcut($links[0]).TargetPath
 Assert ($target -eq $game) "le raccourci ouvre $target"
 
-# Une minute de jeu, avec des réglages à part.
+# Une minute de jeu, avec des réglages à part. Sans carte graphique, le jeu choisit de lui-même la qualité légère la première
+# fois (`look::detail`) ; un réglage déjà là l'en empêche, et la haute manque de mémoire ici.
 New-Item -ItemType Directory -Force "$Folder/Hexaeon" | Out-Null
 $here = (Resolve-Path $Folder).Path
-'{"name":"Essai","updates":false,"learned":true}' | Set-Content "$here/Hexaeon/settings.json"
+'{"name":"Essai","updates":false,"learned":true,"details":{"shadows":1,"grass":1,"reach":0,"bloom":false,"smooth":"Fxaa","render":75}}' | Set-Content "$here/Hexaeon/settings.json"
 $appdata = $env:APPDATA
 $env:APPDATA = $here
 $script = 'attend 4; photo menu; clique 15,46; attend 2; tape Entree; attend 6; photo jeu'

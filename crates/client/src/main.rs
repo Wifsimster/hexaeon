@@ -28,6 +28,7 @@ mod leisure;
 mod look;
 mod marks;
 mod menu;
+mod mill;
 mod mind;
 mod minimap;
 mod news;
@@ -100,7 +101,7 @@ fn main() {
             hand::HandPlugin,
             guide::GuidePlugin,
             (tale::TalePlugin, film::FilmPlugin),
-            town::TownPlugin,
+            (town::TownPlugin, mill::MillPlugin),
             (trade::TradePlugin, camp::CampPlugin, relics::RelicsPlugin, glory::GloryPlugin, statue::StatuePlugin),
             herald::HeraldPlugin,
             talk::TalkPlugin,

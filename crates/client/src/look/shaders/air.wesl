@@ -82,5 +82,6 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     // Celle d'un toit est claire ; celle d'une usine, d'autant plus sombre qu'elle salit.
     let ink = mix(vec3(0.47, 0.44, 0.43), vec3(0.17, 0.15, 0.14), clamp((in.own.y - 2.0) / 0.9, 0.0, 1.0));
     let c = ink * (sky.top.rgb * 0.85 + sky.sun_col.rgb * (0.12 + select(0.24, 0.5, works) * lift));
-    return vec4(hazed(c, in.pos), in.own.x * soft);
+    // Rien ne doit rester au bord, sinon l'on devine le carré.
+    return vec4(hazed(c, in.pos), in.own.x * soft * smoothstep(1.0, 0.78, r));
 }

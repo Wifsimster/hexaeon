@@ -201,6 +201,14 @@ Pour une partie à armes égales, « Terrains de départ » donne le même à to
 
 Avant de poser une fonderie, l'ébauche dit combien de champs elle étoufferait. Une terre que l'on quitte redevient sauvage.
 
+## Et le vent emporte les fumées
+
+![Le même village en automne puis en hiver : la fumée de l'aciérie va vers la rivière, puis de l'autre côté, sur les maisons](docs/vent.jpg)
+
+Chaque île a son vent, qui se lit sur les fumées. Il porte la suie des forges au loin : sur ses propres champs, ou sur ceux du voisin.
+L'ébauche montre où ira la fumée avant même de bâtir. Il pousse aussi les flammes d'un toit à l'autre, gonfle les voiles des navires, et
+un moulin que rien n'abrite tourne plus vite et rend davantage. L'hiver, il change de côté.
+
 ## Les chasseurs ouvrent la voie
 
 ![Deux chasseurs partent chacun de leur côté, et la brume se lève sur l'île](docs/explorer.webp)
@@ -317,10 +325,10 @@ qu'ils n'ont pas trouvé. Abattre leur éclaireur à temps, c'est gagner quelque
 
 ## Et à chacun son île
 
-![Les réglages avancés : sept choses qui rendent la partie plus rude, chacune avec son interrupteur, trois sont coupées](docs/avances.jpg)
+![Les réglages avancés : huit choses qui rendent la partie plus rude, chacune avec son interrupteur, trois sont coupées](docs/avances.jpg)
 
-Gardien, caractère de l'île, hiver, faim, terre salie, mercenaires, légendes : tout ce qui rend l'île vivante, et la partie plus rude,
-se coupe avant de la lancer. La partie se joue alors comme si cela n'existait pas, pour tout le monde.
+Gardien, caractère de l'île, hiver, faim, terre salie, mercenaires, légendes, vent : tout ce qui rend l'île vivante, et la partie plus
+rude, se coupe avant de la lancer. La partie se joue alors comme si cela n'existait pas, pour tout le monde.
 
 ## Ou à chacun ses alliés
 

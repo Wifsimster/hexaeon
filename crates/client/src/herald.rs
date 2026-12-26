@@ -132,7 +132,8 @@ impl Herald {
         }
         match event {
             Event::Hurt { owner, x, z, by, .. } => {
-                if *owner == me || play.sees(*x, *z) {
+                // Le feu, lui, crépite déjà.
+                if by.is_some() && (*owner == me || play.sees(*x, *z)) {
                     let by = by.and_then(|by| if let Target::Unit(id) = by { world.unit(id) } else { None });
                     let noise = by.map_or(Noise::Hit, |u| match u.kind {
                         Kind::Warrior | Kind::Rider => Noise::blow(u.age),
