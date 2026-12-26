@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::{Grid, HEX, STEP_X};
 use crate::math::{around, length};
+use crate::relic::{Ruin, stone_id};
 use crate::terrain::{Biome, Deposit, FAR, MOUNTAIN, SHUT, Terrain, Water};
 use crate::trade::{POST_RADIUS, Post, ground_id};
 use crate::works::{BERRY_CELL, Good, Make, PEAT_CELL, ROCK_CELL, WOOD_CELL};
@@ -270,6 +271,19 @@ impl Land {
         }
     }
 
+    /// Des ruines aussi. Les arbres de l'île leur font place : les leurs ont poussé dedans.
+    pub(crate) fn strew(&mut self, ruins: &[Ruin], k: usize) {
+        for (n, s) in ruins[k].stones.iter().enumerate() {
+            let r = s.radius();
+            let under = [0, r / 2, r].into_iter().flat_map(|far| (0..24).map(move |a| around(s.x, s.z, a, far)));
+            let cells: Vec<usize> = under.filter_map(|(x, z)| self.cell(x, z)).collect();
+            for cell in cells.into_iter().filter(|&c| self.terrain.deposit[c] == Deposit::None) {
+                (self.terrain.forest[cell], self.left[cell]) = (false, 0);
+            }
+            self.lay(Disc { id: stone_id(k as u32, n), x: s.x, z: s.z, r }, true);
+        }
+    }
+
     fn lay(&mut self, disc: Disc, solid: bool) {
         self.all.insert(disc.id, disc);
         if solid {
@@ -500,6 +514,16 @@ impl Land {
 
     /// Comme `fits`, sans vérifier que l'on passe encore partout : c'est cela seul qui prend du temps.
     pub fn stands(&self, make: Make, x: i32, z: i32) -> Result<(), No> {
+        self.settles(make, (x, z), true)
+    }
+
+    /// Des ruines y tiendraient-elles ? Au milieu des arbres, oui. `sure` : et sans fermer un passage.
+    pub(crate) fn rests(&self, make: Make, (x, z): (i32, i32), sure: bool) -> bool {
+        let clear = || self.passable(Disc { id: u32::MAX, x, z, r: make.plan().radius }).is_ok();
+        self.settles(make, (x, z), false).is_ok() && (!sure || clear())
+    }
+
+    fn settles(&self, make: Make, (x, z): (i32, i32), cleared: bool) -> Result<(), No> {
         let t = &self.terrain;
         let r = make.plan().radius;
         let check = |px: i32, pz: i32, under: bool| {
@@ -508,7 +532,7 @@ impl Land {
                 () if t.water[i] != Water::Land => Err(No::Water),
                 () if t.level[i] >= MOUNTAIN => Err(No::Rock),
                 () if t.deposit[i] != Deposit::None => Err(No::Deposit),
-                () if under && t.forest[i] => Err(No::Trees),
+                () if under && cleared && t.forest[i] => Err(No::Trees),
                 () if under && t.low[i] => Err(No::Tide),
                 () => Ok(()),
             }

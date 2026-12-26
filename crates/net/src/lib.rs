@@ -11,10 +11,10 @@ mod wire;
 pub use iroh::EndpointAddr;
 pub use link::{Link, News};
 use serde::{Deserialize, Serialize};
-use sim::{Command, MapSize, Order, Setup};
+use sim::{Command, MapSize, Order, Relic, Setup};
 
 /// À augmenter dès que les messages changent.
-pub const PROTOCOL: u32 = 27;
+pub const PROTOCOL: u32 = 28;
 pub const NAME_MAX: usize = 16;
 /// Ce que l'on dit au salon, en une fois.
 pub const WORDS_MAX: usize = 120;
@@ -46,6 +46,13 @@ pub enum Entry {
     Back(Ticket),
 }
 
+/// Qui l'on est, et le village d'autrefois que l'on apporte.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Who {
+    pub name: String,
+    pub relic: Option<Relic>,
+}
+
 /// Où l'on se cherche.
 #[derive(Clone, Debug, Default)]
 pub enum Reach {
@@ -72,6 +79,7 @@ struct Hello {
     version: String,
     pass: [u8; 16],
     name: String,
+    relic: Option<Relic>,
     /// Il revient : son billet, et le premier tour qui lui manque.
     back: Option<(u64, u32)>,
 }

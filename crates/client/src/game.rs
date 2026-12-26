@@ -6,16 +6,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use net::{CHECK_EVERY, Door, Entry, FromHost, Link, News, Reach, Refusal, Room, Ticket, ToHost};
+use net::{CHECK_EVERY, Door, Entry, FromHost, Link, News, Reach, Refusal, Room, Ticket, ToHost, Who};
 use sim::mapgen::seed_from;
 use sim::{
-    Beast, Biome, Bot, Building, Command, Event, Fog, GameMap, Order, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World,
+    Beast, Biome, Bot, Building, Command, Event, Fog, GameMap, Order, Relic, Setup, TICK_MS, TICKS_PER_TURN, Target, Unit, World,
 };
 
 use crate::camp::Camp;
 use crate::film::Film;
 use crate::guide::teaches;
 use crate::record::Record;
+use crate::relics;
 use crate::relief::Relief;
 use crate::saves::{About, Desk, Kept, Shelf, now};
 use crate::settings::{Settings, VERSION};
@@ -290,7 +291,7 @@ impl Play {
         match on {
             Target::Unit(id) => self.unit(id).filter(|u| !u.leaving()).map(|u| u.owner),
             Target::Building(id) => self.building(id).map(|b| b.owner),
-            Target::Node(_) | Target::Beast(_) | Target::Post(_) => None,
+            Target::Node(_) | Target::Beast(_) | Target::Post(_) | Target::Ruin(_) => None,
         }
     }
 
@@ -305,6 +306,16 @@ impl Play {
 
     pub fn online(&self) -> bool {
         self.net.is_some()
+    }
+
+    /// A-t-elle commencé à plusieurs ?
+    pub fn shared(&self) -> bool {
+        self.shared
+    }
+
+    /// Ce que son village laissera derrière lui : son plus beau moment, et s'il a gagné.
+    pub fn legacy(&self) -> Option<Relic> {
+        Some(Relic { won: self.end() == Some(true), ..self.record.prime.clone()? })
     }
 
     /// Combien de tours il reste à rattraper.
@@ -351,6 +362,7 @@ impl Play {
         self.record.send(self.world.tick, &orders);
         self.world.step(&orders);
         self.record.note(&self.world);
+        self.record.admire(&self.world, self.me);
         if self.record.end.is_none() && self.over() {
             self.record.end = Some((self.world.tick, self.world.hash()));
         }
@@ -472,6 +484,8 @@ pub struct Session {
     resuming: Option<Kept>,
     lost: Option<Instant>,
     retry: Instant,
+    /// Le village que l'on vient de laisser aux autres : voir `relics`.
+    pub left: Option<Relic>,
 }
 
 impl Default for Session {
@@ -490,6 +504,7 @@ impl Default for Session {
             resuming: None,
             lost: None,
             retry: Instant::now(),
+            left: None,
         }
     }
 }
@@ -552,11 +567,14 @@ impl Session {
     pub fn enter(&mut self, name: &str, entry: Entry) {
         self.leave();
         self.status = Status::Connecting;
-        self.link = Some(Mutex::new(Link::open(Reach::World, VERSION, name, entry)));
+        let who = Who { name: name.into(), relic: relics::last() };
+        self.link = Some(Mutex::new(Link::open(Reach::World, VERSION, who, entry)));
     }
 
     pub fn leave(&mut self) {
-        *self = Self { games: self.games, ..Self::default() };
+        // Seul, la partie attend dans la liste ; à plusieurs, on n'y reviendra pas.
+        let left = self.live().filter(|play| play.shared && !play.over()).and_then(|play| play.legacy());
+        *self = Self { games: self.games, left: left.or(self.left.take()), ..Self::default() };
     }
 
     pub fn host(&self) -> bool {
@@ -674,7 +692,7 @@ impl Session {
             return;
         }
         let ticket = Ticket { code: room.code.clone(), secret: room.secret, from: next };
-        self.link = Some(Mutex::new(Link::open(Reach::World, VERSION, "", Entry::Back(ticket))));
+        self.link = Some(Mutex::new(Link::open(Reach::World, VERSION, Who::default(), Entry::Back(ticket))));
         self.retry = Instant::now() + RETRY;
     }
 }

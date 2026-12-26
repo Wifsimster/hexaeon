@@ -33,6 +33,7 @@ use crate::mind;
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
 use crate::pose;
+use crate::relics;
 use crate::relief::place;
 use crate::saves::Shelf;
 use crate::season;
@@ -257,7 +258,7 @@ fn act(
         Act::Tale => (paused.0, watching.0) = (false, 0),
         Act::Again => {
             let map = play.world.map.clone();
-            session.solo(map);
+            session.solo(relics::bring(map));
         }
         Act::Next => menu.go(Page::Party, (&mut session, &shelf), &mut isle, &settings),
         Act::Visit(at) => eye.go(at),
@@ -477,8 +478,11 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
         }
         Live::Owed(good) => plain(owed(play, picked)[good as usize].to_string()),
         Live::Left => {
-            let cell = on.and_then(|on| if let Target::Node(cell) = on { Some(cell as usize) } else { None });
-            let left = cell.map(|c| world.land.left[c].to_string()).or(beast.map(|b| b.meat.to_string()));
+            let left = match on {
+                Some(Target::Node(cell)) => Some(world.land.left[cell as usize].to_string()),
+                Some(Target::Ruin(k)) => world.ruins.get(k as usize).map(|r| r.left.to_string()),
+                _ => beast.map(|b| b.meat.to_string()),
+            };
             plain(left.unwrap_or_default())
         }
     }
@@ -808,6 +812,7 @@ fn portrait(play: &Play, on: Target) -> Option<Portrait> {
             let post = world.posts.get(k as usize)?;
             Portrait { sign: Sign::Stall(trade::stall(post.ground)), name: T::Outpost, team: None }
         }
+        Target::Ruin(_) => Portrait { sign: Sign::Photo(Shot::Ruin, 0), name: T::Relics, team: None },
     })
 }
 
@@ -987,6 +992,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 format!("{:?}{}{}", world.land.good(cell as usize)?, world.winter(), world.age(play.me))
             }
             Some(Target::Beast(id)) => format!("{}", play.beast(id)?.dead()),
+            Some(Target::Ruin(k)) => format!("{}", world.ruins.get(k as usize)?.left == 0),
             Some(Target::Post(_)) | None => String::new(),
         };
         let about = format!("{about}{}", on.map_or(String::new(), |on| trade::state(play, on)));
@@ -1073,7 +1079,8 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 });
                 p.spawn((Node { min_width: px(230), ..column(5.0) }, Pickable::IGNORE)).with_children(|p| {
                     p.spawn((row(12.0), Pickable::IGNORE)).with_children(|p| {
-                        p.spawn(look.title(lang.get(name), 21.0));
+                        let title = if let Target::Ruin(k) = on { relics::title(play, k, lang) } else { lang.get(name).into() };
+                        p.spawn(look.title(&title, 21.0));
                         if let Some(k) = team.filter(|k| *k != usize::from(play.me)) {
                             p.spawn(look.strong(&lang.with(T::Rival, k + 1), 16.0, TEAMS[k]));
                         }
@@ -1132,6 +1139,9 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                     }
                     if let Target::Post(k) = on {
                         return trade::board(p, (look, studio), lang, play, k);
+                    }
+                    if let Target::Ruin(k) = on {
+                        return relics::board(p, (look, studio), lang, (session, play), k);
                     }
                     let caravan =
                         |on| if let Target::Unit(id) = on { play.unit(id).filter(|u| u.kind == Kind::Caravan) } else { None };
@@ -2047,6 +2057,9 @@ fn overlay(
                     p.spawn((column(0.0), Pickable::IGNORE)).with_children(|p| {
                         p.spawn(look.title(lang.get(title), 40.0));
                         p.spawn(look.text(&hint, 18.0, SOFT));
+                        if play.legacy().is_some() {
+                            p.spawn(look.text(lang.get(T::WillRemain), 16.0, SOFT));
+                        }
                     });
                 });
                 p.spawn(Node { height: px(4), ..default() });

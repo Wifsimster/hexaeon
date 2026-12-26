@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sim::{Command, Order, Setup};
+use sim::{Command, Order, Relic, Setup};
 use tokio::sync::mpsc::Sender;
 
-use crate::{FromHost, Hello, PROTOCOL, Refusal, Room, SEATS, Seat, ToHost, clean_name, clean_words, pack};
+use crate::{FromHost, Hello, PROTOCOL, Refusal, Room, SEATS, Seat, ToHost, Who, clean_name, clean_words, pack};
 
 const ORDERS_PER_TURN: usize = 12;
 /// On ne coupe pas la parole aux autres : un mot à la fois.
@@ -26,6 +26,7 @@ pub(crate) type Line = (u64, Sender<Frame>);
 
 struct Player {
     name: String,
+    relic: Option<Relic>,
     secret: u64,
     /// `None` : il est parti.
     line: Option<Line>,
@@ -56,9 +57,9 @@ pub(crate) fn frame(message: &FromHost) -> Frame {
 }
 
 impl Player {
-    fn new(name: &str, line: Line) -> Self {
-        let (name, secret) = (clean_name(name), rand::random());
-        Self { name, secret, line: Some(line), until: Instant::now(), led: false, given: 0, spoke: None }
+    fn new(who: Who, line: Line) -> Self {
+        let (name, relic, secret) = (clean_name(&who.name), who.relic.filter(Relic::valid), rand::random());
+        Self { name, relic, secret, line: Some(line), until: Instant::now(), led: false, given: 0, spoke: None }
     }
 
     /// Une file pleine : le prochain tour coupera sa ligne, et il reviendra avec son billet.
@@ -71,7 +72,7 @@ impl Player {
 
 impl Table {
     /// La première place est celle de l'hôte.
-    pub fn new(code: &str, version: &str, setup: Setup, host: &str, line: Line) -> Self {
+    pub fn new(code: &str, version: &str, setup: Setup, host: Who, line: Line) -> Self {
         let mut table = Self {
             code: code.into(),
             version: version.into(),
@@ -98,12 +99,15 @@ impl Table {
         self.players.len() + usize::from(self.setup.rules.bots)
     }
 
-    /// Les ordinateurs gardent leur place tant qu'il en reste, et l'île s'agrandit s'il le faut.
+    /// Les ordinateurs gardent leur place tant qu'il en reste, et l'île s'agrandit s'il le faut. Chacun y apporte un village
+    /// d'autrefois ; qui n'en a pas, celui d'un peuple oublié : personne ne part avec moins que les autres.
     fn fit(&mut self) {
         let free = SEATS.saturating_sub(self.players.len()) as u8;
         self.setup.rules.bots = self.setup.rules.bots.min(free);
         self.setup.players = self.heads().max(2) as u8;
         self.setup.size = self.setup.size.holding(self.setup.players);
+        let relics = self.players.iter().enumerate();
+        self.setup.relics = relics.map(|(k, p)| p.relic.clone().unwrap_or_else(|| Relic::lost(&self.setup.seed, k))).collect();
     }
 
     /// À chacun la même tablée, et sa place à lui.
@@ -129,7 +133,8 @@ impl Table {
             if self.heads() >= SEATS {
                 return Err(Refusal::Full);
             }
-            self.players.push(Player::new(&hello.name, line));
+            let who = Who { name: hello.name.clone(), relic: hello.relic.clone() };
+            self.players.push(Player::new(who, line));
             self.tell_room();
             return Ok(());
         } else {

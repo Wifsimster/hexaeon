@@ -25,6 +25,7 @@ use crate::look::studio::{Shot, Studio};
 use crate::marks::{Ink, Marks};
 use crate::palette::{CREAM, TEAMS};
 use crate::port::{self, Course};
+use crate::relics;
 use crate::relief::{dice, place};
 use crate::settings::Settings;
 use crate::text::{Lang, T};
@@ -66,9 +67,11 @@ pub fn posts(play: &Play) -> impl Iterator<Item = (u32, &Post)> {
     (0..).zip(&play.world.posts).filter(|(_, p)| play.knows(p.x, p.z))
 }
 
-/// Le sol qu'ils occupent, sous un numéro qu'aucun bâtiment n'aura.
+/// Le sol qu'ils occupent, et celui des ruines, sous un numéro qu'aucun bâtiment n'aura.
 pub fn grounds(play: &Play) -> impl Iterator<Item = (u32, Vec2, f32)> {
-    posts(play).map(|(k, p)| (u32::MAX - k, place(&play.world.map, p.x, p.z), radius()))
+    let map = &play.world.map;
+    let ruins = relics::stones(play).map(|(id, _, s)| (id, place(map, s.x, s.z), town::radius(s.make)));
+    posts(play).map(|(k, p)| (u32::MAX - k, place(map, p.x, p.z), radius())).chain(ruins)
 }
 
 // ------------------------------------------------------------ ce que l'on commande
@@ -383,7 +386,7 @@ pub fn state(play: &Play, on: Target) -> String {
             Some(u) => format!("{:?}", u.load),
             None => String::new(),
         },
-        Target::Node(_) | Target::Beast(_) => String::new(),
+        Target::Node(_) | Target::Beast(_) | Target::Ruin(_) => String::new(),
     }
 }
 

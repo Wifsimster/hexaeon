@@ -138,6 +138,8 @@ fn stroke(play: &Play, u: &Unit, strokes: u32) -> Option<Craft> {
         Task::Gather(_, Good::Oil) => every(2, Craft::Net),
         Task::Gather(_, Good::Crystal) => Some(Craft::Carve),
         Task::Gather(..) => Some(Craft::Stone),
+        Task::Dig(_) if u.id.is_multiple_of(2) => Some(Craft::Stone),
+        Task::Dig(_) => Some(Craft::Hoe),
         Task::Build(id) | Task::Mend(id) => ground(id).map(|(_, ground)| walls(ground)),
         Task::Work(id) => match ground(id)? {
             (Make::Workshop, _) => Some(Craft::Carve),

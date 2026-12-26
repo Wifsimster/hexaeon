@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
-use net::{CHECK_EVERY, Door, EndpointAddr, Entry, FromHost, Link, News, Reach, Refusal, Room, Ticket, ToHost};
-use sim::{Command, MapSize, Order, Setup, TICKS_PER_TURN, Walk, World};
+use net::{CHECK_EVERY, Door, EndpointAddr, Entry, FromHost, Link, News, Reach, Refusal, Room, Ticket, ToHost, Who};
+use sim::{Command, MapSize, Order, Relic, Setup, TICKS_PER_TURN, Walk, World};
 
 fn setup() -> Setup {
     Setup::new("BRAISE", MapSize::Small, 2)
@@ -23,7 +23,11 @@ struct Bot {
 
 impl Bot {
     fn new(at: Option<&EndpointAddr>, version: &str, entry: Entry) -> Self {
-        let link = Link::open(Reach::Here(at.cloned().map(Box::new)), version, "Bot", entry);
+        Self::with(None, at, version, entry)
+    }
+
+    fn with(relic: Option<Relic>, at: Option<&EndpointAddr>, version: &str, entry: Entry) -> Self {
+        let link = Link::open(Reach::Here(at.cloned().map(Box::new)), version, Who { name: "Bot".into(), relic }, entry);
         let (at, said) = (None, Vec::new());
         Self { link, at, room: None, world: None, turn: 0, desync: false, refused: None, said, lost: false }
     }
@@ -249,4 +253,26 @@ fn the_host_says_goodbye() {
     drop(a);
     until(&mut [&mut b], "l'au revoir", |b| b[0].lost);
     assert_eq!(b.refused, Some(Refusal::HostLeft));
+}
+
+/// Chacun apporte un village d'autrefois, et tous retrouvent les mêmes ruines. Un faux souvenir vaut un oubli.
+#[test]
+fn everyone_brings_a_village_of_old() {
+    let mine = Relic { seed: "ANCIEN".into(), age: 3, won: true, ..Relic::lost("ANCIEN", 7) };
+    let mut a = Bot::with(Some(mine.clone()), None, "1", Entry::Create(setup()));
+    until(&mut [&mut a], "le salon", |b| b[0].room.is_some() && b[0].at.is_some());
+    let (at, code) = (*a.at.clone().unwrap(), a.room.as_ref().unwrap().code.clone());
+    let mut b = Bot::with(Some(Relic { age: 99, ..mine.clone() }), Some(&at), "1", Entry::Join(code));
+    until(&mut [&mut a, &mut b], "deux joueurs", |b| b.iter().all(|b| b.room.as_ref().is_some_and(|r| r.seats.len() == 2)));
+    // L'hôte change d'île : les souvenirs suivent.
+    a.link.send(ToHost::Setup(Setup { seed: "TISON".into(), ..setup() }));
+    let moved = |b: &&mut Bot| b.room.as_ref().is_some_and(|r| r.setup.seed == "TISON");
+    until(&mut [&mut a, &mut b], "l'autre île", |b| b.iter().all(moved));
+    a.link.send(ToHost::Start);
+    until(&mut [&mut a, &mut b], "un premier contrôle", |b| b.iter().all(|b| b.turn > CHECK_EVERY + 5));
+    for bot in [&a, &b] {
+        let world = bot.world.as_ref().unwrap();
+        assert!(!bot.desync && world.ruins.len() == 2);
+        assert_eq!(world.map.setup.relics, [mine.clone(), Relic::lost("TISON", 1)]);
+    }
 }

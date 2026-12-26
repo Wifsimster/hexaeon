@@ -10,7 +10,7 @@ use iroh::{Endpoint, EndpointAddr};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::timeout;
 
-use crate::{Door, Entry, FromHost, HISTORY_MAX, Hello, PROTOCOL, Reach, Refusal, ToHost, code, host, pack, unpack, wire};
+use crate::{Door, Entry, FromHost, HISTORY_MAX, Hello, PROTOCOL, Reach, Refusal, ToHost, Who, code, host, pack, unpack, wire};
 
 /// Ce que l'on dit en raccrochant pour de bon.
 pub(crate) const BYE: u32 = 1;
@@ -44,10 +44,10 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn open(reach: Reach, version: &str, name: &str, entry: Entry) -> Self {
+    pub fn open(reach: Reach, version: &str, who: Who, entry: Entry) -> Self {
         let (out, orders) = unbounded_channel();
         let (tell, news) = channel();
-        let (version, name) = (version.to_owned(), name.to_owned());
+        let version = version.to_owned();
         let wire = Wire { orders, news: tell };
         let body = move || {
             let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
@@ -56,9 +56,9 @@ impl Link {
             };
             rt.block_on(async {
                 match entry {
-                    Entry::Create(setup) => host::run(version, name, setup, reach, wire).await,
-                    Entry::Join(code) => join(version, name, (code, None), reach, wire).await,
-                    Entry::Back(t) => join(version, name, (t.code, Some((t.secret, t.from))), reach, wire).await,
+                    Entry::Create(setup) => host::run(version, who, setup, reach, wire).await,
+                    Entry::Join(code) => join(version, who, (code, None), reach, wire).await,
+                    Entry::Back(t) => join(version, who, (t.code, Some((t.secret, t.from))), reach, wire).await,
                 }
             });
             rt.shutdown_timeout(Duration::from_millis(500));
@@ -96,13 +96,19 @@ impl Link {
 }
 
 /// L'invité : il trouve l'hôte, se présente, puis fait passer les messages. À la coupure, c'est au jeu de revenir.
-async fn join(version: String, name: String, (code, back): (String, Option<(u64, u32)>), reach: Reach, mut wire: Wire) {
+async fn join(
+    version: String,
+    Who { name, relic }: Who,
+    (code, back): (String, Option<(u64, u32)>),
+    reach: Reach,
+    mut wire: Wire,
+) {
     let keys = code::keys(&code).await;
     let host = match &reach {
         Reach::Here(Some(at)) => (**at).clone(),
         _ => keys.secret.public().into(),
     };
-    let hello = Hello { protocol: PROTOCOL, version, pass: keys.pass, name, back };
+    let hello = Hello { protocol: PROTOCOL, version, pass: keys.pass, name, relic, back };
     let endpoint = match wire::open(&reach, wire::throwaway(), true).await {
         Ok(endpoint) => endpoint,
         Err(e) => return tracing::warn!("pas de réseau : {e:#}"),

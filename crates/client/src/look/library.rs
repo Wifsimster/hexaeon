@@ -16,13 +16,13 @@ pub const SIZE: f32 = 1.4;
 
 #[derive(Clone, Default)]
 pub struct Model {
-    pos: Vec<[f32; 3]>,
-    nrm: Vec<[f32; 3]>,
+    pub(super) pos: Vec<[f32; 3]>,
+    pub(super) nrm: Vec<[f32; 3]>,
     /// Couleur sRGB, puis l'ouverture vers le ciel.
-    col: Vec<[u8; 4]>,
+    pub(super) col: Vec<[u8; 4]>,
     /// Balancement au vent, neige, lueur, teinte.
-    mat: Vec<[u8; 4]>,
-    idx: Vec<u32>,
+    pub(super) mat: Vec<[u8; 4]>,
+    pub(super) idx: Vec<u32>,
 }
 
 /// La couleur d'un sommet blanc, une fois teinté.

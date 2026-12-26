@@ -23,6 +23,7 @@ use crate::beasts::{Gait, beast};
 use crate::folk::{Role, SKINS, person};
 use crate::game::{Play, Session};
 use crate::palette::{CREAM, TEAMS};
+use crate::relics;
 use crate::trade::{self, STALLS};
 use crate::ui::Look;
 use crate::{convoy, riders, ships, town, wild};
@@ -41,7 +42,9 @@ const COMMON: usize = OWNED.next_multiple_of(ACROSS);
 const GOODS: usize = COMMON + Good::ALL.len();
 const BEASTS: usize = GOODS + Species::ALL.len();
 const POSTS: usize = BEASTS + STALLS;
-const FINDS: usize = POSTS + LESSONS;
+/// Des ruines.
+const RUINS: usize = POSTS + 1;
+const FINDS: usize = RUINS + LESSONS;
 const RITES: usize = FINDS + CREEDS;
 const FACES: usize = RITES + Token::ALL.len();
 const DOWN: usize = FACES.div_ceil(ACROSS);
@@ -118,6 +121,8 @@ pub enum Shot {
     Beast(Species),
     /// Un comptoir, selon sa forme.
     Stall(usize),
+    /// Les ruines d'un village d'autrefois.
+    Ruin,
     /// Une découverte, telle qu'on la fait chez soi.
     Lesson(Lesson),
     Creed(Creed),
@@ -286,6 +291,7 @@ fn shots(now: Scene) -> impl Iterator<Item = Shot> {
         .chain(Good::ALL.map(Shot::Good))
         .chain(Species::ALL.map(Shot::Beast))
         .chain((0..STALLS).map(Shot::Stall))
+        .chain([Shot::Ruin])
         .chain(Lesson::all().map(Shot::Lesson))
         .chain(Creed::ALL.map(Shot::Creed))
         .chain(Token::ALL.map(Shot::Token))
@@ -309,7 +315,8 @@ fn rank(shot: Shot, now: Scene) -> usize {
         Shot::Good(good) => COMMON + good as usize,
         Shot::Beast(species) => GOODS + species as usize,
         Shot::Stall(k) => BEASTS + k,
-        Shot::Lesson(lesson) => POSTS + lesson.index(),
+        Shot::Ruin => POSTS,
+        Shot::Lesson(lesson) => RUINS + lesson.index(),
         Shot::Creed(creed) => FINDS + creed as usize,
         Shot::Token(token) => RITES + token as usize,
     }
@@ -367,6 +374,11 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
         Shot::Good(Good::Coin) => (library.copy(&trade::coin(age)), SIZE, TURN),
         Shot::Stall(k) => {
             let mut model = library.copy(&format!("outpost{k}"));
+            model.trim(-SOIL);
+            (model, SIZE, TURN)
+        }
+        Shot::Ruin => {
+            let mut model = relics::sample(library);
             model.trim(-SOIL);
             (model, SIZE, TURN)
         }

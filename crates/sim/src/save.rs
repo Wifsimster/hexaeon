@@ -12,6 +12,7 @@ use crate::bot::Bot;
 use crate::fauna::Fauna;
 use crate::lore::Mind;
 use crate::mapgen::{GENERATOR, GameMap, Setup};
+use crate::relic::Ruin;
 use crate::roads::Way;
 use crate::season::Home;
 use crate::sides::Call;
@@ -82,6 +83,8 @@ pub struct Save {
     /// Les parties d'avant les bêtes n'en ont pas.
     #[serde(default)]
     fauna: Option<Fauna>,
+    #[serde(default)]
+    ruins: Vec<Ruin>,
 }
 
 impl World {
@@ -118,6 +121,7 @@ impl World {
             saplings: self.saplings.clone(),
             unseen: self.sight.unseen.clone(),
             fauna: Some(self.fauna.clone()),
+            ruins: self.ruins.clone(),
         }
     }
 
@@ -127,12 +131,15 @@ impl World {
         let players = [save.stock.len(), save.enough.len(), save.out.len(), save.memory.len()];
         let fits = save.generator == GENERATOR
             && world.map.setup.same_island(&save.setup)
+            && world.map.setup.relics == save.setup.relics
             && players == [world.out.len(); 4]
             && [save.left.len(), save.ever.len()] == [world.land.left.len(); 2]
             && save.worn.len() == world.trails.worn.len();
         if !fits {
             return None;
         }
+        world.ruins = save.ruins;
+        (0..world.ruins.len()).for_each(|k| world.land.strew(&world.ruins, k));
         world.land.restore(save.left, &save.buildings);
         world.trails.worn = save.worn;
         world.trails.pave(&save.ways);

@@ -34,7 +34,12 @@ impl Lang {
 
     /// Le texte, où `{}` devient cette valeur.
     pub fn with(self, text: T, value: impl ToString) -> String {
-        self.get(text).replace("{}", &value.to_string())
+        let (text, value) = (self.get(text), value.to_string());
+        // Vestiges de Falo, mais d'Alaro.
+        if self == Self::Fr && value.starts_with(|c: char| "AEIOUÉÈÊaeiouéèê".contains(c)) {
+            return text.replace("de {}", "d'{}").replace("{}", &value);
+        }
+        text.replace("{}", &value)
     }
 
     /// Un jour écrit 2026-12-25, dit comme on le dit : 25 décembre 2026.
@@ -411,6 +416,18 @@ texts! {
     CaravanHint: "Comes and goes by itself along its route. Needs no housing, cannot fight.", "Va et vient toute seule le long de sa route. Ne loge pas au village et ne se bat pas.", "Va y viene sola por su ruta. No necesita alojamiento y no lucha.";
     EnoughCaravans: "Two caravans per market at most", "Deux caravanes au plus par marché", "Dos caravanas por mercado como máximo";
     Outpost: "Trading post", "Comptoir", "Puesto comercial";
+    Relics: "Ruins", "Vestiges", "Ruinas";
+    RuinsOf: "Ruins of {}", "Vestiges de {}", "Ruinas de {}";
+    RuinsLost: "A forgotten people lived here", "Un peuple oublié vivait ici", "Aquí vivió un pueblo olvidado";
+    RuinsWon: "Your village, which had won", "Ton village, qui avait gagné", "Tu aldea, que había ganado";
+    RuinsFell: "Your village, which was lost", "Ton village, que tu avais perdu", "Tu aldea, que habías perdido";
+    RuinsTheirs: "Former village of {}", "Ancien village de {}", "Antigua aldea de {}";
+    RuinsHint: "Right-click with settlers: they dig up its lore", "Clic droit avec des colons : ils y retrouvent du savoir", "Clic derecho con colonos: recuperan su saber";
+    RuinsDone: "Everything here has been dug up", "Tout a été fouillé", "Todo está excavado";
+    RuinsFound: "{}: settlers can dig there", "{} : des colons peuvent y fouiller", "{}: los colonos pueden excavar allí";
+    Unearthed: "At the bottom of the ruins: {}", "Au fond des vestiges : {}", "En el fondo de las ruinas: {}";
+    UnearthedAll: "The ruins have given up all their lore", "Les vestiges ont rendu tout leur savoir", "Las ruinas han entregado todo su saber";
+    WillRemain: "Your village will leave ruins on your next islands", "Ton village laissera des vestiges sur tes prochaines îles", "Tu aldea dejará ruinas en tus próximas islas";
     PostSells: "Sells", "Vend", "Vende";
     PostBuys: "Buys", "Achète", "Compra";
     PerLot: "Prices for {}, in", "Prix pour {}, en", "Precios por {}, en";
@@ -645,6 +662,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteRuins: "What remains of your villages", "Ce qu'il reste de tes villages", "Lo que queda de tus aldeas";
+    NoteRuinsText: "Your villages no longer vanish when a game ends. On a new island, you'll find one in ruins under the ivy: its own buildings, its old streets, its totems, and its Wonder if it had one. Send settlers to dig with a right click: they bring back lore and, at the very bottom, a discovery you didn't have yet. Online, everyone brings a village, and anyone may dig in it.", "Tes villages ne disparaissent plus à la fin d'une partie. Sur une île neuve, tu en retrouves un, en ruines sous le lierre : ses bâtiments, ses vieilles rues, ses totems, et sa Merveille s'il en avait une. Un clic droit avec des colons, et ils y fouillent : ils en rapportent du savoir et, tout au fond, une découverte que tu n'avais pas encore. En ligne, chacun apporte un village, et tout le monde peut y fouiller.", "Tus aldeas ya no desaparecen al acabar una partida. En una isla nueva encuentras una en ruinas bajo la hiedra: sus edificios, sus viejas calles, sus tótems y su Maravilla si la tenía. Haz clic derecho con colonos y excavarán: traen saber y, en el fondo, un descubrimiento que aún no tenías. En línea, cada uno trae una aldea y todos pueden excavar en ella.";
     NoteNight: "Night falls", "La nuit tombe", "Cae la noche";
     NoteNightText: "Every few minutes, evening comes softly over the island. Windows light up one by one, and lamps line the streets: torches, lanterns, gas lamps, street lights, then floating beacons, one kind for each age. The night stays bright, and nothing changes in the rules. Rather have daylight all the time? Settings, Graphics.", "Toutes les quelques minutes, le soir tombe doucement sur l'île. Les fenêtres s'allument une à une, et des lampes bordent les rues : torches, lanternes, becs de gaz, lampadaires, puis balises qui flottent, à chaque époque la sienne. La nuit reste claire, et rien ne change dans les règles. Tu préfères le plein jour ? Réglages, Image.", "Cada pocos minutos, la tarde cae suavemente sobre la isla. Las ventanas se encienden una a una, y las calles se llenan de luces: antorchas, faroles, lámparas de gas, farolas y balizas que flotan, una para cada época. La noche sigue siendo clara, y nada cambia en las reglas. ¿Prefieres que siempre sea de día? Ajustes, Imagen.";
     NoteFilm: "The film of your game", "Le film de ta partie", "La película de tu partida";
@@ -659,8 +678,6 @@ texts! {
     NoteTeamsText: "On the game page, a click on a flag makes a friend or the computer your ally: two against two, or all together against the computer. Allies see through the same eyes, win together, and give each other what they lack, from the panel at the top right. In trouble? Press G and click the ground: whoever can will come. Fallen? Your allies fight on, and can still win for you.", "Sur la page de la partie, un clic sur un drapeau fait d'un ami ou de l'ordinateur ton allié : deux contre deux, ou tous ensemble contre l'ordinateur. Des alliés voient par les mêmes yeux, gagnent ensemble et se donnent ce qui leur manque, depuis le panneau en haut à droite. Un danger ? Touche G, un clic sur le sol, et qui le peut accourt. Ton village tombe ? Tes alliés continuent, et peuvent encore gagner pour toi.", "En la página de la partida, un clic en una bandera convierte a un amigo o al ordenador en tu aliado: dos contra dos, o todos juntos contra el ordenador. Los aliados ven con los mismos ojos, ganan juntos y se dan lo que les falta, desde el panel de arriba a la derecha. ¿Peligro? Pulsa G, haz clic en el suelo y acudirá quien pueda. ¿Cae tu aldea? Tus aliados siguen, y aún pueden ganar por ti.";
     NoteHire: "Hire mercenaries at the trading posts", "Engage les mercenaires des comptoirs", "Contrata a los mercenarios de los puestos";
     NoteHireText: "A band camps by every trading post, and each land has its own: riders of the plains, hunters of the woods, a siege engine by the volcano. Pay them with the coins your caravans earn, and they fight for you for five minutes. They eat nothing and need no housing. But a rival can hire them before you.", "Une bande campe près de chaque comptoir, et chaque terrain a la sienne : cavaliers des prairies, chasseurs des bois, un engin de siège près du volcan. Paie-les avec les pièces que gagnent tes caravanes, et ils se battent pour toi cinq minutes. Ils ne mangent rien et ne prennent la place de personne. Mais un rival peut les engager avant toi.", "Una banda acampa junto a cada puesto comercial, y cada terreno tiene la suya: jinetes de la pradera, cazadores del bosque, una máquina de asedio junto al volcán. Págales con las monedas que ganan tus caravanas y lucharán por ti cinco minutos. No comen nada ni ocupan alojamiento. Pero un rival puede contratarlos antes que tú.";
-    NoteOnline: "Play online with your friends", "Joue en ligne avec tes amis", "Juega en línea con tus amigos";
-    NoteOnlineText: "Open a seat to a friend, give them the code, and that's all: nothing to set up, no account. If someone leaves, the computer runs their village until they return. And if the host closes the game, everyone can go on alone.", "Ouvre une place à un ami, donne-lui le code, et c'est tout : rien à régler, pas de compte. Si quelqu'un s'en va, l'ordinateur mène son village jusqu'à son retour. Et si l'hôte ferme la partie, chacun peut la continuer seul.", "Abre una plaza a un amigo, dale el código y ya está: nada que configurar, sin cuenta. Si alguien se va, el ordenador lleva su aldea hasta que vuelva. Y si el anfitrión cierra la partida, cada uno puede seguirla solo.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";
@@ -1084,6 +1101,14 @@ impl T {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn french_names_are_joined_as_they_are_said() {
+        let of = |name| Lang::ALL.map(|l| l.with(T::RuinsOf, name));
+        assert_eq!(of("Alaro"), ["Ruins of Alaro", "Vestiges d'Alaro", "Ruinas de Alaro"]);
+        assert_eq!(of("Falo")[1], "Vestiges de Falo");
+        assert_eq!(Lang::Fr.with(T::GiftRoom, 2), "Chaque logement accueille 2 de plus");
+    }
 
     #[test]
     fn a_day_is_told_in_every_language() {

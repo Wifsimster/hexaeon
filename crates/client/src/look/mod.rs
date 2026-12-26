@@ -5,6 +5,7 @@ pub mod grass;
 pub mod lamps;
 pub mod library;
 pub mod night;
+pub mod ruin;
 pub mod snow;
 pub mod streets;
 pub mod studio;

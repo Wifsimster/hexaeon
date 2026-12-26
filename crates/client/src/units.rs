@@ -18,6 +18,7 @@ use crate::look::library::{Library, piece};
 use crate::marks::{Ink, Marks, health};
 use crate::noel::{Noel, around};
 use crate::palette::TEAMS;
+use crate::relics;
 use crate::relief::place;
 use crate::settings::{Bars, Settings};
 
@@ -103,6 +104,7 @@ pub fn spot(play: &Play, on: Target) -> Option<Vec2> {
             Some(place(&world.map, x, z))
         }
         Target::Post(k) => world.posts.get(k as usize).map(|p| place(&world.map, p.x, p.z)),
+        Target::Ruin(k) => world.ruins.get(k as usize).map(|r| place(&world.map, r.x, r.z)),
     }
 }
 
@@ -115,6 +117,10 @@ fn doing(play: &Play, u: &Unit) -> (Gear, Option<Vec2>) {
     };
     if !u.busy {
         return (carried, None);
+    }
+    // On dégage les pierres, puis on retourne la terre.
+    if let Task::Dig(ruin) = u.task {
+        return (if u.id.is_multiple_of(2) { Gear::Pick } else { Gear::Hoe }, relics::wall(play, ruin, u.id));
     }
     let (gear, on) = match u.task {
         _ if u.foe.is_some() => (Gear::Usual, u.foe),
