@@ -28,6 +28,7 @@ struct Sky {
     frost: vec4<f32>,     // neige, automne, flocons
     tide: vec4<f32>,      // la hauteur de la mer, et jusqu'où elle monte
     ash: array<vec4<f32>, 4>, // un volcan : sa place, la force de ses cendres, et jusqu'où elles vont
+    lamps: vec4<f32>,     // la nuit : la force des lampes, et combien de fenêtres sont allumées
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -41,6 +42,7 @@ struct Sky {
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var soil_map: texture_2d<f32>;  // marais, cendre, roche, sous-bois
 @group(constants::MATERIAL_BIND_GROUP) @binding(9) var kerb_map: texture_2d<f32>;  // les routes : la distance à leur bord, négative dedans, et leur époque
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var lay_map: texture_2d<u32>;  // et de quoi y ranger les pierres
+@group(constants::MATERIAL_BIND_GROUP) @binding(11) var glow_map: texture_2d<f32>; // les lampes et les feux : leur force, leur couleur, et de quel côté ils sont
 
 const TILE: f32 = 0.7142857;
 
@@ -114,6 +116,20 @@ fn lit(albedo: vec3<f32>, N: vec3<f32>, P: vec3<f32>, ao: f32, leaf: f32, frag: 
     let rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.5);
     light += (sky.top.rgb * 0.55 + sun * 0.18) * rim * ao;
     return albedo * light;
+}
+
+// Ce que donnent ici les lampes et les feux, la nuit. `rise` : la hauteur au-dessus du sol. Voir `lamps.rs`.
+fn lamp_at(P: vec3<f32>, N: vec3<f32>, rise: f32) -> vec3<f32> {
+    if (sky.lamps.x <= 0.0) { return vec3(0.0); }
+    let v = textureSampleLevel(glow_map, clamped, (P.xz - sky.trail.xy) * sky.trail.zw, 0.0);
+    if (v.r < 0.01) { return vec3(0.0); }
+    let way = (v.ba * 255.0 - 128.0) / 127.0 * 3.0;
+    let L = normalize(vec3(way.x, 0.95 - rise, way.y));
+    let dif = clamp((dot(N, L) + 0.22) / 1.22, 0.0, 1.0);
+    // Un feu est orange et vacille ; une lampe est dorée ; une balise des étoiles, presque blanche.
+    let beat = 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.3, v.g)) * noise0(vec2(globals.time * 0.6, dot(P.xz, vec2(0.021, 0.013)))).r;
+    let tint = mix(mix(vec3(5.2, 1.9, 0.4), vec3(4.8, 2.7, 0.9), min(v.g * 2.0, 1.0)), vec3(3.3, 3.2, 2.5), max(v.g * 2.0 - 1.0, 0.0));
+    return tint * v.r * v.r * dif * beat * exp(-max(rise - 1.0, 0.0) * 1.3) * sky.lamps.x;
 }
 
 // Ce que l'on voit en ce moment (x) et ce que l'on connaît (y) de cet endroit, de 0 à 1.

@@ -52,6 +52,14 @@ vite, et les caravanes les suivent, chacune à sa droite. Rien à poser, rien à
 
 ![La même route commerciale à deux époques : un chariot à chevaux sur des pavés, puis un camion sur du goudron](docs/caravane.jpg)
 
+### La nuit
+
+![Le même village la nuit, aux six époques : feu du foyer, braseros, lanternes, becs de gaz sous la neige, lampadaires, balises qui flottent](docs/nuit.jpg)
+
+Toutes les six minutes, le soir tombe. Les fenêtres des maisons habitées s'allument une à une, et des lampes bordent les rues : à chaque
+époque la sienne. La nuit reste claire, on y joue comme en plein jour, et aucune règle n'en dépend. On peut aussi l'éteindre dans les
+réglages.
+
 ### Des gens de leur temps
 
 ![Colons, chasseurs et guerriers, de l'âge de pierre aux étoiles](docs/gens.jpg)

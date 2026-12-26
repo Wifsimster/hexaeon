@@ -210,6 +210,11 @@ pub fn lays(size: (usize, usize), texels: Vec<u8>) -> Image {
     plain(size, texels, TextureFormat::Rgba16Uint)
 }
 
+/// La lumière des lampes et des feux. Voir `lamps`.
+pub fn glow(size: (usize, usize), texels: Vec<u8>) -> Image {
+    plain(size, texels, TextureFormat::Rgba8Unorm)
+}
+
 /// L'île du menu : personne n'y a marché, et rien n'y est caché.
 pub fn unveiled() -> Image {
     veil((1, 1), vec![0, 255, 255, 128])

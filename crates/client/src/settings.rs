@@ -132,6 +132,8 @@ pub struct Settings {
     pub show_fps: bool,
     /// En centièmes, comme les volumes et les vitesses.
     pub bright: u16,
+    /// Le soir tombe, et les lampes s'allument : voir `look::night`.
+    pub night: bool,
     pub details: Details,
     /// Le jeu s'ouvre ici pour la première fois : il cherche encore la qualité qui convient, voir `look::detail`.
     #[serde(skip)]
@@ -191,6 +193,7 @@ impl Default for Settings {
             limit: 0,
             show_fps: false,
             bright: 100,
+            night: true,
             details: Details::default(),
             first: false,
             volume: 80,

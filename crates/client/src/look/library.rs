@@ -161,6 +161,7 @@ impl Library {
             include_bytes!("../../noel.bin"),
             include_bytes!("../../hire.bin"),
             include_bytes!("../../sea.bin"),
+            include_bytes!("../../lamps.bin"),
         ];
         let ours = ours.map(Cow::Borrowed);
         let mut models = HashMap::new();

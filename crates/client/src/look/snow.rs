@@ -11,7 +11,9 @@ use bevy::prelude::*;
 use sim::season::{FAIR, Year};
 use sim::{Building, Good, Make, World};
 
-use super::{Paint, Paints, SUN, Sky, tone};
+use super::lamps::Lamps;
+use super::night::Night;
+use super::{FULL, Paint, Paints, SUN, Sky, tone};
 use crate::eye::{Lens, Posed, Sun};
 use crate::game::{Isle, Play, Session};
 use crate::noel::Noel;
@@ -97,19 +99,30 @@ impl Sky {
     }
 }
 
-fn dress(weather: Res<Weather>, mut sky: ResMut<Sky>, mut suns: Query<&mut Transform, With<Sun>>) {
-    if weather.is_changed() {
+/// La saison, puis l'heure.
+pub(super) fn dress(
+    (weather, night): (Res<Weather>, Res<Night>),
+    mut sky: ResMut<Sky>,
+    mut suns: Query<(&mut Transform, &mut DirectionalLight), With<Sun>>,
+) {
+    if weather.is_changed() || night.is_changed() {
         let sun = sky.dress(*weather);
-        suns.iter_mut().for_each(|mut at| *at = Transform::default().looking_to(-sun, Vec3::Y));
+        let sun = sky.dusk(*night, sun);
+        let (color, part) = night.shine();
+        for (mut at, mut light) in &mut suns {
+            *at = Transform::default().looking_to(-sun, Vec3::Y);
+            (light.color, light.illuminance) = (color, FULL * part);
+        }
     }
 }
 
-/// La seconde teinte d'un bâtiment : l'hiver recouvre le champ qui dort, et laisse voir celui qui donne encore.
-pub fn coat(world: &World, b: &Building) -> u32 {
+/// La seconde teinte d'un bâtiment : l'hiver recouvre le champ qui dort, et laisse voir celui qui donne encore ; la nuit
+/// éclaire les fenêtres de ce qui est habité.
+pub fn coat(world: &World, lamps: &Lamps, b: &Building) -> u32 {
     match b.make {
         Make::Field if world.asleep(b) => ASLEEP,
         Make::Field if !b.ground.freezes() => AWAKE,
-        _ => 0xff_ffff,
+        _ => lamps.coat(b),
     }
 }
 

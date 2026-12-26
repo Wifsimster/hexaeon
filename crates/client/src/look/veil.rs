@@ -10,6 +10,7 @@ use sim::trails::{BEFORE, MESH};
 use sim::wonder::SHINES;
 use sim::{Fog, Temper};
 
+use super::lamps::Lamps;
 use super::streets::Streets;
 use super::{Paint, Paints, Sky, textures};
 use crate::game::{Play, Session};
@@ -58,6 +59,12 @@ pub struct Veil {
 }
 
 impl Veil {
+    /// Le voile va-t-il se redessiner à cette image ? Toutes les matières sont alors relues : ce qui les change aussi attend ce
+    /// moment, et ne coûte rien de plus.
+    pub fn ripe(&self, dt: f32) -> bool {
+        self.w == 0 || self.age + dt >= EVERY
+    }
+
     /// Ce que l'on voit et ce que l'on connaît de cette maille. Au large, il n'y en a pas.
     pub fn at(&self, k: usize) -> Option<(f32, f32)> {
         Some((*self.now.get(k)?, *self.ever.get(k)?))
@@ -224,7 +231,7 @@ pub fn lift(
     session: Res<Session>,
     paints: Res<Paints>,
     (mut images, mut all, mut sky): (ResMut<Assets<Image>>, ResMut<Assets<Paint>>, ResMut<Sky>),
-    mut veil: ResMut<Veil>,
+    (mut veil, mut lamps): (ResMut<Veil>, ResMut<Lamps>),
 ) {
     let (image, roads) = match &session.play {
         None if veil.w == 0 => return,
@@ -259,11 +266,15 @@ pub fn lift(
         }
     };
     let (image, roads) = (images.add(image), roads.map(|all| all.map(|image| images.add(image))));
+    let glow = lamps.fresh.take().map(|image| images.add(image));
     for handle in paints.all() {
         if let Some(mut p) = all.get_mut(handle) {
             p.trail = image.clone();
             if let Some([kerbs, lays]) = &roads {
                 (p.kerbs, p.lays) = (kerbs.clone(), lays.clone());
+            }
+            if let Some(glow) = &glow {
+                p.glow = glow.clone();
             }
         }
     }

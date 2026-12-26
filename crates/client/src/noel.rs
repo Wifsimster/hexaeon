@@ -18,6 +18,7 @@ use crate::folk::rein;
 use crate::game::{Isle, Play, Session};
 use crate::hand::Hand;
 use crate::look::Paints;
+use crate::look::lamps::Lamps;
 use crate::look::library::{Library, Model, SIZE, piece};
 use crate::palette::TEAMS;
 use crate::relief::{Relief, dice, place, seed_at, unplace};
@@ -310,7 +311,7 @@ fn garland(library: &Library, [a, b]: &[Roof; 2], light: bool) -> Model {
 fn string(
     mut commands: Commands,
     (noel, session, isle, eye): (Res<Noel>, Res<Session>, Res<Isle>, Res<Eye>),
-    (library, paints): (Res<Library>, Res<Paints>),
+    (library, paints, mut lamps): (Res<Library>, Res<Paints>, ResMut<Lamps>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut old: Query<(Entity, &mut Garland, &mut Mesh3d)>,
     mut was: Local<Vec<Roof>>,
@@ -337,6 +338,9 @@ fn string(
     }
     let mut wanted: Vec<[Roof; 2]> = links(&roofs).into_iter().map(|(i, j)| [roofs[i].clone(), roofs[j].clone()]).collect();
     *was = roofs;
+    // La nuit, ce qui y pend éclaire dessous.
+    let under = |[a, b]: &[Roof; 2]| [0.3, 0.7].map(|t| a.at.xz().lerp(b.at.xz(), t));
+    lamps.strung = wanted.iter().flat_map(under).collect();
     for (e, garland, _) in &old {
         match wanted.iter().position(|ends| *ends == garland.ends) {
             Some(k) => drop(wanted.swap_remove(k)),

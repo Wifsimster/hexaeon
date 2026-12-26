@@ -43,6 +43,11 @@ const PAVES: f32 = 2.4;
 /// On ne relit pas les routes plus souvent.
 const EVERY: f32 = 0.2;
 
+/// La moitié de la largeur d'une route de cette époque, là où tout le monde passe ou presque.
+pub fn widest(age: usize) -> f32 {
+    HALF[age] * (1.0 + BUSIER * 2.0)
+}
+
 /// Un point du sol : la distance au bord de la route, négative dedans ; son époque ; le chemin depuis son départ ; et de quoi
 /// ranger les pierres : de combien on est à côté du milieu, le chemin, le sens, et si l'on est loin de tout carrefour.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -351,6 +356,15 @@ impl Streets {
         Some(self.at(p)).filter(|spot| spot.edge < 0.0).map(|spot| spot.age.round() as usize)
     }
 
+    /// Ce qui est pavé autour d'un mur, à cette époque.
+    pub fn apron(make: Make, age: u8) -> f32 {
+        match make {
+            Make::Hearth => SQUARE.0 + SQUARE.1 * f32::from(age),
+            Make::Field => HEDGE,
+            _ => APRON,
+        }
+    }
+
     /// Les bâtiments qu'une rue dessert ont du pavé tout autour ; le foyer, une place.
     fn squares(play: &Play) -> Vec<(Vec2, f32, f32)> {
         let (world, first) = (&play.world, place(&play.world.map, -BEFORE, -BEFORE));
@@ -358,12 +372,7 @@ impl Streets {
         let paved = |b: &Building| {
             let hearth = b.make == Make::Hearth;
             let age = streets().filter(|w| if hearth { w.owner == b.owner } else { w.from == b.id }).map(|w| w.age).max()?;
-            let apron = match b.make {
-                Make::Hearth => SQUARE.0 + SQUARE.1 * f32::from(age),
-                Make::Field => HEDGE,
-                _ => APRON,
-            };
-            Some((place(&world.map, b.x, b.z) - first, town::radius(b.make) + apron, f32::from(age)))
+            Some((place(&world.map, b.x, b.z) - first, town::radius(b.make) + Self::apron(b.make, age), f32::from(age)))
         };
         // Les comptoirs aussi, pour les routes qui y mènent.
         let posts = (0..).zip(&world.posts).filter_map(|(k, post)| {

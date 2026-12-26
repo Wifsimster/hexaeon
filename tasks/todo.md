@@ -43,7 +43,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **9. La mer** : un marché bâti au bord de l'eau devient un port, et ses navires vont commercer au large
 - [x] **10. Les routes** : elles se tracent toutes seules dès le bronze, chaque époque les refait, et les caravanes les suivent
 - [x] **11. Une armée qui marche ensemble** (`feat/armee`) : au pas du plus lent, ceux qui cognent devant, ceux qui tirent derrière, les engins au milieu
-- [ ] **12. La nuit** : le soir tombe, les fenêtres s'allument, et chaque époque éclaire ses routes à sa façon. Rien que pour l'œil
+- [x] **12. La nuit** : le soir tombe, les fenêtres s'allument, et chaque époque éclaire ses rues
 - [ ] **13. Le film de la partie** : à la fin, l'île grandit en accéléré, de la première hutte aux étoiles, et s'enregistre pour ses amis
 - [ ] **14. Les vestiges** : une nouvelle île garde les ruines des villages de ses parties passées ; on les fouille, on y gagne du savoir
 - [ ] **15. Le gardien** : un géant dort sur chaque île, comme une colline ; il s'éveille contre qui salit trop la terre, et s'apaise si on la soigne
@@ -337,6 +337,19 @@ Avant, sur la même route, les cavaliers arrivaient en 17 s, les guerriers en 22
 - [x] **À l'écran** : la première fois, le héraut dit comment courir ; la fiche de « Déplacer » aussi.
 - [x] Parties en ligne identiques des deux côtés (`tools/duo.py` et `duo.py 6600`), partie enregistrée, protocole 27, note des nouveautés avec son film, README.
 
+## Étape 12 : la nuit
+
+Le soleil ne bougeait jamais, et les routes étaient nues. Le soir tombe maintenant doucement sur l'île ; seulement pour l'œil, aucune
+règle n'en dépend.
+
+- [x] **L'heure** (`feat/nuit`, `look/night.rs`) se déduit du pas de la partie : la même pour tous en ligne, arrêtée par la pause, juste après une sauvegarde. Une journée dure six minutes ; on naît le matin, le premier soir vient après quatre minutes et demie, et tout ce qui n'est pas le plein jour en prend un quart. Le menu, la partie d'école, les portraits et le film d'une partie restent de jour.
+- [x] **On joue la nuit comme le jour** : la même vue y garde la moitié de sa clarté. Au moment le plus sombre, 49 % en prairie, 52 au marais, 54 en forêt, 58 au volcan, 61 en montagne, et bien plus au milieu d'un village éclairé. Inconnu, exploré et vu restent trois choses différentes.
+- [x] **Les lampes** (`look/lamps.rs`, `lamps.bin`) : torches autour du foyer à l'âge de pierre, puis braseros, lanternes, becs de gaz, lampadaires et balises qui flottent, d'un côté de la route puis de l'autre. Leur place ne dépend que de la route ; jamais dans un mur, sur la chaussée, dans l'eau ni devant une porte. Elles s'allument du foyer vers les bords, et suivent le brouillard.
+  - Une seule carte de lumière vue du dessus, que lisent le sol, l'herbe, les murs et les gens. Le feu du foyer, les incendies, le seuil des maisons, le fanal des caravanes et les guirlandes de Noël y sont aussi.
+- [x] **Les fenêtres** des maisons habitées s'allument une à une. Un chantier, une ruine, une maison en feu ou un logement où personne ne dort restent éteints.
+- [x] **Cadence**, sur un gros village atomique : 304 images par seconde de jour au lieu de 310, et autant la nuit et le soir que le jour, en qualité haute comme en légère. C'est moins que l'écart d'une partie à l'autre. La lune est haute et du côté du soleil : en face, ses ombres coûtaient un sixième des images par seconde.
+- [x] Réglage « Nuit », grillons l'été et hibou en forêt (jamais l'hiver), note des nouveautés avec son film, README.
+- Pas de fanal aux navires. Les sons n'ont été contrôlés que par la mesure.
 ## Étape 13 : le film de la partie
 
 - [x] **Rien n'est filmé pendant que l'on joue** (`feat/film`, `record.rs`). La partie garde les ordres donnés et ses grands moments : époques, batailles, Merveilles, villages tombés. Le film la recalcule pas à pas, et finit sur la même empreinte. Une partie enregistrée puis reprise garde aussi de quoi se revoir.

@@ -33,6 +33,7 @@ use crate::eye::{Eye, Lens, Posed, aim};
 use crate::film::Gaze;
 use crate::game::{Isle, Play, Session};
 use crate::lack;
+use crate::look::night::Hour;
 use crate::marks::{self, Marks};
 use crate::options::Options;
 use crate::relief::{place, smooth, unplace};
@@ -99,6 +100,8 @@ enum Step {
     Reel(f32),
     /// Prend la caméra en main : d'un regard à l'autre en tant de secondes, pendant que la suite se joue.
     Dolly(Sight, Sight, f32),
+    /// Fixe l'heure que l'on voit, ou la fait passer de l'une à l'autre en tant de secondes.
+    Hour(f32, f32, f32),
     /// Avance jusqu'à ce que cela arrive, et y place le repère de la caméra.
     Seek(Scene),
 }
@@ -235,6 +238,13 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
                 let from = Sight::try_from(numbers.get(..5)?).ok()?;
                 let to = numbers.get(5..10).and_then(|to| Sight::try_from(to).ok()).unwrap_or(from);
                 Step::Dolly(from, to, numbers.get(10).copied().unwrap_or(1.0))
+            }
+            // « heure 21 », ou « heure 18.5,22,12 » : du soir à la nuit en douze secondes
+            "heure" if numbers.iter().take(2).all(|h| (0.0..=24.0).contains(h)) => {
+                let from = *numbers.first()?;
+                let to = numbers.get(1).copied().unwrap_or(from);
+                // De 23 h à 6 h, on passe par minuit.
+                Step::Hour(from, if to < from { to + 24.0 } else { to }, numbers.get(2).copied().unwrap_or(1.0))
             }
             "cherche" => Step::Seek(match rest.split_once(' ').unwrap_or((rest, "")) {
                 ("bataille", n) => Scene::Melee(n.parse().ok()?),
@@ -425,13 +435,14 @@ fn play(
     ),
     (mut typed, mut pointer, mut wheel): (MessageWriter<KeyboardInput>, MessageWriter<WindowEvent>, MessageWriter<MouseWheel>),
     mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
-    (lit, costs, mut isle, mut session, mut options, mut shot): (
+    (lit, costs, mut isle, mut session, mut options, mut shot, mut hour): (
         Res<Lit>,
         Res<DiagnosticsStore>,
         ResMut<Isle>,
         ResMut<Session>,
         ResMut<Options>,
         ResMut<Shot>,
+        ResMut<Hour>,
     ),
     camera: Query<(&Camera, &GlobalTransform), With<Lens>>,
     photos: Query<(), With<Screenshot>>,
@@ -768,6 +779,10 @@ fn play(
             shot.bare = true;
             true
         }
+        Step::Hour(from, to, long) => {
+            *hour = Hour { way: Some((from, to, long)), spent: 0.0 };
+            true
+        }
         Step::Dolly(from, to, long) => {
             (shot.way, shot.spent) = (Some((from, to, long)), 0.0);
             true
@@ -808,6 +823,10 @@ mod tests {
         assert_eq!(s[1], Step::Dolly([0.0, 0.0, 12.0, 0.0, 40.0], [0.0, 0.0, 12.0, 0.0, 40.0], 1.0));
         assert_eq!(s[2], Step::Dolly([0.0, 0.0, 12.0, 0.0, 40.0], [2.0, 1.0, 9.0, 30.0, 35.0], 4.0));
         assert!(parse("camera 1,2").is_err() && parse("cherche or").is_err());
+        // De 23 h à 6 h, la nuit passe par minuit.
+        let s = parse("heure 21; heure 23,6,12").unwrap();
+        assert_eq!(s, [Step::Hour(21.0, 21.0, 1.0), Step::Hour(23.0, 30.0, 12.0)]);
+        assert!(parse("heure").is_err() && parse("heure 25").is_err());
         assert_eq!(parse("cherche bataille 20; cherche chasse").unwrap()[0], Step::Seek(Scene::Melee(20)));
         assert!(parse("danse").unwrap_err().contains("danse") && parse("clique 3").is_err());
     }

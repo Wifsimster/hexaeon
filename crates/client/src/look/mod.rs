@@ -2,7 +2,9 @@
 
 mod detail;
 pub mod grass;
+pub mod lamps;
 pub mod library;
+pub mod night;
 pub mod snow;
 pub mod streets;
 pub mod studio;
@@ -46,6 +48,8 @@ pub struct Sky {
     pub tide: Vec4,
     /// Les volcans : leur place, la force de leurs cendres, et jusqu'où elles vont.
     pub ash: [Vec4; 4],
+    /// La nuit : la force des lampes, et combien de fenêtres sont allumées. Zéro le jour.
+    lamps: Vec4,
 }
 
 /// Une couleur de la palette, en lumière.
@@ -61,11 +65,14 @@ pub fn haze() -> Color {
 /// Vers le soleil.
 const SUN: Vec3 = Vec3::new(-0.56, 0.66, 0.36);
 
+/// Ce qu'il donne en plein jour.
+const FULL: f32 = 10_000.0;
+
 /// Le soleil, sans ce qui décide de la finesse de ses ombres.
 pub fn sunlight() -> impl Bundle {
     (
         DirectionalLight {
-            illuminance: 10_000.0,
+            illuminance: FULL,
             shadow_maps_enabled: true,
             shadow_depth_bias: 0.04,
             shadow_normal_bias: 1.4,
@@ -97,6 +104,7 @@ impl Default for Sky {
             frost: Vec4::ZERO,
             tide: Vec4::ZERO,
             ash: [Vec4::ZERO; 4],
+            lamps: Vec4::ZERO,
         }
     }
 }
@@ -154,6 +162,8 @@ pub struct Paint {
     kerbs: Handle<Image>,
     #[texture(10, sample_type = "u_int")]
     lays: Handle<Image>,
+    #[texture(11)]
+    glow: Handle<Image>,
     kind: Kind,
 }
 
@@ -286,12 +296,13 @@ impl Paints {
 fn mix(mut commands: Commands, sky: Res<Sky>, mut images: ResMut<Assets<Image>>, mut paints: ResMut<Assets<Paint>>) {
     let (noise, cobble) = (images.add(textures::noise()), images.add(textures::cobble()));
     let (blank, bare) = (images.add(textures::chart(&[[0.0; 4]], 1)), images.add(textures::unveiled()));
+    let unlit = images.add(lamps::unlit());
     let roads = streets::Streets::none().map(|image| images.add(image));
     let mut make = |sky, kind| {
         let (shape, ways, soil) = (blank.clone(), blank.clone(), blank.clone());
         let (noise, cobble, trail) = (noise.clone(), cobble.clone(), bare.clone());
-        let [kerbs, lays] = roads.clone();
-        paints.add(Paint { sky, noise, shape, ways, cobble, trail, soil, kerbs, lays, kind })
+        let ([kerbs, lays], glow) = (roads.clone(), unlit.clone());
+        paints.add(Paint { sky, noise, shape, ways, cobble, trail, soil, kerbs, lays, glow, kind })
     };
     let still = make(sky.still(), Kind::Thing);
     let [thing, ground, grass, water, smoke, fire, air, wake] =
@@ -334,7 +345,7 @@ impl Plugin for LookPlugin {
             .init_resource::<library::Library>()
             .init_resource::<veil::Veil>()
             .add_systems(PreStartup, mix)
-            .add_plugins((detail::DetailPlugin, studio::StudioPlugin, snow::SnowPlugin))
+            .add_plugins((detail::DetailPlugin, studio::StudioPlugin, snow::SnowPlugin, night::NightPlugin, lamps::LampsPlugin))
             .add_systems(Update, (grass::grow, veil::lift))
             .add_systems(PostUpdate, spread);
     }

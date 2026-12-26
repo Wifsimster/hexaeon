@@ -40,6 +40,7 @@ import { STARS_FOLK } from './folk/stars.ts';
 import { FOODS } from './foods.ts';
 import { GOODS } from './goods.ts';
 import { HIRE } from './hire.ts';
+import { LAMPS } from './lamps.ts';
 import { COAST } from './lands/coast.ts';
 import { FOREST } from './lands/forest.ts';
 import { MARSH } from './lands/marsh.ts';
@@ -68,8 +69,8 @@ import { WILDS } from './wilds.ts';
  */
 
 const parts: Buffer[] = [];
-/** `--noel`, `--hire` et `--sea` ne refont que Noël, les mercenaires ou les navires, dans leur propre fichier. */
-const apart = Object.entries({ noel: NOEL, hire: HIRE, sea: FLOTSAM }).find(([name]) => process.argv.includes(`--${name}`));
+/** `--noel`, `--hire`, `--sea` et `--lamps` ne refont que Noël, les mercenaires, les navires ou les lampes, dans leur propre fichier. */
+const apart = Object.entries({ noel: NOEL, hire: HIRE, sea: FLOTSAM, lamps: LAMPS }).find(([name]) => process.argv.includes(`--${name}`));
 const put = (name: string, m: MeshData): void => {
   parts.push(pack(name, m));
   if (process.argv.includes('--list')) console.log(name.padEnd(24), String(m.idx.length / 3).padStart(6), 'triangles');
