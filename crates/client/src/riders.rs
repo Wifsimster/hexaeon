@@ -5,13 +5,14 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
-use sim::{Biome, Event, Kind, Make, Unit};
+use sim::{Biome, Event, Fame, Kind, Make, Unit};
 
 use crate::beasts::{Beast, Gait, Part, Steed};
 use crate::camp::{self, Bearer, livery};
 use crate::eye::{Eye, Lens, Posed};
-use crate::folk::{COUCHED, LOOKS, RIDING, SEATED, SKINS, THROWN, THRUST, WORK, rein, reins, rider};
+use crate::folk::{COUCHED, EQUESTRIAN, LIFTED, LOOKS, RIDING, SEATED, SKINS, THROWN, THRUST, WORK, rein, reins, rider};
 use crate::game::{Isle, Play, Session};
+use crate::glory::{Act, Glory};
 use crate::hand::{Hand, Picked};
 use crate::look::Paints;
 use crate::look::library::{Library, Model, piece};
@@ -83,10 +84,15 @@ const SADDLES: [Saddle; 6] = [
     },
 ];
 
+/// L'image de son pas où chaque bête lève le plus haut une patte de devant.
+const STRIDES: [usize; 6] = [5, 5, 4, 5, 4, 3];
+
 /// De quoi reconnaître une bête : son terrain, son époque, son mouvement, l'image, la version légère.
 type Mount = (Biome, u8, Gait, usize, bool);
-/// Et qui la monte : l'époque, le terrain de sa bête, son visage, sa pose, la version légère.
-type Seat = (u8, Biome, usize, usize, bool);
+/// Et qui la monte : l'époque, le terrain de sa bête, son visage et son exploit, sa pose, la version légère.
+type Seat = (u8, Biome, Face, usize, bool);
+/// Un visage, et ce qui l'a rendu célèbre.
+type Face = (usize, Option<Fame>);
 
 /// Les assemblages déjà faits.
 #[derive(Resource, Default)]
@@ -101,8 +107,8 @@ impl Casts {
     }
 
     fn seat(&mut self, of: Seat, library: &Library, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
-        let (age, ground, look, pose, light) = of;
-        let make = || meshes.add(rider(library, (age, look), SADDLES[ground as usize].legs, pose, light).mesh());
+        let (age, ground, (look, fame), pose, light) = of;
+        let make = || meshes.add(rider(library, (age, look, fame), SADDLES[ground as usize].legs, pose, light).mesh());
         self.seats.entry(of).or_insert_with(make).clone()
     }
 }
@@ -144,19 +150,32 @@ fn rested(steed: Steed) -> f32 {
     [1.23, 0.79, 1.27, 0.86, 0.86, 0.6][steed.0 as usize]
 }
 
-/// La bête, son harnais et ses rênes, en un seul modèle.
-fn mount(library: &Library, (ground, age, gait, frame, light): Mount) -> Model {
+/// Le sommet du crâne de qui la monte.
+pub fn crown(ground: Biome) -> f32 {
+    rested(Steed(ground)) + 0.86
+}
+
+/// La bête et son harnais.
+fn tacked(library: &Library, parts: &[Part], (ground, age, light): (Biome, u8, bool)) -> Model {
     let steed = Steed(ground);
-    let parts = steed.parts(library, gait, frame);
     let far = if light { "~" } else { "" };
     let mut all = Model::default();
-    for (piece, at) in &parts {
+    for (piece, at) in parts {
         all.add(library.model(&format!("beast:{}:{piece}0{far}", steed.name())), *at, None);
         let tack = format!("tack:{}:{piece}@{}{far}", steed.name(), age + 1);
         if library.has(&tack) {
             all.add(library.model(&tack), *at, None);
         }
     }
+    all
+}
+
+/// Avec ses rênes, en un seul modèle.
+fn mount(library: &Library, (ground, age, gait, frame, light): Mount) -> Model {
+    let steed = Steed(ground);
+    let parts = steed.parts(library, gait, frame);
+    let far = if light { "~" } else { "" };
+    let mut all = tacked(library, &parts, (ground, age, light));
     if gait != Gait::Fall {
         let saddle = &SADDLES[ground as usize];
         let hand = perch(steed, &parts, gait, frame) * reins(astride(gait, frame));
@@ -176,17 +195,29 @@ fn mount(library: &Library, (ground, age, gait, frame, light): Mount) -> Model {
 }
 
 /// Un cavalier entier, à une image de son mouvement.
-pub fn posed(library: &Library, (ground, age, look): (Biome, u8, usize), gait: Gait, frame: usize, light: bool) -> Model {
+pub fn posed(library: &Library, (ground, age, (look, fame)): (Biome, u8, Face), gait: Gait, frame: usize, light: bool) -> Model {
     let steed = Steed(ground);
     let mut all = mount(library, (ground, age, gait, frame, light));
     let on = perch(steed, &steed.parts(library, gait, frame), gait, frame);
-    all.add(&rider(library, (age, look), SADDLES[ground as usize].legs, astride(gait, frame), light), on, None);
+    all.add(&rider(library, (age, look, fame), SADDLES[ground as usize].legs, astride(gait, frame), light), on, None);
+    all
+}
+
+/// Un cavalier et sa bête comme on les sculpte : elle avance une patte, il lève la main de son exploit, sans rênes.
+pub fn statue(library: &Library, (ground, age, (look, fame)): (Biome, u8, Face), light: bool) -> Model {
+    let steed = Steed(ground);
+    let (gait, frame) = (Gait::Walk, STRIDES[ground as usize]);
+    let parts = steed.parts(library, gait, frame);
+    let mut all = tacked(library, &parts, (ground, age, light));
+    let pose = EQUESTRIAN + fame.map_or(0, |fame| fame as usize);
+    let man = rider(library, (age, look, fame), SADDLES[ground as usize].legs, pose, light);
+    all.add(&man, perch(steed, &parts, gait, frame), None);
     all
 }
 
 /// Un cavalier entier, à l'arrêt.
 pub fn whole(library: &Library, ground: Biome, age: usize) -> Model {
-    posed(library, (ground, age as u8, 0), Gait::Rest, 0, false)
+    posed(library, (ground, age as u8, (0, None)), Gait::Rest, 0, false)
 }
 
 /// Un cavalier que l'on montre.
@@ -211,6 +242,13 @@ struct Seated;
 /// Une bête et son cavalier qui viennent de tomber : depuis combien de secondes.
 #[derive(Component)]
 struct Fallen(f32);
+
+/// Elle souffle, sans bouger de là.
+fn still(u: &Unit, body: &mut Mounted, dt: f32) -> (Gait, usize) {
+    let (frames, lasts, _) = Steed(u.ground).pace(Gait::Rest);
+    body.beat += dt / lasts;
+    (Gait::Rest, (body.beat.fract() * frames as f32) as usize % frames)
+}
 
 /// Ce que fait la bête.
 fn doing(u: &Unit, body: &mut Mounted, (gone, dt, now): (f32, f32, f32)) -> (Gait, usize) {
@@ -242,7 +280,7 @@ fn show(
     time: Res<Time>,
     session: Res<Session>,
     (isle, eye, settings, weather): (Res<Isle>, Res<Eye>, Res<Settings>, Res<Weather>),
-    (picked, paints, library, puffs): (Res<Picked>, Res<Paints>, Res<Library>, Res<Puffs>),
+    (picked, glory, paints, library, puffs): (Res<Picked>, Res<Glory>, Res<Paints>, Res<Library>, Res<Puffs>),
     (mut casts, mut meshes, mut marks): (ResMut<Casts>, ResMut<Assets<Mesh>>, ResMut<Marks>),
     mut bodies: Query<(Entity, &mut Mounted, &mut Mesh3d, &mut Transform), (Without<Lens>, Without<Seated>)>,
     mut seats: Query<(&mut Mesh3d, &mut Transform), (With<Seated>, Without<Lens>)>,
@@ -280,17 +318,26 @@ fn show(
         if dt > 0.0 {
             body.pace += (gone / dt - body.pace) * ease(8.0);
         }
-        let toward = u.foe.filter(|_| u.busy).and_then(|on| spot(play, on)).map(|p| p - to);
+        // Un instant de gloire passe avant tout le reste : voir `glory`.
+        let held = glory.holds(u.id, now);
+        let (feat, toward) = match glory.act(u, to, now) {
+            Some(Act::Cheer(_, frame, hero)) if !moving => (Some(LIFTED + frame), Some(hero)),
+            Some(Act::Lift(frame)) => (Some(LIFTED + frame), Some(camera.translation.xz())),
+            _ if held => (Some(SEATED), Some(camera.translation.xz())),
+            _ => (None, u.foe.filter(|_| u.busy).and_then(|on| spot(play, on))),
+        };
+        let toward = toward.map(|p| p - to);
         let want = toward.filter(|way| way.length_squared() > 1e-4).or(moving.then_some(step)).map(|way| way.x.atan2(way.y));
         if let Some(want) = want {
             body.turn += to_turn(body.turn, want) * ease(10.0);
         }
         let was = body.beat;
-        let (gait, frame) = doing(u, &mut body, (gone, dt, now));
+        let (gait, frame) = if feat.is_some() { still(u, &mut body, dt) } else { doing(u, &mut body, (gone, dt, now)) };
         let of = (u.ground, u.age, gait, frame, light);
         // Lancé sur quelqu'un, on baisse la lance.
-        let pose = if gait == Gait::Run && u.foe.is_some() { COUCHED } else { astride(gait, frame) };
-        let seat = (u.age, u.ground, body.look, pose, light);
+        let couched = gait == Gait::Run && u.foe.is_some();
+        let pose = feat.unwrap_or(if couched { COUCHED } else { astride(gait, frame) });
+        let seat = (u.age, u.ground, (body.look, u.fame), pose, light);
         if (of, seat) != (body.of, body.seat) {
             let steed = Steed(u.ground);
             if let Ok((mut on, mut sat)) = seats.get_mut(body.rider) {
@@ -320,12 +367,11 @@ fn show(
         if chosen {
             marks.ring(relief, to, 0.56, Ink::White);
         }
-        let high = rested(Steed(u.ground)) + 0.86;
-        health_bar(&mut marks, (camera, &settings, play), u, chosen, vec3(to.x, y + high, to.y));
+        health_bar(&mut marks, (camera, &settings, play), u, chosen, vec3(to.x, y + crown(u.ground), to.y));
     }
     for u in play.crowd().filter(|u| u.kind == Kind::Rider && !known.contains(&u.id)) {
         let (to, steed, look) = (seen(play, u), Steed(u.ground), u.id as usize % LOOKS);
-        let (of, seat) = ((u.ground, u.age, Gait::Rest, 0, light), (u.age, u.ground, look, SEATED, light));
+        let (of, seat) = ((u.ground, u.age, Gait::Rest, 0, light), (u.age, u.ground, (look, u.fame), SEATED, light));
         let (team, skin) = (TEAMS[usize::from(livery(u))], SKINS[(u.id as usize * 7 + 1) % SKINS.len()]);
         let turn = turns.iter().find(|t| t.0 == u.id).map_or_else(|| camp::stance(play, u), |t| t.1);
         let on = perch(steed, &steed.parts(&library, Gait::Rest, 0), Gait::Rest, 0);
@@ -521,7 +567,7 @@ mod tests {
         for ground in Biome::ALL {
             for age in 0..6 {
                 assert!(whole(&library, ground, age).points().count() > 3000, "{ground:?} {age}");
-                let far = posed(&library, (ground, age as u8, 1), Gait::Strike, 5, true);
+                let far = posed(&library, (ground, age as u8, (1, None)), Gait::Strike, 5, true);
                 assert!(far.points().count() > 500, "{ground:?} {age}");
             }
         }

@@ -82,6 +82,9 @@ pub enum Noise {
     Bear,
     Salamander,
     Crab,
+    /// L'un des nôtres se fait un nom ; une légende est tombée.
+    Famed,
+    Mourned,
 }
 
 /// Une très grosse gorge : `rate(u)` battements par seconde, jamais tout à fait réguliers, de force `shape(u)`. Lents, on
@@ -106,7 +109,7 @@ fn throat(seconds: f32, seed: u32, rate: impl Fn(f32) -> f32, shape: impl Fn(f32
 }
 
 impl Noise {
-    pub const ALL: [Self; 48] = [
+    pub const ALL: [Self; 50] = [
         Self::Click,
         Self::Tick,
         Self::Refused,
@@ -155,6 +158,8 @@ impl Noise {
         Self::Bear,
         Self::Salamander,
         Self::Crab,
+        Self::Famed,
+        Self::Mourned,
     ];
 
     /// Le cri d'un géant qui s'éveille.
@@ -228,7 +233,8 @@ impl Noise {
             Self::Ready | Self::Rival | Self::Offer | Self::Collapse | Self::Rubble => -26.0,
             Self::Season | Self::Surf | Self::Built => -25.0,
             Self::Bison | Self::Stag | Self::Turtle | Self::Bear | Self::Salamander | Self::Crab => -25.0,
-            Self::Idea => -24.0,
+            Self::Idea | Self::Mourned => -24.0,
+            Self::Famed => -23.0,
             Self::Soon | Self::Triumph | Self::Defeat => -22.0,
             Self::Epoch | Self::Victory => -21.0,
             Self::Alert => -20.0,
@@ -633,6 +639,47 @@ impl Noise {
                     v = v.tone((0.98, 1.9), 0.12, Reed, move |_| hz(note), breath);
                 }
                 v.dark(4200.0).room(0.35, 1.5)
+            }
+            // Quatre notes fières sur un petit tambour, et un cor tient la dernière.
+            Self::Famed => {
+                let mut f = c(3.0);
+                for (n, (at, note)) in [(0.0, 62.0), (0.17, 67.0), (0.34, 69.0), (0.62, 74.0)].into_iter().enumerate() {
+                    let loud = 0.75 + 0.12 * n as f32;
+                    f = f
+                        .pluck((at, 1.5), 0.6 * loud, note, 0.45)
+                        .wood(at, 0.4 * loud, note)
+                        .tone((at, 0.32), 0.75 * loud, Sine, |u| 104.0 * 0.5_f32.powf(u), ping)
+                        .hiss((at, 0.03), 0.25 * loud, |_| (900.0, 0.9), ping);
+                }
+                for (note, loud) in [(74.0, 0.2), (69.0, 0.14), (62.0, 0.16)] {
+                    let hz = hz(note);
+                    f = f.tone((0.62, 1.5), loud, Reed, move |u| hz * (1.0 + 0.004 * (u * 48.0).sin()), breath);
+                }
+                f.dark(4600.0).room(0.34, 1.3)
+            }
+            // Une grande cloche, deux coups très lents, et un tambour voilé dessous.
+            Self::Mourned => {
+                let mut m = c(5.6);
+                for (at, loud) in [(0.0, 1.0), (1.7, 0.8)] {
+                    let low = 146.8;
+                    let modes = [
+                        (low * 0.5, 0.9, 2.6),
+                        (low, 1.0, 2.0),
+                        (low * 1.19, 0.6, 1.5),
+                        (low * 1.5, 0.35, 1.0),
+                        (low * 2.0, 0.55, 0.9),
+                        (low * 2.76, 0.25, 0.45),
+                        (low * 4.1, 0.12, 0.2),
+                    ];
+                    m = m.ring(at, 0.05 * loud, &knock(0.0022), &modes).tone(
+                        (at, 0.6),
+                        0.7 * loud,
+                        Sine,
+                        |u| 70.0 * 0.6_f32.powf(u),
+                        ping,
+                    );
+                }
+                m.dark(2600.0).room(0.45, 2.0)
             }
             // L'air entre, longtemps ; un silence ; il ressort en ronflant à peine.
             Self::Slumber => {

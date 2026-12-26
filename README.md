@@ -97,6 +97,15 @@ Là où l'on fond le métal, on forge aussi : à chaque époque, des lames plus 
 Le cercle des anciens y ajoute une découverte pour l'armée : des montures plus vives, des engins plus forts, des blessés qui guérissent
 partout. Une fois l'ouvrage fait, tout le monde en profite.
 
+### Et ceux dont on se souvient
+
+![Trois légendes et leurs statues : qui a survécu à trois batailles, qui a abattu dix bêtes, qui a vu la moitié de l'île](docs/legendes.jpg)
+
+Pas de héros à acheter : ils naissent de ce qu'ils ont fait. Qui survit à trois batailles, abat dix bêtes ou découvre la moitié de
+l'île entre dans la légende : il y gagne un nom, une allure à lui, et un don. L'un donne du cœur à tous les soldats autour de lui,
+l'autre frappe de plus loin, le dernier marche plus vite et voit plus loin. Un village n'en a qu'un de chaque sorte à la fois. Quand
+il tombe, sa statue se dresse près du foyer : la souris y lit son nom, et le film de la partie raconte son histoire.
+
 ### Une époque, une matière
 
 ![Les cinq manufactures et ce qui en sort : des briques, de l'étoffe, de l'acier, du plastique et des prismes](docs/manufactures.jpg)

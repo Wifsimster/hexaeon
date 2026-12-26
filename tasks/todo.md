@@ -47,7 +47,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **13. Le film de la partie** : à la fin, l'île grandit en accéléré, de la première hutte aux étoiles, et s'enregistre pour ses amis
 - [x] **14. Les vestiges** : une nouvelle île garde les ruines des villages de ses parties passées ; on les fouille, on y gagne du savoir
 - [x] **15. Le gardien** : un géant dort sur chaque île, comme une colline ; il s'éveille contre qui salit trop la terre, et s'apaise si on la soigne
-- [ ] **16. Les légendes** : pas de héros à acheter, ils naissent de ce qu'ils ont fait : un nom, une allure, un petit don, et une statue s'ils tombent
+- [x] **16. Les légendes** : pas de héros à acheter, ils naissent de ce qu'ils ont fait : un nom, une allure, un petit don, et une statue s'ils tombent
 
 ## Étape 2 : ce qui a été fait
 
@@ -386,6 +386,17 @@ Au milieu de l'île dort un géant que l'on prend pour une colline. L'industrie 
 - [x] Note des nouveautés avec son film, README, trois langues, `duo.py`.
 
 Ce que l'on ne fait pas : un géant à dresser, ni un géant à soi.
+
+## Étape 16 : les légendes
+
+Pas de héros à acheter : ils naissent de ce qu'ils ont fait, et l'on s'en souvient.
+
+- [x] **Qui en devient une** (`crates/sim/src/legend.rs`). Un soldat, un chasseur ou un cavalier qui sort vivant de trois batailles (il y a rendu autant de points que sa propre santé), abat dix bêtes, ou découvre le premier la moitié de la terre ferme. Jamais un colon, un engin, une caravane ni un mercenaire. Un peuple n'en a qu'une de chaque sorte à la fois, et n'en retrouve une autre que cinq minutes après sa chute.
+- [x] **Son don**. Santé + 50 %, et : les soldats de son camp frappent 15 % plus fort près d'une légende de guerre ; une légende de chasse frappe 25 % plus fort et de plus loin ; une légende des chemins voit 50 % plus loin et marche 25 % plus vite.
+- [x] **Sa statue**. Quand elle tombe, elle se dresse en vue du foyer, à l'écart des chemins, cinq au plus par village. Elle reste, même si le village tombe.
+- [x] **À voir** (`tools/models/legends/`, `folk.rs`, `glory.rs`, `statue.rs`) : dix-huit parures, trois par époque, à pied comme sur les six montures. Quand un nom naît, il brandit son arme dans un souffle d'or et les siens l'acclament. Sa statue, le même corps en pierre, en bronze ou en lumière, monte sous une toile que l'on tire, tourne le dos au foyer, a ses lampes la nuit, et des flâneurs s'y arrêtent.
+- [x] **Ce que l'on en lit** (`renown.rs`). Un nom parmi quarante-huit, sur sa carte avec ce qu'elle a fait et son don, au-dessus d'elle quand on la choisit ou la vise, et au-dessus de sa statue avec ses dates. Un soldat qui s'en approche le dit : « Vers la légende : 2/3 batailles ». Les légendes d'une partie sont au bilan, sous le nom de leur peuple, et le film s'arrête à leur naissance et à leur chute.
+- [x] **Mesuré** (`duels -- légendes`) : de zéro à deux par partie, presque toujours une statue. Une légende ne renverse pas une partie : le plus fort gagne aussi souvent qu'avant.
 
 ## À décider en jouant
 

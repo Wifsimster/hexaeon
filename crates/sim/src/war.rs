@@ -5,6 +5,7 @@
 
 use crate::ages::{AGES, arms};
 use crate::land::UNIT_RADIUS;
+use crate::legend::{AIM, EYES, Fame, STEP};
 use crate::lore::Gift;
 use crate::terrain::{Biome, Water};
 use crate::works::Kind;
@@ -154,7 +155,7 @@ impl Unit {
 
     /// Ses points quand il va bien.
     pub fn full(&self) -> i32 {
-        part(part(self.kind.trade().hp, self.worth(|s| s.hp, |m| m.hp)), arms(self.age))
+        part(part(part(self.kind.trade().hp, self.worth(|s| s.hp, |m| m.hp)), arms(self.age)), self.tough())
     }
 
     pub fn damage(&self) -> i32 {
@@ -171,7 +172,7 @@ impl Unit {
     }
 
     pub fn view(&self) -> i32 {
-        part(self.kind.trade().view, self.steed().map_or(100, |s| s.view))
+        part(self.kind.trade().view, self.steed().map_or(100, |s| s.view) + self.famed(Fame::Trail, EYES))
     }
 
     /// Entre deux coups.
@@ -208,14 +209,17 @@ impl Unit {
 impl World {
     /// Ce que frappe cette personne.
     pub fn might(&self, u: &Unit) -> i32 {
-        let more = self.gift(u.owner, u.kind.arm()) + self.war(u, Gift::Arms);
-        (u.damage() * (100 + more) + 50) / 100
+        (u.damage() * (100 + self.spur(u)) + 50) / 100
     }
 
     /// Ce que ses coups enlèvent à un bâtiment.
     pub fn wreck(&self, u: &Unit) -> i32 {
-        let more = self.gift(u.owner, u.kind.arm()) + self.war(u, Gift::Arms);
-        (u.raze() * (100 + more) + 50) / 100
+        (u.raze() * (100 + self.spur(u)) + 50) / 100
+    }
+
+    /// Ce que son savoir, et une légende, ajoutent à ses coups.
+    fn spur(&self, u: &Unit) -> i32 {
+        self.gift(u.owner, u.kind.arm()) + self.war(u, Gift::Arms) + self.cheer(u) + u.famed(Fame::Hunt, AIM)
     }
 
     /// Ce qu'elle retire de chaque coup, en points.
@@ -226,13 +230,13 @@ impl World {
     /// Son allonge, comptée de bord à bord.
     pub fn reach(&self, u: &Unit) -> i32 {
         let far = u.machine().map_or(u.kind.trade().range, |m| m.range);
-        if u.shoots() { self.more(u.owner, Gift::Reach, far) } else { far }
+        if u.shoots() { self.more(u.owner, Gift::Reach, part(far, 100 + u.famed(Fame::Hunt, AIM))) } else { far }
     }
 
     /// Le chemin qu'elle fait en un pas, sur un sol qui ne la gêne pas.
     pub fn stride(&self, u: &Unit) -> i32 {
         let mount = if u.steed().is_some() { self.gift(u.owner, Gift::Mount) } else { 0 };
-        (u.speed() * (100 + mount + self.war(u, Gift::March)) + 50) / 100
+        (u.speed() * (100 + mount + self.war(u, Gift::March) + u.famed(Fame::Trail, STEP)) + 50) / 100
     }
 
     /// Ce don, pour qui se bat.

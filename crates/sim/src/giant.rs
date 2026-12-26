@@ -460,6 +460,7 @@ impl World {
         }
         let (x, z, beaten) = (g.x, g.z, g.hp <= 0);
         self.events.push(Event::Hurt { owner: crate::fauna::NOBODY, on: Target::Giant, by, x, z });
+        self.clash(by, damage);
         if beaten && let Some(mut g) = self.giant.take() {
             g.hp = 0;
             if let Some(player) = first(&g.harm) {

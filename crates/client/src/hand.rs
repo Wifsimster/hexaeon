@@ -34,6 +34,7 @@ use crate::port;
 use crate::pose;
 use crate::relics;
 use crate::relief::{Relief, place, unplace};
+use crate::renown;
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
 use crate::text::T;
@@ -203,6 +204,8 @@ pub struct Picked {
     pub drag: Option<Vec2>,
     /// Ce qui est sous la souris.
     pub over: Option<Target>,
+    /// Ou bien la statue de cette légende.
+    pub stone: Option<usize>,
     /// Parmi plusieurs sortes, celle dont on montre les ordres.
     focus: usize,
     /// La façade du bâtiment que l'on pose, si la personne l'a tournée elle-même, et la fraction de cran en attente.
@@ -233,6 +236,7 @@ impl Default for Picked {
             ground: Biome::Meadow,
             drag: None,
             over: None,
+            stone: None,
             focus: 0,
             // La façade vers la personne qui joue.
             turn: 64,
@@ -974,6 +978,8 @@ fn touch(
     let ray = cursor.filter(|_| !over.0).and_then(|at| view.ray(at));
     let ground = ray.and_then(|ray| relief.hit(ray));
     picked.over = ray.filter(|_| picked.drag.is_none()).and_then(|ray| under(play, relief, ray));
+    picked.stone =
+        ray.filter(|_| picked.drag.is_none() && picked.over.is_none()).and_then(|ray| renown::under(play, relief, ray));
     let left = buttons.just_pressed(MouseButton::Left) && ray.is_some();
     let right = buttons.just_pressed(MouseButton::Right) && ray.is_some();
     let mut orders: Vec<Command> = Vec::new();

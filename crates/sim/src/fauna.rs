@@ -474,6 +474,9 @@ impl World {
             (b.mood, b.until, b.way) = (Mood::Dead, tick + ROT, (x, z));
         }
         self.events.push(if killed { Event::Downed(id) } else { Event::Struck(id) });
+        if killed {
+            self.felled(by);
+        }
         let from = from.unwrap_or((x, z));
         let mut beasts = std::mem::take(&mut self.fauna.beasts);
         for b in beasts.iter_mut().filter(|b| b.herd == herd && !b.dead() && length(b.x - x, b.z - z) < HERD) {

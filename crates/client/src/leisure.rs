@@ -8,11 +8,12 @@ use bevy::prelude::*;
 use sim::{Kind, Unit};
 
 use crate::eye::Lens;
-use crate::folk::{CHEER, HEED, LEISURE, SIT, SQUAT, TALK, WAVE};
+use crate::folk::{BOWED, CHEER, HEED, LEISURE, SIT, SQUAT, TALK, WAVE};
 use crate::game::{Isle, Play, Session};
 use crate::hand::Hand;
 use crate::noel::Noel;
 use crate::relief::{Relief, dice, unplace};
+use crate::statue;
 use crate::units::{between, seen};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -26,6 +27,8 @@ enum Pastime {
     Stroll,
     /// Avec celui-là.
     Chat(u32),
+    /// Devant la statue de l'un des siens, qui se dresse là.
+    Honor(Vec2),
 }
 
 /// Ce que fait quelqu'un en attendant, depuis quand, et l'écart où il va.
@@ -48,6 +51,10 @@ pub struct Leisure {
 
 /// Il ne s'éloigne pas plus de l'endroit où on le trouvera : cliquer sur lui doit rester facile.
 const LEASH: f32 = 1.3;
+/// Sauf pour aller se recueillir ; il revient aussitôt après.
+const PILGRIM: f32 = 3.2;
+/// Une fois sur tant, et pas plus de deux devant la même statue.
+const HONORS: f32 = 0.16;
 /// En rayons d'hexagone par seconde : il a le temps, puis il se presse.
 const AMBLE: f32 = 0.62;
 const HURRY: f32 = 1.8;
@@ -85,6 +92,7 @@ impl Ease {
                 let still = t > 0.22 && self.until - now > 0.22;
                 (if still { SIT + frame(t, 6.4) } else { SQUAT }, Some(to))
             }
+            Pastime::Honor(at) => (BOWED + frame(t, 4.6), Some(at)),
             Pastime::Chat(other) => {
                 // Chacun son tour.
                 let mine = (t / 2.6) as u32 % 2 == u32::from(id < other);
@@ -153,6 +161,10 @@ impl Leisure {
         let at = base + off(id);
         let turn = self.all[&id].turn + 1;
         let luck = |k: u32| dice(id.wrapping_mul(7919) ^ turn.wrapping_mul(104_729) ^ k);
+        if off(id).length() > LEASH {
+            let back = off(id).normalize() * 0.5 * LEASH;
+            return vec![(id, Pastime::Stroll, back, back.distance(off(id)) / AMBLE + 1.0)];
+        }
         if turn % 3 == 1 {
             return vec![(id, Pastime::Wave, off(id), CALL)];
         }
@@ -169,10 +181,25 @@ impl Leisure {
             };
             (1..=steps as u32).all(dry) && crowd.iter().all(|(id, p)| but.contains(id) || p.distance(to) > ROOM)
         };
+        if luck(8) < HONORS {
+            let there = |s: &statue::Standing| self.all.values().filter(|e| e.what == Pastime::Honor(s.at)).count();
+            let mut ours = statue::all(play).filter(|s| s.owner == owner && there(s) < 2);
+            let place = ours.find_map(|s| {
+                // Un peu de côté : elle tourne le dos au foyer d'où ils viennent.
+                let mut sides = [1.05, -1.05].into_iter().map(|a: f32| s.at + Vec2::from_angle(a).rotate(s.front()) * 0.95);
+                let to = sides.find(|to| to.distance(base) < PILGRIM && open(at, *to, [id, id]))?;
+                Some((s.at, to))
+            });
+            if let Some((statue, to)) = place {
+                return vec![(id, Pastime::Honor(statue), to - base, at.distance(to) / AMBLE + 7.0 + 4.0 * luck(9))];
+            }
+        }
         if luck(1) < 0.5 {
             // Le plus proche de ceux qui attendent aussi, si l'on peut se retrouver à mi-chemin.
             let free = |o: u32, e: &Ease| {
-                o != id && idle[&o].1 == owner && !matches!(e.what, Pastime::Wave | Pastime::Cheer | Pastime::Chat(_))
+                o != id
+                    && idle[&o].1 == owner
+                    && !matches!(e.what, Pastime::Wave | Pastime::Cheer | Pastime::Chat(_) | Pastime::Honor(_))
             };
             let meet = self.all.iter().filter(|(o, e)| free(**o, e)).filter_map(|(&o, _)| {
                 let there = idle[&o].0 + off(o);
@@ -199,7 +226,7 @@ impl Leisure {
     }
 }
 
-fn idle_away(
+pub fn idle_away(
     (time, isle, noel): (Res<Time>, Res<Isle>, Res<Noel>),
     (mut session, mut leisure): (ResMut<Session>, ResMut<Leisure>),
     camera: Query<&Transform, With<Lens>>,
@@ -226,9 +253,35 @@ impl Plugin for LeisurePlugin {
 mod tests {
     use std::sync::Arc;
 
-    use sim::{Command, GameMap, MapSize, Order, Setup};
+    use sim::{Command, Fame, GameMap, MapSize, Order, Setup};
 
     use super::*;
+
+    /// Devant la statue de l'un des leurs, on vient se recueillir, jamais à plus de deux, et l'on rentre ensuite.
+    #[test]
+    fn some_pay_their_respects() {
+        let map = Arc::new(GameMap::generate(&Setup::new("RESPECT", MapSize::Small, 2)));
+        let relief = Relief::new(&map);
+        let mut play = Play::new(map, 0, false);
+        let spot = play.world.units.iter().find(|u| u.owner == 0).map(|u| (u.x, u.z)).unwrap();
+        let hero = play.world.enlist(0, (Kind::Warrior, sim::Biome::Meadow, 0), spot);
+        play.world.crown(hero, Fame::Battle);
+        play.world.units.iter_mut().filter(|u| u.id == hero).for_each(|u| u.hp = 0);
+        (0..40).for_each(|_| play.world.step(&[]));
+        assert_eq!(statue::all(&play).count(), 1, "la statue manque");
+        let (mut leisure, dt, mut came) = (Leisure::default(), 1.0 / 30.0, 0);
+        for n in 0..30 * 240 {
+            leisure.pass(&mut play, (&relief, Vec2::new(0.0, 40.0)), (n as f32 * dt, dt));
+            let there = leisure.all.values().filter(|e| matches!(e.what, Pastime::Honor(_))).count();
+            assert!(there <= 2, "{there} à la fois");
+            came += u32::from(there > 0);
+            assert!(play.astray.values().all(|off| off.length() < PILGRIM));
+            let mut strays = leisure.all.values().filter(|e| e.goal.length() > LEASH + 0.01);
+            assert!(strays.all(|e| matches!(e.what, Pastime::Honor(_))), "resté loin de chez lui");
+        }
+        // Discret : bien moins de la moitié du temps.
+        assert!((60..30 * 120).contains(&came), "{came} images sur {}", 30 * 240);
+    }
 
     /// Au début d'une partie, tout le monde attend : on les voit appeler, puis tout le reste, sans jamais aller loin.
     #[test]
@@ -250,6 +303,7 @@ mod tests {
                         Pastime::Wave | Pastime::Cheer => 1,
                         Pastime::Sit => 2,
                         Pastime::Stroll => 3,
+                        Pastime::Honor(_) => unreachable!("il n'y a pas de statue"),
                         Pastime::Chat(o) => {
                             assert!(
                                 leisure.of(o).is_some_and(|o| o.what == Pastime::Chat(*id)) || e.until <= n as f32 * dt + 0.1

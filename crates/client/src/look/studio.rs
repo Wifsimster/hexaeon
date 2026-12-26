@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use sim::lore::{CREEDS, LESSONS};
-use sim::{AGES, Biome, Creed, Good, Kind, Lesson, Make, Species};
+use sim::{AGES, Biome, Creed, Fame, Good, Kind, Lesson, Make, Species};
 
 use super::library::{self, Library, Model, SIZE, tag};
 use super::{Grade, Paints, sunlight, textures};
@@ -26,7 +26,7 @@ use crate::palette::{CREAM, TEAMS};
 use crate::relics;
 use crate::trade::{self, STALLS};
 use crate::ui::Look;
-use crate::{convoy, giant, riders, ships, town, wild};
+use crate::{convoy, giant, riders, ships, statue, town, wild};
 
 /// Le côté d'une photo, en points.
 const CELL: usize = 192;
@@ -36,8 +36,13 @@ const EACH: usize = Biome::ALL.len() + AGES;
 const HOUSES: usize = Make::ALL.len() * EACH;
 const RIDERS: usize = HOUSES + Kind::ALL.len();
 const PEOPLE: usize = RIDERS + Biome::ALL.len();
+const SHIP: usize = PEOPLE + Order::ALL.len();
+const LEGENDS: usize = SHIP + 1;
+/// Une légende se bat à pied, de près ou de loin, ou monte la bête de l'un des terrains.
+const MANNERS: usize = 2 + Biome::ALL.len();
+const STATUES: usize = LEGENDS + Fame::ALL.len() * MANNERS;
 /// Ceux qui portent les couleurs d'un joueur. Les autres attendent la rangée suivante.
-const OWNED: usize = PEOPLE + Order::ALL.len() + 1;
+const OWNED: usize = STATUES + Fame::ALL.len();
 const COMMON: usize = OWNED.next_multiple_of(ACROSS);
 const GOODS: usize = COMMON + Good::ALL.len();
 const BEASTS: usize = GOODS + Species::ALL.len();
@@ -64,7 +69,7 @@ const FILL: f32 = 0.95;
 /// L'appareil regarde un peu de haut, et chacun lui montre deux côtés.
 const PITCH: f32 = 0.5;
 const TURN: f32 = 0.62;
-const AWAY: f32 = 92.0;
+const AWAY: f32 = 96.0;
 /// Sous l'île : en altitude, les toits se couvrent de neige.
 const PLACE: Vec3 = Vec3::new(0.0, -100.0, 0.0);
 /// Ce que l'on garde du sol sous un bâtiment, en tuiles. Le reste de ses fondations est fait pour les pentes.
@@ -115,6 +120,10 @@ pub enum Shot {
     Folk(Kind),
     /// Un cavalier, sur la monture de ce sol.
     Rider(Biome),
+    /// Le portrait d'une légende : son exploit, son métier, et la monture de ce sol.
+    Legend(Fame, Kind, Biome),
+    /// La statue que l'on dresse à qui s'est fait un nom ainsi.
+    Statue(Fame),
     Good(Good),
     Order(Order),
     /// Le navire d'un port.
@@ -280,6 +289,12 @@ impl Token {
     }
 }
 
+/// Les métiers dont on peut faire une légende, et sur quelle monture.
+fn manners() -> impl Iterator<Item = (Kind, Biome)> {
+    let afoot = [Kind::Hunter, Kind::Warrior].map(|kind| (kind, Biome::Meadow));
+    afoot.into_iter().chain(Biome::ALL.map(|ground| (Kind::Rider, ground)))
+}
+
 /// Dans l'ordre des photos.
 fn shots(now: Scene) -> impl Iterator<Item = Shot> {
     let houses = Make::ALL.into_iter().flat_map(move |make| {
@@ -291,6 +306,8 @@ fn shots(now: Scene) -> impl Iterator<Item = Shot> {
         .chain(Biome::ALL.map(Shot::Rider))
         .chain(Order::ALL.map(Shot::Order))
         .chain([Shot::Ship])
+        .chain(Fame::ALL.into_iter().flat_map(|fame| manners().map(move |(kind, ground)| Shot::Legend(fame, kind, ground))))
+        .chain(Fame::ALL.map(Shot::Statue))
         .chain(Good::ALL.map(Shot::Good))
         .chain(Species::ALL.map(Shot::Beast))
         .chain((0..STALLS).map(Shot::Stall))
@@ -315,7 +332,16 @@ fn rank(shot: Shot, now: Scene) -> usize {
         Shot::Folk(kind) => HOUSES + kind as usize,
         Shot::Rider(ground) => RIDERS + ground as usize,
         Shot::Order(order) => PEOPLE + order as usize,
-        Shot::Ship => OWNED - 1,
+        Shot::Ship => SHIP,
+        Shot::Legend(fame, kind, ground) => {
+            let manner = match kind {
+                Kind::Hunter => 0,
+                Kind::Rider => 2 + ground as usize,
+                _ => 1,
+            };
+            LEGENDS + fame as usize * MANNERS + manner
+        }
+        Shot::Statue(fame) => STATUES + fame as usize,
         Shot::Good(good) => COMMON + good as usize,
         Shot::Beast(species) => GOODS + species as usize,
         Shot::Stall(k) => BEASTS + k,
@@ -378,6 +404,22 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
         Shot::Folk(Kind::Engine) => (convoy::whole(library, true, age), SIZE, TURN),
         Shot::Folk(Kind::Rider) => (riders::whole(library, home, age), 1.0, TURN),
         Shot::Rider(ground) => (riders::whole(library, ground, age), 1.0, TURN),
+        Shot::Legend(fame, kind, ground) => {
+            let way = Quat::from_rotation_y(-TURN) * vec3(0.0, PITCH.sin(), PITCH.cos());
+            let mut model = if kind == Kind::Rider {
+                let mut on = riders::posed(library, (ground, age as u8, (0, Some(fame))), Gait::Rest, 0, false);
+                on.medal(vec3(0.0, riders::crown(ground) - 0.55, 0.12), way, (0.7, 0.98));
+                return (on, 1.0, TURN);
+            } else {
+                person(library, Role { fame: Some(fame), ..Role::new(kind, age as u8, 0) }, 0, false)
+            };
+            model.medal(vec3(0.0, 0.62, 0.0), way, (0.46, 0.94));
+            (model, 1.0, TURN)
+        }
+        Shot::Statue(fame) => {
+            let kind = if fame == Fame::Battle { Kind::Warrior } else { Kind::Hunter };
+            (statue::sculpted(library, (fame, kind, age as u8, home), 0, false), 1.0, TURN)
+        }
         // Presque de profil : il est bien plus long que haut.
         Shot::Ship => (ships::whole(library, age), SIZE, 1.05),
         Shot::Good(Good::Coin) => (library.copy(&trade::coin(age)), SIZE, TURN),

@@ -14,6 +14,7 @@ mod fire;
 mod folk;
 mod game;
 mod giant;
+mod glory;
 mod guardian;
 mod guide;
 mod hand;
@@ -39,6 +40,7 @@ mod puff;
 mod record;
 mod relics;
 mod relief;
+mod renown;
 mod riders;
 mod saves;
 mod script;
@@ -46,6 +48,7 @@ mod season;
 mod settings;
 mod ships;
 mod sound;
+mod statue;
 mod tale;
 mod talk;
 mod temper;
@@ -97,7 +100,7 @@ fn main() {
             guide::GuidePlugin,
             (tale::TalePlugin, film::FilmPlugin),
             town::TownPlugin,
-            (trade::TradePlugin, camp::CampPlugin, relics::RelicsPlugin),
+            (trade::TradePlugin, camp::CampPlugin, relics::RelicsPlugin, glory::GloryPlugin, statue::StatuePlugin),
             herald::HeraldPlugin,
             talk::TalkPlugin,
             season::SeasonPlugin,
@@ -113,6 +116,7 @@ fn main() {
                 lack::LackPlugin,
                 giant::GiantPlugin,
                 guardian::GuardianPlugin,
+                renown::RenownPlugin,
             ),
             noel::NoelPlugin,
         ),

@@ -11,7 +11,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use image_webp::{DecodingError, WebPDecoder};
-use sim::{Biome, Make};
+use sim::{Biome, Fame, Kind, Make};
 
 use crate::look::studio::{Order, Shot, Studio};
 use crate::settings::{Settings, VERSION, option};
@@ -37,6 +37,14 @@ macro_rules! film {
 
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
+    Note {
+        id: 30,
+        fix: false,
+        title: T::NoteLegends,
+        text: T::NoteLegendsText,
+        shot: Shot::Legend(Fame::Battle, Kind::Warrior, Biome::Meadow),
+        film: film!("legendes"),
+    },
     Note {
         id: 29,
         fix: false,
@@ -79,14 +87,6 @@ pub static NOTES: [Note; 8] = [
         film: film!("routes"),
     },
     Note { id: 23, fix: false, title: T::NoteSea, text: T::NoteSeaText, shot: Shot::Ship, film: film!("navires") },
-    Note {
-        id: 22,
-        fix: false,
-        title: T::NoteTeams,
-        text: T::NoteTeamsText,
-        shot: Shot::Order(Order::Rally),
-        film: film!("equipes"),
-    },
 ];
 
 /// La note, la version qui l'a apportée et le jour de cette version, lus dans git au moment de publier (`tools/journal.py`). La

@@ -77,7 +77,7 @@ impl Plan {
         let end = record.end.map_or(first, |(tick, _)| tick as f32).max(first + 1.0);
         let spot = |(x, z): (i32, i32)| place(map, x, z);
         let home = spot(map.terrain.grid.center(map.starts[usize::from(me)]));
-        let halts = halts(&record.peaks, (first, end));
+        let halts = halts(&record.peaks, me, (first, end));
         // Une longue partie ne fait pas un film sans fin : on y va plus vite.
         let sweep = ((end - first) / 1400.0).clamp(5.0, 15.0);
         let fast = ((end - first) / sweep).max(STOP);
@@ -105,9 +105,13 @@ impl Plan {
         let last = record.peaks.iter().rev().find(ending).map_or(home, |p| spot(p.at));
         let when = |p: &Peak| between(&beats, middle(p), |b| (b.y, b.x));
         let stops = halts.iter().map(|p| Halt { when: when(p), at: spot(p.at) }).collect();
-        // Mes époques, et ce sur quoi l'on s'arrête.
-        let ages = record.peaks.iter().filter(|p| matches!(p.what, What::Age(who, _) if who == me));
-        let told = ages.chain(&halts).filter(|p| (first..end).contains(&middle(p)));
+        // Mes époques, mes légendes, et ce sur quoi l'on s'arrête.
+        let mine = |p: &&Peak| match p.what {
+            What::Age(who, _) => who == me,
+            What::Famed(hero) | What::Mourned(hero) => hero.owner == me && !halts.contains(p),
+            _ => false,
+        };
+        let told = record.peaks.iter().filter(mine).chain(&halts).filter(|p| (first..end).contains(&middle(p)));
         let mut words: Vec<Words> = told.map(|p| Words { when: (when(p) - LEAD).max(0.0), what: p.what }).collect();
         words.sort_by(|a, b| a.when.total_cmp(&b.when));
         Self { beats, halts: stops, words, home, last, wide: half(map).max_element(), end: now }
@@ -163,11 +167,13 @@ fn middle(peak: &Peak) -> f32 {
 }
 
 /// Où s'arrêter : là où il s'est passé le plus de choses, sans que deux arrêts se touchent.
-fn halts(peaks: &[Peak], (first, end): (f32, f32)) -> Vec<Peak> {
+fn halts(peaks: &[Peak], me: u8, (first, end): (f32, f32)) -> Vec<Peak> {
     let weight = |p: &Peak| match p.what {
         What::Fell(_) => 60,
         What::Giant(_) => 50,
         What::Wonder(_) => 40,
+        What::Mourned(hero) if hero.owner == me => 30,
+        What::Famed(hero) if hero.owner == me => 20,
         What::Battle(n) if n >= FEW => n,
         _ => 0,
     };
@@ -250,7 +256,7 @@ mod tests {
             peak(What::Fell(2), 20_000, 20_000),
             peak(What::Battle(30), 29_500, 29_900),
         ];
-        let kept: Vec<What> = halts(&all, (0.0, 30_000.0)).iter().map(|p| p.what).collect();
+        let kept: Vec<What> = halts(&all, 0, (0.0, 30_000.0)).iter().map(|p| p.what).collect();
         // Ni l'escarmouche, ni la bataille voisine d'une plus grande, ni la fin, qui a sa propre scène.
         assert_eq!(kept, [What::Battle(20), What::Fell(2)]);
     }
