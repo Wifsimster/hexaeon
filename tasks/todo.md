@@ -42,6 +42,12 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **8. En équipe** : des camps, une vue commune, des dons et des appels à l'aide
 - [x] **9. La mer** : un marché bâti au bord de l'eau devient un port, et ses navires vont commercer au large
 - [x] **10. Les routes** : elles se tracent toutes seules dès le bronze, chaque époque les refait, et les caravanes les suivent
+- [x] **11. Une armée qui marche ensemble** (`feat/armee`) : au pas du plus lent, ceux qui cognent devant, ceux qui tirent derrière, les engins au milieu
+- [ ] **12. La nuit** : le soir tombe, les fenêtres s'allument, et chaque époque éclaire ses routes à sa façon. Rien que pour l'œil
+- [ ] **13. Le film de la partie** : à la fin, l'île grandit en accéléré, de la première hutte aux étoiles, et s'enregistre pour ses amis
+- [ ] **14. Les vestiges** : une nouvelle île garde les ruines des villages de ses parties passées ; on les fouille, on y gagne du savoir
+- [ ] **15. Le gardien** : un géant dort sur chaque île, comme une colline ; il s'éveille contre qui salit trop la terre, et s'apaise si on la soigne
+- [ ] **16. Les légendes** : pas de héros à acheter, ils naissent de ce qu'ils ont fait : un nom, une allure, un petit don, et une statue s'ils tombent
 
 ## Étape 2 : ce qui a été fait
 
@@ -317,6 +323,19 @@ pierre. Les repaver n'a pas suffi : ce sont maintenant de vraies routes, qui se 
 - [x] **L'équilibre** : cinq terrains entre 47 et 55 victoires sur cent, comme avant (environ 500 parties par terrain). L'ordinateur facile n'est pas devenu plus dangereux : un village sans armée tient toujours, 100 fois sur cent à quarante minutes.
 - [x] **À l'écran** (`streets.rs`, `ground.wesl`) : pierres plates et ornières, pavés, granit et trottoirs, goudron et lignes blanches, dalles lumineuses ; la pierre ou le bois du pays, la neige que l'on a dégagée, une place devant le foyer, un tour devant chaque porte. Les chantiers partent du foyer. Sur la petite carte aussi. Pas d'image par seconde de perdue.
 - [x] Parties en ligne identiques des deux côtés, partie enregistrée, note des nouveautés avec son film, README.
+
+## Étape 11 : une armée qui marche ensemble
+
+Avant, sur la même route, les cavaliers arrivaient en 17 s, les guerriers en 22 et les engins en 42 : une armée s'étirait sur 32 pas de 47, et les plus vifs mouraient seuls.
+
+- [x] **Les rangs** (`feat/armee`, `ranks.rs`). Ceux qui partent côte à côte et ne vont pas du même pas forment une troupe, dès qu'il s'y trouve un soldat. Elle va au pas du plus lent : guerriers et cavaliers devant, engins au milieu, tireurs derrière, colons sous escorte tout au fond. À l'arrivée, chacun prend place dans cet ordre.
+  - On s'attend : trop avancé, on ralentit ; en retard, on court. Du premier au dernier arrivé, l'écart est plus de trois fois plus court, et le dernier ne perd presque rien.
+  - Au premier ennemi, ou en vue du village que l'on attaque, chacun charge ; puis on se remet en rang. Qui ne fait que passer et reçoit des coups n'attend plus personne.
+  - Deux clics droits au même endroit (`Command::Rush`), et chacun court. On quitte une bataille de la même façon.
+  - Un homme ne fait plus reculer un engin en le poussant : c'est lui qui s'écarte.
+- [x] **L'ordinateur** marche par les mêmes ordres, donc en rang lui aussi. L'équilibre n'a pas bougé : les cinq terrains entre 45 et 59 victoires sur cent, contre 46 à 61 avant, et un village sans armée tient aussi bien face à l'ordinateur facile (97 à 100 fois sur cent à quarante minutes, contre 95 à 99).
+- [x] **À l'écran** : la première fois, le héraut dit comment courir ; la fiche de « Déplacer » aussi.
+- [x] Parties en ligne identiques des deux côtés (`tools/duo.py` et `duo.py 6600`), partie enregistrée, protocole 27, note des nouveautés avec son film, README.
 
 ## À décider en jouant
 

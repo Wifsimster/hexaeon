@@ -482,13 +482,18 @@ impl World {
             }
             return;
         };
-        let mut walkers = Vec::new();
+        let (mut walkers, mut raiders) = (Vec::new(), Vec::new());
         for k in units {
             match self.job(k, on) {
+                // On court après quelqu'un, mais l'on marche sur un village tous ensemble.
+                Some(Task::Attack(Target::Building(_))) => raiders.push(k),
                 Some(task) => self.give(k, task, after),
                 None => walkers.push(k),
             }
         }
+        let troops = self.muster(&raiders, Walk::March, after);
+        raiders.into_iter().for_each(|k| self.give(k, Task::Attack(on), after));
+        troops.iter().for_each(|troop| self.enroll(troop));
         self.send(walkers, x, z, Walk::Go, after);
     }
 

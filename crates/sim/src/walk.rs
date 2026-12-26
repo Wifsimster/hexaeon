@@ -38,7 +38,7 @@ pub struct Goal {
 }
 
 /// L'écart entre deux places d'un groupe à l'arrêt.
-const SPACING: i32 = 540;
+pub(crate) const SPACING: i32 = 540;
 const PUSH: i32 = 45;
 const PATIENCE: u8 = 30;
 const LOOK_AHEAD: usize = 7;
@@ -100,7 +100,9 @@ impl World {
                 self.units[k].run = 0;
                 continue;
             };
-            let full = self.stride(u);
+            // En rang, on va au pas des autres.
+            let ranked = u.pace > 0;
+            let full = if ranked { self.stride(u).min(i32::from(u.pace)) } else { self.stride(u) };
             let slow = self.gift(u.owner, Gift::Trail) == 0;
             let Some(at) = self.land.cell(x, z) else { continue };
             if goal.done(x, z) {
@@ -169,7 +171,7 @@ impl World {
             let u = &mut self.units[k];
             if let Some(step) = self.land.slide((x, z), next, goal.way) {
                 (u.x, u.z) = step;
-                u.dash();
+                if ranked { u.run = 0 } else { u.dash() }
             } else {
                 goal.detour = Detour::ToCenter;
                 goal.way = center;
@@ -207,7 +209,8 @@ impl World {
                     if d == 0 {
                         (dx, dz, d) = (if k < o { 1 } else { -1 }, 0, 1);
                     }
-                    let force = ((room - d) / 4).clamp(1, PUSH);
+                    // Un homme ne fait pas reculer un engin : c'est lui qui s'écarte.
+                    let force = (((room - d) / 4).clamp(1, PUSH) * 2 * v.kind.girth() / room).max(1);
                     push[k].0 += dx * force / d;
                     push[k].1 += dz * force / d;
                 }

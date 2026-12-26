@@ -9,6 +9,7 @@
 - Noël a ses modèles à part, dans `noel.bin` : `node tools/models/export.ts --noel` (`tools/models/noel.ts`). Tout le reste du thème est dans `noel.rs`, et ne touche jamais à la partie.
 - Les bannières et le râtelier des mercenaires sont dans `hire.bin` : `node tools/models/export.ts --hire` (`tools/models/hire.ts`).
 - Les routes : `crates/sim/src/roads.rs` les trace (jamais à l'âge de pierre), `look/streets.rs` en fait deux cartes que lit `ground.wesl` : la distance au bord et l'époque, puis de quoi y ranger les pierres.
+- La marche en rang est dans `crates/sim/src/ranks.rs` : `send` et `employ` forment les troupes (`muster`), `align` règle le pas de chacun tous les quatre pas, et tout nouvel ordre en fait sortir (`give`).
 - Les navires et leurs pontons sont dans `sea.bin` : `node tools/models/export.ts --sea` (`tools/models/ships.ts`). `ships.rs` les anime, `port.rs` les mène sur l'île, `crates/sim/src/sea.rs` a les règles. Dans un scénario, `port 0` en bâtit un, `cherche navire` et `cherche retour` avancent jusqu'à son départ ou son retour.
 - Ce qui bouge pièce par pièce se dessine avec `tools/models/rig.ts` (chaque pièce a son pivot et son geste) et s'anime dans `convoy.rs`. À regarder image par image : `--vitrine convoy1 --geste route|virage|quai|chute --film 60`, ou l'étape `film nom 5` d'un scénario.
 - Deux horloges dans `crates/client` : ce qui bouge sur l'île suit `Time`, que la pause arrête (les shaders aussi, par `globals.time`) ; l'écran et la caméra suivent `Time<Real>`.

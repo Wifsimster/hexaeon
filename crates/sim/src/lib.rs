@@ -11,6 +11,7 @@ pub mod land;
 pub mod lore;
 pub mod mapgen;
 pub mod math;
+mod ranks;
 pub mod roads;
 pub mod save;
 mod scout;

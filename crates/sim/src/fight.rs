@@ -203,6 +203,9 @@ impl World {
                     u.foe = by;
                 }
                 let scout = matches!(u.task, Task::Scout(_)) && u.hp > 0;
+                // Sous les coups, qui ne fait que passer n'attend plus personne.
+                let troop = if matches!(u.task, Task::Go(_)) { u.troop } else { 0 };
+                self.scatter(troop);
                 if let (true, Some(foe)) = (gone, foe) {
                     self.credit(foe, Creed::War, 1);
                 }

@@ -68,6 +68,8 @@ pub struct Herald {
     sieges: Vec<(u32, u32)>,
     /// On a dit qu'une bande est à notre portée ; et les contrats, comptoir et fin, dont on a dit qu'ils s'achèvent.
     offered: bool,
+    /// On a dit que l'armée marche en rang.
+    ranked: bool,
     ending: Vec<(u32, u32)>,
     /// La partie se jouait à plusieurs, à l'image d'avant.
     online: bool,
@@ -481,6 +483,14 @@ impl Herald {
         }
     }
 
+    /// La première fois que l'on part en rang, comment faire autrement.
+    fn ranks(&mut self, play: &Play, lang: Lang) {
+        if !self.ranked && play.world.units.iter().any(|u| u.owner == play.me && u.ranked()) {
+            self.ranked = true;
+            self.say(Sign::Photo(Shot::Order(Order::Move), 0), lang.get(T::Ranked).into(), INK, None);
+        }
+    }
+
     fn near_fight(&self, at: Vec2) -> bool {
         self.alarms.iter().any(|(p, _)| p.distance(at) < SAME)
     }
@@ -538,6 +548,7 @@ fn listen(
         herald.hasten(play, settings.lang, &mut sound);
         herald.besieged(play, settings.lang, &mut sound);
         herald.hire(play, settings.lang, &mut sound);
+        herald.ranks(play, settings.lang);
     }
 }
 

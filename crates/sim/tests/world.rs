@@ -24,7 +24,7 @@ fn chaos(rng: &mut Rng, world: &World) -> Vec<Order> {
     let after = rng.below(4) == 0;
     let (x, z) = (rng.below(w as usize) as i32, rng.below(h as usize) as i32);
     let id = rng.below(60) as u32;
-    let command = match rng.below(19) {
+    let command = match rng.below(20) {
         0 => Command::Stop { units },
         1 => go(units, i32::MAX, i32::MIN),
         2 => Command::Hold { units },
@@ -53,6 +53,7 @@ fn chaos(rng: &mut Rng, world: &World) -> Vec<Order> {
             let route = Route { to, sell: good(rng.below(12)), buy: good(rng.below(12)) };
             Command::Route { market: units.first().copied().unwrap_or(id), route: (!id.is_multiple_of(7)).then_some(route) }
         }
+        18 => Command::Rush { units },
         _ => Command::Raze { building: id },
     };
     vec![Order { player, command }]
@@ -91,7 +92,7 @@ fn the_same_game_on_every_machine() {
     assert_eq!(got, REPLAYS);
 }
 
-const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 1858131565), (Fog::Full, 1566552968)];
+const REPLAYS: [(Fog, u32); 2] = [(Fog::Clear, 1356274959), (Fog::Full, 442975899)];
 
 #[test]
 fn a_different_order_changes_the_hash() {

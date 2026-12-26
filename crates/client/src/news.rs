@@ -38,6 +38,14 @@ macro_rules! film {
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
     Note {
+        id: 25,
+        fix: false,
+        title: T::NoteRanks,
+        text: T::NoteRanksText,
+        shot: Shot::Order(Order::Move),
+        film: film!("armee"),
+    },
+    Note {
         id: 24,
         fix: false,
         title: T::NoteRoads,
@@ -72,14 +80,6 @@ pub static NOTES: [Note; 8] = [
         film: film!("sons"),
     },
     Note { id: 18, fix: false, title: T::NoteNoel, text: T::NoteNoelText, shot: Shot::Token(Token::Merry), film: film!("noel") },
-    Note {
-        id: 17,
-        fix: false,
-        title: T::NoteParty,
-        text: T::NotePartyText,
-        shot: Shot::Token(Token::Solo),
-        film: film!("partie"),
-    },
 ];
 
 /// La note, la version qui l'a apportée et le jour de cette version, lus dans git au moment de publier (`tools/journal.py`). La
