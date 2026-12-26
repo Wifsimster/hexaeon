@@ -12,6 +12,7 @@ use crate::hud::WARN;
 use crate::look::studio::{Order, Shot, Token};
 use crate::mind;
 use crate::port::{self, Doing};
+use crate::relics::{ruins, title};
 use crate::relief::place;
 use crate::settings::Settings;
 use crate::sound::{Fray, Noise, Sound, Who, nearby};
@@ -30,6 +31,8 @@ const SAME: f32 = 14.0;
 const SOON: u16 = 1200;
 /// Un port que l'on n'assiège plus depuis ce temps : un autre siège se redira.
 const CALMER: u32 = 1200;
+/// Une partie qui a déjà duré tant de pas est une partie que l'on reprend.
+const SETTLED: u32 = 200;
 /// Jusqu'où, autour d'un de ses bâtiments, on est encore chez soi.
 const HOME: f32 = 9.0;
 /// Le temps que l'endroit clignote sur la petite carte.
@@ -68,6 +71,8 @@ pub struct Herald {
     sieges: Vec<(u32, u32)>,
     /// On a dit qu'une bande est à notre portée ; et les contrats, comptoir et fin, dont on a dit qu'ils s'achèvent.
     offered: bool,
+    /// Les ruines que l'on a déjà trouvées. `None` : on n'a pas encore regardé.
+    ruins: Option<Vec<u32>>,
     /// On a dit que l'armée marche en rang.
     ranked: bool,
     ending: Vec<(u32, u32)>,
@@ -262,6 +267,20 @@ impl Herald {
                 let text = format!("{text} · {}", mind::gift(lesson.find(home).gift, lang));
                 sound.play(Noise::Idea);
                 self.say(Sign::Photo(Shot::Lesson(*lesson), 0), text, GOOD, world.building(*house).map(|b| at(b.x, b.z)));
+            }
+            Event::Unearthed { player, ruin, lesson } if *player == me => {
+                let home = play.home();
+                let (sign, text) = match lesson {
+                    Some(lesson) => {
+                        let text = lang.with(T::Unearthed, lang.get(mind::name(*lesson, home)));
+                        let gift = mind::gift(lesson.find(home).gift, lang);
+                        (Shot::Lesson(*lesson), format!("{text} · {gift}"))
+                    }
+                    None => (Shot::Ruin, lang.get(T::UnearthedAll).into()),
+                };
+                sound.play(Noise::Idea);
+                let site = world.ruins.get(*ruin as usize).map(|r| at(r.x, r.z));
+                self.say(Sign::Photo(sign, 0), text, GOOD, site);
             }
             Event::Followed(who, creed) => {
                 let (sign, name) = (Sign::Photo(Shot::Creed(*creed), 0), lang.get(mind::creed(*creed)));
@@ -491,6 +510,19 @@ impl Herald {
         }
     }
 
+    /// Des ruines que l'on vient de trouver. À la reprise d'une partie, on les connaissait déjà.
+    fn unveil(&mut self, play: &Play, lang: Lang, sound: &mut Sound) {
+        let known: Vec<u32> = ruins(play).map(|(k, _)| k).collect();
+        let was = self.ruins.replace(known.clone()).unwrap_or_else(|| if play.world.tick > SETTLED { known } else { Vec::new() });
+        // La partie finie, toute l'île se montre : ce n'est plus une trouvaille.
+        for (k, ruin) in ruins(play).filter(|(k, r)| !was.contains(k) && r.left > 0 && !play.over()) {
+            let at = place(&play.world.map, ruin.x, ruin.z);
+            sound.play(Noise::Offer);
+            self.pulses.push((at, 0.0));
+            self.say(Sign::Photo(Shot::Ruin, 0), lang.with(T::RuinsFound, title(play, k, lang)), GOOD, Some(at));
+        }
+    }
+
     fn near_fight(&self, at: Vec2) -> bool {
         self.alarms.iter().any(|(p, _)| p.distance(at) < SAME)
     }
@@ -549,6 +581,7 @@ fn listen(
         herald.besieged(play, settings.lang, &mut sound);
         herald.hire(play, settings.lang, &mut sound);
         herald.ranks(play, settings.lang);
+        herald.unveil(play, settings.lang, &mut sound);
     }
 }
 

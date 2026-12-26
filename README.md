@@ -275,6 +275,15 @@ Rien ne s'annonce par un logo : la marée, l'éruption, le printemps, l'alarme o
 
 ![La carte de l'île, la marée qui monte, les annonces et la victoire, chacune avec son objet](docs/objets.jpg)
 
+### Et le souvenir de tes parties
+
+![D'anciens villages retrouvés : une Merveille sous le lierre, des murs noircis au pied d'un volcan, des maisons de la côte, et la même Merveille sous la neige](docs/vestiges.jpg)
+
+Un village dont l'histoire est finie ne disparaît pas. Sur l'île suivante, on en retrouve les ruines : ses vrais bâtiments, rongés et
+repris par la verdure de leur terrain, ses rues qui s'effacent, ses totems, et sa Merveille s'il en avait une. Un clic droit avec des
+colons, et ils y fouillent : ils en rapportent du savoir et, au dernier coup de pelle, une découverte que ce village connaissait.
+En ligne, chacun apporte le sien, et tout le monde peut y fouiller. À la toute première partie, c'est un peuple oublié que l'on trouve.
+
 ## À chacun son adversaire
 
 ![La page d'une partie : quatre places, un drapeau pour le camp de chacun, cinq règles en images, et l'île à côté](docs/adversaires.jpg)

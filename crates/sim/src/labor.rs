@@ -77,6 +77,7 @@ impl World {
                 Task::Work(shop) => self.craft(k, shop),
                 Task::Trade(market, away) => self.trade(k, market, away),
                 Task::Leave(post) => self.go_home(k, post),
+                Task::Dig(ruin) => self.dig(k, ruin),
                 Task::Haul => {
                     if self.deliver(k) != Step::Walking {
                         self.finish(k);
@@ -444,6 +445,10 @@ impl World {
         }
         match on {
             Target::Unit(_) | Target::Beast(_) | Target::Post(_) => None,
+            Target::Ruin(k) => {
+                let site = self.ruins.get(k as usize).filter(|site| site.left > 0)?;
+                self.explored(owner, site.x, site.z).then_some(Task::Dig(k))
+            }
             Target::Node(cell) => {
                 let good = self.yields(owner, cell as usize)?;
                 let full = self.crowded(cell, &self.crew());
@@ -470,6 +475,7 @@ impl World {
             Target::Node(cell) if (cell as usize) < self.land.grid().len() => Some(self.land.grid().center(cell as usize)),
             Target::Beast(id) => self.beast(id).map(|b| (b.x, b.z)),
             Target::Post(n) => self.posts.get(n as usize).map(|p| (p.x, p.z)),
+            Target::Ruin(k) => self.ruins.get(k as usize).map(|r| (r.x, r.z)),
             _ => self.locate(on).map(|(_, x, z, _)| (x, z)),
         };
         let Some((x, z)) = place else {
@@ -550,6 +556,7 @@ impl World {
         let Some(to) = rally else { return };
         let on = to.on.filter(|on| match on {
             Target::Node(cell) => self.yields(owner, *cell as usize).is_some(),
+            Target::Ruin(k) => self.ruins.get(*k as usize).is_some_and(|site| site.left > 0),
             _ => self.locate(*on).is_some(),
         });
         match on {

@@ -5,13 +5,16 @@ use std::sync::Arc;
 
 use net::PROTOCOL;
 use serde::{Deserialize, Serialize};
-use sim::{Event, GameMap, Make, Order, Save, World};
+use sim::{Event, GameMap, Make, Order, Relic, Save, World};
 
 use crate::game::opening;
 
 /// Deux morts aussi proches, en pas et en rayons d'hexagone, sont de la même bataille.
 const TOGETHER: u32 = 500;
 const NEAR: i32 = 14 * sim::grid::HEX;
+
+/// On regarde si souvent, en pas, si le village est plus beau qu'avant.
+const GLANCE: u32 = 600;
 
 /// Ce qui mérite que l'on s'arrête.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -46,11 +49,14 @@ pub struct Record {
     pub peaks: Vec<Peak>,
     /// Quand tout était joué, et ce que valait alors la partie.
     pub end: Option<(u32, u32)>,
+    /// Son village à son plus beau moment : c'est lui que l'on retrouvera ailleurs, en ruines.
+    #[serde(default)]
+    pub prime: Option<Relic>,
 }
 
 impl Record {
     pub fn new(base: Option<Save>) -> Self {
-        Self { rules: PROTOCOL, base: base.map(Box::new), orders: Vec::new(), peaks: Vec::new(), end: None }
+        Self { rules: PROTOCOL, base: base.map(Box::new), orders: Vec::new(), peaks: Vec::new(), end: None, prime: None }
     }
 
     /// Se rejoue-t-elle encore pareil ?
@@ -104,6 +110,16 @@ impl Record {
                 _ => continue,
             };
             self.peaks.push(Peak { what, from: now, to: now, at });
+        }
+    }
+
+    /// Garde le village de cette personne s'il n'a jamais été aussi beau.
+    pub fn admire(&mut self, world: &World, me: u8) {
+        if world.tick.is_multiple_of(GLANCE)
+            && let Some(now) = world.relic(me)
+            && self.prime.as_ref().is_none_or(|was| was.weight() <= now.weight())
+        {
+            self.prime = Some(now);
         }
     }
 

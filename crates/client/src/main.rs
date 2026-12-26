@@ -35,6 +35,7 @@ mod port;
 mod pose;
 mod puff;
 mod record;
+mod relics;
 mod relief;
 mod riders;
 mod saves;
@@ -94,7 +95,7 @@ fn main() {
             guide::GuidePlugin,
             (tale::TalePlugin, film::FilmPlugin),
             town::TownPlugin,
-            (trade::TradePlugin, camp::CampPlugin),
+            (trade::TradePlugin, camp::CampPlugin, relics::RelicsPlugin),
             herald::HeraldPlugin,
             talk::TalkPlugin,
             season::SeasonPlugin,

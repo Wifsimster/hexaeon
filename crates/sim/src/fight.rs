@@ -236,7 +236,7 @@ impl World {
                     }
                 }
             }
-            Target::Node(_) | Target::Beast(_) | Target::Post(_) => {}
+            Target::Node(_) | Target::Beast(_) | Target::Post(_) | Target::Ruin(_) => {}
         }
         self.events.push(Event::Hurt { owner, on, by, x, z });
     }

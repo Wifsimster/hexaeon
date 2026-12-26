@@ -20,6 +20,7 @@ use crate::look::veil::Veil;
 use crate::look::{Paint, Paints, Sky};
 use crate::palette::TEAMS;
 use crate::port;
+use crate::relics;
 use crate::relief::{CROWN, FOOT, Relief, dice, place, seed_at, value};
 use crate::settings::Settings;
 use crate::town::radius;
@@ -751,6 +752,13 @@ fn plant(
         all.push(gardener.put(&format!("{name}{}", seed % 3), p, 0.03, turn, SIZE * 1.1, 0xff_ffff).id());
         crops.0.insert(seed, (all, false));
     }
+    // Les pavés des villages d'autrefois : on les ôte pour bâtir, et une route neuve les remplace.
+    for (p, paved, seed) in session.play.iter().flat_map(relics::slabs) {
+        let mesh = relics::paving(gardener.library, gardener.meshes, seed, paved);
+        let look = piece(&paints, mesh, if paved { 0xa9adb0 } else { 0xb3a48c }, 0xff_ffff);
+        let size = SIZE * (0.85 + dice(seed + 3) * 0.4);
+        gardener.commands.spawn((Grown, Loose, look, at(p.x, relief.height(p), p.y, dice(seed) * TAU, size)));
+    }
     if let Some(only) = homes {
         for (k, &s) in map.starts.iter().enumerate().filter(|(k, _)| only.is_none_or(|me| me == *k)) {
             gardener.hearth(spot(s), TEAMS[k]);
@@ -789,10 +797,21 @@ fn harvest(
     later.extend(spent);
     // Coupé puis repoussé sans que l'on en voie rien.
     later.retain(|&cell| world.land.left[cell as usize] == 0);
+    let middle = |cell: u32| {
+        let (x, z) = t.grid.center(cell as usize);
+        place(&world.map, x, z)
+    };
     let seen = |cell: u32| {
         let (x, z) = t.grid.center(cell as usize);
         if anew { play.knows(x, z) } else { play.sees(x, z) }
     };
+    // Là où sont les ruines, les arbres n'y étaient déjà plus : aucun ne tombe, aucun ne laisse de souche.
+    if anew {
+        for cell in later.extract_if(.., |cell| relics::covers(play, middle(*cell))) {
+            let gone = crops.0.remove(&cell).into_iter().flat_map(|(all, _)| all);
+            gone.for_each(|e| commands.entity(e).despawn());
+        }
+    }
     for cell in later.extract_if(.., |cell| seen(*cell)) {
         let Some((all, _)) = crops.0.remove(&cell) else { continue };
         let (tree, a) = (t.deposit[cell as usize] == Deposit::None, dice(cell * 5) * TAU);

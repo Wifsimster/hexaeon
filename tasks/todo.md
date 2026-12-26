@@ -44,8 +44,8 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **10. Les routes** : elles se tracent toutes seules dès le bronze, chaque époque les refait, et les caravanes les suivent
 - [x] **11. Une armée qui marche ensemble** (`feat/armee`) : au pas du plus lent, ceux qui cognent devant, ceux qui tirent derrière, les engins au milieu
 - [x] **12. La nuit** : le soir tombe, les fenêtres s'allument, et chaque époque éclaire ses rues
-- [ ] **13. Le film de la partie** : à la fin, l'île grandit en accéléré, de la première hutte aux étoiles, et s'enregistre pour ses amis
-- [ ] **14. Les vestiges** : une nouvelle île garde les ruines des villages de ses parties passées ; on les fouille, on y gagne du savoir
+- [x] **13. Le film de la partie** : à la fin, l'île grandit en accéléré, de la première hutte aux étoiles, et s'enregistre pour ses amis
+- [x] **14. Les vestiges** : une nouvelle île garde les ruines des villages de ses parties passées ; on les fouille, on y gagne du savoir
 - [ ] **15. Le gardien** : un géant dort sur chaque île, comme une colline ; il s'éveille contre qui salit trop la terre, et s'apaise si on la soigne
 - [ ] **16. Les légendes** : pas de héros à acheter, ils naissent de ce qu'ils ont fait : un nom, une allure, un petit don, et une statue s'ils tombent
 
@@ -357,6 +357,20 @@ règle n'en dépend.
 - [x] **À l'écran** (`film/screen.rs`) : le nom de l'île et de chacun, une légende avec le vrai modèle de ce dont elle parle, un trait du temps avec ses grands moments. L'habillage change avec l'époque. Échap ferme.
 - [x] **La vidéo** (`film/video.rs`, `crates/movie`). Un clic, et elle est dans le dossier Vidéos, avec la musique de l'époque atteinte. Moins de dix millions d'octets, la limite de Discord. Personne ne sait d'avance ce que pèsera une image nette : le jeu en écrit huit à la fois, de la plus belle à la plus légère, et garde la première qui tient.
 - [x] Note des nouveautés avec son film, README, trois langues.
+
+## Étape 14 : les vestiges
+
+Un village fini ne disparaît plus : la partie d'après, on en retrouve les ruines sur l'île neuve.
+
+- [x] **Ce que l'on emporte** (`crates/sim/src/relic.rs`). Au plus beau moment d'une partie, le jeu retient sept bâtiments au plus (le foyer, la Merveille, puis un de chaque sorte), leurs places, le terrain, l'époque, les traditions et les découvertes. Quand la partie est jouée, ce souvenir rejoint les derniers, dans `vestiges.json`.
+- [x] **Ce que l'on retrouve.** Seul : un, deux ou trois villages passés selon la taille de l'île. À plusieurs, chacun apporte le sien, et tous peuvent fouiller. Qui n'a encore rien fini, ou joue pour la première fois, trouve le hameau d'un peuple oublié. L'école n'en a pas. Les règles les portent (`Setup::relics`) ; l'île, elle, ne change pas.
+- [x] **Où.** Du côté de chacun, vers les deux cinquièmes du chemin entre les foyers, de préférence sur le terrain où ce village vivait. Les ruines tiennent de la place comme un comptoir, sans jamais fermer un passage.
+- [x] **Fouiller.** Un clic droit avec des colons, comme pour une carrière : ils creusent, rapportent du savoir, et recommencent. Trente de savoir, plus dix par époque, au rythme d'une maison du savoir. Le dernier coup de pelle rend une découverte que ce village connaissait et que l'on ignore encore.
+- [x] **À voir.** Les vrais bâtiments, rongés, moussus, avec des ronces et des arbres dedans ; ce qui ne tient plus à rien est tombé, les feux et les lampes sont éteints ; les vieilles rues qui s'effacent, dalles éparses ; les totems de ses traditions. Une fois fouillées, elles restent là, ouvertes.
+- [x] **À lire.** Le nom de l'île d'où il vient, son époque, et s'il avait gagné ou s'il est tombé ; à qui il était, à plusieurs.
+- [x] Note des nouveautés avec son film, README, trois langues, `duo.py`.
+
+Ce que l'on ne fait pas : l'ordinateur ne fouille pas, et n'apporte rien.
 
 ## À décider en jouant
 

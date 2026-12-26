@@ -26,6 +26,7 @@ use crate::look::veil::{self, Veil};
 use crate::options::Options;
 use crate::palette::*;
 use crate::port;
+use crate::relics;
 use crate::relief::{HIGH, Relief, place};
 use crate::settings::Settings;
 use crate::trade::{self, Roads};
@@ -315,6 +316,12 @@ fn draw(
     for (_, post) in trade::posts(play) {
         sheet.dab(data, spot(post.x, post.z), 4.2 * k, 0x1b2531);
         sheet.dab(data, spot(post.x, post.z), 3.2 * k, 0xffd98a);
+    }
+    for (_, ruin) in relics::ruins(play) {
+        for s in &ruin.stones {
+            sheet.dab(data, spot(s.x, s.z), 2.4 * k, 0x1b2531);
+            sheet.dab(data, spot(s.x, s.z), 1.6 * k, if ruin.left > 0 { 0xb9d08a } else { 0x8d8a7e });
+        }
     }
     for b in play.buildings() {
         let r = (2.0 + b.make.plan().radius as f32 / 800.0) * k * if b.make == Make::Hearth { 1.35 } else { 1.0 };

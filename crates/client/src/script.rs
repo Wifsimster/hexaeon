@@ -36,6 +36,7 @@ use crate::lack;
 use crate::look::night::Hour;
 use crate::marks::{self, Marks};
 use crate::options::Options;
+use crate::relics;
 use crate::relief::{place, smooth, unplace};
 use crate::settings::option;
 use crate::units::between;
@@ -119,6 +120,8 @@ enum Scene {
     Bombs,
     /// Le comptoir le plus proche.
     Post,
+    /// Les ruines les plus proches.
+    Ruins,
     /// Un de nos navires, à quelques encablures du quai : il part, ou il rentre.
     Ship(bool),
 }
@@ -252,6 +255,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
                 ("caravane", _) => Scene::Caravan,
                 ("bombes", _) => Scene::Bombs,
                 ("comptoir", _) => Scene::Post,
+                ("ruines", _) => Scene::Ruins,
                 ("navire", _) => Scene::Ship(false),
                 ("retour", _) => Scene::Ship(true),
                 _ => return None,
@@ -383,9 +387,11 @@ fn find(play: &Play, scene: Scene) -> Option<(Vec2, Option<u32>)> {
             let soon = world.bombs().into_iter().filter(|b| b.land < world.tick + 20).min_by_key(|b| b.land)?;
             Some((place(&world.map, soon.x, soon.z), None))
         }
-        Scene::Post => {
-            let all = world.posts.iter().map(|p| place(&world.map, p.x, p.z));
+        Scene::Post | Scene::Ruins => {
+            let (posts, ruins) = (world.posts.iter().map(|p| (p.x, p.z)), world.ruins.iter().map(|r| (r.x, r.z)));
+            let all: Vec<_> = if scene == Scene::Post { posts.collect() } else { ruins.collect() };
             let gap = |p: &Vec2| p.distance(hearth(play));
+            let all = all.into_iter().map(|(x, z)| place(&world.map, x, z));
             all.min_by(|a, b| gap(a).total_cmp(&gap(b))).map(|at| (at, None))
         }
         Scene::Ship(back) => {
@@ -509,7 +515,7 @@ fn play(
             let ready = map.is_some();
             map.into_iter().for_each(|map| {
                 info!("partie : {:?}, départ en {:?}", map.setup, map.home(0));
-                session.solo(map);
+                session.solo(relics::bring(map));
             });
             ready
         }

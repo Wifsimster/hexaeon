@@ -12,6 +12,7 @@ use crate::lore::{Creed, GIFTS, Gift, Lesson, Mind, Study};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
 use crate::ranks::Ranks;
+use crate::relic::Ruin;
 use crate::roads::Roads;
 use crate::sea::Harbor;
 use crate::season::Home;
@@ -36,6 +37,8 @@ pub enum Target {
     Beast(u32),
     /// Un comptoir. Il n'est à personne, et l'on ne peut rien lui faire.
     Post(u32),
+    /// Les ruines d'un village d'autrefois.
+    Ruin(u32),
 }
 
 /// Comment on s'y rend.
@@ -216,6 +219,8 @@ pub enum Task {
     Trade(u32, bool),
     /// Son contrat est fini : rentrer à ce comptoir. Plus personne ne lui commande.
     Leave(u32),
+    /// Fouiller ces ruines, et rapporter ce que l'on y apprend.
+    Dig(u32),
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -425,6 +430,12 @@ pub enum Event {
     /// Ce joueur a une tradition à choisir, puis il l'a choisie.
     Offered(u8),
     Followed(u8, Creed),
+    /// Ce joueur a fini de fouiller ces ruines, et y a retrouvé cela.
+    Unearthed {
+        player: u8,
+        ruin: u32,
+        lesson: Option<Lesson>,
+    },
     /// Tous les comptoirs vendent désormais cette matière.
     Wares(Good),
     Trained(u32),
@@ -532,6 +543,8 @@ pub struct World {
     pub buildings: Vec<Building>,
     pub arrows: Vec<Arrow>,
     pub posts: Vec<Post>,
+    /// Ce qu'il reste des villages d'autrefois.
+    pub ruins: Vec<Ruin>,
     /// Ce que valent les choses au large, pour tous les ports.
     pub offing: Post,
     pub stock: Vec<Stock>,
@@ -575,6 +588,7 @@ impl World {
 
     pub fn on(map: Arc<GameMap>, rules: Rules) -> Self {
         let mut world = Self::bare(map, rules);
+        world.inherit();
         for p in 0..world.out.len() {
             world.settle(p as u8);
         }
@@ -601,6 +615,7 @@ impl World {
             land,
             offing: Post::offing(map.luck()),
             posts,
+            ruins: Vec::new(),
             trails: Trails::new(&map.terrain.grid),
             roads: Roads::default(),
             soil: vec![0; map.terrain.grid.len()],
@@ -741,6 +756,10 @@ impl World {
                 add(&[post.rest as i32]);
             }
         }
+        for r in &self.ruins {
+            add(&[r.left, r.x, r.z]);
+            r.stones.iter().for_each(|s| add(&[s.x, s.z]));
+        }
         for c in &self.calls {
             add(&[i32::from(c.player), c.x, c.z, c.until as i32]);
         }
@@ -793,7 +812,7 @@ impl World {
         match target {
             Target::Unit(id) => self.unit(id).filter(|u| u.hp > 0 && !u.leaving()).map(|u| (u.owner, u.x, u.z, u.kind.girth())),
             Target::Building(id) => self.building(id).filter(|b| b.hp > 0).map(|b| (b.owner, b.x, b.z, b.make.plan().radius)),
-            Target::Node(_) | Target::Post(_) => None,
+            Target::Node(_) | Target::Post(_) | Target::Ruin(_) => None,
             Target::Beast(id) => self.beast(id).filter(|b| !b.dead()).map(|b| (NOBODY, b.x, b.z, b.species.nature().radius)),
         }
     }
@@ -1134,7 +1153,10 @@ impl World {
             (_, was @ Task::Trade(..)) => Some(was),
             _ if u.kind == Kind::Caravan => u.habit,
             // On quitte sa récolte pour un chantier ou le dépôt : on y reviendra.
-            (Task::Build(_) | Task::Mend(_) | Task::Haul, was @ (Task::Gather(..) | Task::Work(_) | Task::Hunt(_))) => Some(was),
+            (
+                Task::Build(_) | Task::Mend(_) | Task::Haul,
+                was @ (Task::Gather(..) | Task::Work(_) | Task::Hunt(_) | Task::Dig(_)),
+            ) => Some(was),
             (Task::Build(_) | Task::Mend(_) | Task::Haul, _) => u.habit,
             _ => None,
         };
@@ -1236,6 +1258,7 @@ impl Target {
             Self::Node(cell) => [3, cell as i32],
             Self::Beast(id) => [4, id as i32],
             Self::Post(k) => [5, k as i32],
+            Self::Ruin(k) => [6, k as i32],
         }
     }
 }
@@ -1264,6 +1287,7 @@ impl Task {
             Self::Hunt(id) => [12, id as i32, 0, 0],
             Self::Trade(market, away) => [13, market as i32, i32::from(away), 0],
             Self::Leave(post) => [14, post as i32, 0, 0],
+            Self::Dig(ruin) => [15, ruin as i32, 0, 0],
         }
     }
 }

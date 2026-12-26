@@ -13,7 +13,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use image_webp::{DecodingError, WebPDecoder};
 use sim::{Biome, Make};
 
-use crate::look::studio::{Order, Shot, Studio, Token};
+use crate::look::studio::{Order, Shot, Studio};
 use crate::settings::{Settings, VERSION, option};
 use crate::text::{Lang, T};
 use crate::ui::*;
@@ -37,6 +37,7 @@ macro_rules! film {
 
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
+    Note { id: 28, fix: false, title: T::NoteRuins, text: T::NoteRuinsText, shot: Shot::Ruin, film: film!("vestiges") },
     Note {
         id: 27,
         fix: false,
@@ -79,14 +80,6 @@ pub static NOTES: [Note; 8] = [
         film: film!("equipes"),
     },
     Note { id: 21, fix: false, title: T::NoteHire, text: T::NoteHireText, shot: Shot::Stall(0), film: film!("mercenaires") },
-    Note {
-        id: 20,
-        fix: false,
-        title: T::NoteOnline,
-        text: T::NoteOnlineText,
-        shot: Shot::Token(Token::Multi),
-        film: film!("en-ligne"),
-    },
 ];
 
 /// La note, la version qui l'a apportée et le jour de cette version, lus dans git au moment de publier (`tools/journal.py`). La

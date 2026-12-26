@@ -13,7 +13,7 @@ use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
 use crate::link::{BYE, Wire};
 use crate::table::{BACKLOG, Frame, Table, frame};
-use crate::{Door, FromHost, Hello, MESSAGE_MAX, News, PROTOCOL, Reach, Refusal, ToHost, code, unpack, wire};
+use crate::{Door, FromHost, Hello, MESSAGE_MAX, News, PROTOCOL, Reach, Refusal, ToHost, Who, code, unpack, wire};
 
 /// Ceux que l'on écoute à la fois : trois amis, et de quoi en voir revenir quelques-uns.
 const GUESTS: usize = 12;
@@ -29,10 +29,10 @@ enum Heard {
     Gone(u64, bool),
 }
 
-pub(crate) async fn run(version: String, name: String, setup: Setup, reach: Reach, mut me: Wire) {
+pub(crate) async fn run(version: String, who: Who, setup: Setup, reach: Reach, mut me: Wire) {
     let code = code::random();
     let (out, mut inbox) = channel(BACKLOG);
-    let mut table = Table::new(&code, &version, setup, &name, (MINE, out));
+    let mut table = Table::new(&code, &version, setup, who, (MINE, out));
     let (tell, mut heard) = channel(1024);
     tokio::spawn(listen(reach, code, tell));
     let mut door = None;

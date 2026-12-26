@@ -21,6 +21,7 @@ use crate::news::{self, NOTES, Reel, installed};
 use crate::noel::Noel;
 use crate::options::{Listened, Options};
 use crate::palette::{TEAMS, rgb};
+use crate::relics;
 use crate::saves::{Shelf, now};
 use crate::settings::{Settings, VERSION};
 use crate::talk;
@@ -313,7 +314,7 @@ fn act(
         Act::Launch => {
             if let Some(map) = isle.chosen().filter(|_| settings.players > 1) {
                 menu.page = Page::Home;
-                session.solo(map);
+                session.solo(relics::bring(map));
             }
         }
         Act::Invite => session.enter(&player_name(&settings), Entry::Create(isle.wanted.clone())),

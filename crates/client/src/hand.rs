@@ -31,6 +31,7 @@ use crate::mind;
 use crate::options::Options;
 use crate::port;
 use crate::pose;
+use crate::relics;
 use crate::relief::{Relief, place, unplace};
 use crate::settings::Settings;
 use crate::sound::{Noise, Sound};
@@ -334,7 +335,7 @@ impl Picked {
             Target::Node(cell) => world.land.left[cell as usize] > 0,
             Target::Beast(id) => play.beast(id).is_some(),
             Target::Unit(id) => play.unit(id).is_some(),
-            Target::Post(_) => true,
+            Target::Post(_) | Target::Ruin(_) => true,
             Target::Building(_) => play.owner(on).is_some(),
         };
         self.look = self.look.filter(|on| there(*on));
@@ -411,7 +412,10 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
     // Un bâtiment est un cylindre ; on garde le premier que le rayon traverse.
     let houses = play.buildings().map(|b| (Target::Building(b.id), (b.x, b.z), radius(b.make), tall(b.make, b.ground, b.age)));
     let posts = trade::posts(play).map(|(k, p)| (Target::Post(k), (p.x, p.z), trade::radius(), trade::TALL));
-    let hit = houses.chain(posts).filter_map(|(on, (x, z), wide, high)| {
+    // Tous les murs d'un village mènent au même.
+    let ruins = relics::ruins(play)
+        .flat_map(|(k, r)| r.stones.iter().map(move |s| (Target::Ruin(k), (s.x, s.z), radius(s.make), relics::TALL)));
+    let hit = houses.chain(posts).chain(ruins).filter_map(|(on, (x, z), wide, high)| {
         let (p, r) = (place(&world.map, x, z), wide * 0.92);
         let foot = relief.floor(p);
         let (o, d) = (from.xz() - p, way.xz());
@@ -525,6 +529,9 @@ fn order(play: &Play, picked: &Picked, at: Vec2, on: Option<Target>, after: bool
         return (!buildings.is_empty()).then_some((Command::Rally { buildings, to: Rally { x, z, on } }, Ink::White));
     }
     let units = picked.units.clone();
+    // Là où tout est fouillé, il ne reste qu'à venir.
+    let spent = |k: u32| play.world.ruins.get(k as usize).is_none_or(|r| r.left == 0);
+    let on = on.filter(|on| !matches!(on, Target::Ruin(k) if spent(*k)));
     let foe = on.and_then(|on| play.owner(on)).is_some_and(|owner| !play.ours(owner));
     Some(match on.filter(|on| foe || !matches!(on, Target::Unit(_))) {
         Some(on) => (Command::Use { units, on, after }, if foe { Ink::Bad } else { Ink::Good }),
@@ -1202,6 +1209,13 @@ fn touch(
     }
 }
 
+/// Un cercle autour de chaque mur de ces ruines.
+fn surround(play: &Play, relief: &Relief, marks: &mut Marks, ruin: u32, more: f32) {
+    for s in play.world.ruins.get(ruin as usize).iter().flat_map(|r| &r.stones).filter(|s| play.knows(s.x, s.z)) {
+        marks.circle(relief, place(&play.world.map, s.x, s.z), radius(s.make) + more, Ink::White);
+    }
+}
+
 /// Ce que l'on vise, l'endroit d'un ordre, et la suite de ce que feront ceux que l'on a choisis.
 fn trace(
     mut commands: Commands,
@@ -1245,6 +1259,7 @@ fn trace(
             Target::Node(_) => marks.circle(relief, at, 0.85, ink),
             Target::Beast(id) => marks.ring(relief, at, play.beast(id).map_or(0.4, wild::girth) + 0.1, Ink::Warn),
             Target::Post(_) => marks.circle(relief, at, trade::radius() + 0.16, ink),
+            Target::Ruin(k) => surround(play, relief, &mut marks, k, 0.16),
         }
     }
     if let Some(on) = picked.look
@@ -1257,8 +1272,13 @@ fn trace(
             Target::Node(_) => 0.85,
             Target::Beast(id) => play.beast(id).map_or(0.4, wild::girth) + 0.1,
             Target::Post(_) => trade::radius() + 0.12,
+            Target::Ruin(_) => 0.0,
         };
-        marks.circle(relief, at, far, if foe { Ink::Bad } else { Ink::White });
+        if let Target::Ruin(k) = on {
+            surround(play, relief, &mut marks, k, 0.12);
+        } else {
+            marks.circle(relief, at, far, if foe { Ink::Bad } else { Ink::White });
+        }
     }
     // Ceux qui ont besoin d'un marteau.
     if picked.mode == Mode::Repair {
@@ -1282,6 +1302,7 @@ fn trace(
                     Task::March(p) | Task::Patrol(p, _) => (Some(place(&world.map, p.x, p.z)), Ink::Bad),
                     Task::Build(id) | Task::Mend(id) | Task::Work(id) => (spot(play, Target::Building(*id)), Ink::White),
                     Task::Gather(cell, _) => (spot(play, Target::Node(*cell)), Ink::White),
+                    Task::Dig(ruin) => (spot(play, Target::Ruin(*ruin)), Ink::White),
                     Task::Attack(on) => (spot(play, *on), Ink::Bad),
                     Task::Hunt(id) => (play.beast(*id).and_then(|_| spot(play, Target::Beast(*id))), Ink::Warn),
                     _ => (None, Ink::White),

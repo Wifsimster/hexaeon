@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::{Grid, STEP_X};
 use crate::math::{HASH, Rng, cos, fbm, hash_int, hash_text, length};
+use crate::relic::Relic;
 use crate::sides::Sides;
 use crate::temper::{Temper, strand};
 use crate::terrain::{Biome, Deposit, FAR, MOUNTAIN, Terrain, Water};
@@ -199,12 +200,15 @@ pub struct Setup {
     #[serde(default)]
     pub homes: Homes,
     pub rules: Rules,
+    /// Les villages d'autrefois dont on retrouvera les ruines : voir `relic`. Comme les règles, ils ne changent pas l'île.
+    #[serde(default)]
+    pub relics: Vec<Relic>,
 }
 
 impl Setup {
     /// Une île et ses joueurs, avec les règles ordinaires.
     pub fn new(seed: impl Into<String>, size: MapSize, players: u8) -> Self {
-        Self { seed: seed.into(), size, players, homes: Homes::default(), rules: Rules::default() }
+        Self { seed: seed.into(), size, players, homes: Homes::default(), rules: Rules::default(), relics: Vec::new() }
     }
 
     pub fn valid(&self) -> bool {
@@ -214,6 +218,8 @@ impl Setup {
             && (2..=self.size.max_players()).contains(&self.players)
             && Rules::POPS.contains(&self.rules.pop)
             && self.rules.bots < self.players
+            && self.relics.len() <= usize::from(self.size.max_players())
+            && self.relics.iter().all(Relic::valid)
     }
 
     /// Le premier des joueurs que mène l'ordinateur : les personnes ont les premières places.

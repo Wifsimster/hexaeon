@@ -301,7 +301,7 @@ impl Lesson {
         TIME[usize::from(self.age())] * 200
     }
 
-    fn bit(self) -> u64 {
+    pub(crate) fn bit(self) -> u64 {
         1 << self.0
     }
 }
@@ -455,7 +455,7 @@ const USUAL: [[(i32, i32); AGES - 1]; CREEDS] = [
 #[serde(default)]
 pub struct Mind {
     /// Un bit par découverte faite.
-    known: u64,
+    pub(crate) known: u64,
     pub creeds: Vec<Creed>,
     /// Les traditions entre lesquelles choisir, et ce que l'on a fait pour chacune.
     pub offer: Vec<(Creed, i32)>,

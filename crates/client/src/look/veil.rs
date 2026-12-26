@@ -14,6 +14,7 @@ use super::lamps::Lamps;
 use super::streets::Streets;
 use super::{Paint, Paints, Sky, textures};
 use crate::game::{Play, Session};
+use crate::relics;
 use crate::relief::{place, unplace};
 use crate::units::seen;
 
@@ -45,6 +46,8 @@ pub struct Veil {
     now: Vec<f32>,
     ever: Vec<f32>,
     worn: Vec<u8>,
+    /// Ce qui reste des pas d'autrefois autour des ruines.
+    old: Vec<u8>,
     /// La case sous chaque maille, ce qu'y est la terre en vrai, relue à ce pas, et telle qu'on l'a vue.
     cells: Vec<Option<usize>>,
     soil: Vec<f32>,
@@ -78,6 +81,7 @@ impl Veil {
         self.cells = (0..w * h).map(|k| self.middle(k)).map(|(x, z)| play.world.land.grid().cell_at(x, z)).collect();
         self.earth = vec![0.0; w * h];
         self.streets = Streets::new(play);
+        self.old = relics::worn(play);
     }
 
     /// Ce qu'est devenue la terre, adouci : rien ne laisse deviner les cases.
@@ -207,7 +211,7 @@ impl Veil {
             *now += (self.aim[k] - *now).clamp(-down, up);
             self.ever[k] = self.ever[k].max(*now);
             if *now > 0.5 {
-                self.worn[k] = trodden[k];
+                self.worn[k] = trodden[k].max(self.old[k]);
                 self.earth[k] = self.soil[k];
             }
         }
