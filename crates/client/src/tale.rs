@@ -14,6 +14,7 @@ use crate::hud::Hint;
 use crate::look::studio::{Order, Shot, Studio, Token};
 use crate::mind;
 use crate::palette::{TEAMS, rgb};
+use crate::renown;
 use crate::text::{Lang, T, clock};
 use crate::ui::*;
 
@@ -64,6 +65,8 @@ const FINE: f32 = 2.0;
 /// La demi-épaisseur d'un trait, dans l'image.
 const HALF: f32 = 1.25 * FINE;
 const CELL: f32 = 85.0;
+/// Combien de légendes on y nomme au plus, par joueur.
+const HEROES: usize = 6;
 /// L'aplat sous sa propre courbe.
 const WASH: f32 = 0.035;
 
@@ -190,7 +193,8 @@ impl Show<'_> {
                 let face = Color::WHITE.with_alpha(if k == usize::from(self.play.me) { 0.09 } else { 0.03 });
                 p.spawn((node, BackgroundColor(face), Pickable::IGNORE)).with_children(|p| {
                     let who = Node { align_items: AlignItems::FlexStart, ..column(2.0) };
-                    p.spawn((Node { flex_grow: 1.0, flex_basis: px(0), ..who }, Pickable::IGNORE)).with_children(|p| {
+                    let who = Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), ..who };
+                    p.spawn((who, Pickable::IGNORE)).with_children(|p| {
                         p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
                             p.spawn(dot(TEAMS[k], 14.0));
                             p.spawn(look.strong(&self.name(k), 18.0, INK));
@@ -204,12 +208,21 @@ impl Show<'_> {
                                 p.spawn(look.text(&lang.with(T::FellAt, clock(seconds(fell) as u32)), 14.0, SOFT));
                             }
                         });
-                        // Ce que son peuple est devenu.
-                        p.spawn((Node { padding: UiRect::left(px(20)), ..row(4.0) }, Pickable::IGNORE)).with_children(|p| {
+                        // Ce que son peuple est devenu, et ceux dont il se souvient : les derniers, sur deux lignes s'il le faut.
+                        let kept =
+                            Node { width: percent(100), padding: UiRect::left(px(20)), flex_wrap: FlexWrap::Wrap, ..row(4.0) };
+                        p.spawn((kept, Pickable::IGNORE)).with_children(|p| {
                             for creed in &world.mind(k as u8).creeds {
                                 let hint = Hint { gives: creed.gifts().to_vec(), ..Hint::new(mind::creed(*creed), T::CreedOnce) };
                                 p.spawn((Node::default(), Hovered::default(), hint)).with_children(|p| {
                                     p.spawn(self.studio.photo(Shot::Creed(*creed), 0, 32.0, 1.0));
+                                });
+                            }
+                            let known: Vec<_> = world.legends.iter().filter(|l| usize::from(l.owner) == k).collect();
+                            for l in &known[known.len().saturating_sub(HEROES)..] {
+                                p.spawn((row(2.0), Pickable::IGNORE)).with_children(|p| {
+                                    p.spawn(self.studio.photo(renown::shot(l), k, 32.0, 1.0));
+                                    p.spawn(look.text(renown::name(l.name), 14.0, SOFT));
                                 });
                             }
                         });

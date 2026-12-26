@@ -37,6 +37,7 @@ use crate::palette::{TEAMS, rgb};
 use crate::pose;
 use crate::relics;
 use crate::relief::place;
+use crate::renown;
 use crate::saves::Shelf;
 use crate::season;
 use crate::settings::Settings;
@@ -801,7 +802,8 @@ fn portrait(play: &Play, on: Target) -> Option<Portrait> {
         Target::Unit(id) => {
             let (u, team) = play.unit(id).map(|u| (u, usize::from(u.owner)))?;
             let name = about::kind(u.kind, u.age, u.ground).name;
-            Portrait { sign: Sign::Photo(Shot::of(u.kind, u.ground), team), name, team: (!u.leaving()).then_some(team) }
+            let shot = renown::living(play, id).map_or(Shot::of(u.kind, u.ground), renown::shot);
+            Portrait { sign: Sign::Photo(shot, team), name, team: (!u.leaving()).then_some(team) }
         }
         Target::Building(id) => {
             let (b, team) = play.building(id).map(|b| (b, usize::from(b.owner)))?;
@@ -997,7 +999,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
             }
             Some(Target::Unit(id)) => {
                 let u = play.unit(id)?;
-                format!("{:?}{}", u.carried().map(|c| c.0), u.leaving())
+                format!("{:?}{}{:?}{:?}", u.carried().map(|c| c.0), u.leaving(), u.fame, renown::promise(play, u, Lang::En))
             }
             Some(Target::Node(cell)) => {
                 format!("{:?}{}{}", world.land.good(cell as usize)?, world.winter(), world.age(play.me))
@@ -1075,6 +1077,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                     return;
                 };
                 let color = team.map_or(look.accent(), |k| TEAMS[k]);
+                let hero = if let Target::Unit(id) = on { renown::living(play, id) } else { None };
                 let disc = Node {
                     width: px(82),
                     height: px(82),
@@ -1091,7 +1094,10 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 });
                 p.spawn((Node { min_width: px(230), ..column(5.0) }, Pickable::IGNORE)).with_children(|p| {
                     p.spawn((row(12.0), Pickable::IGNORE)).with_children(|p| {
-                        let title = if let Target::Ruin(k) = on { relics::title(play, k, lang) } else { lang.get(name).into() };
+                        let title = match on {
+                            Target::Ruin(k) => relics::title(play, k, lang),
+                            _ => hero.map_or(lang.get(name), |l| renown::name(l.name)).into(),
+                        };
                         p.spawn(look.title(&title, 21.0));
                         if let Some(k) = team.filter(|k| *k != usize::from(play.me)) {
                             p.spawn(look.strong(&lang.with(T::Rival, k + 1), 16.0, TEAMS[k]));
@@ -1108,7 +1114,10 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                             Target::Building(id) => play.building(id).map(|b| b.age),
                             _ => None,
                         };
-                        if let Some(age) = age {
+                        // Une légende porte son nom : son métier vient après.
+                        if hero.is_some() {
+                            p.spawn(look.text(lang.get(name), 15.0, SOFT));
+                        } else if let Some(age) = age {
                             p.spawn(look.text(lang.get(T::AGES[usize::from(age)]), 15.0, SOFT));
                         }
                         if on == Target::Giant {
@@ -1190,8 +1199,14 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                     if let Target::Unit(id) = on
                         && let Some(u) = play.unit(id).filter(|u| u.kind.soldier())
                     {
-                        if matches!(u.kind, Kind::Rider | Kind::Engine) {
+                        if let Some(l) = hero {
+                            p.spawn(look.strong(lang.get(renown::feat(l.fame)), 15.0, look.accent()));
+                            p.spawn(look.text(&renown::gift(l.fame, lang), 15.0, GOOD));
+                        } else if matches!(u.kind, Kind::Rider | Kind::Engine) {
                             p.spawn(look.text(lang.get(about::kind(u.kind, u.age, u.ground).hint), 15.0, SOFT));
+                        }
+                        if let Some(path) = renown::promise(play, u, lang) {
+                            p.spawn(look.text(&path, 15.0, SOFT));
                         }
                         duel(p, (look, studio), lang, (u.kind, play.world.age(play.me)), usize::from(play.me));
                     }

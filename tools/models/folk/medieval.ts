@@ -50,7 +50,7 @@ function plate(b: Builder, corners: readonly Vec3[], mid: Vec3, light = 1): void
   b.face(d[0] * n[0] + d[1] * n[1] + d[2] * n[2] < 0 ? pts.reverse() : pts, light);
 }
 /** Un fer, un fût : des sections carrées le long de z. À chaque pas, le bas, le haut et la demi-épaisseur. */
-function forge(b: Builder, rows: ReadonlyArray<readonly [z: number, low: number, high: number, half: number]>): void {
+export function forge(b: Builder, rows: ReadonlyArray<readonly [z: number, low: number, high: number, half: number]>): void {
   const corners = (k: number): Vec3[] => {
     const [z, low, high, half] = rows[k];
     return [[-half, low, z], [half, low, z], [half, high, z], [-half, high, z]];
@@ -96,7 +96,7 @@ function quilt(b: Builder, ring: Ring, n: number, rows: number, lift: number): v
   }
 }
 /** Des mailles, ou de l'osier : des rangs de petites facettes décalées d'un demi-pas, chacune à sa lumière. */
-function mail(b: Builder, ring: Ring, n: number, rows: number, colors: readonly string[] = [LINKS], from = 0, to = TAU): void {
+export function mail(b: Builder, ring: Ring, n: number, rows: number, colors: readonly string[] = [LINKS], from = 0, to = TAU): void {
   const [cols, lines] = far() ? [Math.max(4, Math.round(n * 0.5)), Math.max(1, Math.round(rows / 3))] : [n, rows];
   const step = (to - from) / cols;
   for (let k = 0; k < lines; k++) {
@@ -113,7 +113,7 @@ function mail(b: Builder, ring: Ring, n: number, rows: number, colors: readonly 
   }
 }
 /** Une jugulaire, des tempes au menton. */
-function chinstrap(b: Builder, color: string, r = 0.011): void {
+export function chinstrap(b: Builder, color: string, r = 0.011): void {
   b.use(color, STILL);
   const side: Vec3[] = [[0.226, 0.27, 0.035], [0.232, 0.17, 0.05], [0.196, 0.055, 0.075], [0.1, -0.018, 0.1]];
   const half = far() ? [side[0], side[2]] : side;
@@ -122,7 +122,7 @@ function chinstrap(b: Builder, color: string, r = 0.011): void {
 /** Un clou à tête carrée, tourné vers +z. */
 const stud = (b: Builder, r: number): void => void b.pitch(Math.PI / 2, () => b.lathe([[r, -0.003], [0, r * 0.5]], 4, { smooth: false }));
 /** Une étoffe nouée : deux coques et deux pans, vus de devant. */
-function bow(b: Builder, size: number, tails: number): void {
+export function bow(b: Builder, size: number, tails: number): void {
   for (const s of [-1, 1]) {
     b.roll(s * 1.75, () => blade(b, [[0, size * 0.1, size * 0.1], [size * 0.6, size * 0.42, size * 0.2], [size * 1.05, size * 0.2, size * 0.1]]));
     if (tails > 0) b.move(0, 0, 0, () => b.roll(Math.PI + s * 0.28, () => blade(b, [[0, size * 0.12, size * 0.06], [tails * 0.75, size * 0.34, size * 0.08], [tails, 0, 0]])));
@@ -507,7 +507,7 @@ const kettle = (): MeshData => {
   return b.build(0.25);
 };
 /** Une longue plume barrée, comme un ruban courbe qui se voit des deux côtés. */
-function quill(b: Builder, path: readonly Vec3[], wide: number, facing: Vec3, paint: (k: number) => void): void {
+export function quill(b: Builder, path: readonly Vec3[], wide: number, facing: Vec3, paint: (k: number) => void): void {
   const n = path.length - 1;
   const edge = path.map((p, k) => {
     const side = unit(cross(facing, sub(path[Math.min(n, k + 1)], path[Math.max(0, k - 1)])));
@@ -535,7 +535,7 @@ const feathered = (): MeshData => {
   return b.build(0.25);
 };
 /** Une plume d'autruche : une palme large, bombée, les barbes couchées vers le bout, qui retombe. */
-function ostrich(b: Builder, path: readonly Vec3[], wide: number, lean: number, paint: () => void): void {
+export function ostrich(b: Builder, path: readonly Vec3[], wide: number, lean: number, paint: () => void): void {
   const n = path.length - 1;
   const edge = (k: number, s: number): Vec3 => {
     const way = unit(sub(path[Math.min(n, k + 1)], path[Math.max(0, k - 1)]));

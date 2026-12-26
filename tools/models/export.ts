@@ -42,6 +42,7 @@ import { GIANTS, RELICS } from './giants/index.ts';
 import { GOODS } from './goods.ts';
 import { HIRE } from './hire.ts';
 import { LAMPS } from './lamps.ts';
+import { LEGENDS } from './legends/index.ts';
 import { COAST } from './lands/coast.ts';
 import { FOREST } from './lands/forest.ts';
 import { MARSH } from './lands/marsh.ts';
@@ -70,8 +71,8 @@ import { WILDS } from './wilds.ts';
  */
 
 const parts: Buffer[] = [];
-/** `--noel`, `--hire`, `--sea`, `--lamps` et `--giants` ne refont que Noël, les mercenaires, les navires, les lampes ou les gardiens, dans leur propre fichier. */
-const apart = Object.entries({ noel: NOEL, hire: HIRE, sea: FLOTSAM, lamps: LAMPS, giants: RELICS }).find(([name]) => process.argv.includes(`--${name}`));
+/** `--noel`, `--hire`, `--sea`, `--lamps`, `--giants` et `--legends` ne refont que Noël, les mercenaires, les navires, les lampes, les gardiens ou les légendes, dans leur propre fichier. */
+const apart = Object.entries({ noel: NOEL, hire: HIRE, sea: FLOTSAM, lamps: LAMPS, giants: RELICS, legends: LEGENDS }).find(([name]) => process.argv.includes(`--${name}`));
 const put = (name: string, m: MeshData): void => {
   parts.push(pack(name, m));
   if (process.argv.includes('--list')) console.log(name.padEnd(24), String(m.idx.length / 3).padStart(6), 'triangles');

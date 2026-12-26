@@ -16,6 +16,7 @@ use crate::marks::{self, Marks};
 use crate::palette::{TEAMS, rgb};
 use crate::record::What;
 use crate::relief::smooth;
+use crate::renown;
 use crate::settings::Settings;
 use crate::text::{Lang, T, clock};
 use crate::ui::*;
@@ -247,6 +248,13 @@ impl Ui<'_> {
             What::Giant(_) => {
                 let ground = self.play.world.giant.as_ref().map_or(Biome::Meadow, |g| g.ground);
                 ((Shot::Giant(ground), 0), self.lang.get(T::FilmGiant).into())
+            }
+            What::Famed(hero) | What::Mourned(hero) => {
+                let (text, shot) = match what {
+                    What::Famed(_) => (T::LegendBorn, Shot::Legend(hero.fame, hero.kind, hero.ground)),
+                    _ => (T::LegendGone, Shot::Statue(hero.fame)),
+                };
+                ((shot, usize::from(hero.owner)), self.lang.with(text, renown::name(hero.name)))
             }
             What::Wonder(who) | What::Crowned(who) => {
                 let shot = Shot::House(Make::Wonder, home(who), Make::Wonder.since());

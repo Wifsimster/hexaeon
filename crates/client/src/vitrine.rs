@@ -3,7 +3,8 @@
 //! `hexaeon --vitrine "hut0 forge person:warrior:1:14:axe" [--loin 9] [--tourne 40] [--ecart 2.6] [--rang 6] [--teinte 0] [--photo nom]`
 //! enregistre `captures/nom.png` puis se ferme. `person:métier:allure:pose:outil@époque` assemble quelqu'un, et
 //! `beast:deer:0:walk:3` une bête : l'animal, l'allure, le mouvement, l'image. `rider:marsh:walk:3:0@4` la fait monter :
-//! le terrain, le mouvement, l'image, le visage.
+//! le terrain, le mouvement, l'image, le visage. Un exploit au bout en fait une légende : `person:warrior:1:0:-:battle@4`,
+//! `rider:marsh:walk:3:0:trail@4`. Et `statue:battle:warrior@4`, `statue:hunt:marsh@4` pour un cavalier.
 //!
 //! `--ile BRAISE` choisit l'île, `--saute 330` avance de tant de secondes : l'hiver commence à la trois centième.
 //!
@@ -21,12 +22,12 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use sim::terrain::{Deposit, Water};
-use sim::{Biome, Fog, GameMap, Good, Kind};
+use sim::{Biome, Fame, Fog, GameMap, Good, Kind};
 
 use crate::beasts::{self, Beast, beast};
 use crate::convoy::{self, Convoy, Gait, Rigs};
 use crate::eye::{Eye, Posed};
-use crate::folk::{Gear, Role, SKINS, carried, person};
+use crate::folk::{Gear, Role, SKINS, carried, deed, person};
 use crate::game::{Isle, Session};
 use crate::look::Paints;
 use crate::look::library::{Library, Model, SIZE, piece};
@@ -38,6 +39,7 @@ use crate::riders;
 use crate::script::{FILM, snap};
 use crate::settings::option;
 use crate::ships::{self, Sailing, Ship, Voyage};
+use crate::statue;
 use crate::units::DETAIL;
 
 #[derive(Resource)]
@@ -109,6 +111,10 @@ fn gesture() -> String {
     option("--geste").unwrap_or("route".into())
 }
 
+fn famed(name: Option<&str>) -> Option<Fame> {
+    Fame::ALL.into_iter().find(|fame| Some(deed(*fame)) == name)
+}
+
 fn someone(library: &Library, what: &str, (light, merry): (bool, bool)) -> Model {
     let (what, age) = what.split_once('@').map_or((what, 0), |(what, n)| (what, n.parse::<u8>().unwrap_or(1).max(1) - 1));
     let mut parts = what.split(':').skip(1);
@@ -128,7 +134,8 @@ fn someone(library: &Library, what: &str, (light, merry): (bool, bool)) -> Model
         Some(name) => Good::ALL.into_iter().find(|g| carried(*g).ends_with(name)).map_or(Gear::Usual, Gear::Load),
         None => Gear::Usual,
     };
-    person(library, Role { kind, age, look, gear, merry }, pose, light)
+    let fame = famed(parts.next());
+    person(library, Role { kind, age, look, gear, merry, fame }, pose, light)
 }
 
 fn moves(name: Option<&str>) -> beasts::Gait {
@@ -152,7 +159,22 @@ fn mounted(library: &Library, what: &str, light: bool) -> Option<Model> {
     let gait = moves(parts.next());
     let mut number = || parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
     let (frame, look) = (number(), number());
-    Some(riders::posed(library, (ground, age.parse::<u8>().ok()?.clamp(1, 6) - 1, look), gait, frame, light))
+    let face = (look, famed(parts.next()));
+    Some(riders::posed(library, (ground, age.parse::<u8>().ok()?.clamp(1, 6) - 1, face), gait, frame, light))
+}
+
+/// Celle d'un chasseur, d'un guerrier, ou de qui monte la bête de ce terrain.
+fn sculpture(library: &Library, what: &str, light: bool) -> Option<Model> {
+    let (what, age) = what.strip_prefix("statue:")?.split_once('@')?;
+    let (fame, who) = what.split_once(':')?;
+    let rides = |who: &str| Biome::ALL.into_iter().find(|b| format!("{b:?}").eq_ignore_ascii_case(who));
+    let (kind, ground) = match who {
+        "hunter" => (Kind::Hunter, Biome::Meadow),
+        "warrior" => (Kind::Warrior, Biome::Meadow),
+        _ => (Kind::Rider, rides(who)?),
+    };
+    let age = age.parse::<u8>().ok()?.clamp(1, 6) - 1;
+    Some(statue::sculpted(library, (famed(Some(fame))?, kind, age, ground), 0, light))
 }
 
 /// `None` si ce n'est pas une bête entière : ses pièces se montrent aussi, sous leur propre nom.
@@ -163,6 +185,10 @@ fn creature(library: &Library, what: &str, light: bool) -> Option<Model> {
     let look = parts.next().map_or(Some(0), |n| n.parse().ok())?;
     let gait = moves(parts.next());
     Some(beast(library, who, look, gait, parts.next().and_then(|n| n.parse().ok()).unwrap_or(0), light))
+}
+
+fn whole(library: &Library, name: &str, light: bool) -> Option<Model> {
+    creature(library, name, light).or_else(|| mounted(library, name, light)).or_else(|| sculpture(library, name, light))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -255,7 +281,7 @@ fn show(
                 }
                 let (model, size) = if name.starts_with("person") {
                     (someone(&library, name, (light, noel.on)), 1.0)
-                } else if let Some(model) = creature(&library, name, light).or_else(|| mounted(&library, name, light)) {
+                } else if let Some(model) = whole(&library, name, light) {
                     (model, 1.0)
                 } else {
                     (library.copy(name), SIZE)

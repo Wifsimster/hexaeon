@@ -29,7 +29,7 @@ use crate::relief::{Relief, dice, place, seed_at, smooth, unplace};
 use crate::settings::Settings;
 use crate::town::{self, burning, radius};
 use crate::units::seen;
-use crate::{port, trade};
+use crate::{port, statue, trade};
 
 /// D'une lampe à la suivante, dans une rue, puis sur une route qui va au loin. Rien ne tient plus près que cette part-là.
 const EVERY: f32 = 3.1;
@@ -157,6 +157,7 @@ fn wanted(play: &Play, relief: &Relief) -> Vec<Stand> {
     }
     let mut shut: Vec<(Vec2, f32)> = trade::grounds(play).map(|(_, p, r)| (p, r + 0.2)).collect();
     shut.extend(play.posts.iter().map(|(p, r)| (*p, r + 0.15)));
+    shut.extend(statue::all(play).map(|s| (s.at, statue::WIDE + 0.12)));
     for b in &world.buildings {
         shut.push((to((b.x, b.z)), radius(b.make) + Streets::apron(b.make, b.age)));
         shut.push((door(play, b), DOOR));
@@ -252,7 +253,7 @@ struct Post {
 #[derive(Resource, Default)]
 pub struct Lamps {
     game: u32,
-    /// Ce qui a servi à les placer : les routes, les bâtiments, les sapins.
+    /// Ce qui a servi à les placer : les routes, les bâtiments, les sapins et les statues.
     from: Option<(u32, Vec<(u32, u8, bool)>, usize)>,
     goal: Vec<Stand>,
     posts: Vec<Post>,
@@ -343,7 +344,7 @@ fn tend(
         lamps.wait = 0.3;
         lamps.count(play);
         let built = play.world.buildings.iter().map(|b| (b.id, b.age, b.done())).collect();
-        let from = Some((play.world.roads.version, built, play.posts.len()));
+        let from = Some((play.world.roads.version, built, play.posts.len() + statue::all(play).count()));
         if from != lamps.from {
             (lamps.from, lamps.goal) = (from, wanted(play, relief));
         }
@@ -455,6 +456,11 @@ fn gather(play: &Play, lamps: &Lamps, night: Night) -> Vec<Light> {
     // Le fanal d'une caravane qui passe, tant qu'on la voit.
     let carts = play.units().filter(|u| u.kind == Kind::Caravan && u.hp > 0);
     all.extend(carts.map(|u| Light { at: seen(play, u), reach: 1.6, force: 0.42 * night.lamps, hue: 0.35 }));
+    // Ce qui brûle au pied des statues.
+    all.extend(statue::all(play).map(|s| {
+        let hue = [0.0, 0.0, 0.12, 0.35, 0.5, 1.0][usize::from(s.age)];
+        Light { at: s.at + s.front() * 0.5, reach: 1.7, force: 0.42 * night.lamps, hue }
+    }));
     // Les guirlandes de Noël, puis le sapin et ses bougies.
     all.extend(lamps.strung.iter().map(|at| Light { at: *at, reach: 2.0, force: 0.32, hue: 0.3 }));
     all.extend(play.posts.iter().filter(|p| p.1 > 0.6).map(|(at, r)| Light { at: *at, reach: r * 2.8, force: 0.55, hue: 0.45 }));

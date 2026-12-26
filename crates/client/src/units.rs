@@ -9,8 +9,9 @@ use sim::{Event, Good, Kind, Make, Target, Task, Unit};
 
 use crate::camp::{self, Bearer, livery};
 use crate::eye::{Eye, Lens, Posed};
-use crate::folk::{Gear, LOOKS, Role, SKINS, WALK, WORK, person};
+use crate::folk::{BRANDISH, Gear, LOOKS, Role, SKINS, WALK, WORK, person};
 use crate::game::{GIANT, Isle, Play, Session};
+use crate::glory::{Act, Glory};
 use crate::hand::{Hand, Picked};
 use crate::leisure::Leisure;
 use crate::look::Paints;
@@ -151,7 +152,7 @@ fn walks(kind: Kind) -> bool {
 
 /// Son métier, l'époque de son équipement et son allure, sans rien de particulier en main. À Noël, il change de coiffe.
 fn role(u: &Unit, noel: &Noel) -> Role {
-    Role { merry: noel.on, ..Role::new(u.kind, u.age, u.id as usize % LOOKS) }
+    Role { merry: noel.on, fame: u.fame, ..Role::new(u.kind, u.age, u.id as usize % LOOKS) }
 }
 
 /// Où en est le geste, de 0 à 1.
@@ -170,7 +171,7 @@ fn show(
     time: Res<Time>,
     session: Res<Session>,
     (isle, eye, settings, noel): (Res<Isle>, Res<Eye>, Res<Settings>, Res<Noel>),
-    (picked, leisure, paints, library): (Res<Picked>, Res<Leisure>, Res<Paints>, Res<Library>),
+    (picked, leisure, glory, paints, library): (Res<Picked>, Res<Leisure>, Res<Glory>, Res<Paints>, Res<Library>),
     (mut casts, mut meshes, mut marks): (ResMut<Casts>, ResMut<Assets<Mesh>>, ResMut<Marks>),
     mut bodies: Query<(Entity, &mut Body, &mut Mesh3d, &mut Transform), Without<Lens>>,
     camera: Query<&Transform, With<Lens>>,
@@ -202,7 +203,14 @@ fn show(
         // Sans travail, il fait autre chose.
         let ease = leisure.of(u.id).filter(|_| !moving).map(|e| e.pose(play, (u.id, to), (now, camera.translation.xz())));
         let ease = ease.or_else(|| camp::pose(play, u, now));
-        let toward = toward.or(ease.and_then(|e| e.1));
+        // Un instant de gloire passe avant tout le reste : il nous regarde, et les siens le regardent.
+        let held = glory.holds(u.id, now);
+        let (feat, toward) = match glory.act(u, to, now) {
+            Some(Act::Cheer(pose, _, hero)) if !moving => (Some(pose), Some(hero)),
+            Some(Act::Lift(frame)) => (Some(BRANDISH + frame), Some(camera.translation.xz())),
+            _ if held => (Some(0), Some(camera.translation.xz())),
+            _ => (None, toward.or(ease.and_then(|e| e.1))),
+        };
         let want = match toward {
             Some(p) if p.distance_squared(to) > 1e-4 => Some((p.x - to.x).atan2(p.y - to.y)),
             _ if moving => Some(step.x.atan2(step.y)),
@@ -216,7 +224,9 @@ fn show(
         } else if u.goal.is_none() {
             body.walked = 0.0;
         }
-        let pose = if u.busy {
+        let pose = if let Some(feat) = feat {
+            feat
+        } else if u.busy {
             1 + WALK + (beat(u, now) * WORK as f32) as usize % WORK
         } else if body.walked > 0.0 {
             // Une foulée complète tous les 0,75 rayon d'hexagone.

@@ -26,9 +26,10 @@ use bevy::winit::WinitSettings;
 use net::Door;
 use sim::giant::FULL;
 use sim::grid::HEX;
+use sim::legend::{BATTLES, BEASTS};
 use sim::sea::{Harbor, Leg};
 use sim::wonder::AWAKEN;
-use sim::{Biome, Kind, Make, Mood, Phase, Task};
+use sim::{Biome, Fame, Kind, Make, Mood, Phase, Task};
 
 use crate::eye::{Eye, Lens, Posed, aim};
 use crate::film::Gaze;
@@ -92,6 +93,10 @@ enum Step {
     Quay(u8),
     /// Met des gens là : leur métier, la bête qu'ils monteraient, leur époque ; combien, où, et à qui.
     Enlist((Kind, Biome, u8), u8, Vec2, u8),
+    /// Quelqu'un de plus, déjà célèbre : ce qu'il a fait, qui il est, à cette place depuis le premier foyer, et son peuple.
+    Praise(Fame, (Kind, Biome, u8), Vec2, u8),
+    /// Toutes les légendes tombent.
+    Mourn,
     /// Attend ce tour, puis note l'empreinte de la partie.
     Mark(u32),
     /// Masque l'interface, pour filmer l'île seule.
@@ -135,6 +140,8 @@ enum Scene {
     Post,
     /// Les ruines les plus proches.
     Ruins,
+    /// La statue la plus proche.
+    Statue,
     /// Un de nos navires, à quelques encablures du quai : il part, ou il rentre.
     Ship(bool),
     /// Le gardien, que la caméra suit : là où il en est, ou quand il en sera là.
@@ -246,6 +253,15 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
                 let owner = owner.first().copied().unwrap_or(0.0) as u8;
                 Step::Enlist((kind, ground, (age as u8).clamp(1, 6) - 1), many as u8, vec2(x, z), owner)
             }
+            "legende" if rest == "tombe" => Step::Mourn,
+            "legende" => {
+                let mut names = rest.split(' ');
+                let fame = called(Fame::ALL, names.next()?)?;
+                let (kind, ground) = (called(Kind::ALL, names.next()?)?, called(Biome::ALL, names.next()?)?);
+                let &[age, x, z, ref owner @ ..] = numbers.as_slice() else { return None };
+                let owner = owner.first().copied().unwrap_or(0.0) as u8;
+                Step::Praise(fame, (kind, ground, (age as u8).clamp(1, 6) - 1), vec2(x, z), owner)
+            }
             "port" => Step::Quay(rest.parse().ok()?),
             "eveil" => Step::Awaken(rest.parse().ok().filter(|n| *n <= 100)?),
             "geant" => Step::Wrath(rest.parse().ok().filter(|n| (0..=100).contains(n))?),
@@ -272,6 +288,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
                 ("bombes", _) => Scene::Bombs,
                 ("comptoir", _) => Scene::Post,
                 ("ruines", _) => Scene::Ruins,
+                ("statue", _) => Scene::Statue,
                 ("geant", deed) => Scene::Giant(match deed {
                     "" => Deed::Any,
                     "leve" => Deed::Rises,
@@ -412,9 +429,12 @@ fn find(play: &Play, scene: Scene) -> Option<(Vec2, Option<u32>)> {
             let soon = world.bombs().into_iter().filter(|b| b.land < world.tick + 20).min_by_key(|b| b.land)?;
             Some((place(&world.map, soon.x, soon.z), None))
         }
-        Scene::Post | Scene::Ruins => {
-            let (posts, ruins) = (world.posts.iter().map(|p| (p.x, p.z)), world.ruins.iter().map(|r| (r.x, r.z)));
-            let all: Vec<_> = if scene == Scene::Post { posts.collect() } else { ruins.collect() };
+        Scene::Post | Scene::Ruins | Scene::Statue => {
+            let all: Vec<_> = match scene {
+                Scene::Post => world.posts.iter().map(|p| (p.x, p.z)).collect(),
+                Scene::Ruins => world.ruins.iter().map(|r| (r.x, r.z)).collect(),
+                _ => world.legends.iter().filter_map(|l| l.statue).map(|s| (s.x, s.z)).collect(),
+            };
             let gap = |p: &Vec2| p.distance(hearth(play));
             let all = all.into_iter().map(|(x, z)| place(&world.map, x, z));
             all.min_by(|a, b| gap(a).total_cmp(&gap(b))).map(|at| (at, None))
@@ -770,6 +790,31 @@ fn play(
             }
             true
         }
+        Step::Praise(fame, who, at, owner) => {
+            if let Some(play) = session.play.as_mut() {
+                let spot = unplace(&play.world.map, hearth(play) + at);
+                let id = play.world.enlist(owner, who, spot);
+                // Il a tout fait pour : les règles le remarquent d'elles-mêmes, et tout s'annonce comme en jouant. Si la
+                // place est déjà prise, on la lui donne quand même.
+                let world = &mut play.world;
+                if world.legends.iter().any(|l| (l.owner, l.fame) == (owner, fame)) {
+                    world.crown(id, fame);
+                } else if let Some(u) = world.units.iter_mut().find(|u| u.id == id) {
+                    match fame {
+                        Fame::Battle => u.deeds.battles = BATTLES,
+                        Fame::Hunt => u.deeds.beasts = BEASTS,
+                        Fame::Trail => u.deeds.seen = u16::MAX,
+                    }
+                }
+            }
+            true
+        }
+        Step::Mourn => {
+            if let Some(play) = session.play.as_mut() {
+                play.world.units.iter_mut().filter(|u| u.fame.is_some()).for_each(|u| u.hp = 0);
+            }
+            true
+        }
         Step::Quay(owner) => {
             if let Some(play) = session.play.as_mut() {
                 let world = &play.world;
@@ -877,6 +922,8 @@ mod tests {
         assert!(parse("heure").is_err() && parse("heure 25").is_err());
         assert_eq!(parse("cherche bataille 20; cherche chasse").unwrap()[0], Step::Seek(Scene::Melee(20)));
         assert_eq!(parse("geant 95; cherche geant frappe").unwrap(), [Step::Wrath(95), Step::Seek(Scene::Giant(Deed::Strikes))]);
+        let known = Step::Praise(Fame::Hunt, (Kind::Hunter, Biome::Marsh, 3), vec2(3.0, -2.0), 0);
+        assert_eq!(parse("legende hunt hunter marsh 4,3,-2; legende tombe").unwrap(), [known, Step::Mourn]);
         assert!(parse("geant 200").is_err() && parse("cherche geant danse").is_err());
         assert!(parse("danse").unwrap_err().contains("danse") && parse("clique 3").is_err());
     }

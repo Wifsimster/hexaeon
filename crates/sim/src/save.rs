@@ -11,6 +11,7 @@ use crate::ages::padded;
 use crate::bot::Bot;
 use crate::fauna::Fauna;
 use crate::giant::{GIRTH, Giant};
+use crate::legend::{Legend, statue_id};
 use crate::lore::Mind;
 use crate::mapgen::{GENERATOR, GameMap, Setup};
 use crate::relic::Ruin;
@@ -89,6 +90,8 @@ pub struct Save {
     /// Les parties d'avant lui n'ont pas de gardien.
     #[serde(default)]
     giant: Option<Giant>,
+    #[serde(default)]
+    legends: Vec<Legend>,
 }
 
 impl World {
@@ -127,6 +130,7 @@ impl World {
             fauna: Some(self.fauna.clone()),
             ruins: self.ruins.clone(),
             giant: self.giant.clone(),
+            legends: self.legends.clone(),
         }
     }
 
@@ -149,6 +153,12 @@ impl World {
         if let Some(g) = &world.giant {
             world.land.dig_in(g.nest, GIRTH);
             world.land.nest(g.nest, g.asleep());
+        }
+        world.legends = save.legends;
+        for (k, l) in world.legends.iter().enumerate() {
+            if let Some(s) = l.statue {
+                world.land.raise(statue_id(k), (s.x, s.z));
+            }
         }
         world.land.restore(save.left, &save.buildings);
         world.trails.worn = save.worn;

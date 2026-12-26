@@ -104,7 +104,8 @@ fn a_beginner_holds_against_the_easy_ones() {
     assert!(fallen.len() < 2, "{fallen:?}");
 }
 
-/// Chacun trouve son voisin en l'ayant cherché, et le plus fort bien avant les autres. Où que revienne la brume.
+/// Chacun trouve son voisin en l'ayant cherché, et le plus facile bien après les autres. Entre le normal et le difficile,
+/// trente îles ne font pas dix secondes d'écart : seul le hasard dit lequel des deux y est le premier.
 #[test]
 fn every_level_finds_its_neighbour() {
     let found = |level: Level, seed: String| {
@@ -118,7 +119,7 @@ fn every_level_finds_its_neighbour() {
     let mean = |level: Level| (0..6).map(|k| found(level, format!("VOISIN{k}"))).sum::<u32>() / 6;
     let [easy, normal, hard] = [Level::Easy, Level::Normal, Level::Hard].map(mean);
     println!("en facile {easy} s, en normal {normal} s, en difficile {hard} s");
-    assert!(hard > 15 && hard < normal && normal < easy && easy < 15 * 60, "{hard}, {normal}, {easy}");
+    assert!(hard.min(normal) > 15 && hard.max(normal) < easy && easy < 15 * 60, "{hard}, {normal}, {easy}");
 }
 
 /// Pour mesurer après un réglage, sur des îles qui n'y ont pas servi :

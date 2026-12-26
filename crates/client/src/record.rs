@@ -6,7 +6,7 @@ use std::sync::Arc;
 use net::PROTOCOL;
 use serde::{Deserialize, Serialize};
 use sim::giant::RISE;
-use sim::{Act, Event, GameMap, Make, Order, Relic, Save, World};
+use sim::{Act, Biome, Event, Fame, GameMap, Kind, Legend, Make, Order, Relic, Save, World};
 
 use crate::game::opening;
 
@@ -31,6 +31,25 @@ pub enum What {
     Crowned(u8),
     /// Le gardien se lève, à cause de ce joueur.
     Giant(u8),
+    /// Quelqu'un entre dans la légende, puis n'est plus.
+    Famed(Hero),
+    Mourned(Hero),
+}
+
+/// Une légende, telle qu'on la montre : le film en parle un peu avant qu'elle ne le soit.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Hero {
+    pub owner: u8,
+    pub name: u8,
+    pub fame: Fame,
+    pub kind: Kind,
+    pub ground: Biome,
+}
+
+impl From<&Legend> for Hero {
+    fn from(l: &Legend) -> Self {
+        Self { owner: l.owner, name: l.name, fame: l.fame, kind: l.kind, ground: l.ground }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -110,6 +129,14 @@ impl Record {
                     None => continue,
                 },
                 Event::Crowned(p) => (What::Crowned(*p), wonder(*p)),
+                Event::Famed(id) => match world.legend(*id).zip(world.unit(*id)) {
+                    Some((l, u)) => (What::Famed(l.into()), (u.x, u.z)),
+                    None => continue,
+                },
+                Event::Mourned(k) => match world.legends.get(*k) {
+                    Some(l) => (What::Mourned(l.into()), l.statue.map_or(home(l.owner), |s| (s.x, s.z))),
+                    None => continue,
+                },
                 Event::Giant(Act::Wakes, p) => {
                     let at = world.giant.as_ref().map_or(home(*p), |g| g.nest);
                     self.peaks.push(Peak { what: What::Giant(*p), from: now, to: now + RISE, at });

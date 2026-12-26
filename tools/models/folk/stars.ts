@@ -32,7 +32,7 @@ const glint: Paint = (b) => void b.use('#ffffff', { ...GLAZE, glow: 2 });
 // ------------------------------------------------------- les façons
 
 /** Arrondit les facettes voisines et laisse les arêtes vives : la céramique est lisse. */
-function polish(m: MeshData): MeshData {
+export function polish(m: MeshData): MeshData {
   const meet = new Map<string, number[]>();
   const nrm = (k: number): Vec3 => [m.nrm[k * 4] / 127, m.nrm[k * 4 + 1] / 127, m.nrm[k * 4 + 2] / 127];
   for (let k = 0; k < m.pos.length / 3; k++) {
@@ -51,7 +51,7 @@ function polish(m: MeshData): MeshData {
   return m;
 }
 /** Une pièce. On la soulève le temps de l'ombrer : le sol, à y = 0, noircirait ce qui pend sous l'articulation. */
-const piece = (seed: number, draw: Paint, ao = 0.35) => (): MeshData => {
+export const piece = (seed: number, draw: Paint, ao = 0.35) => (): MeshData => {
   const made = (up: number, k: number): MeshData => {
     const b = new Builder(seed);
     b.move(0, up, 0, () => draw(b));
@@ -84,7 +84,7 @@ const orb = (b: Builder, x: number, y: number, z: number, around = 10): Builder 
 };
 
 /** Un pas le long d'un pétale : à quelle distance de l'axe, à quelle hauteur, et sa demi-largeur. */
-type Row = readonly [r: number, y: number, w: number];
+export type Row = readonly [r: number, y: number, w: number];
 /** Une ligne douce qui passe par tous ces pas. */
 const flow = (rows: readonly Row[]) => (v: number): Row => {
   const f = clamp(v, 0, 1) * (rows.length - 1);
@@ -98,7 +98,7 @@ interface Cut { thick?: number; nu?: number; nv?: number; tip?: Paint; from?: nu
  * Un pétale bombé, planté autour de l'axe y à l'angle `turn`. `out` peint sa face extérieure, `under` l'autre ; `tip` prend
  * le relais à partir de `from`, `vein` trace une nervure sur le dos, et `lone` oublie la face que rien ne montre.
  */
-function petal(b: Builder, turn: number, rows: readonly Row[], out: Paint, under: Paint = out, { thick = 0.007, nu = 4, nv = 5, tip, from = 0.6, vein, lone }: Cut = {}): void {
+export function petal(b: Builder, turn: number, rows: readonly Row[], out: Paint, under: Paint = out, { thick = 0.007, nu = 4, nv = 5, tip, from = 0.6, vein, lone }: Cut = {}): void {
   if (far()) [nu, nv] = [2, tip ? 3 : 2];
   const at = flow(rows);
   const side = rows[rows.length - 1][1] < rows[0][1] ? -1 : 1;
@@ -126,13 +126,13 @@ function petal(b: Builder, turn: number, rows: readonly Row[], out: Paint, under
   b.tube([0.12, 0.38, 0.62, 0.84].map((v) => lift(0, v, thin(0, v) + 0.001)), [0.002, 0.0055, 0.005, 0.0015], 4);
 }
 /** Un pétale dressé seul le long de y, le dos vers +z : `[y, z, demi-largeur]`, à peine creusé. */
-const vane = (b: Builder, rows: readonly Row[], out: Paint, under?: Paint, cut?: Cut, hollow = 0.22): Builder =>
+export const vane = (b: Builder, rows: readonly Row[], out: Paint, under?: Paint, cut?: Cut, hollow = 0.22): Builder =>
   b.move(0, 0, -hollow, () => petal(b, 0, rows.map(([y, z, w]): Row => [hollow + z, y, w]), out, under, cut));
 
 /** Des points à l'angle `a` autour de l'axe y. */
 const upon = (a: number, line: Ring): Vec3[] => line.map(([r, y]) => [Math.sin(a) * r, y, Math.cos(a) * r]);
 /** Un joint de lumière, ou un filet d'or. De loin, il s'épaissit un peu. */
-const seam = (b: Builder, path: readonly Vec3[], paint: Paint = light, r = 0.0048): void => { paint(b); b.tube(path, far() ? r * 1.5 : r, 4); };
+export const seam = (b: Builder, path: readonly Vec3[], paint: Paint = light, r = 0.0048): void => { paint(b); b.tube(path, far() ? r * 1.5 : r, 4); };
 /** Un anneau serré autour d'un membre, entre deux points de son axe. */
 const band = (b: Builder, from: Vec3, to: Vec3, r: number, paint: Paint): void => { paint(b); b.tube([from, to], r, 9); };
 const hoop = (r: number, y: number, n: number): Vec3[] => Array.from({ length: n + 1 }, (_, k) => [Math.sin((k / n) * TAU) * r, y, Math.cos((k / n) * TAU) * r]);
@@ -140,7 +140,7 @@ const hoop = (r: number, y: number, n: number): Vec3[] => Array.from({ length: n
 const forth = (b: Builder, draw: () => void): Builder => b.pitch(Math.PI / 2, draw);
 const behind = (b: Builder, draw: () => void): Builder => b.pitch(-Math.PI / 2, draw);
 /** Un cabochon de lumière serti d'or, bombé vers +y. */
-function jewel(b: Builder, r: number, paint: Paint = light, around = 14): void {
+export function jewel(b: Builder, r: number, paint: Paint = light, around = 14): void {
   gold(b);
   b.lathe(far() ? [[r * 1.34, 0.002], [r, 0.009]] : [[r * 1.34, -0.008], [r * 1.34, 0.004], [r * 1.02, 0.01]], around);
   paint(b);

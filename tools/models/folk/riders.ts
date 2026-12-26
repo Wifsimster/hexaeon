@@ -37,7 +37,7 @@ const gold: Paint = (b) => void b.use(GOLD, { ...GLAZE, glow: 1 });
 const light: Paint = (b) => void b.use(AQUA, { ...GLAZE, glow: 3 });
 
 /** Une pièce. On la soulève le temps de l'ombrer : le sol, à y = 0, noircirait ce qui pend sous l'articulation. */
-const piece = (seed: number, draw: Paint, ao = 0.3) => (): MeshData => {
+export const piece = (seed: number, draw: Paint, ao = 0.3) => (): MeshData => {
   const made = (up: number, k: number): MeshData => {
     const b = new Builder(seed);
     b.move(0, up, 0, () => draw(b));
@@ -50,7 +50,7 @@ const piece = (seed: number, draw: Paint, ao = 0.3) => (): MeshData => {
   return m;
 };
 
-const polar = (a: number, r: number, y: number): Vec3 => [Math.sin(a) * r, y, Math.cos(a) * r];
+export const polar = (a: number, r: number, y: number): Vec3 => [Math.sin(a) * r, y, Math.cos(a) * r];
 /** Le même point, écarté de `x` sur le côté. */
 const aside = (a: number, r: number, y: number, x: number): Vec3 => [Math.sin(a) * r + Math.cos(a) * x, y, Math.cos(a) * r - Math.sin(a) * x];
 /** Le rayon d'un tour à cette hauteur. */
@@ -63,19 +63,19 @@ const reach = (ring: Ring, y: number): number => {
 /** Un point de l'étoffe, un rien devant elle. */
 const onto = (ring: Ring, a: number, y: number, lift = 0.004): Vec3 => polar(a, reach(ring, y) + lift + (far() ? 0.006 : 0), y);
 /** Un tour de potier qui, de loin, saute un point du profil sur deux. */
-const wheel = (b: Builder, ring: Ring, around: number): Builder => b.lathe(far() && ring.length > 3 ? ring.filter((_, k) => k % 2 === 0 || k === ring.length - 1) : ring, around);
+export const wheel = (b: Builder, ring: Ring, around: number): Builder => b.lathe(far() && ring.length > 3 ? ring.filter((_, k) => k % 2 === 0 || k === ring.length - 1) : ring, around);
 /** Ce que `draw` dresse le long de y part vers l'avant. */
-const forth = (b: Builder, draw: () => void): Builder => b.pitch(Math.PI / 2, draw);
+export const forth = (b: Builder, draw: () => void): Builder => b.pitch(Math.PI / 2, draw);
 /** Une tête de clou, posée face à y. */
 const rivet = (b: Builder, r: number): void => round(5, (a) => b.face([[Math.sin(a) * r, 0, Math.cos(a) * r], [Math.sin(a + TAU / 5) * r, 0, Math.cos(a + TAU / 5) * r], [0, r * 0.8, 0]]));
 /** Une courbe douce de `n` pas, d'un bout à l'autre, tirée par deux points. */
-const curve = (n: number, p: Vec3, q: Vec3, r: Vec3, s: Vec3): Vec3[] => Array.from({ length: n + 1 }, (_, k) => {
+export const curve = (n: number, p: Vec3, q: Vec3, r: Vec3, s: Vec3): Vec3[] => Array.from({ length: n + 1 }, (_, k) => {
   const t = k / n;
   const [i, j, l, m] = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3];
   return [0, 1, 2].map((x) => p[x] * i + q[x] * j + r[x] * l + s[x] * m) as unknown as Vec3;
 });
 /** Une étoffe qui se voit des deux côtés : `u` va vers la droite de qui la regarde, `v` descend. */
-function cloth(b: Builder, cols: number, rows: number, at: (u: number, v: number) => Vec3, paint: (v: number, i: number) => void, lining?: Paint): void {
+export function cloth(b: Builder, cols: number, rows: number, at: (u: number, v: number) => Vec3, paint: (v: number, i: number) => void, lining?: Paint): void {
   if (far()) [cols, rows] = [Math.ceil(cols / 2), Math.ceil(rows / 2)];
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const quad = [at(i / cols, (j + 1) / rows), at((i + 1) / cols, (j + 1) / rows), at((i + 1) / cols, j / rows), at(i / cols, j / rows)];

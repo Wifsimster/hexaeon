@@ -1,5 +1,6 @@
 //! La matière du monde, celle de Petit Peuple : une lumière d'après-midi, des coups de pinceau, de l'herbe et du vent.
 
+pub mod cast;
 mod detail;
 pub mod grass;
 pub mod lamps;

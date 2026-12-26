@@ -193,6 +193,10 @@ impl World {
         }
         let Some((owner, x, z, _)) = self.locate(on) else { return };
         let foe = self.strife(owner, by);
+        if foe.is_some() {
+            self.clash(by, if matches!(on, Target::Building(_)) { raze } else { damage });
+            self.clash(Some(on), 0);
+        }
         match on {
             Target::Unit(id) => {
                 let Ok(k) = self.units.binary_search_by_key(&id, |u| u.id) else { return };

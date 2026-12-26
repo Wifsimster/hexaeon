@@ -15,6 +15,7 @@
 //! `cargo run --release -p sim --example duels -- allure [parties]` : ce que coûte un pas de la partie, à quatre, au fil du temps.
 //! `cargo run --release -p sim --example duels -- gardien [parties] [niveau]` : quand le géant se lève, contre qui, et comment
 //! cela finit.
+//! `cargo run --release -p sim --example duels -- légendes [parties] [niveau]` : qui se fait un nom, quand, et ce qu'il devient.
 //! `cargo run --release -p sim --example duels -- époques [parties] [niveau]` : quand on y entre, si personne n'attaque.
 
 use std::collections::BTreeMap;
@@ -483,6 +484,46 @@ fn giants(games: u32, level: Level) {
     }
 }
 
+/// Qui se fait un nom, quand, et ce qu'il devient, dans le brouillard.
+fn legends(games: u32, level: Level) {
+    for (size, players) in [(MapSize::Small, 2), (MapSize::Medium, 2), (MapSize::Large, 4)] {
+        let next = AtomicU32::new(0);
+        let all = Mutex::new(Vec::<(u32, String)>::new());
+        std::thread::scope(|s| {
+            for _ in 0..threads() {
+                s.spawn(|| {
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        if k >= games {
+                            return;
+                        }
+                        let setup = Setup::new(format!("LEGENDE{k}"), size, players);
+                        let rules = Rules { fog: Fog::Full, ..setup.rules };
+                        let mut world = World::new(&Setup { rules, ..setup });
+                        world.bots = (0..players).map(|p| Bot::new(p, level)).collect();
+                        while world.tick < LONG && world.winner().is_none() {
+                            world.step(&[]);
+                        }
+                        let at = |t: u32| t as f32 / 1200.0;
+                        let mut line = format!("fin {:.1} {:?}", at(world.tick), world.winner());
+                        for l in &world.legends {
+                            let end = l.fell.map_or("vit".into(), |t| {
+                                format!("{:.1}{}", at(t), if l.statue.is_some() { "" } else { " sans statue" })
+                            });
+                            line += &format!("; {} {:?} {:?} {:.1}-{end}", l.owner, l.fame, l.kind, at(l.since));
+                        }
+                        all.lock().unwrap().push((k, line));
+                    }
+                });
+            }
+        });
+        println!("{size:?}, {players} joueurs");
+        let mut all = all.into_inner().unwrap();
+        all.sort();
+        all.iter().for_each(|(k, line)| println!("  {k} : {line}"));
+    }
+}
+
 /// Une sorte de soldats, et la monture des cavaliers.
 type Troop = (Kind, Biome);
 
@@ -621,6 +662,7 @@ fn main() {
         Some("éclaireurs") => return find(games, level(3).unwrap_or(Level::Normal)),
         Some("mêlée") => return fray(),
         Some("gardien") => return giants(games, level(3).unwrap_or(Level::Normal)),
+        Some("légendes") => return legends(games, level(3).unwrap_or(Level::Normal)),
         Some("allure") => return pace(said(2).and_then(|n| n.parse().ok()).unwrap_or(4)),
         Some("époques") => return epochs(games, level(3).unwrap_or(Level::Normal)),
         _ => {}

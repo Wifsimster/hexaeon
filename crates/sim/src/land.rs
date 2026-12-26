@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::giant::{GIRTH, HILL};
 use crate::grid::{Grid, HEX, STEP_X};
+use crate::legend::PLINTH;
 use crate::math::{around, length};
 use crate::relic::{Ruin, stone_id};
 use crate::terrain::{Biome, Deposit, FAR, MOUNTAIN, SHUT, Terrain, Water};
@@ -278,6 +279,12 @@ impl Land {
             self.dig_in((s.x, s.z), s.radius());
             self.lay(Disc { id: stone_id(k as u32, n), x: s.x, z: s.z, r: s.radius() }, true);
         }
+    }
+
+    /// Une statue de plus : on en fait le tour.
+    pub(crate) fn raise(&mut self, id: u32, (x, z): (i32, i32)) {
+        self.dig_in((x, z), PLINTH);
+        self.lay(Disc { id, x, z, r: PLINTH }, true);
     }
 
     /// Les arbres d'ici font place.

@@ -9,6 +9,7 @@ use crate::giant::{Act, GIRTH, Giant};
 use crate::grid::HEX;
 use crate::hire::Hire;
 use crate::land::{Land, No, Spot};
+use crate::legend::{Deeds, Fame, Legend};
 use crate::lore::{Creed, GIFTS, Gift, Lesson, Mind, Study};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
@@ -271,6 +272,11 @@ pub struct Unit {
     pub troop: u32,
     #[serde(default)]
     pub pace: u16,
+    /// Ce qu'il a déjà fait, et ce qui en a fait une légende : voir `legend`.
+    #[serde(default)]
+    pub deeds: Deeds,
+    #[serde(default)]
+    pub fame: Option<Fame>,
 }
 
 impl Unit {
@@ -298,6 +304,8 @@ impl Unit {
             hire: None,
             troop: 0,
             pace: 0,
+            deeds: Deeds::default(),
+            fame: None,
         }
     }
 
@@ -448,6 +456,9 @@ pub enum Event {
     },
     /// Ce qui arrive au gardien, et à cause de quel joueur, ou grâce à lui.
     Giant(Act, u8),
+    /// Celui-là est devenu une légende ; celle-ci, dans la liste, est tombée.
+    Famed(u32),
+    Mourned(usize),
     /// Tous les comptoirs vendent désormais cette matière.
     Wares(Good),
     Trained(u32),
@@ -559,6 +570,8 @@ pub struct World {
     pub ruins: Vec<Ruin>,
     /// Le géant qui dort sur l'île, s'il y avait la place : voir `giant`.
     pub giant: Option<Giant>,
+    /// Ceux qui se sont fait un nom, vivants ou non.
+    pub legends: Vec<Legend>,
     /// Ce que valent les choses au large, pour tous les ports.
     pub offing: Post,
     pub stock: Vec<Stock>,
@@ -632,6 +645,7 @@ impl World {
             posts,
             ruins: Vec::new(),
             giant: None,
+            legends: Vec::new(),
             trails: Trails::new(&map.terrain.grid),
             roads: Roads::default(),
             soil: vec![0; map.terrain.grid.len()],
@@ -716,6 +730,7 @@ impl World {
         self.roam();
         self.weather();
         self.stir();
+        self.exalt();
         self.bury();
         self.tell();
         self.trails.regrow(self.tick);
@@ -736,6 +751,7 @@ impl World {
             add(&[i32::from(u.age), u.ground as i32, i32::from(u.run)]);
             add(&[i32::from(u.lost), i32::from(u.busy), u.next.len() as i32]);
             add(&[u.troop as i32, i32::from(u.pace)]);
+            add(&u.deeds.digits());
             if let Some(hire) = u.hire {
                 add(&[hire.post as i32, hire.until as i32]);
             }
@@ -779,6 +795,9 @@ impl World {
         }
         if let Some(g) = &self.giant {
             add(&g.digits());
+        }
+        for l in &self.legends {
+            add(&l.digits());
         }
         for c in &self.calls {
             add(&[i32::from(c.player), c.x, c.z, c.until as i32]);
@@ -1256,8 +1275,9 @@ impl World {
             }
         }
         if self.units.iter().any(|u| u.hp <= 0) {
-            let (alive, dead) = std::mem::take(&mut self.units).into_iter().partition(|u| u.hp > 0);
+            let (alive, dead): (_, Vec<Unit>) = std::mem::take(&mut self.units).into_iter().partition(|u| u.hp > 0);
             self.units = alive;
+            dead.iter().filter(|u| u.fame.is_some()).for_each(|u| self.mourn(u));
             self.events.extend(Vec::into_iter(dead).filter(|u| !u.leaving()).map(Event::Died));
         }
         if self.buildings.iter().any(|b| b.hp <= 0) {

@@ -12,7 +12,7 @@ use crate::temper::{FADE, Temper};
 use crate::terrain::Water;
 use crate::wonder::SHINES;
 use crate::works::Make;
-use crate::world::{Building, Task, World};
+use crate::world::{Building, Task, Unit, World};
 
 /// On regarde autour de soi tous les combien de pas.
 const WATCH: u32 = 5;
@@ -76,6 +76,7 @@ fn disc(grid: &Grid, (x, z): (i32, i32), r: i32, mut each: impl FnMut(usize)) {
 impl World {
     pub(crate) fn watch(&mut self) {
         if self.tick.is_multiple_of(WATCH) {
+            self.chart();
             self.look_around();
         }
         if self.tick.is_multiple_of(SECOND) {
@@ -84,6 +85,14 @@ impl World {
             let known = self.posts.iter().filter_map(|p| grid.cell_at(p.x, p.z)).flat_map(|c| grid.within(c, 1));
             self.sight.fade(grid, &known.collect::<Vec<_>>());
         }
+    }
+
+    /// Combien de cases de terre ferme cette personne est la première des siens à voir.
+    pub(crate) fn novel(&self, u: &Unit) -> usize {
+        let far = u.view() * (100 + self.gift(u.owner, Gift::Sight)) / 100;
+        let (ever, water, mut new) = (&self.sight.ever, &self.land.terrain.water, 0);
+        disc(self.land.grid(), (u.x, u.z), far, |c| new += usize::from(ever[c] & 1 << u.owner == 0 && water[c] == Water::Land));
+        new
     }
 
     /// Les yeux font le tour de l'île. Un bâtiment que l'on revoit est tel qu'il est ; s'il n'est plus là, on l'oublie.

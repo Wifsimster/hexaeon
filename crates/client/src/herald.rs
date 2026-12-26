@@ -15,6 +15,7 @@ use crate::mind;
 use crate::port::{self, Doing};
 use crate::relics::{ruins, title};
 use crate::relief::place;
+use crate::renown;
 use crate::settings::Settings;
 use crate::sound::{Fray, Noise, Sound, Who, nearby};
 use crate::text::{Lang, T};
@@ -287,6 +288,25 @@ impl Herald {
                 self.say(Sign::Photo(sign, 0), text, GOOD, site);
             }
             Event::Giant(act, who) => self.rouse((session, play), *act, *who, lang, sound),
+            Event::Famed(id) => {
+                let Some(l) = world.legend(*id) else { return };
+                let (name, sign) = (renown::whose((session, play), l, lang), Sign::Photo(renown::shot(l), usize::from(l.owner)));
+                let text = format!("{} · {}", lang.with(T::LegendBorn, name), lang.get(renown::feat(l.fame)));
+                let here = play.unit(*id).map(|u| at(u.x, u.z));
+                sound.play(if l.owner == me { Noise::Famed } else { Noise::Rival });
+                self.say(sign, text, if l.owner == me { GOOD } else { INK }, here);
+            }
+            Event::Mourned(k) => {
+                let Some(l) = world.legends.get(*k) else { return };
+                let (name, sign) = (renown::whose((session, play), l, lang), Sign::Photo(renown::shot(l), usize::from(l.owner)));
+                let stone = l.statue.filter(|s| play.knows(s.x, s.z)).map(|s| at(s.x, s.z));
+                let (text, ink) = match l.owner {
+                    who if who == me => (if stone.is_some() { T::LegendStone } else { T::LegendGone }, WARN),
+                    who => (T::LegendGone, if play.ours(who) { WARN } else { GOOD }),
+                };
+                sound.play(if play.ours(l.owner) { Noise::Mourned } else { Noise::Ready });
+                self.say(sign, lang.with(text, name), ink, stone.filter(|_| l.owner == me));
+            }
             Event::Followed(who, creed) => {
                 let (sign, name) = (Sign::Photo(Shot::Creed(*creed), 0), lang.get(mind::creed(*creed)));
                 if *who == me {
