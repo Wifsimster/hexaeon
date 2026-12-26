@@ -8,6 +8,7 @@ use crate::giant::HILL;
 use crate::grid::HEX;
 use crate::math::{around, hash_int, length};
 use crate::terrain::{Biome, Water};
+use crate::twist::Twist;
 use crate::works::{Kind, Make};
 use crate::world::{Event, Target, Task, Unit, World};
 
@@ -194,7 +195,7 @@ impl World {
 
     /// Par quoi il a le plus de chances de se faire un nom, où il en est, et sur combien.
     pub fn promise(&self, u: &Unit) -> Option<(Fame, i32, i32)> {
-        if u.fame.is_some() || !u.someone() {
+        if u.fame.is_some() || !u.someone() || !self.rules.plays(Twist::Legends) {
             return None;
         }
         let land = self.ground();
@@ -205,7 +206,7 @@ impl World {
 
     /// Qui s'est fait un nom ? S'ils sont plusieurs, celui qui en a fait le plus.
     pub(crate) fn exalt(&mut self) {
-        if !self.tick.is_multiple_of(JUDGE) {
+        if !self.tick.is_multiple_of(JUDGE) || !self.rules.plays(Twist::Legends) {
             return;
         }
         let tick = self.tick;

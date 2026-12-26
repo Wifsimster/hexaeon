@@ -213,7 +213,10 @@ impl Show<'_> {
                             Node { width: percent(100), padding: UiRect::left(px(20)), flex_wrap: FlexWrap::Wrap, ..row(4.0) };
                         p.spawn((kept, Pickable::IGNORE)).with_children(|p| {
                             for creed in &world.mind(k as u8).creeds {
-                                let hint = Hint { gives: creed.gifts().to_vec(), ..Hint::new(mind::creed(*creed), T::CreedOnce) };
+                                let hint = Hint {
+                                    gives: mind::gives(self.play, &creed.gifts()),
+                                    ..Hint::new(mind::creed(*creed), T::CreedOnce)
+                                };
                                 p.spawn((Node::default(), Hovered::default(), hint)).with_children(|p| {
                                     p.spawn(self.studio.photo(Shot::Creed(*creed), 0, 32.0, 1.0));
                                 });

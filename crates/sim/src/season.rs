@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::lore::Gift;
 use crate::temper::Temper;
 use crate::terrain::Biome;
+use crate::twist::Twist;
 use crate::works::{GOODS, Good, LOAD, Make, Stock};
 use crate::world::{Building, Task, Unit, World};
 
@@ -47,7 +48,7 @@ pub struct Year {
     /// Depuis le début de l'année, et ce qu'elle dure.
     pub day: u32,
     pub long: u32,
-    /// Avant l'hiver ; pendant l'hiver, avant le printemps.
+    /// Avant l'hiver ; pendant l'hiver, ou s'il n'y en a pas, avant le printemps.
     pub left: u32,
 }
 
@@ -66,6 +67,11 @@ impl Year {
 
     pub fn winter(&self) -> bool {
         self.season == Season::Winter
+    }
+
+    /// L'hiver vient, cette année comme les autres.
+    pub fn cold(&self) -> bool {
+        self.long > FAIR
     }
 }
 
@@ -123,7 +129,11 @@ impl Building {
 impl World {
     /// Ce que dure l'hiver : tout le reste s'en déduit.
     fn winter_long(&self) -> u32 {
-        if self.temper() == Temper::Long { LONG } else { WINTER }
+        match self.temper() {
+            _ if !self.rules.plays(Twist::Winter) => 0,
+            Temper::Long => LONG,
+            _ => WINTER,
+        }
     }
 
     pub fn year(&self) -> Year {
@@ -188,7 +198,8 @@ impl World {
 
     /// Combien de personnes mangent au village.
     pub fn eaters(&self, player: u8) -> i32 {
-        self.units.iter().filter(|u| u.owner == player && u.eats()).count() as i32
+        let hungry = self.rules.plays(Twist::Hunger);
+        self.units.iter().filter(|u| hungry && u.owner == player && u.eats()).count() as i32
     }
 
     /// Ce qu'il faut garder pour vivre : une demi-minute de repas, et de quoi passer l'hiver quand il approche.
@@ -219,7 +230,8 @@ impl World {
 
     /// Combien de logements se chauffent l'hiver.
     pub fn fires(&self, player: u8) -> i32 {
-        self.buildings.iter().filter(|b| b.owner == player && b.heated()).count() as i32
+        let hungry = self.rules.plays(Twist::Hunger);
+        self.buildings.iter().filter(|b| hungry && b.owner == player && b.heated()).count() as i32
     }
 
     /// Ce que l'on en a rapporté pendant la dernière minute.
@@ -250,12 +262,13 @@ impl World {
         let every: Vec<_> = (0..self.homes.len() as u8).map(|p| NEEDS.map(|need| self.meal(p, need))).collect();
         let hour = |player: u8, k: usize, id: u32| (tick + id * TURNS).is_multiple_of(every[usize::from(player)][k]);
         // Ce qu'il faut servir maintenant, et ce qu'il en faudrait pour tout le monde.
+        let hungry = self.rules.plays(Twist::Hunger);
         let mut due = vec![[(0, 0); 2]; self.homes.len()];
-        for u in self.units.iter().filter(|u| u.eats()) {
+        for u in self.units.iter().filter(|u| hungry && u.eats()) {
             let (now, all) = &mut due[usize::from(u.owner)][0];
             (*now, *all) = (*now + i32::from(hour(u.owner, 0, u.id)), *all + 1);
         }
-        for b in self.buildings.iter().filter(|b| winter && b.heated()) {
+        for b in self.buildings.iter().filter(|b| hungry && winter && b.heated()) {
             let (now, all) = &mut due[usize::from(b.owner)][1];
             (*now, *all) = (*now + LOGS * i32::from(hour(b.owner, 1, b.id)), *all + LOGS);
         }
@@ -323,7 +336,9 @@ mod tests {
         assert_eq!(at(FAIR - NOTICE), (Season::Autumn, NOTICE));
         assert_eq!(at(FAIR), (Season::Winter, WINTER));
         assert_eq!(at(FAIR + WINTER), at(0));
-        // Un long hiver ne raccourcit pas la belle saison.
+        // Un long hiver ne raccourcit pas la belle saison ; sans hiver, l'année s'arrête avec elle.
         assert_eq!(Year::at(FAIR + WINTER, LONG).left, LONG - WINTER);
+        assert_eq!((Year::at(FAIR - 1, 0).season, Year::at(FAIR, 0).season), (Season::Autumn, Season::Spring));
+        assert!(!Year::at(FAIR, 0).cold() && Year::at(0, WINTER).cold());
     }
 }

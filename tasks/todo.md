@@ -24,6 +24,7 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - **Le savoir** vient de sa lignée : Cercle des anciens, Maison des scribes, Université, puis Laboratoire (étudie plus vite) ou École (donne plus de savoir).
 - **Des découvertes** s'étudient dans ce bâtiment, une à la fois, environ six par époque ; aucune n'est obligatoire pour avancer. Pas d'arbre de compétences : une frise des six époques montre ce qui est ouvert, ce qui vient, et ce qu'il faut.
 - Escarmouche contre l'ordinateur à trois niveaux, et un tutoriel ; pas de campagne.
+- **Ce qui est original et durcit la partie se coupe** dans les réglages avancés, avant de la lancer (`twist.rs`). D'office, tout y est. Une nouveauté de ce genre n'arrive jamais sans son interrupteur.
 
 ## Étapes
 
@@ -48,6 +49,9 @@ Un RTS sur une île, de la tribu aux étoiles, en six époques : Pierre, Bronze 
 - [x] **14. Les vestiges** : une nouvelle île garde les ruines des villages de ses parties passées ; on les fouille, on y gagne du savoir
 - [x] **15. Le gardien** : un géant dort sur chaque île, comme une colline ; il s'éveille contre qui salit trop la terre, et s'apaise si on la soigne
 - [x] **16. Les légendes** : pas de héros à acheter, ils naissent de ce qu'ils ont fait : un nom, une allure, un petit don, et une statue s'ils tombent
+- [x] **17. Les réglages avancés** : tout ce qui est original et durcit la partie se coupe avant de la lancer
+- [ ] **18. Le vent** : il emporte les fumées, pousse les navires et le feu ; on le lit sur l'île, sans jauge
+- [ ] **19. L'eau que l'on détourne** : un barrage sur la rivière, un lac en amont, un lit à sec en aval, et la vague s'il cède
 
 ## Étape 2 : ce qui a été fait
 

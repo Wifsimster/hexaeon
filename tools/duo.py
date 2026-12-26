@@ -47,7 +47,7 @@ code = TEMP / "code.txt"
 code.unlink(missing_ok=True)
 host = play(
     "hote",
-    f"clique 15,42; attend 3; photo duo-partie; clique 32,50.5; dit-le-code {code}; joueurs 2; attend 1; photo duo-salon; "
+    f"clique 15,42; attend 3; photo duo-partie; clique 32,47.7; dit-le-code {code}; joueurs 2; attend 1; photo duo-salon; "
     f"tape Entree; empreinte 40; tape F4; clicdroit 70,30; empreinte 200; clicdroit 30,60; {HUNT}{TRADE}{SEND}empreinte {END}; photo duo-hote; attend 2",
 )
 # Une fenêtre qui s'ouvre par-dessus l'autre lui ferait perdre un clic.

@@ -6,7 +6,7 @@
 
 use bevy::prelude::*;
 use sim::fauna::NOBODY;
-use sim::{Band, Event, Good, Kind, Post, Stock, Unit};
+use sim::{Band, Event, Good, Kind, Post, Stock, Twist, Unit};
 
 use crate::fire::{CAMP, CAMPFIRE, Fire, Tinder};
 use crate::folk::{HEED, TALK};
@@ -91,7 +91,8 @@ fn muster(mut session: ResMut<Session>, mut last: Local<(u32, u32)>) {
     let now = (games, play.world.tick / 20);
     if *last != now || play.events.iter().any(|e| matches!(e, Event::Hired { .. })) {
         *last = now;
-        play.camps = posts(play).filter_map(|(k, post)| Camp::at(play, k, post)).collect();
+        let bands = play.world.rules.plays(Twist::Bands);
+        play.camps = posts(play).filter(|_| bands).filter_map(|(k, post)| Camp::at(play, k, post)).collect();
     }
 }
 
@@ -250,7 +251,7 @@ pub fn left(play: &Play, post: u32) -> (String, u32) {
 
 /// Sous ce que vend un comptoir : la bande qui y campe, puis son prix, ou le temps qu'il lui reste.
 pub fn board(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: Lang, play: &Play, k: u32) {
-    let Some(post) = play.world.posts.get(k as usize) else { return };
+    let Some(post) = play.world.posts.get(k as usize).filter(|_| play.world.rules.plays(Twist::Bands)) else { return };
     let state = play.world.band(play.me, k);
     p.spawn((row(9.0), Pickable::IGNORE)).with_children(|p| {
         p.spawn(look.text(lang.get(T::Mercenaries), 15.0, SOFT));

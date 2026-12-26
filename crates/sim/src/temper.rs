@@ -7,10 +7,11 @@ use serde::{Deserialize, Serialize};
 use crate::giant::{GIRTH, Giant};
 use crate::grid::HEX;
 use crate::land::UNIT_RADIUS;
-use crate::mapgen::{Fog, GameMap, HOME_RADIUS};
+use crate::mapgen::{Fog, GameMap, HOME_RADIUS, Rules};
 use crate::math::{Rng, around, hash_int, hash_text, length};
 use crate::terrain::{Deposit, FAR, MOUNTAIN, Terrain, Water};
 use crate::trade::{POST_RADIUS, Post};
+use crate::twist::Twist;
 use crate::works::Make;
 use crate::world::{Building, Event, Target, World};
 
@@ -45,9 +46,14 @@ impl Temper {
         }
     }
 
-    /// Ce qu'il en reste sous ce brouillard : sans brouillard, la brume n'a rien à recouvrir.
-    pub fn under(self, fog: Fog) -> Self {
-        if self == Self::Mist && fog == Fog::Clear { Self::Calm } else { self }
+    /// Ce qu'il en reste avec ces règles : sans brouillard, la brume n'a rien à recouvrir ; sans hiver, il n'est pas long.
+    pub fn under(self, rules: &Rules) -> Self {
+        let vain = match self {
+            Self::Mist => rules.fog == Fog::Clear,
+            Self::Long => !rules.plays(Twist::Winter),
+            _ => false,
+        };
+        if vain || !rules.plays(Twist::Temper) { Self::Calm } else { self }
     }
 }
 
@@ -331,7 +337,7 @@ impl GameMap {
 impl World {
     /// Le caractère de l'île, avec les règles de cette partie.
     pub fn temper(&self) -> Temper {
-        self.map.temper.under(self.rules.fog)
+        self.map.temper.under(&self.rules)
     }
 
     /// `None` : ici, la mer ne bouge pas.

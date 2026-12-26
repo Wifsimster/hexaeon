@@ -4,7 +4,7 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 use sim::season::{FAIR, LOGS, NEEDS, NOTICE, Year};
-use sim::{Good, Stock, TICK_MS};
+use sim::{Good, Stock, TICK_MS, Twist};
 
 use crate::about::Sign;
 use crate::game::{Play, Session};
@@ -83,14 +83,15 @@ fn turn(
     let (year, lang) = (play.world.year(), settings.lang);
     let to = UiTransform::from_rotation(Rot2::turn_fraction(year.day as f32 / year.long as f32));
     hands.iter_mut().for_each(|mut at| _ = at.set_if_neq(to));
-    let near = !year.winter() && year.left <= NOTICE;
+    let near = year.cold() && !year.winter() && year.left <= NOTICE;
     for (what, mut text, mut ink) in &mut words {
         let (new, color) = if *what == Word::Season {
             let name = [T::Spring, T::Summer, T::Autumn, T::Winter][year.season as usize];
             (lang.get(name).to_string(), COLORS[year.season as usize])
         } else {
             let next = if year.winter() { T::SpringIn } else { T::WinterIn };
-            (lang.with(next, clock(seconds(year.left))), if near { WARN } else { SOFT })
+            let text = if year.cold() { lang.with(next, clock(seconds(year.left))) } else { String::new() };
+            (text, if near { WARN } else { SOFT })
         };
         if text.0 != new {
             text.0 = new;
@@ -102,7 +103,7 @@ fn turn(
 /// Ce que l'on gagne en une minute, une fois tout le monde nourri ou chauffé. Rien pour ce que l'on ne consomme pas.
 pub fn net(play: &Play, good: Good) -> Option<i32> {
     let world = &play.world;
-    let used = good == Good::Food || good == Good::Wood && world.winter();
+    let used = world.rules.plays(Twist::Hunger) && (good == Good::Food || good == Good::Wood && world.winter());
     used.then(|| world.gains(play.me, good) - world.needs(play.me, good))
 }
 
@@ -156,7 +157,7 @@ fn announce(session: Res<Session>, settings: Res<Settings>, mut herald: ResMut<H
     let year = world.year();
     let now = Told {
         game: session.games,
-        near: !year.winter() && year.left <= NOTICE,
+        near: year.cold() && !year.winter() && year.left <= NOTICE,
         winter: year.winter(),
         lacks: NEEDS.map(|good| world.lacks(me, good)),
     };

@@ -7,6 +7,7 @@ use crate::sides::Sides;
 use crate::temper::{Temper, strand};
 use crate::terrain::{Biome, Deposit, FAR, MOUNTAIN, Terrain, Water};
 use crate::trade::outposts;
+use crate::twist::Cuts;
 
 /// À augmenter dès que la même graine donnerait une autre île.
 pub const GENERATOR: u32 = 4;
@@ -172,6 +173,9 @@ pub struct Rules {
     /// Qui joue avec qui. Avant, chacun jouait pour soi.
     #[serde(default)]
     pub sides: Sides,
+    /// Ce dont on se passe, parmi ce qui durcit la partie : voir `twist`. Avant, on ne se passait de rien.
+    #[serde(default)]
+    pub cuts: Cuts,
 }
 
 impl Rules {
@@ -188,6 +192,7 @@ impl Default for Rules {
             fog: Fog::Full,
             bots: 0,
             sides: Sides::default(),
+            cuts: Cuts::NONE,
         }
     }
 }
@@ -218,6 +223,7 @@ impl Setup {
             && (2..=self.size.max_players()).contains(&self.players)
             && Rules::POPS.contains(&self.rules.pop)
             && self.rules.bots < self.players
+            && self.rules.cuts.valid()
             && self.relics.len() <= usize::from(self.size.max_players())
             && self.relics.iter().all(Relic::valid)
     }

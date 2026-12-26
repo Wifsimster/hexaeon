@@ -46,7 +46,8 @@ fn every_temper_has_its_share() {
         assert_eq!(map.temper == Temper::Tides, map.terrain.low.contains(&true));
     }
     assert!(count.iter().all(|n| (30..75).contains(n)), "{count:?}");
-    assert_eq!((Temper::Mist.under(Fog::Clear), Temper::Mist.under(Fog::Full)), (Temper::Calm, Temper::Mist));
+    let mist = |fog| Temper::Mist.under(&Rules { fog, ..Rules::default() });
+    assert_eq!((mist(Fog::Clear), mist(Fog::Full)), (Temper::Calm, Temper::Mist));
 }
 
 /// La mer couvre toutes les plages, et ce qui reste au sec tient d'un seul morceau, sur toutes les îles.

@@ -159,18 +159,34 @@ impl Look {
     /// Un interrupteur : ce qui glisse dedans est son seul enfant.
     pub fn switch<A: Component>(&self, p: &mut ChildSpawnerCommands, on: bool, act: A) {
         let node = Node { width: px(66), height: px(36), flex_shrink: 0.0, ..default() };
-        p.spawn(self.button(node, self.choice(on), act)).with_children(|p| {
-            let (left, face) = self.knob(on);
-            let node = Node {
-                position_type: PositionType::Absolute,
-                left,
-                width: px(28),
-                height: px(28),
-                border_radius: self.theme().corners(0.45),
-                ..default()
-            };
-            p.spawn((node, BackgroundColor(face), Pickable::IGNORE));
-        });
+        p.spawn(self.button(node, self.choice(on), act)).with_children(|p| self.slide(p, on));
+    }
+    fn slide(&self, p: &mut ChildSpawnerCommands, on: bool) {
+        let (left, face) = self.knob(on);
+        let node = Node {
+            position_type: PositionType::Absolute,
+            left,
+            width: px(28),
+            height: px(28),
+            border_radius: self.theme().corners(0.45),
+            ..default()
+        };
+        p.spawn((node, BackgroundColor(face), Pickable::IGNORE));
+    }
+    /// Le même, qui ne fait que montrer : c'est ce qui le porte que l'on presse.
+    pub fn lever(&self, p: &mut ChildSpawnerCommands, on: bool) {
+        let tone = self.choice(on);
+        let node = Node {
+            width: px(66),
+            height: px(36),
+            flex_shrink: 0.0,
+            align_items: AlignItems::Center,
+            border: px(1).all(),
+            border_radius: self.theme().corners(0.6),
+            ..default()
+        };
+        p.spawn((node, BackgroundColor(tone.rest), BorderColor::all(tone.edge), Pickable::IGNORE))
+            .with_children(|p| self.slide(p, on));
     }
     /// Où est ce qui glisse dans un interrupteur, et sa couleur.
     pub fn knob(&self, on: bool) -> (Val, Color) {

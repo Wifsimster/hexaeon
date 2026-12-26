@@ -229,7 +229,7 @@ impl Step {
             }
             Self::Rise => play.world.age(play.me) > 0,
             Self::Attack => mine(play).any(|u| u.kind.soldier() && matches!(u.task, Task::March(_) | Task::Attack(_))),
-            Self::Winter => play.world.tick >= FAIR || self.due(play) && ready(play),
+            Self::Winter => !play.world.year().cold() || play.world.tick >= FAIR || self.due(play) && ready(play),
             Self::Free => true,
             Self::Win => play.over(),
         }

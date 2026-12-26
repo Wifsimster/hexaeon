@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sim::{Fog, Homes, Level, Levels, MapSize, Rules, Setup, Sides, Wealth};
+use sim::{Cuts, Fog, Homes, Level, Levels, MapSize, Rules, Setup, Sides, Wealth};
 
 use crate::text::Lang;
 
@@ -171,6 +171,8 @@ pub struct Settings {
     pub fog: Fog,
     pub pop: u8,
     pub fast: bool,
+    /// Ce dont on se passe, dans les réglages avancés.
+    pub cuts: Cuts,
 }
 
 impl Default for Settings {
@@ -220,6 +222,7 @@ impl Default for Settings {
             fog: rules.fog,
             pop: rules.pop,
             fast: rules.fast,
+            cuts: rules.cuts,
         }
     }
 }
@@ -309,6 +312,7 @@ impl Settings {
         if !Rules::POPS.contains(&self.pop) {
             self.pop = usual.pop;
         }
+        self.cuts = self.cuts.tidy();
     }
 
     /// Change de langue, ou suit celle de l'ordinateur.
@@ -319,8 +323,9 @@ impl Settings {
     /// La dernière partie préparée, sur cette île.
     pub fn setup(&self, seed: String) -> Setup {
         let players = self.players.clamp(2, self.size.max_players());
-        let Self { levels, sides, wealth, pop, fast, fog, .. } = *self;
-        let rules = Rules { levels, sides, wealth, pop, fast, fog, bots: self.players.saturating_sub(1).min(players - 1) };
+        let Self { levels, sides, wealth, pop, fast, fog, cuts, .. } = *self;
+        let bots = self.players.saturating_sub(1).min(players - 1);
+        let rules = Rules { levels, sides, wealth, pop, fast, fog, cuts, bots };
         Setup { rules, homes: self.homes, ..Setup::new(seed, self.size, players) }
     }
 }
@@ -372,7 +377,7 @@ fn save(settings: Res<Settings>, time: Res<Time<Real>>, quit: MessageReader<AppE
 
 #[cfg(test)]
 mod tests {
-    use sim::Side;
+    use sim::{Side, Twist};
 
     use super::*;
 
@@ -472,10 +477,11 @@ mod tests {
             fog: Fog::Charted,
             bots: 3,
             sides: Sides { bots: [Side::First, Side::Second, Side::Second], ..default() },
+            cuts: [Twist::Winter, Twist::Guardian].into_iter().collect(),
         };
-        let Rules { levels, sides, wealth, pop, fast, fog, .. } = rules;
+        let Rules { levels, sides, wealth, pop, fast, fog, cuts, .. } = rules;
         let (size, homes) = (MapSize::Large, Homes::Same);
-        let s = Settings { size, players: 4, homes, levels, sides, wealth, pop, fast, fog, ..default() };
+        let s = Settings { size, players: 4, homes, levels, sides, wealth, pop, fast, fog, cuts, ..default() };
         let again = read(&serde_json::to_string(&s).unwrap()).unwrap();
         let setup = again.setup("ILE".into());
         assert_eq!((setup.size, setup.players, setup.homes, setup.rules), (MapSize::Large, 4, Homes::Same, rules));

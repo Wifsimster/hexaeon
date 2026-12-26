@@ -276,7 +276,7 @@ fn tradition(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lan
         Node { width: percent(100), padding: UiRect::axes(px(6), px(3)), justify_content: JustifyContent::Center, ..row(7.0) };
     if let Some(&creed) = mind.creeds.get(passage) {
         let name = mind::creed(creed);
-        let hint = Hint { gives: creed.gifts().to_vec(), ..Hint::new(name, T::CreedOnce) };
+        let hint = Hint { gives: mind::gives(play, &creed.gifts()), ..Hint::new(name, T::CreedOnce) };
         p.spawn((node, Hovered::default(), hint)).with_children(|p| {
             p.spawn(studio.photo(Shot::Creed(creed), 0, 42.0, 1.0));
             p.spawn(look.strong(lang.get(name), 14.5, look.accent()));

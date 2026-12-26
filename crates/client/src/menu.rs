@@ -10,7 +10,7 @@ use bevy::ui_widgets::Activate;
 use net::update::{Update as Fresh, Updates, browse, relaunch, update};
 use net::{CODE_LEN, Door, Entry, NAME_MAX, ToHost, WORDS_MAX, clean_code};
 use sim::mapgen::{SEED_MAX, clean_seed};
-use sim::{Biome, Fog, Good, Homes, Kind, Level, Make, MapSize, Rules, Setup, Side, Wealth};
+use sim::{Biome, Cuts, Fog, Good, Homes, Kind, Level, Make, MapSize, Rules, Setup, Side, Twist, Wealth};
 
 use crate::game::{Isle, Session, Status, new_seed};
 use crate::guide::school;
@@ -27,6 +27,7 @@ use crate::settings::{Settings, VERSION};
 use crate::talk;
 use crate::temper::{Isleland, christen, story};
 use crate::text::{Lang, T, clock};
+use crate::twists;
 use crate::ui::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -68,6 +69,8 @@ pub struct Menu {
     known: Option<u16>,
     /// On entre à l'école dès que son île est prête.
     learn: bool,
+    /// Les réglages avancés sont ouverts, à la place de la table.
+    fine: bool,
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
@@ -85,6 +88,10 @@ enum Act {
     Size(MapSize),
     /// Le choix suivant de cette règle.
     Turn(Rule),
+    /// Ouvrir ou fermer les réglages avancés, couper ou remettre l'un d'eux, ou tous.
+    Fine(bool),
+    Cut(Twist),
+    CutAll(Cuts),
     /// Un ordinateur de plus ; en retirer un, ou changer sa force. On les compte à partir de zéro.
     Add,
     Drop(u8),
@@ -191,7 +198,7 @@ impl Menu {
         session.leave();
         self.page = page;
         self.sure = None;
-        self.learn = false;
+        (self.learn, self.fine) = (false, false);
         let last = shelf.last().map(|(_, a)| &a.setup);
         let known = last.is_some_and(|last| last.seed == isle.wanted.seed) || school().same_island(&isle.wanted);
         let setup = settings.setup(if known { new_seed() } else { isle.wanted.seed.clone() });
@@ -253,7 +260,16 @@ fn act(
         Act::Quit => {
             exit.write(AppExit::Success);
         }
-        Act::Size(_) | Act::Turn(_) | Act::Add | Act::Drop(_) | Act::Harder(_) | Act::Side(_) | Act::Roll => {
+        Act::Fine(open) => menu.fine = open,
+        Act::Size(_)
+        | Act::Turn(_)
+        | Act::Cut(_)
+        | Act::CutAll(_)
+        | Act::Add
+        | Act::Drop(_)
+        | Act::Harder(_)
+        | Act::Side(_)
+        | Act::Roll => {
             let (people, mut bots) = heads(&session, &settings);
             let settings = &mut *settings;
             let (levels, sides) = (&mut settings.levels.0, &mut settings.sides);
@@ -267,6 +283,8 @@ fn act(
                     Rule::Pop => settings.pop = next(&Rules::POPS, settings.pop),
                     Rule::Fast => settings.fast ^= true,
                 },
+                Act::Cut(twist) => settings.cuts.flip(twist),
+                Act::CutAll(cuts) => settings.cuts = cuts,
                 Act::Add if people + bots < SEATS => {
                     // Aussi fort que celui d'avant : c'est ce que l'on vient de choisir.
                     if bots > 0 {
@@ -313,7 +331,7 @@ fn act(
         }
         Act::Launch => {
             if let Some(map) = isle.chosen().filter(|_| settings.players > 1) {
-                menu.page = Page::Home;
+                (menu.page, menu.fine) = (Page::Home, false);
                 session.solo(relics::bring(map));
             }
         }
@@ -387,6 +405,7 @@ fn typing(
     for k in keys.read().filter(|k| k.state == ButtonState::Pressed) {
         match &k.logical_key {
             Key::Escape if menu.field.is_some() => menu.edit(None, &settings, &isle),
+            Key::Escape if menu.fine => menu.fine = false,
             Key::Escape if menu.page != Page::Home => {
                 let back = if session.room.is_some() { menu.page } else { Page::Home };
                 menu.go(back, (&mut session, &shelf), &mut isle, &settings);
@@ -806,6 +825,79 @@ impl Draw<'_> {
         });
     }
 
+    fn portrait(&self, twist: Twist) -> Shot {
+        twists::shot(twist, self.isle.ready().map(|map| map.temper))
+    }
+
+    /// La porte des réglages avancés : ce que l'on a coupé s'y voit déjà, éteint.
+    fn more(&self, p: &mut ChildSpawnerCommands) {
+        let node = Node {
+            height: px(54),
+            flex_shrink: 0.0,
+            justify_content: JustifyContent::FlexStart,
+            column_gap: px(6),
+            padding: UiRect::axes(px(16), px(0)),
+            ..default()
+        };
+        p.spawn(self.look.button(node, self.look.quiet(), Act::Fine(true))).with_children(|p| {
+            p.spawn(self.look.strong(self.t(T::Twists), 16.0, INK)).insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
+            p.spawn(Node { flex_grow: 1.0, ..default() });
+            for twist in Twist::ALL {
+                let light = if self.isle.wanted.rules.plays(twist) { 1.0 } else { 0.22 };
+                p.spawn(self.studio.photo(self.portrait(twist), 0, 36.0, light));
+            }
+            p.spawn(Node { width: px(4), ..default() });
+            p.spawn(self.look.icon(Icon::Next, 18.0, SOFT));
+        });
+    }
+
+    /// Les réglages avancés : une ligne chacun, et toute la ligne se presse. Un invité les regarde sans y toucher.
+    fn fine(&self, p: &mut ChildSpawnerCommands) {
+        let (open, cuts) = (self.leads(), self.isle.wanted.rules.cuts);
+        p.spawn(row(16.0)).with_children(|p| {
+            self.small(p, Icon::Back, Act::Fine(false));
+            p.spawn(self.look.title(self.t(T::Twists), 34.0));
+            p.spawn(Node { flex_grow: 1.0, ..default() });
+            if open {
+                let (text, all) = if cuts.any() { (T::TwistsBack, Cuts::NONE) } else { (T::TwistsNone, Cuts::ALL) };
+                let node = Node { width: px(150), height: px(44), flex_shrink: 0.0, ..default() };
+                p.spawn(self.look.button(node, self.look.quiet(), Act::CutAll(all))).with_children(|p| {
+                    p.spawn(self.look.strong(self.t(text), 16.0, INK))
+                        .insert(TextLayout::new(Justify::Center, LineBreak::NoWrap));
+                });
+            }
+        });
+        p.spawn(self.look.text(self.t(T::TwistsHint), 16.0, SOFT));
+        self.look.scroll(p, (7.0, self.at), Body, |p| {
+            for twist in Twist::ALL {
+                let ((name, hint), on) = (twists::words(twist), !cuts.has(twist));
+                let node = Node {
+                    min_height: px(66),
+                    flex_shrink: 0.0,
+                    justify_content: JustifyContent::FlexStart,
+                    column_gap: px(14),
+                    padding: UiRect::axes(px(12), px(5)),
+                    ..default()
+                };
+                let tone = if open { self.look.quiet() } else { self.look.quiet().still() };
+                let mut line = p.spawn(self.look.button(node, tone, Act::Cut(twist)));
+                if !open {
+                    line.remove::<(Act, bevy::ui_widgets::Button)>();
+                }
+                line.with_children(|p| {
+                    let light = if on { 1.0 } else { 0.3 };
+                    p.spawn(self.studio.photo(self.portrait(twist), 0, 54.0, light));
+                    p.spawn(Node { flex_grow: 1.0, flex_basis: px(0), ..column(1.0) }).with_children(|p| {
+                        p.spawn(self.look.strong(self.t(name), 18.0, if on { INK } else { SOFT }));
+                        p.spawn(self.look.text(self.t(hint), 14.0, SOFT));
+                    });
+                    self.look.lever(p, on);
+                });
+            }
+        });
+        self.start(p, open);
+    }
+
     /// Tout ce qui touche à l'île, à côté d'elle : son nom, sa taille, ce que l'on y trouve, et de quoi en changer.
     fn island(&self, p: &mut ChildSpawnerCommands, turned: bool) {
         let open = self.leads();
@@ -857,7 +949,7 @@ impl Draw<'_> {
             });
             let me = self.session.room.as_ref().map_or(0, |r| usize::from(r.you));
             let map = self.isle.ready().filter(|map| me < map.starts.len());
-            story(p, self.look, self.studio, self.lang, map.map(|map| Isleland { map, fog: wanted.rules.fog, me }));
+            story(p, self.look, self.studio, self.lang, map.map(|map| Isleland { map, rules: &wanted.rules, me }));
             p.spawn(row(8.0)).with_children(|p| {
                 p.spawn(self.look.text(self.t(T::Seed), 15.0, SOFT));
                 if open {
@@ -1042,14 +1134,20 @@ impl Draw<'_> {
 
     /// La partie que l'on prépare : la table, les règles, et l'on part. Seul ou à plusieurs, c'est la même page.
     fn party(&self, p: &mut ChildSpawnerCommands) {
-        let (people, bots) = heads(self.session, self.settings);
         let open = self.leads();
         self.head(p, T::Party, if self.session.room.is_some() { self.menu.page } else { Page::Home });
         self.look.scroll(p, (8.0, self.at), Body, |p| {
             self.table(p, open);
             p.spawn(Node { height: px(4), flex_shrink: 0.0, ..default() });
             self.rules(p, open);
+            self.more(p);
         });
+        self.start(p, open);
+    }
+
+    /// Commencer, ou ce que l'on attend pour cela.
+    fn start(&self, p: &mut ChildSpawnerCommands, open: bool) {
+        let (people, bots) = heads(self.session, self.settings);
         if self.session.room.is_some() && !open {
             p.spawn(self.look.text(self.t(T::WaitingHost), 19.0, INK));
         } else if people + bots < 2 {
@@ -1088,7 +1186,7 @@ fn draw(
     (fresh, reel): (Res<Fresher>, Res<Reel>),
     mut focus: ResMut<Focus>,
     (old, bodies): (Query<Entity, With<Screen>>, Query<&ScrollPosition, With<Body>>),
-    (mut last, mut was): (Local<String>, Local<Option<(Page, bool, usize)>>),
+    (mut last, mut was): (Local<String>, Local<Option<(Page, bool, usize, bool)>>),
 ) {
     let copied = menu.copied.filter(|(_, t)| time.elapsed_secs() - t < 1.6).map(|(what, _)| what);
     if copied.is_none() && menu.copied.is_some() {
@@ -1108,7 +1206,7 @@ fn draw(
             session.error,
             isle.wanted,
             isle.ready().is_some(),
-            (&shelf.all, menu.sure, menu.note)
+            (&shelf.all, menu.sure, menu.note, menu.fine)
         )
     };
     if now == *last {
@@ -1119,9 +1217,10 @@ fn draw(
         commands.entity(e).despawn();
     }
     // Une autre page arrive en glissant ; la même, refaite, ne bouge pas.
-    let here = (!last.is_empty()).then_some((menu.page, session.room.is_some(), menu.note));
+    let here = (!last.is_empty()).then_some((menu.page, session.room.is_some(), menu.note, menu.fine));
     let before = std::mem::replace(&mut *was, here);
-    let turned = before.map(|b| (b.0, b.1)) != here.map(|h| (h.0, h.1));
+    let aside = before.map(|b| (b.0, b.1)) == here.map(|h| (h.0, h.1));
+    let turned = !aside || before.map(|b| b.3) != here.map(|h| h.3);
     if turned {
         focus.forget(0);
     }
@@ -1195,12 +1294,13 @@ fn draw(
                 Page::Home => d.home(p),
                 Page::Saves => d.saves(p),
                 Page::Friend if session.room.is_none() => d.friend(p),
+                Page::Party | Page::Friend if menu.fine => d.fine(p),
                 Page::Party | Page::Friend => d.party(p),
                 Page::News => d.news(p),
             }
         });
         if menu.page == Page::Party || session.room.is_some() {
-            d.island(p, turned);
+            d.island(p, !aside);
         }
         if menu.page == Page::News {
             news::screen(p, (look, &studio, lang), (&NOTES[menu.note], &reel), before != here);
