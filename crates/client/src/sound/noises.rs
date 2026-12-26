@@ -85,6 +85,8 @@ pub enum Noise {
     /// L'un des nôtres se fait un nom ; une légende est tombée.
     Famed,
     Mourned,
+    /// Un barrage cède : la rivière revient d'un coup.
+    Burst,
 }
 
 /// Une très grosse gorge : `rate(u)` battements par seconde, jamais tout à fait réguliers, de force `shape(u)`. Lents, on
@@ -109,7 +111,7 @@ fn throat(seconds: f32, seed: u32, rate: impl Fn(f32) -> f32, shape: impl Fn(f32
 }
 
 impl Noise {
-    pub const ALL: [Self; 50] = [
+    pub const ALL: [Self; 51] = [
         Self::Click,
         Self::Tick,
         Self::Refused,
@@ -160,6 +162,7 @@ impl Noise {
         Self::Crab,
         Self::Famed,
         Self::Mourned,
+        Self::Burst,
     ];
 
     /// Le cri d'un géant qui s'éveille.
@@ -233,7 +236,7 @@ impl Noise {
             Self::Ready | Self::Rival | Self::Offer | Self::Collapse | Self::Rubble => -26.0,
             Self::Season | Self::Surf | Self::Built => -25.0,
             Self::Bison | Self::Stag | Self::Turtle | Self::Bear | Self::Salamander | Self::Crab => -25.0,
-            Self::Idea | Self::Mourned => -24.0,
+            Self::Idea | Self::Mourned | Self::Burst => -24.0,
             Self::Famed => -23.0,
             Self::Soon | Self::Triumph | Self::Defeat => -22.0,
             Self::Epoch | Self::Victory => -21.0,
@@ -542,6 +545,21 @@ impl Noise {
                     .hiss((1.9, 3.2), 0.3, |u| (2700.0 - 1200.0 * u, 0.7), |u| swell(u.sqrt()) * (1.0 - u))
                     .grains((2.6, 2.2), 0.1, 40, 0.02, (1200.0, 3400.0));
                 s.dark(4600.0).room(0.15, 1.0)
+            }
+            // Le bois lâche, un grondement monte, et l'eau roule en emportant tout.
+            Self::Burst => {
+                let climb = |u: f32| if u < 0.3 { (u / 0.3).powf(1.6) } else { (1.0 - (u - 0.3) / 0.7).powf(1.3) };
+                let mut b = c(2.6)
+                    .hiss((0.0, 0.05), 0.35, |_| (520.0, 0.8), ping)
+                    .hiss((0.05, 2.4), 1.1, |u| (110.0 + 90.0 * swell(u), 0.7), climb)
+                    .hiss((0.12, 2.3), 1.1, |u| (420.0 + 520.0 * swell(u.sqrt()) * (1.0 - 0.5 * u), 0.6), climb)
+                    .hiss((0.45, 1.9), 0.36, |u| (2300.0 - 1100.0 * u, 0.7), |u| swell(u.sqrt()) * (1.0 - u))
+                    .tone((0.05, 1.5), 0.6, Sine, |u| 74.0 - 34.0 * u, breath)
+                    .grains((0.3, 1.9), 0.3, 44, 0.035, (180.0, 900.0));
+                for (at, f) in [(0.0, 190.0), (0.08, 260.0), (0.19, 150.0)] {
+                    b = b.tone((at, 0.16), 0.35, Tri, move |u| f * (1.0 - 0.4 * u), ping);
+                }
+                b.dark(3000.0).room(0.22, 1.2)
             }
             // La charpente craque, verse d'un bloc, et les planches retombent une à une.
             Self::Collapse => {

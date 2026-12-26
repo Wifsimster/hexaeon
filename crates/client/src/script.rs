@@ -862,7 +862,8 @@ fn play(
                     held.fill = part.map_or(held.fill, |part| (f32::from(dam::FULL) * part / 100.0) as u16);
                     let at = place(&world.map, b.x, b.z);
                     (shot.around, shot.after, shot.turned) = (Some(at), None, facing(b.turn).to_degrees());
-                    info!("Un barrage : {} cases noyées, {} à sec", held.lake.len(), held.bed.len());
+                    let far = at - place(&world.map, hx, hz);
+                    info!("Un barrage à {far:.1} du foyer : {} cases noyées, {} à sec", held.lake.len(), held.bed.len());
                 }
             }
             true

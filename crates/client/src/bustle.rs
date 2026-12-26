@@ -45,7 +45,7 @@ struct Trace {
 
 /// L'oreille, d'une image à l'autre : les gens, les bâtiments où l'on s'entraîne, ce qui roule, et quand on a écouté.
 #[derive(Default)]
-struct Ear {
+pub struct Ear {
     folk: HashMap<u32, Trace>,
     drills: HashMap<u32, f32>,
     wheels: HashMap<u32, Vec2>,
@@ -267,7 +267,7 @@ fn murmur(play: &Play, b: &Building) -> Option<Craft> {
     }
 }
 
-fn bustle(
+pub fn bustle(
     time: Res<Time>,
     (session, eye): (Res<Session>, Res<Eye>),
     mut hum: ResMut<Hum>,

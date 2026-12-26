@@ -46,6 +46,8 @@ const HEATH: u32 = 0xb9b08f;
 const SUMMIT: u32 = 0xe4dfd6;
 const GLADE: u32 = 0x6d9a4a;
 const SHORE: u32 = 0xc6c98a;
+/// Le fond d'une rivière dont l'eau est partie.
+const BED: u32 = 0x9c8362;
 /// Un volcan : sa couronne, et le feu dedans.
 const CRATER: u32 = 0x1d1719;
 const LAVA: u32 = 0xff7a2a;
@@ -73,6 +75,8 @@ struct Sheet {
     cells: Vec<Option<usize>>,
     /// Les pixels que la mer couvre à marée haute.
     strand: Vec<usize>,
+    /// Ceux où une rivière que l'on détourne change le fond, combien d'endroits elle touche, et où l'on en est de les relire.
+    soaked: (Vec<usize>, usize, usize),
     /// L'île et la taille pour lesquelles elle est dessinée.
     map: Option<(Arc<GameMap>, usize)>,
     /// Combien de cases, en rayons, tiennent dans un pixel.
@@ -135,6 +139,7 @@ fn color(relief: &Relief, p: Vec2) -> u32 {
         () if coast < 0.0 && marsh > 0.5 => MIRE,
         () if coast < -1.6 => WATER_DEEP,
         () if coast < 0.0 => WATER,
+        () if relief.water(p) < 0.0 && relief.height(p) < 0.0 => BED,
         () if ash > 0.5 => {
             if peak > 0.5 || trees {
                 CLIFF
@@ -180,6 +185,7 @@ fn prepare(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         base: vec![],
         cells: vec![],
         strand: vec![],
+        soaked: default(),
         map: None,
         unit: 1.0,
         side: SIDES[0],
@@ -214,6 +220,30 @@ fn trace(sheet: &mut Sheet, map: &Arc<GameMap>, relief: &Relief, side: usize) {
     let all = 0..if map.temper == Temper::Tides { side * side } else { 0 };
     sheet.strand = all.filter(|&k| low(spot(k)) && sheet.inside(spot(k) / sheet.unit) >= 3.0).collect();
     sheet.map = Some((map.clone(), side));
+}
+
+/// Un lac, un lit à sec : le fond est relu là, un peu à la fois, tant que quelque chose y change.
+fn soak(sheet: &mut Sheet, relief: &Relief) {
+    let (side, unit) = (sheet.side, sheet.unit);
+    let spot = |k: usize| (vec2((k % side) as f32, (k / side) as f32) + 0.5 - side as f32 / 2.0) * unit;
+    let streams = relief.streams.as_ref().map_or(&[][..], |s| &s.0);
+    if streams.len() != sheet.soaked.1 {
+        let wet = |p: Vec2| {
+            let at = relief.texel(p).round().as_ivec2();
+            streams.iter().any(|s| s.course.texel(at, 0).is_some_and(|t| t[3] != 0.0))
+        };
+        let new = (0..side * side).filter(|&k| wet(spot(k)) && sheet.inside(spot(k) / unit) >= 3.0).collect();
+        // Une rivière rendue à elle-même : on relit une dernière fois ce qu'elle avait changé.
+        for k in std::mem::replace(&mut sheet.soaked, (new, streams.len(), 0)).0 {
+            sheet.base[k * 4..k * 4 + 3].copy_from_slice(&color(relief, spot(k)).to_be_bytes()[1..]);
+        }
+    }
+    let many = sheet.soaked.0.len();
+    for _ in 0..many.min(900) {
+        sheet.soaked.2 = (sheet.soaked.2 + 1) % many;
+        let k = sheet.soaked.0[sheet.soaked.2];
+        sheet.base[k * 4..k * 4 + 3].copy_from_slice(&color(relief, spot(k)).to_be_bytes()[1..]);
+    }
 }
 
 /// Ce que l'on ne voit pas s'éteint, ce que l'on ne connaît pas disparaît.
@@ -292,7 +322,9 @@ fn draw(
         let points = (0..side * side).map(|k| vec2((k % side) as f32, (k / side) as f32) + 0.5 - side as f32 / 2.0);
         let cell = |p: Vec2| (sheet.inside(p) >= 3.0).then(|| veil::cell(play, p * sheet.unit));
         sheet.cells = points.map(cell).collect();
+        sheet.soaked = default();
     }
+    soak(&mut sheet, relief);
     let (sheet, mut data) = (&*sheet, sheet.base.clone());
     let data = &mut data;
     if world.tide().is_some_and(|t| t.high) {

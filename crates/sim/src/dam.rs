@@ -303,6 +303,13 @@ impl World {
         lake.truncate(LAKE);
         let roots: Vec<(i32, i32)> = self.buildings.iter().filter_map(|b| b.harbor.as_ref()?.lane.first().copied()).collect();
         let hearths: Vec<(i32, i32)> = self.buildings.iter().filter(|b| b.make == Make::Hearth).map(|b| (b.x, b.z)).collect();
+        // Le barrage tient d'une rive à l'autre : l'eau ne le contourne pas pour retomber dans le lit.
+        let below = course(t, ford, &BTreeMap::new());
+        let head = lake.first().copied();
+        let around = |c: usize| {
+            t.grid.near(c).any(|j| below.contains(&(j as u32)))
+                || t.grid.near(c).any(|j| j == ford) && !t.grid.near(c).any(|j| Some(j) == head)
+        };
         let low = |c: usize| {
             let far = |(x, z): (i32, i32)| length(t.grid.center(c).0 - x, t.grid.center(c).1 - z);
             t.water[c] == Water::Land
@@ -310,6 +317,7 @@ impl World {
                 && t.level[c] <= 2
                 && !t.low[c]
                 && !land.waters.pools[c]
+                && !around(c)
                 && land.footprints().all(|(_, x, z, r)| far((x, z)) > r + CLEAR)
                 && roots.iter().all(|p| far(*p) > CLEAR)
                 && hearths.iter().all(|p| far(*p) > HOMES)

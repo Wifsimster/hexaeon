@@ -11,7 +11,7 @@ use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use sim::{Biome, Make};
+use sim::{Biome, Building, GameMap, Make};
 
 use crate::convoy::{CLOUDY, Joint, Rig, meshed, parts, passed, rest, wave};
 use crate::eye::{Eye, Posed};
@@ -76,6 +76,16 @@ pub struct Deck {
 }
 
 impl Deck {
+    pub fn of(map: &GameMap, b: &Building) -> Self {
+        Self { at: place(map, b.x, b.z), turn: facing(b.turn) }
+    }
+
+    /// Ce qui pousse là gênerait : le barrage y est, ou l'on a creusé à son pied.
+    pub fn covers(&self, p: Vec2) -> bool {
+        let q = self.local(p).abs() / SIZE;
+        q.x < TIP + 0.1 && q.y < 0.75
+    }
+
     /// Vu depuis son milieu : `x` d'une rive à l'autre, `y` vers l'aval.
     fn local(&self, p: Vec2) -> Vec2 {
         Vec2::from_angle(self.turn).rotate(p - self.at)
@@ -106,7 +116,7 @@ impl Deck {
 fn span(mut session: ResMut<Session>, mut isle: ResMut<Isle>) {
     let Some(play) = &mut session.bypass_change_detection().play else { return };
     let up = play.buildings().filter(|b| b.make == Make::Dam && b.done());
-    let decks: Vec<Deck> = up.map(|b| Deck { at: place(&play.world.map, b.x, b.z), turn: facing(b.turn) }).collect();
+    let decks: Vec<Deck> = up.map(|b| Deck::of(&play.world.map, b)).collect();
     if let Some(relief) = isle.relief.as_ref().filter(|r| r.decks != decks) {
         let mut relief = Relief::clone(relief);
         relief.decks.clone_from(&decks);

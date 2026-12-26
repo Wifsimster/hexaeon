@@ -11,7 +11,12 @@ fn vertex(@location(0) foot3: vec3<f32>, @location(1) blade: vec3<f32>, @locatio
     var out: Out;
     let s = uv.x;
     let eye = distance(view.world_position.xyz, foot3);
-    let near = (1.0 - smoothstep(0.22, 0.55, trod_at(foot3.xz) + (fract(s * 17.3) - 0.5) * 0.2)) * (1.0 - smoothstep(uv.y * 0.72, uv.y, eye + fract(s * 91.7) * 6.0));
+    let shape = textureSampleLevel(shape_map, clamped, map_at(foot3.xz), 0.0);
+    // Un lac gagne : elle descend avec la rive, et se noie. Au pied d'un barrage, on a creusé sous elle.
+    let flow = flow_at(foot3.xz);
+    let drowned = flow.lake > 0.0 || (flow.bed > 0.0 && foot3.y > shape.b + 0.06);
+    let dry = select(1.0, smoothstep(0.02, 0.35, shape.r), drowned);
+    let near = dry * (1.0 - smoothstep(0.22, 0.55, trod_at(foot3.xz) + (fract(s * 17.3) - 0.5) * 0.2)) * (1.0 - smoothstep(uv.y * 0.72, uv.y, eye + fract(s * 91.7) * 6.0));
     let land = lands(shore_at(foot3.xz), soil_at(foot3.xz), 0.0);
     let soil = land.soil;
     let shore = land.shore;
@@ -32,11 +37,10 @@ fn vertex(@location(0) foot3: vec3<f32>, @location(1) blade: vec3<f32>, @locatio
     let gust = noise0(foot * TILE * 0.09 - blown() * 0.05).r;
     let k = sky.wind.z * (0.3 + sky.wind.w * smoothstep(0.35, 0.75, gust));
     let bend = dir * mix(0.35 + 0.5 * snow, 0.12, rush) + sky.wind.xy * k * 1.5 + vec2(sin(t * 2.3 + s * 50.0), cos(t * 1.9 + s * 70.0)) * 0.08;
-    var P = vec3(foot.x, foot3.y - 0.012, foot.y);
+    var P = vec3(foot.x, select(foot3.y, min(foot3.y, shape.b), drowned) - 0.012, foot.y);
     let across = vec2(-dir.y, dir.x) * blade.x * 0.024 * near;
     P += vec3(across.x, 0.0, across.y);
     P += vec3(bend.x * up * up, up * (1.0 - 0.15 * dot(bend, bend)), bend.y * up * up) * tall;
-    let shape = textureSampleLevel(shape_map, clamped, map_at(foot), 0.0);
     var base = turf(foot, soil, shore);
     base = mix(base, base * vec3(0.72, 0.78, 0.62), smoothstep(0.1, 0.9, shape.a) * 0.8);
     base = mix(base, meadow(foot) * vec3(0.78, 1.08, 0.66), care.x * 0.55);

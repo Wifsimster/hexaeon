@@ -156,9 +156,14 @@ pub fn cobble() -> Image {
 
 /// Une carte de l'île en demi-flottants.
 pub fn chart(data: &[[f32; 4]], n: usize) -> Image {
+    plan(data, UVec2::splat(n as u32))
+}
+
+/// La même, qui n'est pas carrée.
+pub fn plan(data: &[[f32; 4]], size: UVec2) -> Image {
     let bytes = data.iter().flatten().flat_map(|v| f16::from_f32(*v).to_le_bytes()).collect();
     let mut image = Image::new(
-        Extent3d { width: n as u32, height: n as u32, depth_or_array_layers: 1 },
+        Extent3d { width: size.x, height: size.y, depth_or_array_layers: 1 },
         TextureDimension::D2,
         bytes,
         TextureFormat::Rgba16Float,
