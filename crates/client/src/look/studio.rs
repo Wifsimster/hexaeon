@@ -30,7 +30,7 @@ use crate::{convoy, giant, riders, ships, statue, town, wild};
 
 /// Le côté d'une photo, en points.
 const CELL: usize = 192;
-const ACROSS: usize = 26;
+const ACROSS: usize = 28;
 /// Un bâtiment a une photo par terrain à l'époque du moment, puis une par époque sur le terrain de chez soi.
 const EACH: usize = Biome::ALL.len() + AGES;
 const HOUSES: usize = Make::ALL.len() * EACH;

@@ -131,7 +131,7 @@ impl World {
             let slow = slow && road.is_none() && self.soil(x, z) < TENDED;
             let speed = match (t.water[at], t.forest[at]) {
                 (water, forest) if self.units[k].at_ease(water, forest) => full,
-                (Water::Ford, _) => full * 5 / 9,
+                (Water::Ford | Water::Bed, _) => full * 5 / 9,
                 (_, true) if slow => full * 5 / 8,
                 // La vase colle aux pieds.
                 _ if slow && t.biome[at] == Biome::Marsh => full * 5 / 6,

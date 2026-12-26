@@ -27,8 +27,8 @@ fn rest(world: &mut World, ticks: usize) {
 
 #[test]
 fn everyone_has_one_mate() {
-    // Seule la Merveille se suffit.
-    for make in Make::ALL.into_iter().filter(|m| *m != Make::Wonder) {
+    // Seuls la Merveille et le barrage se suffisent.
+    for make in Make::ALL.into_iter().filter(|m| !matches!(m, Make::Wonder | Make::Dam)) {
         let mate = make.mate().unwrap();
         assert_eq!(mate.mate(), Some(make));
         assert_ne!(mate, make);

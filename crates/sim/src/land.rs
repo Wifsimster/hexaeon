@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::dam::Waters;
 use crate::giant::{GIRTH, HILL};
 use crate::grid::{Grid, HEX, STEP_X};
 use crate::legend::PLINTH;
@@ -72,6 +73,12 @@ pub enum No {
     Unknown,
     /// On n'en bâtit qu'une.
     Single,
+    /// Un barrage ne tient qu'en travers d'un gué, un seul par gué.
+    Stream,
+    /// Le lac d'un barrage est là, ou y montera.
+    Lake,
+    /// Le lit d'une rivière à sec : elle y reviendra.
+    Bed,
 }
 
 struct Flow {
@@ -92,6 +99,8 @@ pub struct Land {
     ashore: Vec<Option<u32>>,
     /// De chaque case de mer, la suivante vers le large.
     courses: Vec<Option<u32>>,
+    /// Les rivières, et ce que les barrages en font.
+    pub(crate) waters: Waters,
     all: BTreeMap<u32, Disc>,
     discs: Vec<Vec<Disc>>,
     /// Change avec les passages.
@@ -123,9 +132,11 @@ impl Land {
         });
         let (left, n) = (left.collect(), terrain.grid.len());
         let courses = crate::sea::courses(&terrain);
+        let waters = Waters::new(&terrain);
         let mut land = Self {
             terrain,
             courses,
+            waters,
             left,
             regions: vec![],
             main: (0, 0),
@@ -188,6 +199,54 @@ impl Land {
         let last = std::iter::successors(Some(cell), |&c| self.ashore[c].map(|c| c as usize)).last()?;
         let (x, z) = self.grid().center(last);
         self.landing(x, z, self.main.0).map(|(_, x, z)| (x, z))
+    }
+
+    /// L'eau a changé de place. Ce qu'elle noie perd ses arbres, et elle rend la terre nue. `false` : rien n'a bougé.
+    pub(crate) fn soak(&mut self, water: Vec<Water>) -> bool {
+        if water == self.terrain.water {
+            return false;
+        }
+        for cell in (0..water.len()).filter(|&c| water[c] == Water::River && self.terrain.water[c] == Water::Land) {
+            (self.terrain.forest[cell], self.left[cell]) = (false, 0);
+        }
+        self.terrain.water = water;
+        self.changed();
+        // Une vague ferme un passage à chaque instant : personne ne suit un chemin d'avant elle.
+        self.flows.clear();
+        true
+    }
+
+    /// La rive la plus proche, là où l'eau ne montera pas.
+    pub(crate) fn bank(&self, x: i32, z: i32) -> Option<(i32, i32)> {
+        let cell = self.cell(x, z)?;
+        let firm = |c: &usize| self.regions[*c] == self.main.0 && self.terrain.water[*c] == Water::Land && !self.waters.pools[*c];
+        let nearest = |far: i32| {
+            let cells = self.grid().within(cell, far).into_iter().filter(firm).map(|c| self.grid().center(c));
+            cells.min_by_key(|(cx, cz)| (length(cx - x, cz - z), *cx, *cz))
+        };
+        nearest(4).or_else(|| nearest(14))
+    }
+
+    /// Celles-ci déjà fermées, cette case en moins en couperait-elle d'autres du reste de l'île, à marée basse ou à marée haute ?
+    pub(crate) fn severs(&self, cell: usize, shut: &[bool]) -> bool {
+        let t = &self.terrain;
+        [false, true].into_iter().filter(|high| !high || t.low.contains(&true)).any(|high| {
+            let closed = |i: usize| shut[i] || high && t.low[i];
+            // Ses voisines se tiennent toutes l'une l'autre : on passera par elles. Le reste du temps, il faut faire le tour de l'île.
+            let sides = t.grid.sides(cell);
+            let joined = |a: usize, b: usize| t.open(a).any(|j| j == b);
+            let open = |k: usize| sides[k % 6].filter(|&j| !closed(j) && joined(cell, j));
+            let gaps = (0..6).filter(|&k| open(k).is_some_and(|a| open(k + 1).is_none_or(|b| !joined(a, b)))).count();
+            let lost = |also: usize| self.lost(&t.walls, |i| closed(i) || i == also);
+            gaps > 1 && lost(cell) > lost(usize::MAX)
+        })
+    }
+
+    /// Avec ces murs, et sans ces cases-là, combien des autres ne tiennent plus au plus grand morceau.
+    fn lost(&self, walls: &[u8], shut: impl Fn(usize) -> bool) -> usize {
+        let walls: Vec<u8> = (0..walls.len()).map(|i| if shut(i) { SHUT } else { walls[i] }).collect();
+        let left = (0..walls.len()).filter(|&i| walls[i] != SHUT && self.regions[i] == self.main.0).count();
+        left - self.terrain.spread(self.main.0, &self.regions, &walls)
     }
 
     /// Un bois a repoussé là.
@@ -545,7 +604,9 @@ impl Land {
         let check = |px: i32, pz: i32, under: bool| {
             let i = self.cell(px, pz).ok_or(No::Water)?;
             match () {
+                () if t.water[i] == Water::Bed => Err(No::Bed),
                 () if t.water[i] != Water::Land => Err(No::Water),
+                () if self.waters.pools[i] => Err(No::Lake),
                 () if t.level[i] >= MOUNTAIN => Err(No::Rock),
                 () if t.deposit[i] != Deposit::None => Err(No::Deposit),
                 () if under && cleared && t.forest[i] => Err(No::Trees),
@@ -577,7 +638,18 @@ impl Land {
             filled += usize::from(after[cell] == SHUT && self.regions[cell] == self.main.0);
         }
         let reached = self.terrain.spread(self.main.0, &self.regions, &after);
-        if reached + filled + LOST < self.main.1 || !self.dry_shod(after) { Err(No::Path) } else { Ok(()) }
+        if reached + filled + LOST < self.main.1 || !self.brimful(&after) || !self.dry_shod(after) {
+            Err(No::Path)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Avec ces murs-là, passera-t-on encore partout quand les lacs seront pleins, et que l'eau sera revenue dans les lits ?
+    fn brimful(&self, walls: &[u8]) -> bool {
+        let (t, pools) = (&self.terrain, &self.waters.pools);
+        let wet = |i: usize| pools[i] || t.water[i] == Water::Bed || t.low[i];
+        !self.waters.any || self.lost(walls, wet) <= self.lost(&t.walls, wet).max(LOST)
     }
 
     /// Avec ces murs-là, la terre ferme tient-elle encore d'un seul morceau quand la mer monte ?

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::dam::POWER;
 use crate::fauna::Beast;
 use crate::grid::HEX;
 use crate::land::{Spot, UNIT_RADIUS};
@@ -273,6 +274,7 @@ impl World {
             return;
         }
         let (x, z, make, plan, whole, ground, age) = (b.x, b.z, b.make, b.make.plan(), b.labor(), b.ground, b.age);
+        let force = if self.driven(b) { POWER } else { 0 };
         let Some(recipe) = b.recipe() else { return self.finish(k) };
         let ready = u.load.iter().zip(&recipe.takes).all(|(have, need)| have >= need);
         if u.load[recipe.gives.0 as usize] > 0 || !ready {
@@ -315,7 +317,7 @@ impl World {
                 };
                 let earth = match make {
                     Make::Field => self.earth(x, z) + self.brisk(ground, age, (x, z)),
-                    _ => 0,
+                    _ => force,
                 };
                 let pace = self.hasten(owner, self.pace(owner), self.gift(owner, gift) + earth);
                 let u = &mut self.units[k];

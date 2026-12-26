@@ -326,6 +326,7 @@ texts! {
     Arsenal4: "Gun roundhouse", "Rotonde des canons", "Rotonda de cañones";
     Arsenal5: "Missile silo", "Silo", "Silo de misiles";
     Arsenal6: "Colossus cradle", "Berceau du colosse", "Cuna del coloso";
+    Dam: "Dam", "Barrage", "Presa";
     Tower2: "Ballista tower", "Tour à baliste", "Torre de balista";
     Tower3: "Battlement tower", "Tour à créneaux", "Torre almenada";
     Tower4: "Searchlight tower", "Tour à projecteur", "Torre de reflector";

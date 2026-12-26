@@ -2,6 +2,7 @@
 
 pub mod ages;
 pub mod bot;
+pub mod dam;
 pub mod fauna;
 mod fight;
 pub mod giant;
@@ -40,6 +41,7 @@ pub mod world;
 
 pub use ages::{AGES, Rise, Wait};
 pub use bot::Bot;
+pub use dam::{Breach, Dam, Held};
 pub use fauna::{Beast, Mood, Species};
 pub use giant::{Act, End, Giant, Phase};
 pub use grid::Grid;

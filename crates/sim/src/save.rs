@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ages::padded;
 use crate::bot::Bot;
+use crate::dam::Breach;
 use crate::fauna::Fauna;
 use crate::giant::{GIRTH, Giant};
 use crate::legend::{Legend, statue_id};
@@ -92,6 +93,9 @@ pub struct Save {
     giant: Option<Giant>,
     #[serde(default)]
     legends: Vec<Legend>,
+    /// L'eau des barrages tombés qui n'est pas encore passée.
+    #[serde(default)]
+    breaches: Vec<Breach>,
 }
 
 impl World {
@@ -131,6 +135,7 @@ impl World {
             ruins: self.ruins.clone(),
             giant: self.giant.clone(),
             legends: self.legends.clone(),
+            breaches: self.breaches.clone(),
         }
     }
 
@@ -174,6 +179,7 @@ impl World {
             world.land.flood(true);
         }
         (world.units, world.buildings, world.arrows) = (save.units, save.buildings, save.arrows);
+        world.breaches = save.breaches;
         world.calls = save.calls;
         (world.stock, world.enough, world.out, world.bots) = (save.stock, save.enough, save.out, save.bots);
         // Avant le savoir, personne ne disait qu'il en faut toujours plus.
@@ -212,6 +218,8 @@ impl World {
             Some(fauna) => world.fauna = fauna,
             None => world.populate(),
         }
+        // Où était l'eau se déduit des barrages.
+        world.reflow();
         // Ce que l'on voit se retrouve d'un coup d'œil ; ce que l'on sait reste ce que l'on savait.
         world.look_around();
         (world.sight.ever, world.sight.memory) = (save.ever, save.memory);

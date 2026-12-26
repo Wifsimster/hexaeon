@@ -36,7 +36,8 @@ fn chaos(rng: &mut Rng, world: &World) -> Vec<Order> {
         11 | 12 => {
             // Près de quelqu'un, pour que le bâtiment ait une chance de tenir.
             let near = &world.units[rng.below(world.units.len())];
-            let make = Make::ALL[rng.below(Make::ALL.len())];
+            // Le barrage, le dernier venu, a sa propre pagaille dans `dam.rs` : ces parties-ci restent celles d'avant lui.
+            let make = Make::ALL[rng.below(Make::ALL.len() - 1)];
             let (x, z) = (near.x + x % 5000, near.z + z % 5000);
             Command::Build { units, make, x, z, turn: id as u8, after }
         }

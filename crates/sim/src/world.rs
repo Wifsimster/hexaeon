@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ages::{Rise, padded};
 use crate::bot::Bot;
+use crate::dam::{Breach, Dam};
 use crate::fauna::{Fauna, NOBODY};
 use crate::giant::{Act, GIRTH, Giant};
 use crate::grid::HEX;
@@ -181,6 +182,11 @@ pub enum Command {
         z: i32,
     },
     GiveUp,
+    /// Ouvrir les vannes de ce barrage, ou les fermer.
+    Sluice {
+        dam: u32,
+        open: bool,
+    },
 }
 
 /// Un ordre et le joueur qui l'a donné.
@@ -365,6 +371,9 @@ pub struct Building {
     /// Son compagnon est à côté : voir `ties.rs`.
     #[serde(default)]
     pub paired: bool,
+    /// L'eau que retient un barrage : voir `dam`.
+    #[serde(default)]
+    pub dam: Option<Dam>,
 }
 
 impl Building {
@@ -549,6 +558,24 @@ pub enum Event {
     /// Cette bête est touchée, ou à terre.
     Struck(u32),
     Downed(u32),
+    /// Le lac de ce barrage est plein.
+    Brimmed(u32),
+    /// Il se vide d'un coup, et la vague part de là. `broke` : on ne l'a pas ouvert, il a cédé.
+    Burst {
+        dam: u32,
+        owner: u8,
+        x: i32,
+        z: i32,
+        broke: bool,
+    },
+    /// La vague emporte celui-là, d'ici jusqu'à la rive. S'il en meurt, on l'apprend comme d'habitude.
+    Swept {
+        dam: u32,
+        on: Target,
+        owner: u8,
+        x: i32,
+        z: i32,
+    },
 }
 
 const GROUP_MAX: usize = 400;
@@ -564,6 +591,8 @@ pub struct World {
     /// Rangés par identifiant, comme les bâtiments.
     pub units: Vec<Unit>,
     pub buildings: Vec<Building>,
+    /// L'eau des barrages tombés, tant qu'elle n'est pas passée.
+    pub breaches: Vec<Breach>,
     pub arrows: Vec<Arrow>,
     pub posts: Vec<Post>,
     /// Ce qu'il reste des villages d'autrefois.
@@ -656,6 +685,7 @@ impl World {
             tick: 0,
             units: Vec::new(),
             buildings: Vec::new(),
+            breaches: Vec::new(),
             arrows: Vec::new(),
             stock: vec![stock; players],
             enough: vec![Good::ALL.map(|g| if g.crafted() { ENOUGH } else { i32::MAX }); players],
@@ -732,6 +762,7 @@ impl World {
         self.spread();
         self.stir();
         self.exalt();
+        self.brim();
         self.bury();
         self.tell();
         self.trails.regrow(self.tick);
@@ -783,6 +814,13 @@ impl World {
                 h.digits().for_each(|v| add(&[v]));
                 add(&self.offing.rates);
             }
+            if let Some(dam) = &b.dam {
+                add(&dam.digits());
+            }
+        }
+        for b in &self.breaches {
+            add(&[b.id as i32]);
+            add(&b.dam.digits());
         }
         for post in &self.posts {
             add(&post.rates);
@@ -947,6 +985,10 @@ impl World {
         let (id, age) = (self.new_id(), self.age(owner));
         let hp = make.walls(age) / GROUNDWORK;
         let harbor = self.moor(make, x, z);
+        // Un barrage se met de lui-même en travers du courant.
+        let dam = if make == Make::Dam { self.reservoir(x, z) } else { None };
+        let turn = self.weir(x, z).filter(|_| dam.is_some()).map_or(turn, |(.., turn)| turn);
+        let held = dam.is_some();
         self.buildings.push(Building {
             id,
             owner,
@@ -967,8 +1009,12 @@ impl World {
             rise: None,
             study: None,
             paired: false,
+            dam,
         });
         self.land.add(id, make, x, z);
+        if held {
+            self.reflow();
+        }
         self.events.push(Event::Placed(id));
         id
     }
@@ -1163,6 +1209,7 @@ impl World {
                 }
             }
             Command::GiveUp => self.leave(p),
+            Command::Sluice { dam, open } => self.sluice(p, *dam, *open),
         }
     }
 
@@ -1284,9 +1331,14 @@ impl World {
         if self.buildings.iter().any(|b| b.hp <= 0) {
             let (up, down) = std::mem::take(&mut self.buildings).into_iter().partition(|b| b.hp > 0);
             self.buildings = up;
+            let held = down.iter().any(|b: &Building| b.dam.is_some());
             for b in Vec::into_iter(down) {
                 self.land.remove(b.id);
+                self.give_way(&b);
                 self.events.push(Event::Fell(b));
+            }
+            if held {
+                self.reflow();
             }
         }
     }

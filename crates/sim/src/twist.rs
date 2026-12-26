@@ -25,11 +25,22 @@ pub enum Twist {
     Legends,
     /// Il couche les fumées, pousse les voiles et porte le feu.
     Wind,
+    /// Les barrages, leurs lacs et leurs vagues.
+    Dams,
 }
 
 impl Twist {
-    pub const ALL: [Self; 8] =
-        [Self::Guardian, Self::Temper, Self::Winter, Self::Hunger, Self::Soot, Self::Bands, Self::Legends, Self::Wind];
+    pub const ALL: [Self; 9] = [
+        Self::Guardian,
+        Self::Temper,
+        Self::Winter,
+        Self::Hunger,
+        Self::Soot,
+        Self::Bands,
+        Self::Legends,
+        Self::Wind,
+        Self::Dams,
+    ];
 
     const fn bit(self) -> u16 {
         1 << self as u16

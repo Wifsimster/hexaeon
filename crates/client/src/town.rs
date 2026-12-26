@@ -70,6 +70,7 @@ pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
         Make::Wonder => return [6.0, 6.0, 6.0, 6.0, 6.0, 6.3][ground as usize],
         Make::Den => [1.7, 1.9, 2.4, 1.8, 2.3],
         Make::Arsenal => [2.0, 2.4, 2.4, 2.6, 2.5],
+        Make::Dam => [1.4, 1.7, 1.1, 1.6, 1.4],
     };
     if age > 0 {
         return later[usize::from(age).min(later.len()) - 1];
@@ -87,7 +88,7 @@ pub fn tall(make: Make, ground: Biome, age: u8) -> f32 {
         Make::Market => [1.6, 1.9, 1.5, 1.5, 1.5, 1.7],
         Make::Lore => [1.6, 2.0, 1.6, 1.3, 1.3, 1.6],
         Make::Den => [1.5, 1.5, 1.6, 1.9, 1.5, 1.8],
-        Make::Factory | Make::Wonder | Make::Arsenal => return later[0],
+        Make::Factory | Make::Wonder | Make::Arsenal | Make::Dam => return later[0],
     };
     all[ground as usize]
 }
@@ -109,6 +110,8 @@ fn name(make: Make) -> &'static str {
         Make::Wonder => "wonder",
         Make::Den => "den",
         Make::Arsenal => "arsenal",
+        // En attendant ses propres modèles.
+        Make::Dam => "store",
     }
 }
 

@@ -284,6 +284,8 @@ pub enum Make {
     Den,
     /// L'arsenal : des béliers, puis des trébuchets, des canons… Il change d'engin à chaque époque.
     Arsenal,
+    /// Le barrage : il ne tient qu'en travers d'un gué, et l'on passe dessus. Voir `dam`.
+    Dam,
 }
 
 /// Des matières deviennent autre chose, en tant de pas de simulation.
@@ -379,6 +381,8 @@ static ARSENAL: Forms = [walls(140, 60), walls(155, 25), walls(155, 45), walls(6
 static TOWER: Forms = [built(40, 100), built(90, 40), built(90, 45), built(15, 125), built(10, 130), built(70, 60)];
 /// Sa première caravane est comprise.
 static MARKET: Forms = [built(80, 20), built(95, 0), built(85, 10), built(45, 85), built(10, 60), built(85, 10)];
+/// Un marché et demi : des pieux et des fascines, ou des blocs, selon la rive.
+static DAM: Forms = [built(100, 50), built(135, 15), built(120, 30), built(65, 130), built(15, 95), built(110, 40)];
 
 /// Trois personnes y étudient, et rapportent ce qu'elles ont appris. Elles mangent en travaillant.
 const fn lore(wood: i32, stone: i32) -> Form {
@@ -457,7 +461,7 @@ static PRISM: Recipes = [
 ];
 
 impl Make {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Hearth,
         Self::Hut,
         Self::Store,
@@ -473,9 +477,10 @@ impl Make {
         Self::Wonder,
         Self::Den,
         Self::Arsenal,
+        Self::Dam,
     ];
     /// Le foyer ne se bâtit pas : on naît avec, et on perd avec lui.
-    pub const BUILDABLE: [Self; 14] = [
+    pub const BUILDABLE: [Self; 15] = [
         Self::Hut,
         Self::Store,
         Self::Field,
@@ -489,6 +494,7 @@ impl Make {
         Self::Barracks,
         Self::Arsenal,
         Self::Tower,
+        Self::Dam,
         Self::Wonder,
     ];
 
@@ -515,6 +521,7 @@ impl Make {
             Self::Lore => &Plan { radius: 1100, hp: 500, work: 500, needs: Some(Self::Workshop), ..PLAIN },
             Self::Factory => &Plan { radius: 1100, hp: 500, work: 500, needs: Some(Self::Workshop), ..PLAIN },
             Self::Wonder => &Plan { radius: 1900, hp: 1500, work: 18_000, needs: Some(Self::Factory), ..PLAIN },
+            Self::Dam => &Plan { radius: 900, hp: 700, work: 600, ..PLAIN },
         }
     }
 
@@ -536,6 +543,7 @@ impl Make {
             Self::Wonder => &WONDER,
             Self::Den => &DEN,
             Self::Arsenal => &ARSENAL,
+            Self::Dam => &DAM,
         };
         &forms[ground as usize]
     }
@@ -557,7 +565,7 @@ impl Make {
     /// L'époque où l'on apprend à le bâtir.
     pub fn since(self) -> u8 {
         match self {
-            Self::Factory | Self::Arsenal => 1,
+            Self::Factory | Self::Arsenal | Self::Dam => 1,
             Self::Wonder => 5,
             _ => 0,
         }
@@ -578,9 +586,9 @@ impl Make {
         matches!(self, Self::Hearth | Self::Store)
     }
 
-    /// On ne le traverse pas ; un champ, si.
+    /// On ne le traverse pas ; un champ, si, et la crête d'un barrage aussi.
     pub fn solid(self) -> bool {
-        self != Self::Field
+        !matches!(self, Self::Field | Self::Dam)
     }
 
     /// Jusqu'où l'on voit depuis ses murs.
