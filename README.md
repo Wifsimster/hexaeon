@@ -73,6 +73,13 @@ une autre monture.
 
 Dès le bronze, l'arsenal sort l'engin de son époque. Du trébuchet au lance-missiles, il tire de plus loin que les tours.
 
+![Une armée en marche : les chevaliers devant, les trébuchets au milieu, les arbalétriers derrière](docs/armee.jpg)
+
+Ceux qui partent ensemble arrivent ensemble, au pas du plus lent : ceux qui cognent devant, les engins au milieu, ceux qui tirent
+derrière. Au premier ennemi, chacun charge. Deux clics droits, et chacun court sans attendre.
+
+![La même armée neuf secondes après l'ordre : à gauche un clic droit, tous ensemble ; à droite deux clics, les cavaliers sont arrivés et les trébuchets seuls derrière](docs/rangs.jpg)
+
 ![Des trébuchets prennent une tour pendant que les cavaliers les couvrent](docs/siege.webp)
 
 Chacun craint quelqu'un : le chasseur use le guerrier, le guerrier arrête le cavalier, le cavalier rattrape le chasseur et l'engin, et
@@ -308,7 +315,7 @@ ou d'un clic sur la croix ; les réglages les font revenir.
 | Pour | Faire |
 | --- | --- |
 | choisir | clic, glisser autour du groupe, double clic pour tous les mêmes, Maj pour ajouter |
-| donner un ordre | clic droit : aller, récolter, bâtir, réparer ou attaquer selon ce que l'on vise ; Maj pour enchaîner |
+| donner un ordre | clic droit : aller, récolter, bâtir, réparer ou attaquer selon ce que l'on vise ; Maj pour enchaîner ; deux fois, l'armée court sans garder ses rangs |
 | bâtir | B, puis la lettre du bâtiment ; molette ou T pour tourner, clic pour poser, Maj pour en poser plusieurs |
 | changer d'époque | U : le foyer s'il est prêt, sinon le bâtiment le plus utile à transformer ; ou ceux que l'on a choisis |
 | réparer | choisir le bâtiment abîmé, puis R ; ou R d'abord, puis le bâtiment |

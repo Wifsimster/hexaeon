@@ -505,12 +505,13 @@ fn play(
             true
         }
         Step::Click(button, at) => {
-            // On se pose, on appuie un instant plus tard, on lâche. Jamais deux gestes dans la même image, même longue.
+            // On se pose, on appuie un instant plus tard, on lâche. Jamais deux gestes dans la même image, même longue. Deux clics
+            // de suite au même endroit en font un double.
             go(at, &mut window);
-            if begun && spent >= if down { 0.24 } else { 0.12 } {
+            if begun && spent >= if down { 0.16 } else { 0.12 } {
                 press = Some(push(button, !down));
             }
-            down && spent >= 0.24
+            down && spent >= 0.16
         }
         Step::Drag(from, to) => {
             go(from.lerp(to, ((spent - 0.15) / 0.5).clamp(0.0, 1.0)), &mut window);

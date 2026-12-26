@@ -11,6 +11,7 @@ use crate::land::{Land, No, Spot};
 use crate::lore::{Creed, GIFTS, Gift, Lesson, Mind, Study};
 use crate::mapgen::{GameMap, Rules, Setup, Wealth};
 use crate::math::{HASH, around, hash_int, length};
+use crate::ranks::Ranks;
 use crate::roads::Roads;
 use crate::sea::Harbor;
 use crate::season::Home;
@@ -81,6 +82,10 @@ pub enum Command {
     },
     /// Se battre sans quitter sa place.
     Hold {
+        units: Vec<u32>,
+    },
+    /// Rompre les rangs : chacun y court à son allure.
+    Rush {
         units: Vec<u32>,
     },
     Build {
@@ -251,6 +256,11 @@ pub struct Unit {
     /// Un mercenaire : d'où il vient, et jusqu'à quand il reste.
     #[serde(default)]
     pub hire: Option<Hire>,
+    /// Ceux avec qui on marche en rang, et le pas que cela demande. Zéro : chacun pour soi, à son allure.
+    #[serde(default)]
+    pub troop: u32,
+    #[serde(default)]
+    pub pace: u16,
 }
 
 impl Unit {
@@ -276,6 +286,8 @@ impl Unit {
             busy: false,
             run: 0,
             hire: None,
+            troop: 0,
+            pace: 0,
         }
     }
 
@@ -666,6 +678,7 @@ impl World {
         self.shoot();
         self.sail();
         self.pave();
+        self.align();
         self.walk();
         self.spread_out();
         self.roam();
@@ -690,6 +703,7 @@ impl World {
             add(&u.load);
             add(&[i32::from(u.age), u.ground as i32, i32::from(u.run)]);
             add(&[i32::from(u.lost), i32::from(u.busy), u.next.len() as i32]);
+            add(&[u.troop as i32, i32::from(u.pace)]);
             if let Some(hire) = u.hire {
                 add(&[hire.post as i32, hire.until as i32]);
             }
@@ -1000,6 +1014,11 @@ impl World {
                     self.give(k, hold, false);
                 }
             }
+            Command::Rush { units } => {
+                for k in self.owned(p, units) {
+                    self.scatter(self.units[k].troop);
+                }
+            }
             Command::Move { units, x, z, how, after } => {
                 if self.on_map(*x, *z) {
                     self.send(self.owned(p, units), *x, *z, *how, *after);
@@ -1105,6 +1124,7 @@ impl World {
             }
             return;
         }
+        (u.troop, u.pace) = (0, 0);
         u.next.clear();
         u.habit = match (task, u.task) {
             // L'hiver, on reste attendu à son champ, quoi que l'on fasse d'ici là.
@@ -1139,6 +1159,8 @@ impl World {
         let Some(region) = self.land.region(self.units[first].x, self.units[first].z) else { return };
         let Some((cell, x, z)) = self.land.landing(x, z, region) else { return };
         let flow = self.land.flow(Spot::Cell(cell as u32), self.tick);
+        let troops = self.muster(&group, how, after);
+        let ranks = Ranks::of(self, &group, (x, z));
         // Les places déjà prises par ceux qui ne bougent pas.
         let near = |u: &Unit| u.goal.is_none() && length(u.x - x, u.z - z) < 12 * HEX;
         let still = self.units.iter().enumerate().filter(|(k, u)| near(u) && !group.contains(k));
@@ -1151,13 +1173,19 @@ impl World {
                     continue;
                 }
                 if group.is_empty() {
+                    troops.iter().for_each(|troop| self.enroll(troop));
                     return;
                 }
                 // Ce qu'il reste de place ici, jusqu'au plus proche de ceux qui y sont.
                 let room = taken.iter().map(|(tx, tz, r)| length(px - tx, pz - tz) - r).min().unwrap_or(i32::MAX);
-                let away = |k: usize| (length(self.units[k].x - px, self.units[k].z - pz), k);
-                let fit = (0..group.len()).filter(|&g| self.units[group[g]].kind.room() <= room);
-                let Some(best) = fit.min_by_key(|&g| away(group[g])) else { continue };
+                let away = |k: usize| {
+                    let u = &self.units[k];
+                    (ranks.misplaced(u.kind, (sx, sz)) + length(u.x - px, u.z - pz), k)
+                };
+                let fits = |g: &usize| self.units[group[*g]].kind.room() <= room;
+                // La place de quelqu'un d'autre reste vide : un engin en trouvera une derrière, plus large.
+                let fit = (0..group.len()).filter(|g| ranks.strict(ring) || fits(g));
+                let Some(best) = fit.min_by_key(|&g| away(group[g])).filter(fits) else { continue };
                 let k = group.swap_remove(best);
                 taken.push((px, pz, self.units[k].kind.room()));
                 let place = Place { x: px, z: pz, cell: cell as u32 };
@@ -1173,6 +1201,7 @@ impl World {
                 self.give(k, task, after);
             }
         }
+        troops.iter().for_each(|troop| self.enroll(troop));
     }
 
     /// Enlève les morts et les ruines, et sans bruit les mercenaires rentrés chez eux.

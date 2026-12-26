@@ -45,6 +45,8 @@ use crate::wild;
 pub const CLICK: f32 = 6.0;
 /// Deux clics, ou deux appels du même groupe, à moins de ce temps.
 const TWICE: f32 = 0.35;
+/// Deux clics sur l'île à cette distance l'un de l'autre visent le même endroit.
+const SAME_SPOT: f32 = 1.5;
 /// Le temps de confirmer une démolition.
 const SURE: f32 = 3.0;
 const PING: f32 = 0.5;
@@ -208,6 +210,8 @@ pub struct Picked {
     anchor: Option<Anchor>,
     pub groups: [(Vec<u32>, Vec<u32>); 10],
     last: Option<(f32, Target)>,
+    /// Où l'on vient d'envoyer quelqu'un, et quand.
+    sent: Option<(f32, Vec2)>,
     recalled: Option<(f32, usize)>,
     idle: u32,
     sure: Option<(f32, u32)>,
@@ -235,6 +239,7 @@ impl Default for Picked {
             anchor: None,
             groups: Default::default(),
             last: None,
+            sent: None,
             recalled: None,
             idle: 0,
             sure: None,
@@ -1088,7 +1093,13 @@ fn touch(
         } else if let Some(at) = ground
             && let Some((command, ink)) = order(play, picked, at, picked.over, shift)
         {
+            // Deux clics au même endroit : chacun y court, sans attendre les autres.
+            let twice = picked.sent.is_some_and(|(t, was)| now - t < TWICE && was.distance(at) < SAME_SPOT);
+            picked.sent = Some((now, at));
             orders.push(command);
+            if twice && !shift && !picked.units.is_empty() {
+                orders.push(Command::Rush { units: picked.units.clone() });
+            }
             picked.mode = Mode::None;
             // Au pied de ce que l'on vise, pas derrière.
             let at = picked.over.and_then(|on| spot(play, on)).unwrap_or(at);
