@@ -234,8 +234,14 @@ const NAME: &str = "settings.json";
 
 /// Un fichier du dossier de la personne.
 pub fn file(name: &str) -> Option<PathBuf> {
-    let home = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?;
-    Some(PathBuf::from(home).join("Hexaeon").join(name))
+    let home = PathBuf::from(std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))?);
+    let own = std::env::var_os("USERPROFILE").map(|user| PathBuf::from(user).join("AppData").join("Roaming"));
+    Some(home.join(folder(&home, own.as_deref(), VERSION == "dev")).join(name))
+}
+
+/// Un jeu de développement lancé à la main n'ouvre jamais le dossier du jeu installé : il a le sien, à côté.
+fn folder(home: &Path, own: Option<&Path>, dev: bool) -> &'static str {
+    if dev && own == Some(home) { "Hexaeon (dev)" } else { "Hexaeon" }
 }
 
 /// Écrit à côté puis remplace : une coupure de courant ne laisse jamais un fichier à moitié écrit.
@@ -369,6 +375,14 @@ mod tests {
     use sim::Side;
 
     use super::*;
+
+    #[test]
+    fn a_game_in_the_making_leaves_the_player_alone() {
+        let (own, tried) = (Path::new("C:/Users/ada/AppData/Roaming"), Path::new("C:/essai"));
+        assert_eq!(folder(own, Some(own), false), "Hexaeon");
+        assert_eq!(folder(tried, Some(own), true), "Hexaeon", "un profil d'essai");
+        assert_ne!(folder(own, Some(own), true), "Hexaeon");
+    }
 
     /// Ouvre le jeu sur ce fichier, regarde les nouveautés et quitte. Rend ce qu'il y avait de neuf.
     fn open(file: &Path) -> Option<u16> {
