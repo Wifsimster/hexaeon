@@ -42,6 +42,7 @@ import { GIANTS, RELICS } from './giants/index.ts';
 import { GOODS } from './goods.ts';
 import { HIRE } from './hire.ts';
 import { LAMPS } from './lamps.ts';
+import { DAMS, SITES } from './dams/index.ts';
 import { LEGENDS } from './legends/index.ts';
 import { COAST } from './lands/coast.ts';
 import { FOREST } from './lands/forest.ts';
@@ -71,8 +72,8 @@ import { WILDS } from './wilds.ts';
  */
 
 const parts: Buffer[] = [];
-/** `--noel`, `--hire`, `--sea`, `--lamps`, `--giants` et `--legends` ne refont que Noël, les mercenaires, les navires, les lampes, les gardiens ou les légendes, dans leur propre fichier. */
-const apart = Object.entries({ noel: NOEL, hire: HIRE, sea: FLOTSAM, lamps: LAMPS, giants: RELICS, legends: LEGENDS }).find(([name]) => process.argv.includes(`--${name}`));
+/** `--noel`, `--hire`, `--sea`, `--lamps`, `--giants`, `--legends` et `--dams` ne refont que Noël, les mercenaires, les navires, les lampes, les gardiens, les légendes ou les barrages, dans leur propre fichier. */
+const apart = Object.entries({ noel: NOEL, hire: HIRE, sea: FLOTSAM, lamps: LAMPS, giants: RELICS, legends: LEGENDS, dams: SITES }).find(([name]) => process.argv.includes(`--${name}`));
 const put = (name: string, m: MeshData): void => {
   parts.push(pack(name, m));
   if (process.argv.includes('--list')) console.log(name.padEnd(24), String(m.idx.length / 3).padStart(6), 'triangles');
@@ -134,7 +135,7 @@ for (const [name, make] of all) {
 }
 const shown = Object.entries(apart ? {} : { ...FIRST_FINDS, ...LAST_FINDS, ...GREEN_FINDS, ...HIGH_FINDS, ...FORGE_WORKS, ...CREEDS, ...TOKENS });
 for (const [name, make] of shown) put(name, make());
-const rigs = { sea: SHIPS, giants: GIANTS }[apart?.[0] ?? ''] ?? (apart ? {} : { ...CONVOYS, ...ENGINES });
+const rigs = { sea: SHIPS, giants: GIANTS, dams: DAMS }[apart?.[0] ?? ''] ?? (apart ? {} : { ...CONVOYS, ...ENGINES });
 for (const [name, make] of Object.entries(rigs)) {
   for (const [piece, mesh] of make().pieces()) put(`${name}/${piece}`, mesh);
   for (const [piece, mesh] of sketched(make).pieces()) put(`${name}~/${piece}`, mesh);

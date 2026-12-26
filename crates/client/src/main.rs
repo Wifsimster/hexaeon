@@ -6,6 +6,7 @@ mod bustle;
 mod camp;
 mod convoy;
 mod critters;
+mod dam;
 mod earth;
 mod epoch;
 mod eye;
@@ -111,6 +112,7 @@ fn main() {
             (
                 convoy::ConvoyPlugin,
                 ships::ShipsPlugin,
+                dam::DamPlugin,
                 port::PortPlugin,
                 puff::PuffPlugin,
                 epoch::EpochPlugin,

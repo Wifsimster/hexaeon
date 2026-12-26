@@ -190,6 +190,7 @@ impl Library {
             include_bytes!("../../lamps.bin"),
             include_bytes!("../../giants.bin"),
             include_bytes!("../../legends.bin"),
+            include_bytes!("../../dams.bin"),
         ];
         let ours = ours.map(Cow::Borrowed);
         let mut models = HashMap::new();

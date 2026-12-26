@@ -20,17 +20,17 @@ import { landed } from './plans.ts';
 
 // ------------------------------------------------------------- matières
 
-const STONES = ['#d6cfc2', '#c6bfb2', '#b3aca1', '#cfc2b0', '#beb7ad'] as const;
-const LAUZE = ['#7c7f86', '#8b8f96', '#9aa0a6', '#898685', '#a3a4a4'] as const;
-const CLIFF = ['#a7a198', '#979188', '#b6b0a6'] as const;
-const LARCH = ['#b87741', '#a76838', '#c98d55'] as const;
-const LARCH_DARK = '#7d4a29';
-const GRANITE = ['#c8cbcd', '#b6bbbf', '#d8dad9'] as const;
-const PALE = '#ebe9e2';
-const SLATES = ['#626a74', '#727b85', '#565e69'] as const;
-const CONCRETE = '#e6e1d6';
-const FLAG = ['#b7a996', '#a0968a', '#cbbfac', '#8f877d'] as const;
-const ICE = '#a6dcf0';
+export const STONES = ['#d6cfc2', '#c6bfb2', '#b3aca1', '#cfc2b0', '#beb7ad'] as const;
+export const LAUZE = ['#7c7f86', '#8b8f96', '#9aa0a6', '#898685', '#a3a4a4'] as const;
+export const CLIFF = ['#a7a198', '#979188', '#b6b0a6'] as const;
+export const LARCH = ['#b87741', '#a76838', '#c98d55'] as const;
+export const LARCH_DARK = '#7d4a29';
+export const GRANITE = ['#c8cbcd', '#b6bbbf', '#d8dad9'] as const;
+export const PALE = '#ebe9e2';
+export const SLATES = ['#626a74', '#727b85', '#565e69'] as const;
+export const CONCRETE = '#e6e1d6';
+export const FLAG = ['#b7a996', '#a0968a', '#cbbfac', '#8f877d'] as const;
+export const ICE = '#a6dcf0';
 const DEEP = '#5fb1d6';
 const SNOW = '#f7fbfd';
 const CORE = '#7d766c';
@@ -50,7 +50,7 @@ const shares = (b: Pick<Builder, 'random'>, n: number, u0: number, u1: number, w
 
 interface Courses { rows: number; width?: number; deep?: number; u0?: number; u1?: number; colors?: readonly string[]; gap?: (p: Vec3) => boolean; wild?: number; snow?: number; bend?: number }
 /** Un mur de pierres, assise par assise. `wild` : 1 pour la pierre sèche, 0 pour la pierre taillée ; `gap` ouvre une porte. */
-function courses(b: Builder, wall: Spot, o: Courses): void {
+export function courses(b: Builder, wall: Spot, o: Courses): void {
   const { rows, width = 0.14, deep = 0.024, u0 = 0, u1 = 1, colors = STONES, gap, wild = 1, snow = 0.6 } = o;
   const r = b.random;
   const closed = loops(wall, u0, u1, 0);
@@ -103,7 +103,7 @@ function fort(b: Builder, w: number, d: number, y0: number, y1: number, lean: nu
 /** Le pignon d'un mur, du bord de toit `y0` au faîte `y1`, en z = 0. */
 const pignon = (b: Builder, w: number, y0: number, y1: number, o: Courses): void => courses(b, pan([-w / 2, y0, 0], [w / 2, y0, 0], [0.012, y1, 0], [-0.012, y1, 0]), o);
 /** Des dalles posées à plat sur une crête. */
-function caps(b: Builder, crest: (u: number) => Vec3, o: { u0?: number; u1?: number; wide?: number; thick?: number; width?: number; gap?: (u: number) => boolean; colors?: readonly string[]; wild?: number } = {}): void {
+export function caps(b: Builder, crest: (u: number) => Vec3, o: { u0?: number; u1?: number; wide?: number; thick?: number; width?: number; gap?: (u: number) => boolean; colors?: readonly string[]; wild?: number } = {}): void {
   const { u0 = 0, u1 = 1, wide = 0.1, thick = 0.03, width = 0.15, gap, colors = STONES, wild = 1 } = o;
   const r = b.random;
   const n = Math.max(1, Math.round(span((u) => crest(u), 0, u0, u1) / width));
@@ -125,7 +125,7 @@ function caps(b: Builder, crest: (u: number) => Vec3, o: { u0?: number; u1?: num
 }
 interface Crag { sides?: number; steps?: number; oval?: number; foot?: number; colors?: readonly string[]; slim?: number; green?: number; frost?: number }
 /** Un rocher : des bancs qui penchent tous du même côté, et la neige qui reste sur les ressauts. Rend sa cime. */
-function crag(b: Builder, x: number, z: number, r: number, h: number, o: Crag = {}): Vec3 {
+export function crag(b: Builder, x: number, z: number, r: number, h: number, o: Crag = {}): Vec3 {
   const { sides = 7, steps = 3, oval = 1, foot = -0.35, colors = CLIFF, slim = 0.6, green = 0.25, frost = 0.4 } = o;
   const own = { random: dice(Math.round(Math.abs(x * 31 + z * 17 + h * 7 + r * 3) * 1000)) };
   const any = (k: number): number => (own.random() - 0.5) * 2 * k;
@@ -171,10 +171,10 @@ function crag(b: Builder, x: number, z: number, r: number, h: number, o: Crag = 
   return tip;
 }
 /** Une plaque de neige qui ne fond pas, à l'ombre d'un mur. */
-const drift = (b: Builder, x: number, y: number, z: number, r: number, h = 0.03): void =>
+export const drift = (b: Builder, x: number, y: number, z: number, r: number, h = 0.03): void =>
   void b.use(SNOW, { vary: 0.01, snow: 1 }).move(x, y, z, () => b.turn(b.random() * 6, () => b.size(1, 1, 0.72, () => b.lathe([[r, -0.015], [r * 0.86, h * 0.55], [r * 0.45, h], [0, h * 1.08]], 8, { rough: 0.14 }))));
 /** Une touffe d'herbe d'altitude, courte et un peu sèche. */
-function grass(b: Builder, p: Vec3, s = 1): void {
+export function grass(b: Builder, p: Vec3, s = 1): void {
   for (let k = 0; k < 4; k++) {
     const a = k * 1.6 + b.random();
     b.use(k === 3 ? '#c9b76c' : k % 2 ? '#8b9d4a' : '#a6b85e', { vary: 0.1, sway: 0.05, snow: 0.8 }).blade([p[0] + Math.cos(a) * 0.014, p[1], p[2] + Math.sin(a) * 0.014], [Math.cos(a) * 0.55, 1, Math.sin(a) * 0.55], (0.06 + b.random() * 0.05) * s, 0.026 * s, [Math.cos(a) * 0.4, 1, Math.sin(a) * 0.4], 0.97);
@@ -207,7 +207,7 @@ function stairs(b: Builder, x: number, z: number, w: number, n: number, y0: numb
   for (let k = 0; k < n; k++) b.use(colors[k % 2 ? 0 : 3 % colors.length], { vary: 0.04, snow: 0.9 }).move(x, -0.1, z - k * tread, () => b.box(w * (1 - k * 0.04), 0.1 + lerp(y0, y1, (k + 1) / n), tread * 1.35, { bevel: 0.009 }));
 }
 /** Les claveaux d'une voûte et ses piédroits, en saillie ; le noir ou la lueur du dedans. */
-function vaulted(b: Builder, x: number, y: number, r: number, spring: number, z: number, o: { n?: number; w?: number; deep?: number; colors?: readonly string[]; inside?: string; glow?: 0 | 1 | 2; back?: number } = {}): void {
+export function vaulted(b: Builder, x: number, y: number, r: number, spring: number, z: number, o: { n?: number; w?: number; deep?: number; colors?: readonly string[]; inside?: string; glow?: 0 | 1 | 2; back?: number } = {}): void {
   const { n = 7, w = 0.05, deep = 0.06, colors = STONES, inside = '#2e261f', glow = 0, back = 0.004 } = o;
   b.use(inside, { vary: 0, snow: 0, glow }).face(arch(r * 2 + 0.004, spring + r, 8, x, y).map(([p, q]): Vec3 => [p, q, z + back]));
   for (let k = 0; k < n; k++) {
@@ -223,7 +223,7 @@ function vaulted(b: Builder, x: number, y: number, r: number, spring: number, z:
 
 interface Lauzes { rows: number; width?: number; thick?: number; from?: number; to?: number; u0?: number; u1?: number; colors?: readonly string[]; wild?: number; dye?: (row: number, k: number, n: number) => 0 | 1 | 2 }
 /** Des lauzes : de grandes pierres plates, épaisses, posées à recouvrement. `dye` en peint : 1 à la couleur du joueur, 2 en clair. */
-function lauzes(b: Builder, roof: Spot, o: Lauzes): void {
+export function lauzes(b: Builder, roof: Spot, o: Lauzes): void {
   const { rows, width = 0.14, thick = 0.026, from = 0, to = 1, u0 = 0, u1 = 1, colors = LAUZE, wild = 1, dye } = o;
   const r = b.random;
   const closed = loops(roof, u0, u1, from);
@@ -258,7 +258,7 @@ function lauzes(b: Builder, roof: Spot, o: Lauzes): void {
   }
 }
 /** Une couche de neige qui tient sur un pan de toit, le bord fondu en festons. */
-function snowlay(b: Builder, roof: Spot, u0: number, u1: number, v0: number, v1: number, lift = 0.05, n = 7): void {
+export function snowlay(b: Builder, roof: Spot, u0: number, u1: number, v0: number, v1: number, lift = 0.05, n = 7): void {
   // Bombée au milieu, amincie sur les bords ; le bas ondule sans faire de pointes.
   const puff = (i: number): number => 0.3 + 0.7 * Math.sin((i / n) * Math.PI) ** 0.5;
   const at = (i: number, j: number): Vec3 => over(roof, lerp(u0, u1, i / n), lerp(v0 + Math.max(0, Math.sin(i * 1.25 + u0 * 9)) * 0.09 * (v1 - v0) + (i % n ? 0 : (v1 - v0) * 0.16), v1, j / 2), lift * (j === 2 && v1 < 0.98 ? 0.35 : 1) * puff(i));
@@ -278,7 +278,7 @@ function ballast(b: Builder, roof: Spot, v: number, n: number, lift = 0.055, r =
 // ------------------------------------------------------------ bouquetins
 
 /** Deux longues cornes annelées, arquées vers l'arrière, la base en y = 0. */
-function horns(b: Builder, s = 1, color = HORN, skin: Skin = { vary: 0.05, snow: 0.3 }, n = 7): void {
+export function horns(b: Builder, s = 1, color = HORN, skin: Skin = { vary: 0.05, snow: 0.3 }, n = 7): void {
   b.size(s, s, s, () => {
     for (const q of [-1, 1]) {
       const path = Array.from({ length: n + 1 }, (_, k): Vec3 => { const a = (k / n) * 2.8; return [q * (0.024 + 0.12 * (k / n) ** 1.2), Math.sin(a) * 0.18 + a * 0.012, 0.01 - (1 - Math.cos(a)) * 0.12]; });
@@ -337,7 +337,7 @@ const cheese = (b: Builder, x: number, y: number, z: number, r = 0.05, color = '
 
 // ------------------------------------------------------ bronze et fer (2)
 
-const GILT = '#e0a24c';
+export const GILT = '#e0a24c';
 const METAL: Skin = { glow: 1, vary: 0.03, snow: 0.15 };
 /** L'entrée : deux pierres debout, un linteau énorme plaqué de bronze, un battant aux couleurs du joueur. Le mur est en z = 0. */
 function gate(b: Builder, w: number, h: number, heavy = 1): void {
@@ -719,7 +719,7 @@ function slated(b: Builder, s: Spot, rows: number, wide = 0.062, t = rows - 2): 
   tiles(b, s, { rows, wide, thick: 0.013, under: '#3c434c', paint: glazed(b, SLATES, t) });
 }
 /** Les claveaux d'une arche, posés en relief sur une face en `z`. */
-function claveaux(b: Builder, x: number, spring: number, r: number, z: number, n: number, colors: readonly string[], w = 0.044): void {
+export function claveaux(b: Builder, x: number, spring: number, r: number, z: number, n: number, colors: readonly string[], w = 0.044): void {
   for (let k = 0; k < n; k++) { const a = ((k + 0.5) / n) * Math.PI; const key = k === (n - 1) / 2 ? 1.35 : 1; b.use(colors[k % colors.length], { vary: 0.03, snow: 0.3 }).move(x + Math.cos(a) * (r + w * 0.45), spring + Math.sin(a) * (r + w * 0.45), z, () => b.roll(a - Math.PI / 2, () => b.box(((r + w * 0.4) * Math.PI * 0.94) / n, w * key, 0.022, { bevel: 0, middle: true }))); }
 }
 /** Un rang d'arches vraiment ouvertes, entre les plans `z0` (derrière) et `z1` (devant) ; `shut` : ce qu'on voit au fond. */
@@ -767,7 +767,7 @@ function tub(b: Builder, load: readonly string[], own = false): void {
   for (let k = 0; k < 8; k++) rock(b, Math.sin(k * 2.4) * 0.06 * Math.sqrt((k + 0.5) / 8), 0.112 + (k < 3 ? 0.03 : 0.004), Math.cos(k * 2.4) * 0.035, 0.034, load[k % load.length]);
 }
 /** Une rambarde de fonte le long d'un tracé. */
-function railing(b: Builder, path: readonly Vec3[], h = 0.09, gap = 0.05, color = IRON): void {
+export function railing(b: Builder, path: readonly Vec3[], h = 0.09, gap = 0.05, color = IRON): void {
   b.use(color, { vary: 0.02, snow: 0.4 });
   for (let k = 1; k < path.length; k++) {
     const [p, q] = [path[k - 1], path[k]];
@@ -977,7 +977,7 @@ function pylon(b: Builder, w: number, d: number, y0: number, y1: number, cap = t
   if (cap) loft(b, oblong(w, d, 0.01), [[0.012, y1 - 0.004], [0.03, y1], [0.03, y1 + 0.025], [0, y1 + 0.03]]);
 }
 /** Un grand toit en A, son faîte le long de z : deux voiles, une bande aux couleurs du joueur, la neige en haut. */
-function aframe(b: Builder, o: { w: number; foot: number; high: number; z0: number; z1: number; prow?: number; flare?: number; n?: number; snow?: number }): Spot[] {
+export function aframe(b: Builder, o: { w: number; foot: number; high: number; z0: number; z1: number; prow?: number; flare?: number; n?: number; snow?: number }): Spot[] {
   const { w, foot, high, z0, z1, prow = 0.1, flare = 0.05, n = 7, snow = 0.6 } = o;
   const sides = [1, -1].map((s): Spot => (u, v) => {
     const q = s > 0 ? 1 - u : u;
@@ -1159,14 +1159,14 @@ const hearth5: Partial<Craft> = (() => {
 // --------------------------------------------------------- stellaire (6)
 
 /** Un cristal à cinq pans, né de la roche. */
-function crystal(b: Builder, p: Vec3, dir: Vec3, r: number, h: number, color: string = ICE, glow: 1 | 3 = 1): void {
+export function crystal(b: Builder, p: Vec3, dir: Vec3, r: number, h: number, color: string = ICE, glow: 1 | 3 = 1): void {
   const y = unit(dir);
   facing(b, p, unit(cross(y, [0.3, 0.1, 1])), cross(unit(cross(y, [0.3, 0.1, 1])), y), () => {
     b.use(color, { vary: 0.05, snow: 0.2, glow }).lathe([[r * 0.8, -0.03], [r, h * 0.16], [r * 0.86, h * 0.72], [0, h]], 5, { smooth: false, rough: 0.06, spin: b.random() * 3 });
   });
 }
 /** Une grappe de cristaux, le plus grand au milieu, qui s'ouvre vers `out`. */
-function geode(b: Builder, x: number, y: number, z: number, s: number, n = 5, out: readonly [number, number] = [0, 0]): void {
+export function geode(b: Builder, x: number, y: number, z: number, s: number, n = 5, out: readonly [number, number] = [0, 0]): void {
   for (let k = 0; k < n; k++) {
     const a = k * 2.4 + x * 7;
     const f = k ? 0.45 + (k % 3) * 0.13 : 0.06;

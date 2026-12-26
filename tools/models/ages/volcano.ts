@@ -20,39 +20,39 @@ import { landed, type Change } from './plans.ts';
 
 // ------------------------------------------------------------ matières
 
-const BASALT = ['#746a70', '#655c63', '#82777c', '#6d6369'] as const;
-const EDGE = '#c0b3ae';
-const JOINT = '#ab9c8f';
-const SCORIA = ['#a4553d', '#8c4836', '#b8694f'] as const;
-const OBSIDIAN = ['#2a2333', '#1a1620', '#372e43'] as const;
-const LAVA = '#ff5f16';
-const MOLTEN = '#ffbf4a';
+export const BASALT = ['#746a70', '#655c63', '#82777c', '#6d6369'] as const;
+export const EDGE = '#c0b3ae';
+export const JOINT = '#ab9c8f';
+export const SCORIA = ['#a4553d', '#8c4836', '#b8694f'] as const;
+export const OBSIDIAN = ['#2a2333', '#1a1620', '#372e43'] as const;
+export const LAVA = '#ff5f16';
+export const MOLTEN = '#ffbf4a';
 const PUMICE = '#d6c8b8';
 const SULPHUR = '#efcf55';
 const REDEARTH = '#a85c42';
 const ASHES = '#5d5051';
 const POOL = ['#2f9fa6', '#6fdccf'] as const;
-const BRASS = '#e0a24c';
+export const BRASS = '#e0a24c';
 const STEAM = '#fbf6ef';
 /** Les joints rouges du Moyen Âge, qui luisent la nuit. */
-const SEAM = '#d4472a';
+export const SEAM = '#d4472a';
 /** Tuiles de lave vernissées : prune et violet, un éclat de braise ici et là. */
-const GLAZE = ['#6d4a5e', '#7d5568', '#5d4056', '#6d4a5e', '#8a4a4c'] as const;
+export const GLAZE = ['#6d4a5e', '#7d5568', '#5d4056', '#6d4a5e', '#8a4a4c'] as const;
 /** La brique de lave, et le cuivre rouge. */
-const LAVABRICK = '#8a4038';
-const BAKED = ['#9d4e40', '#74342f', '#ab5b48', '#672f2d'] as const;
-const REDCOPPER = '#bd632a';
-const COPPERY = ['#b8652c', '#9f5324', '#c87a3e'] as const;
+export const LAVABRICK = '#8a4038';
+export const BAKED = ['#9d4e40', '#74342f', '#ab5b48', '#672f2d'] as const;
+export const REDCOPPER = '#bd632a';
+export const COPPERY = ['#b8652c', '#9f5324', '#c87a3e'] as const;
 /** L'atome : la coque de lave, les pastels des tours. */
-const CRUST = '#5c5058';
-const CORAL = '#ff9a7a';
-const PEACH = '#ffd0a8';
+export const CRUST = '#5c5058';
+export const CORAL = '#ff9a7a';
+export const PEACH = '#ffd0a8';
 const LILAC = '#c9b3e6';
 const AQUAPALE = '#9fdccf';
 const TINTED = '#e88a3c';
 /** Les étoiles : céramique noire et joints d'or. */
-const ONYX = '#5b5060';
-const ONYXPALE = '#766a7c';
+export const ONYX = '#5b5060';
+export const ONYXPALE = '#766a7c';
 
 const pick = <T>(b: Builder, of: readonly T[]): T => of[Math.floor(b.random() * of.length)];
 const flat = (line: readonly Flat[], z = 0): Vec3[] => line.map(([x, y]): Vec3 => [x, y, z]);
@@ -91,7 +91,7 @@ const flags = (b: Builder, reach: (a: number) => number, rows: ReadonlyArray<rea
 };
 
 /** Une colonne de basalte : cinq, sept ou huit pans inégaux, la tête plus claire. */
-const column = (b: Builder, x: number, z: number, h: number, r: number, o: { from?: number; tone?: string; sides?: number; lean?: number } = {}): void => {
+export const column = (b: Builder, x: number, z: number, h: number, r: number, o: { from?: number; tone?: string; sides?: number; lean?: number } = {}): void => {
   const { from = -0.3, tone = pick(b, BASALT), sides = [5, 7, 8][Math.floor(b.random() * 3)], lean = 0.05 } = o;
   const spin = b.random() * TAU;
   const plan = Array.from({ length: sides }, (_, k): Flat => { const a = ((k + (b.random() - 0.5) * 0.5) / sides) * TAU + spin; const q = r * (0.86 + b.random() * 0.24); return [Math.sin(a) * q, Math.cos(a) * q]; });
@@ -106,7 +106,7 @@ const column = (b: Builder, x: number, z: number, h: number, r: number, o: { fro
   }));
 };
 /** Des blocs taillés sur une surface, aux arêtes claires ; `skip` laisse la place des ouvertures. */
-const stones = (b: Builder, wall: Spot, rows: number, wide: number, o: { tone?: readonly string[]; edge?: string; lit?: number; depth?: number; gap?: number; closed?: boolean; accent?: number; skip?: (u: number, v: number) => boolean } = {}): void => {
+export const stones = (b: Builder, wall: Spot, rows: number, wide: number, o: { tone?: readonly string[]; edge?: string; lit?: number; depth?: number; gap?: number; closed?: boolean; accent?: number; skip?: (u: number, v: number) => boolean } = {}): void => {
   const { tone = BASALT, edge = EDGE, lit = 0.34, depth = 0.016, gap = 0.007, closed = false, accent = 0.07, skip = () => false } = o;
   for (let k = 0; k < rows; k++) {
     const [v0, v1] = [k / rows, (k + 1) / rows];
@@ -154,7 +154,7 @@ const terrace = (b: Builder, w: number, d: number, y: number, o: { lip?: string;
   b.use(floor, { vary: 0.03 }).face(oblong(w - 0.05, d - 0.05, 0.01).map(([x, z]): Vec3 => [x, y + h * 0.35, z]));
 };
 /** Des coulures de métal le long d'un mur, depuis `v` : un bourrelet, puis des gouttes de longueurs inégales. */
-const pour = (b: Builder, wall: Spot, n: number, long: number, o: { v?: number; u0?: number; u1?: number; r?: number; bead?: boolean; skip?: (u: number) => boolean } = {}): void => {
+export const pour = (b: Builder, wall: Spot, n: number, long: number, o: { v?: number; u0?: number; u1?: number; r?: number; bead?: boolean; skip?: (u: number) => boolean } = {}): void => {
   const { v = 0.985, u0 = 0.03, u1 = 0.97, r = 0.013, bead = true, skip = () => false } = o;
   if (bead) b.use(BRASS, { glow: 1, vary: 0.02 }).tube([u0, 0.35, 0.65, u1].map((u) => over(wall, u, v, 0.012)), r * 1.15, 5);
   for (let k = 0; k < n; k++) {
@@ -252,7 +252,7 @@ const facet = (b: Builder, p: readonly Vec3[], shine = 0.3): void => {
   b.use(lit ? '#5d5278' : pick(b, OBSIDIAN), { glow: lit ? 1 : 0, vary: 0.2 }).face(p);
 };
 /** Un éclat d'obsidienne, large au tiers, pointu en `tip`. */
-const shard = (b: Builder, foot: Vec3, tip: Vec3, r: number): void => {
+export const shard = (b: Builder, foot: Vec3, tip: Vec3, r: number): void => {
   const l = size(sub(tip, foot));
   upright(b, foot, tip, () => {
     const spin = b.random() * 2;
@@ -261,7 +261,7 @@ const shard = (b: Builder, foot: Vec3, tip: Vec3, r: number): void => {
   });
 };
 /** Le masque de l'aïeul, face à +z : `skin` est sa matière, `trim` ses yeux, ses dents, ses sourcils. */
-const mask = (b: Builder, s: number, o: { skin?: (lit: boolean) => void; trim?: () => void; plumes?: boolean } = {}): void => {
+export const mask = (b: Builder, s: number, o: { skin?: (lit: boolean) => void; trim?: () => void; plumes?: boolean } = {}): void => {
   const { skin, trim = () => b.use(BONE, { vary: 0.02 }), plumes = true } = o;
   const side = (p: readonly Vec3[], shine: number): void => { if (!skin) return facet(b, p, shine); skin(b.random() < shine); b.face(p); };
   b.size(s, s, s, () => {
@@ -393,7 +393,7 @@ const buttress = (b: Builder, w: number, h: number, deep: number): void => {
   for (let k = 0; k < 2; k++) b.use(pick(b, BASALT), { vary: 0.07 }).move((k % 2 ? 1 : -1) * w * 0.12, h * (0.1 + k * 0.2), deep + 0.001, () => plate(b, box(w * 0.7, h * 0.095), 0.006));
 };
 /** Une lanterne de fer où dort une braise. */
-const lantern = (b: Builder, s = 1, metal = '#3f3338'): void => void b.size(s, s, s, () => {
+export const lantern = (b: Builder, s = 1, metal = '#3f3338'): void => void b.size(s, s, s, () => {
   b.use('#ffb04a', { glow: 2, vary: 0 }).lathe([[0.018, 0], [0.026, 0.026], [0.018, 0.056]], 6, { smooth: false });
   b.use(metal, { vary: 0.04 });
   for (let k = 0; k < 4; k++) b.turn(k * 1.571, () => b.tube([[0.02, -0.004, 0.02], [0.02, 0.06, 0.02]], 0.0045, 3));
@@ -509,7 +509,7 @@ const bartizan = (b: Builder, r: number, y0: number, y1: number, high: number, r
   b.use(BRASS, { glow: 1 }).move(0, high - 0.02, 0, () => b.lathe([[0.016, -0.02], [0.01, 0.03], [0.02, 0.045], [0, 0.11]], 6));
 };
 /** Une corbeille de fer pleine de feu. */
-const firebasket = (b: Builder, y: number, s = 1): void => {
+export const firebasket = (b: Builder, y: number, s = 1): void => {
   b.use('#3f3338', { vary: 0.03 }).move(0, y, 0, () => b.lathe([[0.03 * s, 0], [0.04 * s, 0.03 * s], [0.095 * s, 0.08 * s], [0.1 * s, 0.095 * s], [0.08 * s, 0.095 * s]], 10));
   b.use(LAVA, { glow: 2, vary: 0 }).lathe([[0.084 * s, y + 0.085 * s], [0, y + 0.092 * s]], 9);
   flames(b, 0, y + 0.085 * s, 0, 0.68 * s, 5);
@@ -517,9 +517,9 @@ const firebasket = (b: Builder, y: number, s = 1): void => {
 
 // --------------------------------------------- la vapeur de la terre (4)
 
-const FLANGE = '#6a3a34';
+export const FLANGE = '#6a3a34';
 /** Un tuyau de cuivre rouge le long d'un tracé, ses brides. */
-const pipe = (b: Builder, path: readonly Vec3[], r: number, o: { flanges?: readonly number[]; color?: string; around?: number } = {}): void => {
+export const pipe = (b: Builder, path: readonly Vec3[], r: number, o: { flanges?: readonly number[]; color?: string; around?: number } = {}): void => {
   const { color = REDCOPPER, around = 6 } = o;
   // Les coudes se cassent en deux, pour rester ronds.
   const line = path.flatMap((p, k): Vec3[] => (k === 0 || k === path.length - 1 ? [p] : [k - 1, k + 1].map((j) => along(p, path[j], Math.min(0.4, (r * 1.7) / size(sub(p, path[j])))))));
@@ -530,14 +530,14 @@ const pipe = (b: Builder, path: readonly Vec3[], r: number, o: { flanges?: reado
   }
 };
 /** Une vanne : un volant au joueur, face à +z. */
-const valve = (b: Builder, r: number): void => {
+export const valve = (b: Builder, r: number): void => {
   b.use(FLANGE, { vary: 0 }).pitch(Math.PI / 2, () => b.lathe([[r * 0.3, -0.03], [r * 0.24, 0.02], [0, 0.022]], 7));
   team(b, 0);
   b.tube(Array.from({ length: 13 }, (_, k): Vec3 => [Math.sin((k / 12) * TAU) * r, Math.cos((k / 12) * TAU) * r, 0.016]), r * 0.15, 5);
   for (let k = 0; k < 2; k++) b.roll(k * 1.571 + 0.4, () => b.move(0, 0, 0.012, () => b.box(r * 1.9, r * 0.17, 0.008, { bevel: 0, middle: true })));
 };
 /** Un manomètre : cadran clair, zone rouge, aiguille. */
-const gauge = (b: Builder, r: number, f = 0.7): void => {
+export const gauge = (b: Builder, r: number, f = 0.7): void => {
   const face = (q: number): Flat[] => round(q, 12).map(([x, y]): Flat => [-x, y]);
   b.use(BRASS, { glow: 1, vary: 0 });
   plate(b, face(r), 0.016);
@@ -573,8 +573,8 @@ const lavabrick = (b: Builder, w: number, d: number, y0: number, y1: number, sha
   for (const x of [-1, 1]) for (const z of [-1, 1]) for (let k = 0; k < n; k++) { const [p, q] = k % 2 ? [0.075, 0.05] : [0.05, 0.075]; b.use(k % 2 ? BASALT[2] : BASALT[0], { vary: 0.04 }).move(x * (w / 2 - p / 2 + 0.009), y0 + plinth + k * h, z * (d / 2 - q / 2 + 0.009), () => loft(b, oblong(p, q, 0.006), [[0, 0.002], [0, h - 0.005]], false)); }
 };
 /** Un toit de cuivre rouge en berceau, le faîte le long de x ; `v` va du bord de devant (0) au bord de derrière (1). */
-const barrelroof = (w: number, d: number, low: number, rise: number): Spot => (u, v) => { const a = (v - 0.5) * Math.PI; return [(u - 0.5) * w, low + Math.max(0, Math.cos(a)) ** 0.72 * rise, -Math.sin(a) * (d / 2)]; };
-const copperroof = (b: Builder, roof: Spot, nu: number, nv: number, o: { ribs?: number; ends?: string } = {}): void => {
+export const barrelroof = (w: number, d: number, low: number, rise: number): Spot => (u, v) => { const a = (v - 0.5) * Math.PI; return [(u - 0.5) * w, low + Math.max(0, Math.cos(a)) ** 0.72 * rise, -Math.sin(a) * (d / 2)]; };
+export const copperroof = (b: Builder, roof: Spot, nu: number, nv: number, o: { ribs?: number; ends?: string } = {}): void => {
   const { ribs = nu, ends = LAVABRICK } = o;
   shell(b, roof, nu, nv, 0.018, (i, j) => b.use(COPPERY[(i * 2 + j) % 3], { glow: 1, vary: 0.04 }), () => b.use('#5d3328', { vary: 0 }), () => b.use('#9c5038', { glow: 1, vary: 0 }));
   b.use('#dc8258', { glow: 1, vary: 0.02 });
@@ -713,7 +713,7 @@ const terrazzo = (b: Builder, r: number, o: { stone?: string; edge?: string; law
   for (let k = 0; k < bits; k++) { const a = k * 2.4; const f = 0.28 + (lawn - 0.37) * Math.sqrt((k + 0.5) / bits); const [x, z] = [Math.sin(a) * reach(a) * f, Math.cos(a) * reach(a) * f]; const s = 0.012 + b.random() * 0.012; b.use([CREAM, CORAL, '#5b4d54', PEACH][k % 4], { vary: 0.03 }).face([[x - s, 0.037, z + s * 0.6], [x + s * 0.9, 0.037, z + s], [x + s * 0.5, 0.037, z - s]]); }
 };
 /** Une tour de refroidissement : un sablier pastel, deux filets clairs, un panache. */
-const cooler = (b: Builder, r: number, h: number, color: string, o: { steam?: number; band?: boolean; around?: number; legs?: boolean } = {}): void => {
+export const cooler = (b: Builder, r: number, h: number, color: string, o: { steam?: number; band?: boolean; around?: number; legs?: boolean } = {}): void => {
   const { steam = 1, band = true, around = 18, legs = true } = o;
   const at = (v: number): number => r * (0.62 + 0.62 * Math.abs(v - 0.68) ** 1.7 * (v < 0.68 ? 1.18 : 2.4));
   const y0 = legs ? h * 0.07 : 0;
@@ -749,7 +749,7 @@ const streaks = (b: Builder, skin: Spot, n: number, longs: readonly number[], to
   }
 };
 /** Le battant des portes de l'atome : au joueur, un hublot sur la braise. */
-const porthole = (b: Builder, r: number, pale: () => void): void => {
+export const porthole = (b: Builder, r: number, pale: () => void): void => {
   b.use(WHITE, { tint: 1, vary: 0 });
   plate(b, disc(r * 0.92, 0.14), 0.008);
   pale();
@@ -825,7 +825,7 @@ const craterlens = (b: Builder, r: number, y: number, n = 11): void => void b.mo
   for (let k = 0; k < n; k++) b.turn((k * TAU) / n, () => b.move(0, 0.03 * s, 1.065 * r, () => { b.use(k % 2 ? '#ff8a3a' : AQUAPALE, { glow: k % 2 ? 2 : 1, vary: 0 }); plate(b, disc(0.02 * s, 0, 8), 0.005); }));
 });
 /** Un aloès : des lames charnues, une hampe de fleurs rouges. */
-const aloe = (b: Builder, x: number, y: number, z: number, s: number, bloom = true): void => {
+export const aloe = (b: Builder, x: number, y: number, z: number, s: number, bloom = true): void => {
   for (let k = 0; k < 10; k++) { const a = k * 2.4; b.use(k % 2 ? '#7fae86' : '#a5cc98', { vary: 0.06, sway: 0.01 }).blade([x, y, z], [Math.cos(a), 0.45 + (k / 10) * 1.6, Math.sin(a)], s * (1 - k * 0.02), s * 0.28, [Math.cos(a) * -0.4, 1, Math.sin(a) * -0.4], 0.85 + k * 0.02, 0.01, s * 0.12); }
   if (!bloom) return;
   b.use('#8fae6a', { sway: 0.02 }).tube([[x, y, z], [x + s * 0.12, y + s * 1.7, z]], s * 0.035, 4);
@@ -834,12 +834,12 @@ const aloe = (b: Builder, x: number, y: number, z: number, s: number, bloom = tr
 
 // ------------------------------------------------ la céramique noire (6)
 
-const onyx = (b: Builder, color: string = ONYX): void => void b.use(color, { glow: 1, vary: 0.02 });
-const gilt = (b: Builder): void => void b.use(GOLD, { glow: 1, vary: 0.01 });
+export const onyx = (b: Builder, color: string = ONYX): void => void b.use(color, { glow: 1, vary: 0.02 });
+export const gilt = (b: Builder): void => void b.use(GOLD, { glow: 1, vary: 0.01 });
 /** La veine : un fil de lave que l'on conduit. */
-const vein = (b: Builder, path: readonly Vec3[], r: number, around = 5): void => void b.use('#ff7a2a', { glow: 2, vary: 0 }).tube(path, r, around);
+export const vein = (b: Builder, path: readonly Vec3[], r: number, around = 5): void => void b.use('#ff7a2a', { glow: 2, vary: 0 }).tube(path, r, around);
 /** Les joints d'or d'une coque réparée : des lignes brisées, du pied vers le haut, une branche chacune. */
-const kintsugi = (b: Builder, skin: Spot, n: number, v0: number, v1: number, r = 0.0055, u0 = 0, u1 = 1): void => {
+export const kintsugi = (b: Builder, skin: Spot, n: number, v0: number, v1: number, r = 0.0055, u0 = 0, u1 = 1): void => {
   const step = (u1 - u0) / n;
   for (let k = 0; k < n; k++) {
     let u = u0 + (k + 0.3 + b.random() * 0.4) * step;
@@ -860,7 +860,7 @@ const lacquer = (b: Builder, r: number, o: { rings?: ReadonlyArray<readonly [num
   flags(b, reach, rings, (k) => b.use(k % 4 === 1 ? ONYXPALE : mix(ONYX, ONYXPALE, 0.3 * b.random()), { glow: 1, vary: 0.03 }), 0.038, skip);
 };
 /** Une voile qui boit la chaleur : un pétale mince doublé de cuivre, son mât courbe, une nervure de braise. */
-const heatsail = (b: Builder, foot: Vec3, head: Vec3, w: number, o: { lean?: number; own?: (i: number, j: number) => boolean; mast?: number } = {}): void => {
+export const heatsail = (b: Builder, foot: Vec3, head: Vec3, w: number, o: { lean?: number; own?: (i: number, j: number) => boolean; mast?: number } = {}): void => {
   const { lean = 0.3, own = (_, j) => j === 2, mast = 0.012 } = o;
   const axis = sub(head, foot);
   const l = size(axis);

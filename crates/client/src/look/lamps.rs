@@ -46,7 +46,7 @@ const DOOR: f32 = 0.5;
 const DETAIL: f32 = 20.0;
 /// La seconde teinte d'une maison habitée, et celle d'une lampe allumée : presque blanches, seul le shader des choses les
 /// reconnaît. Voir aussi `snow::coat`.
-const HOME: u32 = 0xff_fbff;
+pub const HOME: u32 = 0xff_fbff;
 const LIT: u32 = 0xf7_ffff;
 const WHITE: u32 = 0xff_ffff;
 /// Ce que montre le verre allumé d'une lampe, par époque.

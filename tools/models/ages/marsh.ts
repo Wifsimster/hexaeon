@@ -62,7 +62,7 @@ function basin(b: Builder, age: number, reach: Reach, ripples = 7): void {
   }
 }
 /** Une touffe de joncs, ses massettes brunes. */
-function rush(b: Builder, x: number, z: number, s = 1, heads = 1): void {
+export function rush(b: Builder, x: number, z: number, s = 1, heads = 1): void {
   const r = b.random;
   for (let k = 0; k < 6; k++) {
     const a = k * 1.05 + r();
@@ -75,7 +75,7 @@ function rush(b: Builder, x: number, z: number, s = 1, heads = 1): void {
   }
 }
 /** Des feuilles de nénuphar, une fleur. */
-function pads(b: Builder, x: number, z: number, n = 3, flower = '', y = LEVEL): void {
+export function pads(b: Builder, x: number, z: number, n = 3, flower = '', y = LEVEL): void {
   for (let k = 0; k < n; k++) {
     const [a, s] = [k * 2.3 + x * 9, 0.034 + b.random() * 0.014];
     b.use(k % 2 ? '#6f9c4c' : '#87b058', { vary: 0.08, snow: 0.3 }).move(x + Math.cos(a) * 0.05, y + 0.005 + k * 0.0015, z + Math.sin(a) * 0.05, () => b.lathe([[s, 0], [0, 0.005]], 7, { smooth: false }));
@@ -83,7 +83,7 @@ function pads(b: Builder, x: number, z: number, n = 3, flower = '', y = LEVEL): 
   if (flower) for (let k = 0; k < 6; k++) b.use(flower, { snow: 0 }).blade([x, y + 0.01, z], [Math.cos(k * 1.05), 0.9, Math.sin(k * 1.05)], 0.038, 0.022, [0, 1, 0], 1, 0);
 }
 /** Un poisson, le long de x, la tête vers +x. */
-function fish(b: Builder, s = 1, color = '#a9c6d3', glow: 0 | 1 | 3 = 0): void {
+export function fish(b: Builder, s = 1, color = '#a9c6d3', glow: 0 | 1 | 3 = 0): void {
   b.use(color, { vary: 0.06, snow: 0.1, glow }).ball(0.055 * s, 0.026 * s, 0.018 * s, { detail: 0 });
   b.move(-0.058 * s, 0, 0, () => b.face([[0.012 * s, 0, 0], [-0.026 * s, 0.024 * s, 0], [-0.026 * s, -0.024 * s, 0]]).face([[-0.026 * s, -0.024 * s, 0], [-0.026 * s, 0.024 * s, 0], [0.012 * s, 0, 0]]));
 }
@@ -102,7 +102,7 @@ function duck(b: Builder, x: number, z: number, yaw: number, drake = true, s = 1
 
 // ------------------------------------------------- planchers et ponts
 
-const OAKEN = ['#5d4d3b', '#6b5742', '#4d3f31'] as const;
+export const OAKEN = ['#5d4d3b', '#6b5742', '#4d3f31'] as const;
 const DECKS: Record<number, readonly string[]> = {
   2: ['#a5865a', '#8f7248', '#b79869'],
   3: ['#8d7250', '#7a6144', '#a0845e'],
@@ -111,7 +111,7 @@ const DECKS: Record<number, readonly string[]> = {
   6: ['#e6c9a0', '#d9b88b', '#efd7b3'],
 };
 /** Des planches couchées le long de x, de `z0` à `z1` ; `span` donne le début et la fin de chacune. */
-function boards(b: Builder, y: number, z0: number, z1: number, span: (z: number) => Flat, tones: readonly string[], step = 0.085, thick = 0.028): void {
+export function boards(b: Builder, y: number, z0: number, z1: number, span: (z: number) => Flat, tones: readonly string[], step = 0.085, thick = 0.028): void {
   const n = Math.max(1, Math.round((z1 - z0) / step));
   const w = (z1 - z0) / n;
   for (let k = 0; k < n; k++) {
@@ -210,9 +210,9 @@ function wader(b: Builder): void {
 
 // ----------------------------- bronze (2) : chêne cerclé, roseau lié
 
-const REED = { low: '#a39a52', high: '#e2d78c' } as const;
-const DRY = '#e0cc84';
-const RING = '#d9954a';
+export const REED = { low: '#a39a52', high: '#e2d78c' } as const;
+export const DRY = '#e0cc84';
+export const RING = '#d9954a';
 
 /** Des pieux de chêne, un cercle de bronze sous la tête, l'algue au ras de l'eau. */
 function oaks(b: Builder, spots: readonly Flat[], top: number | ((k: number) => number), r = 0.034): void {
@@ -235,7 +235,7 @@ function vat(b: Builder, x: number, z: number, rx: number, rz: number, top: numb
   }));
 }
 /** Une gerbe serrée qui suit un chemin dans un plan ; `axis` est perpendiculaire à ce plan. */
-function bundle(b: Builder, path: readonly Vec3[], r: number | readonly number[], axis: Vec3, n = 6, color: string = DRY, caps = true): void {
+export function bundle(b: Builder, path: readonly Vec3[], r: number | readonly number[], axis: Vec3, n = 6, color: string = DRY, caps = true): void {
   const rows = path.map((p, k): Vec3[] => {
     const up = unit(cross(unit(sub(path[Math.min(path.length - 1, k + 1)], path[Math.max(0, k - 1)])), axis));
     const q = typeof r === 'number' ? r : r[k];
@@ -245,7 +245,7 @@ function bundle(b: Builder, path: readonly Vec3[], r: number | readonly number[]
   if (caps) { b.use(mix(color, '#fff3c4', 0.45), { snow: 0.5 }).face([...rows[0]].reverse()); b.face(rows[rows.length - 1]); }
 }
 /** Un cercle de bronze autour d'une gerbe, en `p`, le long de `dir`. */
-function cuff(b: Builder, p: Vec3, dir: Vec3, r: number, axis: Vec3, n = 6): void {
+export function cuff(b: Builder, p: Vec3, dir: Vec3, r: number, axis: Vec3, n = 6): void {
   const d = unit(dir);
   const up = unit(cross(d, axis));
   const at = (q: number, s: number): Vec3 => { const [c, e] = [Math.cos((s / n) * TAU) * r, Math.sin((s / n) * TAU) * r]; return [0, 1, 2].map((i) => p[i] + d[i] * q + axis[i] * c + up[i] * e) as unknown as Vec3; };
@@ -338,7 +338,7 @@ function mast(b: Builder, x: number, z: number, foot: number, top: number, r = 0
   for (let k = 0; k < 7; k++) b.use(k % 2 ? '#efe0a0' : REED.high, { vary: 0.1, sway: 0.015, snow: 0.6 }).blade([x, top - 0.02, z], [Math.cos(k * 0.9) * 0.6, 1, Math.sin(k * 0.9) * 0.6], 0.13, 0.036, [Math.cos(k * 0.9), 0.8, Math.sin(k * 0.9)]);
 }
 /** Une tête de héron de bois peint au bout d'un faîte, tournée vers +x. */
-function beak(b: Builder, s = 1): void {
+export function beak(b: Builder, s = 1): void {
   b.size(s, s, s, () => {
     b.use(PATINA, { vary: 0.03, snow: 0.5 }).tube([[-0.06, -0.05, 0], [0.01, 0.0, 0], [0.0, 0.08, 0], [0.03, 0.14, 0]], [0.042, 0.036, 0.024, 0.03], 6);
     b.move(0.04, 0.155, 0, () => b.ball(0.042, 0.034, 0.03, { detail: 0 }));
@@ -349,7 +349,7 @@ function beak(b: Builder, s = 1): void {
   });
 }
 /** De l'osier tressé sur une surface. */
-function weave(b: Builder, wall: Spot, nu: number, nv: number, colors: readonly string[] = ['#a87c4a', '#c79d63'], bulge = 0.012, paint?: (i: number, j: number) => boolean): void {
+export function weave(b: Builder, wall: Spot, nu: number, nv: number, colors: readonly string[] = ['#a87c4a', '#c79d63'], bulge = 0.012, paint?: (i: number, j: number) => boolean): void {
   const p = (i: number, j: number, lift: number): Vec3 => over(wall, i / nu, j / nv, lift);
   for (let i = 0; i < nu; i += 2) b.use('#4d3a26', { vary: 0, snow: 0 }).face([p(i, 0, -0.01), p(Math.min(nu, i + 2), 0, -0.01), p(Math.min(nu, i + 2), nv, -0.01), p(i, nv, -0.01)]);
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
@@ -364,7 +364,7 @@ function weave(b: Builder, wall: Spot, nu: number, nv: number, colors: readonly 
 const STRAW3 = { low: '#a8945a', high: '#dccb8c' } as const;
 const LIMED = '#efe3c4';
 /** Des poteaux équarris sur leur dé de pierre, des croix entre voisins. */
-function trestles(b: Builder, spots: readonly Flat[], top: number, braces: ReadonlyArray<readonly [number, number]> = [], t = 0.06): void {
+export function trestles(b: Builder, spots: readonly Flat[], top: number, braces: ReadonlyArray<readonly [number, number]> = [], t = 0.06): void {
   for (const [x, z] of spots) {
     b.use(ASHLAR[1], { vary: 0.07, snow: 0.4 }).move(x, 0, z, () => b.lathe([[t * 1.15, -0.3], [t * 1.05, 0.05], [t * 0.7, 0.065]], 6, { smooth: false, spin: 0.3 }));
     b.use(OAK, { vary: 0.07, snow: 0.3 }).move(x, 0.04, z, () => b.box(t, top - 0.04, t, { bevel: 0 }));
@@ -388,7 +388,7 @@ const lap = (w: number, d: number, r: number): ((u: number) => Vec3) => {
 };
 /** Un toit de chaume aux coins ronds, la faîtière le long de x ; `brows` le soulève comme un sourcil : [tour, largeur, hauteur]. */
 interface Bonnet { x?: number; z?: number; w: number; d: number; round?: number; low: number; high: number; ridge?: number; brows?: ReadonlyArray<Vec3>; belly?: number; dip?: number }
-const bonnet = (o: Bonnet): Spot => {
+export const bonnet = (o: Bonnet): Spot => {
   const { x = 0, z = 0, w, d, round: soft = Math.min(w, d) * 0.3, low, high, ridge = 0.1, brows = [], belly = 0.02, dip = 0 } = o;
   const on = lap(w, d, soft);
   return (u, v) => {
@@ -403,7 +403,7 @@ const bonnet = (o: Bonnet): Spot => {
   };
 };
 /** Le chaume épais, bien peigné, en `rows` marches ; la tranche du bord se voit de loin. */
-function combed(b: Builder, roof: Spot, o: { n?: number; rows?: number; thick?: number; low?: string; high?: string } = {}): void {
+export function combed(b: Builder, roof: Spot, o: { n?: number; rows?: number; thick?: number; low?: string; high?: string } = {}): void {
   const { n = 34, rows = 5, thick = 0.07, low = STRAW3.low, high = STRAW3.high } = o;
   for (let i = 0; i < n; i++) {
     const [p, q] = [i / n, (i + 1) / n];
@@ -448,7 +448,7 @@ const swans = (b: Builder, x: number, y: number, z: number, s = 1): void => both
   b.use(CREAM, { vary: 0.03, snow: 0.6 }).tube([[x + q * 0.095 * s, y + 0.12 * s, z + q * 0.012], [x + q * 0.09 * s, y + 0.19 * s, z + q * 0.012], [x + q * 0.15 * s, y + 0.2 * s, z + q * 0.012]], [0.017 * s, 0.014 * s, 0.005 * s], 4);
 });
 /** Une grande roue sur son axe (le long de z), ses pales, ses rayons. */
-function wheel(b: Builder, r: number, d: number, o: { rim: () => void; spoke: () => void; slat: (k: number) => void; slats?: number; spokes?: number; n?: number; deep?: number }): void {
+export function wheel(b: Builder, r: number, d: number, o: { rim: () => void; spoke: () => void; slat: (k: number) => void; slats?: number; spokes?: number; n?: number; deep?: number }): void {
   const { rim, spoke, slat, slats = 12, spokes = 6, n = 16, deep = 0.26 } = o;
   both((s) => {
     rim();
@@ -461,7 +461,7 @@ function wheel(b: Builder, r: number, d: number, o: { rim: () => void; spoke: ()
   b.pitch(Math.PI / 2, () => b.lathe([[0, -d * 0.62], [0.03, -d * 0.62], [0.03, d * 0.62], [0, d * 0.62]], 8));
 }
 /** Quatre ailes de moulin de drainage, face à +z ; `cloths` : la toile, un lé sur deux au joueur. */
-function sails(b: Builder, r: number, wide: number, spin = 0.35): void {
+export function sails(b: Builder, r: number, wide: number, spin = 0.35): void {
   for (let k = 0; k < 4; k++) b.roll(spin + (k * TAU) / 4, () => {
     b.use(OAK, { vary: 0.05, snow: 0.4 }).move(0, 0, 0.004, () => b.box(0.022, r, 0.018, { bevel: 0 }));
     for (let j = 0; j < 4; j++) {
@@ -480,19 +480,19 @@ function sails(b: Builder, r: number, wide: number, spin = 0.35): void {
 
 // ----------------- industrie (4) : pieux à vis, tôle rivetée, zinc
 
-const ZINC = ['#a7b6bb', '#97a8af', '#b6c3c6'] as const;
-const PLATE = '#3c5557';
+export const ZINC = ['#a7b6bb', '#97a8af', '#b6c3c6'] as const;
+export const PLATE = '#3c5557';
 const BRASS = '#d9a441';
-const RUST = '#8d5238';
+export const RUST = '#8d5238';
 /** Des pieux à vis en fonte : l'hélice au ras de l'eau, un collier, un chapiteau. */
-function screws(b: Builder, spots: readonly Flat[], top: number, r = 0.026): void {
+export function screws(b: Builder, spots: readonly Flat[], top: number, r = 0.026): void {
   for (const [x, z] of spots) b.move(x, 0, z, () => {
     b.use(IRON, { vary: 0.04, snow: 0.3 }).lathe([[r, -0.3], [r, top - 0.05], [r * 1.9, top - 0.01], [r * 1.9, top]], 7);
     b.use(RUST, { vary: 0.06, snow: 0.1 }).lathe([[r, 0.03], [r * 2.7, 0.052], [r * 2.7, 0.06], [r, 0.08]], 8);
   });
 }
 /** Une ligne de rivets en relief, de `p` à `q`, tournés vers `out`. */
-function rivets(b: Builder, p: Vec3, q: Vec3, n: number, out: Vec3, r = 0.008): void {
+export function rivets(b: Builder, p: Vec3, q: Vec3, n: number, out: Vec3, r = 0.008): void {
   const side = unit(sub(q, p));
   const up = cross(out, side);
   for (let k = 0; k < n; k++) {
@@ -516,16 +516,16 @@ function pontoon(b: Builder, w: number, d: number, top: number, o: { color?: str
   walls(b, w, d, (len) => { const n = Math.floor((len - 2 * r) / stud); metal(b, '#6d8583'); for (const y of [0.075, top - 0.042]) rivets(b, [-len / 2 + r, y, 0.004], [len / 2 - r, y, 0.004], n, [0, 0, 1]); });
 }
 /** Un garde-corps de fonte le long d'un tracé, ses losanges. */
-function railing(b: Builder, path: readonly Vec3[], h = 0.12, paint: () => void = () => b.use(IRON, { vary: 0.02, snow: 0.4 }), lattice = true): void {
+export function railing(b: Builder, path: readonly Vec3[], h = 0.12, paint: () => void = () => b.use(IRON, { vary: 0.02, snow: 0.4 }), lattice = true): void {
   paint();
   path.forEach((p) => b.tube([p, [p[0], p[1] + h, p[2]]], 0.008, 4));
   b.tube(path.map(([x, y, z]): Vec3 => [x, y + h, z]), 0.0085, 4);
   if (lattice) for (let k = 1; k < path.length; k++) { const [p, q] = [path[k - 1], path[k]]; b.tube([[p[0], p[1] + 0.02, p[2]], [q[0], q[1] + h - 0.01, q[2]]], 0.005, 3); b.tube([[q[0], q[1] + 0.02, q[2]], [p[0], p[1] + h - 0.01, p[2]]], 0.005, 3); }
 }
 /** Un berceau de zinc, l'axe le long de x ; `v` va du bord avant au bord arrière. */
-const tunnel = (w: number, d: number, low: number, high: number, soft = 1): Spot => (u, v) => { const c = Math.cos(v * Math.PI); return [(u - 0.5) * w, low + (high - low) * Math.sin(clamp(v, 0, 1) * Math.PI) ** soft, (Math.sign(c) * Math.abs(c) ** soft * d) / 2]; };
+export const tunnel = (w: number, d: number, low: number, high: number, soft = 1): Spot => (u, v) => { const c = Math.cos(v * Math.PI); return [(u - 0.5) * w, low + (high - low) * Math.sin(clamp(v, 0, 1) * Math.PI) ** soft, (Math.sign(c) * Math.abs(c) ** soft * d) / 2]; };
 /** Des feuilles de zinc à joint debout ; `paint` choisit chaque feuille. */
-function seamed(b: Builder, roof: Spot, nu: number, nv: number, o: { paint?: (i: number, j: number) => void; seam?: string; thin?: number; closed?: boolean } = {}): void {
+export function seamed(b: Builder, roof: Spot, nu: number, nv: number, o: { paint?: (i: number, j: number) => void; seam?: string; thin?: number; closed?: boolean } = {}): void {
   const { paint = () => b.use(ZINC[Math.floor(b.random() * 3)], { vary: 0.03, snow: 0.9 }), seam = '#7f9097', thin = 0.016, closed = false } = o;
   for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
     const quad = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([p, q]) => over(roof, p / nu, q / nv, thin));
@@ -538,13 +538,13 @@ function seamed(b: Builder, roof: Spot, nu: number, nv: number, o: { paint?: (i:
   for (const v of [0, 1]) b.tube(seq(nu).map((u) => over(roof, u, v, thin * 0.5)), 0.012, 4);
 }
 /** Les feuilles d'un collier : une bande au joueur, ses dents, le reste en zinc. */
-const banded = (b: Builder, from: number, to: number) => (i: number, j: number): void => {
+export const banded = (b: Builder, from: number, to: number) => (i: number, j: number): void => {
   if (j < from || j > to) b.use(ZINC[(i * 2 + j) % 3], { vary: 0.03, snow: 0.9 });
   else if (i % 2) cream(b, 0);
   else team(b, 0);
 };
 /** Une cheminée de vapeur : le fût, la bague au joueur, la couronne en corolle. */
-function funnel(b: Builder, h: number, r: number, o: { color?: string; crown?: boolean } = {}): void {
+export function funnel(b: Builder, h: number, r: number, o: { color?: string; crown?: boolean } = {}): void {
   const { color = '#39484c', crown: flower = true } = o;
   b.use(color, { vary: 0.02, snow: 0.2 }).lathe([[r * 1.25, 0], [r * 1.05, 0.04], [r, h * 0.62]], 10);
   b.use(WHITE, { tint: 1, vary: 0, snow: 0.2 }).lathe([[r, h * 0.62], [r * 1.1, h * 0.625], [r * 1.1, h * 0.78], [r, h * 0.785]], 10);
@@ -554,16 +554,16 @@ function funnel(b: Builder, h: number, r: number, o: { color?: string; crown?: b
 
 // ------------------------- atome (5) : flotteurs pastel, garde-corps
 
-const PINK = '#f3b6b0';
-const LEMON = '#f6dc8f';
-const POOL = '#9adfd6';
+export const PINK = '#f3b6b0';
+export const LEMON = '#f6dc8f';
+export const POOL = '#9adfd6';
 /** Une bouée géante : un tore de rayon `r` et de section `t`, peint par secteurs. */
-function donut(b: Builder, r: number, t: number, y: number, n: number, m: number, paint: (i: number) => void, squash = 1): void {
+export function donut(b: Builder, r: number, t: number, y: number, n: number, m: number, paint: (i: number) => void, squash = 1): void {
   const at = (i: number, j: number): Vec3 => { const [a, c] = [(i / n) * TAU, (j / m) * TAU]; const q = r + Math.cos(c) * t; return [Math.sin(a) * q, y + Math.sin(c) * t * squash, Math.cos(a) * q]; };
   for (let i = 0; i < n; i++) { paint(i); for (let j = 0; j < m; j++) b.face([at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]); }
 }
 /** Un flotteur moulé aux coins ronds, son bourrelet blanc et sa ligne d'eau ; le pont en `top`. */
-function floatbox(b: Builder, w: number, d: number, top: number, color: string, o: { r?: number; deck?: string; stripe?: () => void } = {}): void {
+export function floatbox(b: Builder, w: number, d: number, top: number, color: string, o: { r?: number; deck?: string; stripe?: () => void } = {}): void {
   const { r = 0.12, deck = SHELLAC, stripe = () => b.use(SHELLAC, { vary: 0, snow: 0.6 }) } = o;
   const plan = oblong(w, d, r, 3);
   b.use(color, { vary: 0.01, snow: 0.4 });
@@ -583,14 +583,14 @@ const tubes = (b: Builder, long: number, r: number, z: number, y: number, color:
   }));
 });
 /** Une main courante de chrome, blanche ou pastel, à deux lisses. */
-function handrail(b: Builder, path: readonly Vec3[], h = 0.12): void {
+export function handrail(b: Builder, path: readonly Vec3[], h = 0.12): void {
   b.use(SHELLAC, { vary: 0, snow: 0.4 });
   path.forEach((p) => b.tube([p, [p[0], p[1] + h, p[2]]], 0.007, 4));
   metal(b, CHROME);
   for (const f of [0.55, 1]) b.tube(path.map(([x, y, z]): Vec3 => [x, y + h * f, z]), 0.006, 3);
 }
 /** Une bouée de sauvetage accrochée, face à +z. */
-const lifebuoy = (b: Builder, r = 0.05): void => void b.pitch(Math.PI / 2, () => donut(b, r, r * 0.32, 0, 8, 5, (i) => (i % 2 ? cream(b, 0) : team(b, 0))));
+export const lifebuoy = (b: Builder, r = 0.05): void => void b.pitch(Math.PI / 2, () => donut(b, r, r * 0.32, 0, 8, 5, (i) => (i % 2 ? cream(b, 0) : team(b, 0))));
 /** Un hydroglisseur : sa coque plate, sa cage et son hélice, l'avant vers +x. */
 function airboat(b: Builder, color: string, s = 1): void {
   b.size(s, s, s, () => {
@@ -614,10 +614,10 @@ function airboat(b: Builder, color: string, s = 1): void {
 
 // ---------------------- étoiles (6) : nénuphars, pétales, eau vive
 
-const CELADON = ['#a9d6b4', '#bfe2c2', '#97c9a8'] as const;
+export const CELADON = ['#a9d6b4', '#bfe2c2', '#97c9a8'] as const;
 const BLUSHED = '#f4c3cd';
 /** Un nénuphar de céramique : le bord relevé, une encoche en `notch` (en tours), les nervures d'or. */
-function lily(b: Builder, r: number, y: number, o: { notch?: number; gap?: number; n?: number; rim?: number; veins?: number; tone?: string } = {}): void {
+export function lily(b: Builder, r: number, y: number, o: { notch?: number; gap?: number; n?: number; rim?: number; veins?: number; tone?: string } = {}): void {
   const { notch = 0.62, gap = 0.035, n = 24, rim = 0.045, veins = 8, tone = CELADON[0] } = o;
   const rows: ReadonlyArray<readonly [number, number, string]> = [[0.0, 0, mix(tone, CERAMIC, 0.4)], [0.55, 0.0, mix(tone, CERAMIC, 0.25)], [0.88, 0.004, tone], [0.985, rim, tone], [1.0, rim + 0.004, CERAMIC], [0.97, rim * 0.2, BLUSHED], [0.8, -0.03, '#e6b9a8'], [0.35, -0.045, '#d9a58f']];
   const at = (i: number, k: number): Vec3 => { const f = i / n; const u = notch + gap * 0.5 + f * (1 - gap); const w = 1 - 0.1 * Math.exp(-((Math.min(f, 1 - f) / 0.03) ** 2)); return polar(u, r * rows[k][0] * w, y + rows[k][1]); };
@@ -640,12 +640,12 @@ function fall(b: Builder, u: number, wide: number, [r0, y0]: Flat, [r1, y1]: Fla
   b.use('#f2fffc', { glow: 1, vary: 0, snow: 0 }).move(x, y1 + 0.004, z, () => b.lathe([[0.05, 0], [0.036, 0.007], [0.018, 0.002]], 8));
 }
 /** Une corolle : `n` pétales de céramique, roses à la pointe, doublés de miel ; à partir du rang `dipped`, trempés dans la couleur du joueur. */
-function corolla(b: Builder, n: number, span: number, line: (v: number) => Flat, o: { spin?: number; nu?: number; nv?: number; tip?: string; skin?: string; thick?: number; slim?: (v: number) => number; skip?: readonly number[]; under?: string; dipped?: number } = {}): void {
+export function corolla(b: Builder, n: number, span: number, line: (v: number) => Flat, o: { spin?: number; nu?: number; nv?: number; tip?: string; skin?: string; thick?: number; slim?: (v: number) => number; skip?: readonly number[]; under?: string; dipped?: number } = {}): void {
   const { spin = 0, nu = 4, nv = 6, tip = BLUSHED, skin = CERAMIC, thick = 0.018, slim = (v) => Math.max(0.03, Math.sin(Math.min(1, 0.3 + v * 0.72) * Math.PI) ** 0.75), skip = [], under = '#f7dcd3', dipped = 99 } = o;
   for (let k = 0; k < n; k++) if (!skip.includes(k)) shell(b, petal(k / n + spin, span, line, slim), nu, nv, thick, (_, j) => (j >= dipped ? team(b, 0) : b.use(mix(skin, tip, clamp((j / nv - 0.35) * 1.5, 0, 1)), { vary: 0.01, snow: 0.8 })), () => b.use(under, { vary: 0.02, snow: 0.1 }), () => b.use(GOLD, { glow: 1, vary: 0, snow: 0.4 }));
 }
 /** Une perle d'eau lumineuse dans son anneau d'or. */
-const pearl = (b: Builder, r: number, color: string = AQUA): void => { lit(b, color, 3); b.ball(r, r * 1.05, r, { detail: 1 }); b.use(GOLD, { glow: 1, vary: 0, snow: 0.3 }).lathe([[r * 1.02, -r * 0.1], [r * 1.12, 0], [r * 1.02, r * 0.1]], 14); };
+export const pearl = (b: Builder, r: number, color: string = AQUA): void => { lit(b, color, 3); b.ball(r, r * 1.05, r, { detail: 1 }); b.use(GOLD, { glow: 1, vary: 0, snow: 0.3 }).lathe([[r * 1.02, -r * 0.1], [r * 1.12, 0], [r * 1.02, r * 0.1]], 14); };
 
 // ------------------------------------------------- communs aux âges
 
