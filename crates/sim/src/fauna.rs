@@ -182,6 +182,8 @@ pub const MEAT: i32 = 2 * LOAD;
 const TRAIL: i32 = 22 * HEX;
 /// Un chasseur suit une bête à la trace, même hors de sa vue, tant qu'elle n'est pas plus loin.
 const TRACK: i32 = 36 * HEX;
+/// À cette distance d'un géant debout, elles détalent.
+const QUAKE: i32 = 5 * HEX;
 /// Une bête n'est à personne.
 pub const NOBODY: u8 = u8::MAX;
 
@@ -289,6 +291,9 @@ impl World {
         beasts.retain(|b| !b.dead() || b.meat > 0 && tick < b.until);
         let mut blows = Vec::new();
         let peril = self.perils();
+        // Même les plus grosses s'écartent d'un géant en marche.
+        let giant = self.giant.as_ref().filter(|g| !g.asleep()).map(|g| (g.x, g.z));
+        let quakes = |x: i32, z: i32| giant.is_some_and(|(gx, gz)| length(gx - x, gz - z) < QUAKE);
         for b in beasts.iter_mut().filter(|b| !b.dead()) {
             b.cool = b.cool.saturating_sub(1);
             // La mer l'a rattrapée.
@@ -299,6 +304,8 @@ impl World {
             if (tick + b.id).is_multiple_of(WATCH) && b.mood != Mood::Flee && peril(b.x, b.z) {
                 self.bolt(b, (b.x, b.z));
                 b.way = self.land.ashore(b.x, b.z).unwrap_or(b.way);
+            } else if let Some(from) = giant.filter(|_| b.mood != Mood::Flee && quakes(b.x, b.z)) {
+                self.bolt(b, from);
             }
             blows.extend(self.wander(b));
         }

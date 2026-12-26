@@ -13,6 +13,8 @@ mod film;
 mod fire;
 mod folk;
 mod game;
+mod giant;
+mod guardian;
 mod guide;
 mod hand;
 mod herald;
@@ -109,6 +111,8 @@ fn main() {
                 epoch::EpochPlugin,
                 mind::MindPlugin,
                 lack::LackPlugin,
+                giant::GiantPlugin,
+                guardian::GuardianPlugin,
             ),
             noel::NoelPlugin,
         ),

@@ -38,6 +38,7 @@ import { MEDIEVAL_FOLK } from './folk/medieval.ts';
 import { RIDER_FOLK } from './folk/riders.ts';
 import { STARS_FOLK } from './folk/stars.ts';
 import { FOODS } from './foods.ts';
+import { GIANTS, RELICS } from './giants/index.ts';
 import { GOODS } from './goods.ts';
 import { HIRE } from './hire.ts';
 import { LAMPS } from './lamps.ts';
@@ -69,8 +70,8 @@ import { WILDS } from './wilds.ts';
  */
 
 const parts: Buffer[] = [];
-/** `--noel`, `--hire`, `--sea` et `--lamps` ne refont que Noël, les mercenaires, les navires ou les lampes, dans leur propre fichier. */
-const apart = Object.entries({ noel: NOEL, hire: HIRE, sea: FLOTSAM, lamps: LAMPS }).find(([name]) => process.argv.includes(`--${name}`));
+/** `--noel`, `--hire`, `--sea`, `--lamps` et `--giants` ne refont que Noël, les mercenaires, les navires, les lampes ou les gardiens, dans leur propre fichier. */
+const apart = Object.entries({ noel: NOEL, hire: HIRE, sea: FLOTSAM, lamps: LAMPS, giants: RELICS }).find(([name]) => process.argv.includes(`--${name}`));
 const put = (name: string, m: MeshData): void => {
   parts.push(pack(name, m));
   if (process.argv.includes('--list')) console.log(name.padEnd(24), String(m.idx.length / 3).padStart(6), 'triangles');
@@ -132,7 +133,8 @@ for (const [name, make] of all) {
 }
 const shown = Object.entries(apart ? {} : { ...FIRST_FINDS, ...LAST_FINDS, ...GREEN_FINDS, ...HIGH_FINDS, ...FORGE_WORKS, ...CREEDS, ...TOKENS });
 for (const [name, make] of shown) put(name, make());
-for (const [name, make] of Object.entries(apart?.[0] === 'sea' ? SHIPS : apart ? {} : { ...CONVOYS, ...ENGINES })) {
+const rigs = { sea: SHIPS, giants: GIANTS }[apart?.[0] ?? ''] ?? (apart ? {} : { ...CONVOYS, ...ENGINES });
+for (const [name, make] of Object.entries(rigs)) {
   for (const [piece, mesh] of make().pieces()) put(`${name}/${piece}`, mesh);
   for (const [piece, mesh] of sketched(make).pieces()) put(`${name}~/${piece}`, mesh);
 }

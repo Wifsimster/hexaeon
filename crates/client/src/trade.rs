@@ -386,7 +386,7 @@ pub fn state(play: &Play, on: Target) -> String {
             Some(u) => format!("{:?}", u.load),
             None => String::new(),
         },
-        Target::Node(_) | Target::Beast(_) | Target::Ruin(_) => String::new(),
+        Target::Node(_) | Target::Beast(_) | Target::Ruin(_) | Target::Giant => String::new(),
     }
 }
 

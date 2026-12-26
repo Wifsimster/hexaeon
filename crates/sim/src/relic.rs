@@ -211,7 +211,7 @@ impl World {
                 && far(*c, &self.map.starts, APART[0])
                 && far(*c, &self.map.posts, APART[1])
                 && far(*c, &ruins, APART[2])
-                && self.land.rests(Make::Hearth, grid.center(*c), false)
+                && self.land.rests(Make::Hearth.plan().radius, grid.center(*c), false)
         };
         let miss = |c: usize| {
             let share = fields[side][c] * 100 / gap;
@@ -235,7 +235,7 @@ impl World {
                 let r = s.radius();
                 length(sx - x, sz - z) + r < SPRAWL
                     && stones.iter().all(|o| length(sx - o.x, sz - o.z) >= r + o.radius() + HEX / 2)
-                    && self.land.rests(s.make, (sx, sz), true)
+                    && self.land.rests(r, (sx, sz), true)
             });
             // Le foyer est au milieu, ou il n'est pas.
             let first = if stones.is_empty() { free.next().filter(|at| *at == (x, z)) } else { free.next() };

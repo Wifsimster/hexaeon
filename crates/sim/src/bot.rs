@@ -457,6 +457,12 @@ impl Bot {
                 return march(near, x, z);
             }
         }
+        if let Some((x, z)) = w.trampled(me).filter(|_| !skill.gentle) {
+            let free: Vec<u32> = army.iter().filter(|u| u.idle() || matches!(u.task, Task::Hunt(_))).map(|u| u.id).collect();
+            if !free.is_empty() {
+                return march(free, x, z);
+            }
+        }
         let spare = army.iter().copied().filter(|u| u.task == Task::Idle && u.foe.is_none() || matches!(u.task, Task::Hunt(_)));
         if let Some(help) = answer(w, me, spare) {
             return Some(help);

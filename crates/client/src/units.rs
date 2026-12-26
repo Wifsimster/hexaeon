@@ -10,7 +10,7 @@ use sim::{Event, Good, Kind, Make, Target, Task, Unit};
 use crate::camp::{self, Bearer, livery};
 use crate::eye::{Eye, Lens, Posed};
 use crate::folk::{Gear, LOOKS, Role, SKINS, WALK, WORK, person};
-use crate::game::{Isle, Play, Session};
+use crate::game::{GIANT, Isle, Play, Session};
 use crate::hand::{Hand, Picked};
 use crate::leisure::Leisure;
 use crate::look::Paints;
@@ -105,6 +105,7 @@ pub fn spot(play: &Play, on: Target) -> Option<Vec2> {
         }
         Target::Post(k) => world.posts.get(k as usize).map(|p| place(&world.map, p.x, p.z)),
         Target::Ruin(k) => world.ruins.get(k as usize).map(|r| place(&world.map, r.x, r.z)),
+        Target::Giant => play.giant().map(|g| between(play, GIANT, (g.x, g.z))),
     }
 }
 
@@ -123,6 +124,9 @@ fn doing(play: &Play, u: &Unit) -> (Gear, Option<Vec2>) {
         return (if u.id.is_multiple_of(2) { Gear::Pick } else { Gear::Hoe }, relics::wall(play, ruin, u.id));
     }
     let (gear, on) = match u.task {
+        // L'un le flatte, l'autre panse sa terre.
+        Task::Soothe if u.id.is_multiple_of(2) => (Gear::Hoe, Some(Target::Giant)),
+        Task::Soothe => (Gear::Usual, Some(Target::Giant)),
         _ if u.foe.is_some() => (Gear::Usual, u.foe),
         Task::Gather(cell, Good::Wood) => (Gear::Axe, Some(Target::Node(cell))),
         Task::Gather(cell, Good::Food) => (Gear::Usual, Some(Target::Node(cell))),

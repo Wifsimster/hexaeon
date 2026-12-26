@@ -166,6 +166,7 @@ fn middle(peak: &Peak) -> f32 {
 fn halts(peaks: &[Peak], (first, end): (f32, f32)) -> Vec<Peak> {
     let weight = |p: &Peak| match p.what {
         What::Fell(_) => 60,
+        What::Giant(_) => 50,
         What::Wonder(_) => 40,
         What::Battle(n) if n >= FEW => n,
         _ => 0,

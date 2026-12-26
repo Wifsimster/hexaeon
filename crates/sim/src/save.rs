@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::ages::padded;
 use crate::bot::Bot;
 use crate::fauna::Fauna;
+use crate::giant::{GIRTH, Giant};
 use crate::lore::Mind;
 use crate::mapgen::{GENERATOR, GameMap, Setup};
 use crate::relic::Ruin;
@@ -85,6 +86,9 @@ pub struct Save {
     fauna: Option<Fauna>,
     #[serde(default)]
     ruins: Vec<Ruin>,
+    /// Les parties d'avant lui n'ont pas de gardien.
+    #[serde(default)]
+    giant: Option<Giant>,
 }
 
 impl World {
@@ -122,6 +126,7 @@ impl World {
             unseen: self.sight.unseen.clone(),
             fauna: Some(self.fauna.clone()),
             ruins: self.ruins.clone(),
+            giant: self.giant.clone(),
         }
     }
 
@@ -140,6 +145,11 @@ impl World {
         }
         world.ruins = save.ruins;
         (0..world.ruins.len()).for_each(|k| world.land.strew(&world.ruins, k));
+        world.giant = save.giant;
+        if let Some(g) = &world.giant {
+            world.land.dig_in(g.nest, GIRTH);
+            world.land.nest(g.nest, g.asleep());
+        }
         world.land.restore(save.left, &save.buildings);
         world.trails.worn = save.worn;
         world.trails.pave(&save.ways);

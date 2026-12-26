@@ -284,6 +284,16 @@ repris par la verdure de leur terrain, ses rues qui s'effacent, ses totems, et s
 colons, et ils y fouillent : ils en rapportent du savoir et, au dernier coup de pelle, une découverte que ce village connaissait.
 En ligne, chacun apporte le sien, et tout le monde peut y fouiller. À la toute première partie, c'est un peuple oublié que l'on trouve.
 
+### Et quelqu'un dort dessous
+
+![Six collines qui n'en sont pas, puis les mêmes debout : bison des prés, cerf de la forêt, tortue du marais, ours de pierre, salamandre du volcan et crabe des sables](docs/gardien.jpg)
+
+Au milieu de l'île, une colline respire. C'est le gardien, un par terrain : bison, cerf, tortue, ours, salamandre ou crabe. Rien ne
+le dérange, sauf les fumées : quand l'industrie salit trop la terre, il remue, puis se lève et marche sur le village qui la salit le
+plus. Il n'en veut qu'à ce qui fume. On peut le repousser avec des soldats, et garder ce qui poussait sur son dos ; ou lui envoyer
+des colons, qui l'arrêtent et l'apaisent : il rentre alors se coucher, et la terre guérit sous ses pas. Mieux vaut encore y penser
+avant : des colons autour de sa colline, et il ne se lève pas.
+
 ## À chacun son adversaire
 
 ![La page d'une partie : quatre places, un drapeau pour le camp de chacun, cinq règles en images, et l'île à côté](docs/adversaires.jpg)

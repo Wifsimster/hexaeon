@@ -109,6 +109,13 @@ impl Sheet {
         }
     }
 
+    fn ring(&self, data: &mut [u8], at: Vec2, r: f32, thick: f32, c: u32) {
+        for turn in 0..90 {
+            let a = turn as f32 / 90.0 * TAU;
+            self.dab(data, at + vec2(a.sin(), a.cos()) * r, thick, c);
+        }
+    }
+
     fn line(&self, data: &mut [u8], a: Vec2, b: Vec2, c: u32) {
         let steps = a.distance(b).clamp(1.0, 1500.0) as usize;
         for s in 0..=steps {
@@ -323,6 +330,15 @@ fn draw(
             sheet.dab(data, spot(s.x, s.z), 1.6 * k, if ruin.left > 0 { 0xb9d08a } else { 0x8d8a7e });
         }
     }
+    // Sa colline ; debout, un anneau respire autour de lui.
+    if let Some(g) = play.giant() {
+        let at = spot(g.x, g.z);
+        sheet.dab(data, at, 5.2 * k, 0x1b2531);
+        sheet.dab(data, at, 4.0 * k, if g.fights() { 0xff7a3d } else { 0x9fae6a });
+        if g.fights() {
+            sheet.ring(data, at, (9.0 + 1.6 * (time.elapsed_secs() * 3.0).sin()) * k, 1.3, 0xff7a3d);
+        }
+    }
     for b in play.buildings() {
         let r = (2.0 + b.make.plan().radius as f32 / 800.0) * k * if b.make == Make::Hearth { 1.35 } else { 1.0 };
         sheet.dab(data, spot(b.x, b.z), r + 1.0, 0x1b2531);
@@ -331,10 +347,7 @@ fn draw(
     // Personne n'ignore une Merveille qui s'éveille : un anneau respire autour d'elle.
     for b in world.wonders() {
         let r = (9.0 + 1.6 * (time.elapsed_secs() * 3.0).sin()) * k;
-        for turn in 0..90 {
-            let a = turn as f32 / 90.0 * TAU;
-            sheet.dab(data, spot(b.x, b.z) + vec2(a.sin(), a.cos()) * r, 1.3, WONDER);
-        }
+        sheet.ring(data, spot(b.x, b.z), r, 1.3, WONDER);
     }
     for u in play.units() {
         sheet.dab(data, spot(u.x, u.z), 1.5 * k, TEAMS[usize::from(livery(u))]);
@@ -346,19 +359,13 @@ fn draw(
     // Là où un allié nous appelle, un anneau à ses couleurs se resserre tant que l'appel tient.
     for call in world.calls.iter().filter(|c| play.ours(c.player)) {
         let r = (1.0 - (play.time() * 0.8).fract()) * 13.0 * k + 3.0;
-        for turn in 0..90 {
-            let a = turn as f32 / 90.0 * TAU;
-            sheet.dab(data, spot(call.x, call.z) + vec2(a.sin(), a.cos()) * r, 1.4, TEAMS[usize::from(call.player)]);
-        }
+        sheet.ring(data, spot(call.x, call.z), r, 1.4, TEAMS[usize::from(call.player)]);
     }
     for (at, age) in &herald.pulses {
         // Deux ondes qui se resserrent sur l'endroit.
         let r = (1.0 - (age * 1.6).fract()) * 16.0 * k + 3.0;
         let ink = if *age < PULSE { 0xff4a3d } else { continue };
-        for turn in 0..90 {
-            let a = turn as f32 / 90.0 * TAU;
-            sheet.dab(data, sheet.spot(*at) + vec2(a.sin(), a.cos()) * r, 1.0, ink);
-        }
+        sheet.ring(data, sheet.spot(*at), r, 1.0, ink);
     }
     if let (Ok(window), Ok((camera, from))) = (window.single(), camera.single()) {
         let size = window.size();

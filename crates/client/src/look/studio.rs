@@ -1,5 +1,5 @@
 //! Le studio : une photo de chaque bâtiment, de chaque métier, de chaque matière, de chaque ordre, de chaque découverte et de
-//! chaque signe, prise sur les vrais modèles.
+//! chaque signe, et de chaque géant, prise sur les vrais modèles.
 //!
 //! Dans un coin que l'œil du jeu ne voit pas, les modèles attendent en rang devant un fond vide. On les prend dans les
 //! couleurs de chaque joueur, puis le studio ferme : ensuite, ce ne sont plus que des images. Ce qui n'est à personne
@@ -17,7 +17,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, T
 use sim::lore::{CREEDS, LESSONS};
 use sim::{AGES, Biome, Creed, Good, Kind, Lesson, Make, Species};
 
-use super::library::{Library, Model, SIZE, tag};
+use super::library::{self, Library, Model, SIZE, tag};
 use super::{Grade, Paints, sunlight, textures};
 use crate::beasts::{Gait, beast};
 use crate::folk::{Role, SKINS, person};
@@ -26,7 +26,7 @@ use crate::palette::{CREAM, TEAMS};
 use crate::relics;
 use crate::trade::{self, STALLS};
 use crate::ui::Look;
-use crate::{convoy, riders, ships, town, wild};
+use crate::{convoy, giant, riders, ships, town, wild};
 
 /// Le côté d'une photo, en points.
 const CELL: usize = 192;
@@ -46,7 +46,8 @@ const POSTS: usize = BEASTS + STALLS;
 const RUINS: usize = POSTS + 1;
 const FINDS: usize = RUINS + LESSONS;
 const RITES: usize = FINDS + CREEDS;
-const FACES: usize = RITES + Token::ALL.len();
+const SIGNS: usize = RITES + Token::ALL.len();
+const FACES: usize = SIGNS + Biome::ALL.len();
 const DOWN: usize = FACES.div_ceil(ACROSS);
 /// Une pellicule : tout le monde, dans les couleurs d'un joueur. On ne garde en entier que la première.
 const FILM: (usize, usize) = (ACROSS * CELL, DOWN * CELL);
@@ -127,6 +128,8 @@ pub enum Shot {
     Lesson(Lesson),
     Creed(Creed),
     Token(Token),
+    /// Le gardien d'un terrain, éveillé : sa tête et ses épaules.
+    Giant(Biome),
 }
 
 impl Shot {
@@ -295,6 +298,7 @@ fn shots(now: Scene) -> impl Iterator<Item = Shot> {
         .chain(Lesson::all().map(Shot::Lesson))
         .chain(Creed::ALL.map(Shot::Creed))
         .chain(Token::ALL.map(Shot::Token))
+        .chain(Biome::ALL.map(Shot::Giant))
 }
 
 /// La case du énième. Entre ceux d'un joueur et les autres, une rangée peut rester inachevée.
@@ -319,6 +323,7 @@ fn rank(shot: Shot, now: Scene) -> usize {
         Shot::Lesson(lesson) => RUINS + lesson.index(),
         Shot::Creed(creed) => FINDS + creed as usize,
         Shot::Token(token) => RITES + token as usize,
+        Shot::Giant(ground) => SIGNS + ground as usize,
     }
 }
 
@@ -365,6 +370,10 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
         Shot::Lesson(lesson) => (library.copy(&format!("find:{}", lesson.find(home).key)), SIZE, TURN),
         Shot::Creed(creed) => (library.copy(&format!("creed:{}", creed.key())), SIZE, TURN),
         Shot::Token(token) => (library.copy(token.key()), SIZE, TURN),
+        Shot::Giant(ground) => {
+            let way = Quat::from_rotation_y(-TURN) * vec3(0.0, PITCH.sin(), PITCH.cos());
+            (giant::bust(library, ground, way), SIZE, TURN)
+        }
         Shot::Folk(Kind::Caravan) => (convoy::whole(library, false, age), SIZE, TURN),
         Shot::Folk(Kind::Engine) => (convoy::whole(library, true, age), SIZE, TURN),
         Shot::Folk(Kind::Rider) => (riders::whole(library, home, age), 1.0, TURN),
@@ -476,9 +485,10 @@ fn open(
         let skin = SKINS[k % SKINS.len()];
         // Un comptoir n'est à personne, sa bannière non plus.
         let dye = if let Shot::Stall(_) = shot { CREAM } else { dyes[0] };
+        let tag = if let Shot::Giant(ground) = shot { library::giant(ground, 0.0, 0.7) } else { tag(dye, skin) };
         let mut sitter = commands.spawn((
             Prop,
-            (Mesh3d(meshes.add(model.mesh())), MeshMaterial3d(paints.still.clone()), tag(dye, skin)),
+            (Mesh3d(meshes.add(model.mesh())), MeshMaterial3d(paints.still.clone()), tag),
             Transform::from_translation(at).with_rotation(turn).with_scale(Vec3::splat(size * scale)),
             layer.clone(),
         ));
@@ -630,7 +640,7 @@ mod tests {
         let library = Library::default();
         for home in Biome::INLAND {
             let now = Scene { age: 0, home };
-            for shot in Lesson::all().map(Shot::Lesson).chain(Creed::ALL.map(Shot::Creed)) {
+            for shot in Lesson::all().map(Shot::Lesson).chain(Creed::ALL.map(Shot::Creed)).chain(Biome::ALL.map(Shot::Giant)) {
                 assert!(dressed(&library, shot, now).0.points().count() > 0, "{shot:?}, {home:?}");
             }
         }

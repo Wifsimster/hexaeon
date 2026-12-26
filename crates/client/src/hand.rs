@@ -23,6 +23,7 @@ use crate::camp;
 use crate::epoch::{self, Frieze};
 use crate::eye::{Eye, Lens, Posed, notches};
 use crate::game::{Isle, Play, Session, live};
+use crate::guardian;
 use crate::herald::Herald;
 use crate::hud::Paused;
 use crate::keys::{Action, DIGITS, Keys};
@@ -336,6 +337,7 @@ impl Picked {
             Target::Beast(id) => play.beast(id).is_some(),
             Target::Unit(id) => play.unit(id).is_some(),
             Target::Post(_) | Target::Ruin(_) => true,
+            Target::Giant => play.giant().is_some(),
             Target::Building(_) => play.owner(on).is_some(),
         };
         self.look = self.look.filter(|on| there(*on));
@@ -415,7 +417,7 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
     // Tous les murs d'un village mènent au même.
     let ruins = relics::ruins(play)
         .flat_map(|(k, r)| r.stones.iter().map(move |s| (Target::Ruin(k), (s.x, s.z), radius(s.make), relics::TALL)));
-    let hit = houses.chain(posts).chain(ruins).filter_map(|(on, (x, z), wide, high)| {
+    let hit = houses.chain(posts).chain(ruins).chain(guardian::body(play)).filter_map(|(on, (x, z), wide, high)| {
         let (p, r) = (place(&world.map, x, z), wide * 0.92);
         let foot = relief.floor(p);
         let (o, d) = (from.xz() - p, way.xz());
@@ -525,7 +527,7 @@ fn order(play: &Play, picked: &Picked, at: Vec2, on: Option<Target>, after: bool
     if picked.units.is_empty() {
         let trains = |id: &&u32| play.world.building(**id).is_some_and(Building::rallies);
         let buildings: Vec<u32> = picked.buildings.iter().filter(trains).copied().collect();
-        let on = on.filter(|on| !matches!(on, Target::Unit(_) | Target::Beast(_)));
+        let on = on.filter(|on| !matches!(on, Target::Unit(_) | Target::Beast(_) | Target::Giant));
         return (!buildings.is_empty()).then_some((Command::Rally { buildings, to: Rally { x, z, on } }, Ink::White));
     }
     let units = picked.units.clone();
@@ -534,7 +536,9 @@ fn order(play: &Play, picked: &Picked, at: Vec2, on: Option<Target>, after: bool
     let on = on.filter(|on| !matches!(on, Target::Ruin(k) if spent(*k)));
     let foe = on.and_then(|on| play.owner(on)).is_some_and(|owner| !play.ours(owner));
     Some(match on.filter(|on| foe || !matches!(on, Target::Unit(_))) {
-        Some(on) => (Command::Use { units, on, after }, if foe { Ink::Bad } else { Ink::Good }),
+        Some(on) => {
+            (Command::Use { units, on, after }, if foe || guardian::duel(play, picked, on) { Ink::Bad } else { Ink::Good })
+        }
         None => (Command::Move { units, x, z, how: Walk::Go, after }, Ink::Good),
     })
 }
@@ -1044,7 +1048,8 @@ fn touch(
         let mut stay = shift;
         match picked.mode {
             Mode::Aim(how) => {
-                let foe = picked.over.filter(|on| play.owner(*on).is_some_and(|owner| !play.ours(owner)));
+                let hostile = |on: &Target| play.owner(*on).is_some_and(|owner| !play.ours(owner)) || *on == Target::Giant;
+                let foe = picked.over.filter(hostile);
                 let units = picked.units.clone();
                 let (x, z) = unplace(&world.map, at);
                 orders.push(match foe {
@@ -1097,6 +1102,8 @@ fn touch(
             picked.mode = Mode::None;
         } else if let Some(good) = early(play, picked) {
             herald.refuse(about::no(No::Later(good.age()), settings.lang, world.age(me)));
+        } else if let Some(why) = guardian::excuse(play, picked) {
+            herald.refuse(settings.lang.get(why).into());
         } else if let Some(at) = ground
             && let Some((command, ink)) = order(play, picked, at, picked.over, shift)
         {
@@ -1260,6 +1267,7 @@ fn trace(
             Target::Beast(id) => marks.ring(relief, at, play.beast(id).map_or(0.4, wild::girth) + 0.1, Ink::Warn),
             Target::Post(_) => marks.circle(relief, at, trade::radius() + 0.16, ink),
             Target::Ruin(k) => surround(play, relief, &mut marks, k, 0.16),
+            Target::Giant => marks.circle(relief, at, guardian::WIDE + 0.16, Ink::Warn),
         }
     }
     if let Some(on) = picked.look
@@ -1273,6 +1281,7 @@ fn trace(
             Target::Beast(id) => play.beast(id).map_or(0.4, wild::girth) + 0.1,
             Target::Post(_) => trade::radius() + 0.12,
             Target::Ruin(_) => 0.0,
+            Target::Giant => guardian::WIDE + 0.12,
         };
         if let Target::Ruin(k) = on {
             surround(play, relief, &mut marks, k, 0.12);
@@ -1303,6 +1312,7 @@ fn trace(
                     Task::Build(id) | Task::Mend(id) | Task::Work(id) => (spot(play, Target::Building(*id)), Ink::White),
                     Task::Gather(cell, _) => (spot(play, Target::Node(*cell)), Ink::White),
                     Task::Dig(ruin) => (spot(play, Target::Ruin(*ruin)), Ink::White),
+                    Task::Soothe => (spot(play, Target::Giant), Ink::White),
                     Task::Attack(on) => (spot(play, *on), Ink::Bad),
                     Task::Hunt(id) => (play.beast(*id).and_then(|_| spot(play, Target::Beast(*id))), Ink::Warn),
                     _ => (None, Ink::White),

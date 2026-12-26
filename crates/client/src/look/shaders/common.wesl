@@ -29,6 +29,7 @@ struct Sky {
     tide: vec4<f32>,      // la hauteur de la mer, et jusqu'où elle monte
     ash: array<vec4<f32>, 4>, // un volcan : sa place, la force de ses cendres, et jusqu'où elles vont
     lamps: vec4<f32>,     // la nuit : la force des lampes, et combien de fenêtres sont allumées
+    giant: vec4<f32>,     // un géant qui marche : x, z, jusqu'où les arbres se couchent devant lui, et à quel point
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;

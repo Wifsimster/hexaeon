@@ -13,6 +13,8 @@
 //! `cargo run --release -p sim --example duels -- éclaireurs [parties] [niveau]` : quand on trouve les autres.
 //! `cargo run --release -p sim --example duels -- mêlée` : à prix égal, qui l'emporte sur qui, et qui abat quoi.
 //! `cargo run --release -p sim --example duels -- allure [parties]` : ce que coûte un pas de la partie, à quatre, au fil du temps.
+//! `cargo run --release -p sim --example duels -- gardien [parties] [niveau]` : quand le géant se lève, contre qui, et comment
+//! cela finit.
 //! `cargo run --release -p sim --example duels -- époques [parties] [niveau]` : quand on y entre, si personne n'attaque.
 
 use std::collections::BTreeMap;
@@ -421,6 +423,66 @@ fn find(games: u32, level: Level) {
     }
 }
 
+/// Quand le gardien se lève, contre qui, ce qu'il abat et comment il rentre. Et combien de cases sont salies au fil du temps.
+fn giants(games: u32, level: Level) {
+    for (size, players) in [(MapSize::Small, 2), (MapSize::Medium, 2), (MapSize::Large, 4)] {
+        let next = AtomicU32::new(0);
+        let all = Mutex::new(Vec::<(u32, String)>::new());
+        let soils = Mutex::new(BTreeMap::<u32, Vec<i32>>::new());
+        std::thread::scope(|s| {
+            for _ in 0..threads() {
+                s.spawn(|| {
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        if k >= games {
+                            return;
+                        }
+                        let mut world = World::new(&Setup::new(format!("GARDIEN{k}"), size, players));
+                        world.bots = (0..players).map(|p| Bot::new(p, level)).collect();
+                        let mut line = world.giant.as_ref().map_or("personne".into(), |g| format!("{:?}", g.ground));
+                        let (mut ruined, mut fallen) = (0, 0);
+                        while world.tick < LONG && world.winner().is_none() {
+                            world.step(&[]);
+                            if world.tick.is_multiple_of(1200) {
+                                let soot = world.soot().iter().sum();
+                                soils.lock().unwrap().entry(world.tick / 1200).or_default().push(soot);
+                            }
+                            for e in &world.events {
+                                match e {
+                                    Event::Giant(act, player) => {
+                                        let after = format!("{ruined} murs, {fallen} gens");
+                                        let left = world.giant.as_ref().map_or(0, |g| g.hp * 100 / g.full);
+                                        line +=
+                                            &format!("; {:.1} {act:?} {player} ({after}, {left} %)", world.tick as f32 / 1200.0);
+                                        (ruined, fallen) = (0, 0);
+                                    }
+                                    Event::Hurt { on, by: Some(Target::Giant), .. } => match on {
+                                        Target::Building(id) => ruined += u32::from(world.building(*id).is_none()),
+                                        Target::Unit(id) => fallen += u32::from(world.unit(*id).is_none()),
+                                        _ => {}
+                                    },
+                                    _ => {}
+                                }
+                            }
+                        }
+                        line += &format!("; fin {:.1} {:?}", world.tick as f32 / 1200.0, world.winner());
+                        all.lock().unwrap().push((k, line));
+                    }
+                });
+            }
+        });
+        println!("{size:?}, {players} joueurs");
+        let mut all = all.into_inner().unwrap();
+        all.sort();
+        all.iter().for_each(|(k, line)| println!("  {k} : {line}"));
+        for (minute, mut soot) in soils.into_inner().unwrap() {
+            soot.sort_unstable();
+            let at = |part: usize| soot[(soot.len() - 1) * part / 10];
+            println!("  {minute} min : {} parties, cases salies {} / {} / {}", soot.len(), at(1), at(5), at(9));
+        }
+    }
+}
+
 /// Une sorte de soldats, et la monture des cavaliers.
 type Troop = (Kind, Biome);
 
@@ -558,6 +620,7 @@ fn main() {
         Some("équipes") => return teams(games, level(3).unwrap_or(Level::Normal)),
         Some("éclaireurs") => return find(games, level(3).unwrap_or(Level::Normal)),
         Some("mêlée") => return fray(),
+        Some("gardien") => return giants(games, level(3).unwrap_or(Level::Normal)),
         Some("allure") => return pace(said(2).and_then(|n| n.parse().ok()).unwrap_or(4)),
         Some("époques") => return epochs(games, level(3).unwrap_or(Level::Normal)),
         _ => {}

@@ -77,7 +77,7 @@ impl Goal {
 
 impl World {
     /// Le point le plus lointain du chemin que l'on voit d'ici, et si c'est le but lui-même.
-    fn waypoint(&mut self, x: i32, z: i32, at: usize, goal: &Goal) -> Option<(i32, i32)> {
+    pub(crate) fn waypoint(&mut self, x: i32, z: i32, at: usize, goal: &Goal) -> Option<(i32, i32)> {
         let free = goal.detour == Detour::None;
         let end = goal.end(x, z);
         let visible = length(end.0 - x, end.1 - z) < 12 * HEX && self.land.clear((x, z), end);

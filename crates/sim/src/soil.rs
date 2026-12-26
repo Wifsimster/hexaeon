@@ -1,6 +1,7 @@
 //! La terre garde la trace de ce que l'on y fait : les champs et les maisons la soignent, les fumées de l'industrie la
 //! salissent, et la dernière époque la répare. Personne n'y touche, elle change d'elle-même. Tous les chiffres sont ici.
 
+use crate::giant::{DREAM, GIRTH};
 use crate::grid::HEX;
 use crate::labor::ASHES;
 use crate::math::length;
@@ -135,10 +136,38 @@ impl World {
         if new.by < 0 { fields.filter(spoilt).count() } else { 0 }
     }
 
+    /// Combien de cases les fumées de chacun ont salies.
+    pub fn soot(&self) -> Vec<i32> {
+        let mut all = vec![0; self.out.len()];
+        let fires = self.buildings.iter().filter(|b| b.done() && b.hp > 0).map(|b| (b.owner, Mark::of(b)));
+        let fires: Vec<(u8, Mark)> = fires.filter(|(_, m)| m.by < 0).collect();
+        for cell in (0..self.soil.len()).filter(|&c| self.sooted(c)) {
+            let (x, z) = self.land.grid().center(cell);
+            let worst = fires.iter().map(|(owner, m)| (m.at(x, z), *owner)).min().filter(|(by, _)| *by < 0);
+            if let Some((_, owner)) = worst {
+                all[usize::from(owner)] += 1;
+            }
+        }
+        all
+    }
+
+    /// Guérit d'un coup la terre d'alentour, sans rien ôter à celle qui va mieux.
+    pub(crate) fn mend_soil(&mut self, (x, z): (i32, i32), far: i32, by: i32) {
+        let Some(middle) = self.land.cell(x, z) else { return };
+        for cell in self.land.grid().within(middle, far / HEX + 1) {
+            let (cx, cz) = self.land.grid().center(cell);
+            if self.land.terrain.water[cell] == Water::Land && length(cx - x, cz - z) < far {
+                self.soil[cell] = (i32::from(self.soil[cell]) + by).min(DEEPEST) as i8;
+            }
+        }
+    }
+
     /// Une part des cases à chaque pas : chacune va vers ce qu'en font les bâtiments d'alentour.
     pub(crate) fn weather(&mut self) {
         let marks = self.buildings.iter().filter(|b| b.done() && b.hp > 0).map(Mark::of);
-        let marks: Vec<Mark> = marks.filter(|m| m.by != 0).collect();
+        // Autour d'un gardien qui dort, la terre se soigne d'elle-même.
+        let hill = self.giant.iter().filter(|g| g.asleep()).map(|g| Mark { x: g.x, z: g.z, radius: GIRTH, by: DREAM });
+        let marks: Vec<Mark> = marks.filter(|m| m.by != 0).chain(hill).collect();
         for cell in ((self.tick % ROUND) as usize..self.soil.len()).step_by(ROUND as usize) {
             if self.land.terrain.water[cell] != Water::Land {
                 continue;

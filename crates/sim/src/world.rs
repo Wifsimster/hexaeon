@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::ages::{Rise, padded};
 use crate::bot::Bot;
 use crate::fauna::{Fauna, NOBODY};
+use crate::giant::{Act, GIRTH, Giant};
 use crate::grid::HEX;
 use crate::hire::Hire;
 use crate::land::{Land, No, Spot};
@@ -39,6 +40,8 @@ pub enum Target {
     Post(u32),
     /// Les ruines d'un village d'autrefois.
     Ruin(u32),
+    /// Le gardien de l'île.
+    Giant,
 }
 
 /// Comment on s'y rend.
@@ -221,6 +224,8 @@ pub enum Task {
     Leave(u32),
     /// Fouiller ces ruines, et rapporter ce que l'on y apprend.
     Dig(u32),
+    /// Prendre soin du gardien, jusqu'à ce que sa colère passe.
+    Soothe,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -304,6 +309,11 @@ impl Unit {
 
     pub fn idle(&self) -> bool {
         self.task == Task::Idle && self.goal.is_none() && self.foe.is_none()
+    }
+
+    /// Il prend soin du gardien, qui ne lui fera rien.
+    pub fn soothes(&self) -> bool {
+        self.task == Task::Soothe
     }
 
     /// Il vit au village : il y mange et y prend une place. Une caravane et un mercenaire se débrouillent.
@@ -436,6 +446,8 @@ pub enum Event {
         ruin: u32,
         lesson: Option<Lesson>,
     },
+    /// Ce qui arrive au gardien, et à cause de quel joueur, ou grâce à lui.
+    Giant(Act, u8),
     /// Tous les comptoirs vendent désormais cette matière.
     Wares(Good),
     Trained(u32),
@@ -545,6 +557,8 @@ pub struct World {
     pub posts: Vec<Post>,
     /// Ce qu'il reste des villages d'autrefois.
     pub ruins: Vec<Ruin>,
+    /// Le géant qui dort sur l'île, s'il y avait la place : voir `giant`.
+    pub giant: Option<Giant>,
     /// Ce que valent les choses au large, pour tous les ports.
     pub offing: Post,
     pub stock: Vec<Stock>,
@@ -589,6 +603,7 @@ impl World {
     pub fn on(map: Arc<GameMap>, rules: Rules) -> Self {
         let mut world = Self::bare(map, rules);
         world.inherit();
+        world.nestle();
         for p in 0..world.out.len() {
             world.settle(p as u8);
         }
@@ -616,6 +631,7 @@ impl World {
             offing: Post::offing(map.luck()),
             posts,
             ruins: Vec::new(),
+            giant: None,
             trails: Trails::new(&map.terrain.grid),
             roads: Roads::default(),
             soil: vec![0; map.terrain.grid.len()],
@@ -696,6 +712,7 @@ impl World {
         self.align();
         self.walk();
         self.spread_out();
+        self.guard();
         self.roam();
         self.weather();
         self.stir();
@@ -760,6 +777,9 @@ impl World {
             add(&[r.left, r.x, r.z]);
             r.stones.iter().for_each(|s| add(&[s.x, s.z]));
         }
+        if let Some(g) = &self.giant {
+            add(&g.digits());
+        }
         for c in &self.calls {
             add(&[i32::from(c.player), c.x, c.z, c.until as i32]);
         }
@@ -814,6 +834,7 @@ impl World {
             Target::Building(id) => self.building(id).filter(|b| b.hp > 0).map(|b| (b.owner, b.x, b.z, b.make.plan().radius)),
             Target::Node(_) | Target::Post(_) | Target::Ruin(_) => None,
             Target::Beast(id) => self.beast(id).filter(|b| !b.dead()).map(|b| (NOBODY, b.x, b.z, b.species.nature().radius)),
+            Target::Giant => self.giant.as_ref().filter(|g| g.fights()).map(|g| (NOBODY, g.x, g.z, GIRTH)),
         }
     }
 
@@ -1251,7 +1272,7 @@ impl World {
 }
 
 impl Target {
-    fn digits(self) -> [i32; 2] {
+    pub(crate) fn digits(self) -> [i32; 2] {
         match self {
             Self::Unit(id) => [1, id as i32],
             Self::Building(id) => [2, id as i32],
@@ -1259,6 +1280,7 @@ impl Target {
             Self::Beast(id) => [4, id as i32],
             Self::Post(k) => [5, k as i32],
             Self::Ruin(k) => [6, k as i32],
+            Self::Giant => [7, 0],
         }
     }
 }
@@ -1288,6 +1310,7 @@ impl Task {
             Self::Trade(market, away) => [13, market as i32, i32::from(away), 0],
             Self::Leave(post) => [14, post as i32, 0, 0],
             Self::Dig(ruin) => [15, ruin as i32, 0, 0],
+            Self::Soothe => [16, 0, 0, 0],
         }
     }
 }

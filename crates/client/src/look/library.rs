@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, MeshTag, PrimitiveTopology};
 use bevy::prelude::*;
+use sim::Biome;
 
 use super::{Paint, Paints};
 use crate::settings::option;
@@ -66,6 +67,11 @@ impl Model {
     /// Aplatit tout ce qui descend plus bas.
     pub fn trim(&mut self, floor: f32) {
         self.pos.iter_mut().for_each(|p| p[1] = p[1].max(floor));
+    }
+
+    /// Déplace chacun de ses points : pour épouser un relief, ou tenir dans un cadre.
+    pub fn bend(&mut self, to: impl Fn(Vec3) -> Vec3) {
+        self.pos.iter_mut().for_each(|p| *p = to(Vec3::from(*p)).into());
     }
 
     /// Les points de sa surface.
@@ -162,6 +168,7 @@ impl Library {
             include_bytes!("../../hire.bin"),
             include_bytes!("../../sea.bin"),
             include_bytes!("../../lamps.bin"),
+            include_bytes!("../../giants.bin"),
         ];
         let ours = ours.map(Cow::Borrowed);
         let mut models = HashMap::new();
@@ -248,6 +255,7 @@ pub fn tag(a: u32, b: u32) -> MeshTag {
 /// Tout ce qu'il faut pour dessiner un modèle, à l'échelle de l'île.
 pub fn piece(paints: &Paints, mesh: Handle<Mesh>, a: u32, b: u32) -> (Mesh3d, MeshMaterial3d<Paint>, MeshTag) {
     debug_assert!(tag(0, b) != fragile(0), "la seconde teinte noire est celle de `fragile`");
+    debug_assert!(*tag(0, b) >> 16 != GIANT, "cette seconde teinte est celle des géants");
     (Mesh3d(mesh), MeshMaterial3d(paints.thing.clone()), tag(a, b))
 }
 
@@ -255,6 +263,15 @@ pub fn piece(paints: &Paints, mesh: Handle<Mesh>, a: u32, b: u32) -> (Mesh3d, Me
 /// suie effacent. Une bête ne la porte pas : l'hiver n'en laisserait que l'ombre.
 pub fn fragile(a: u32) -> MeshTag {
     tag(a, 0)
+}
+
+/// La seconde teinte d'un géant : le shader lit alors dans la première son terrain, à quel point il dort (`rest`), et
+/// combien ses yeux et sa lave luisent (`ember`), de 0 à 1.
+const GIANT: u32 = 0xfffb;
+
+pub fn giant(ground: Biome, rest: f32, ember: f32) -> MeshTag {
+    let part = |v: f32| (v.clamp(0.0, 1.0) * 31.0).round() as u32;
+    MeshTag::new(ground as u32 | part(rest) << 3 | part(ember) << 8 | GIANT << 16)
 }
 
 /// Un modèle fragile.

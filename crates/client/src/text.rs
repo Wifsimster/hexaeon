@@ -623,6 +623,7 @@ texts! {
     FilmFailed: "The video could not be saved", "La vidéo n'a pas pu être enregistrée", "No se pudo guardar el vídeo";
     FilmBattle: "Battle: {} fallen", "Bataille : {} tombés", "Batalla: {} caídos";
     FilmFell: "{} has fallen", "{} est tombé", "{} ha caído";
+    FilmGiant: "The guardian wakes", "Le gardien s'éveille", "El guardián despierta";
     FilmWonder: "{}: the Wonder stands", "{} : la Merveille est debout", "{}: la Maravilla está en pie";
     Watch: "Keep watching", "Regarder la suite", "Seguir mirando";
     Again: "Play again", "Rejouer", "Jugar de nuevo";
@@ -662,6 +663,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteGiant: "Something sleeps under the hill", "Quelqu'un dort sous la colline", "Algo duerme bajo la colina";
+    NoteGiantText: "In the middle of every island, a hill is breathing: that is its guardian. Too much smoke and it stirs, then it gets up and walks to the village that spoils the land most, to knock down whatever smokes. Drive it back with soldiers and keep what grew on its back. Or send it settlers: four of them stop it and soothe it, and the land heals under its steps. There are six, one for each kind of land.", "Au milieu de chaque île, une colline respire : c'est son gardien. Trop de fumées, et il remue, puis il se lève et marche sur le village qui salit le plus la terre, pour abattre ce qui fume. Repousse-le avec des soldats, et garde ce qui poussait sur son dos. Ou envoie-lui des colons : à quatre, ils l'arrêtent et l'apaisent, et la terre guérit sous ses pas. Il y en a six, un par terrain.", "En el centro de cada isla, una colina respira: es su guardián. Con demasiado humo se agita, luego se levanta y camina hacia la aldea que más ensucia la tierra, para derribar todo lo que echa humo. Recházalo con soldados y quédate con lo que crecía en su lomo. O envíale colonos: cuatro bastan para detenerlo y calmarlo, y la tierra sana bajo sus pasos. Hay seis, uno por cada terreno.";
     NoteRuins: "What remains of your villages", "Ce qu'il reste de tes villages", "Lo que queda de tus aldeas";
     NoteRuinsText: "Your villages no longer vanish when a game ends. On a new island, you'll find one in ruins under the ivy: its own buildings, its old streets, its totems, and its Wonder if it had one. Send settlers to dig with a right click: they bring back lore and, at the very bottom, a discovery you didn't have yet. Online, everyone brings a village, and anyone may dig in it.", "Tes villages ne disparaissent plus à la fin d'une partie. Sur une île neuve, tu en retrouves un, en ruines sous le lierre : ses bâtiments, ses vieilles rues, ses totems, et sa Merveille s'il en avait une. Un clic droit avec des colons, et ils y fouillent : ils en rapportent du savoir et, tout au fond, une découverte que tu n'avais pas encore. En ligne, chacun apporte un village, et tout le monde peut y fouiller.", "Tus aldeas ya no desaparecen al acabar una partida. En una isla nueva encuentras una en ruinas bajo la hiedra: sus edificios, sus viejas calles, sus tótems y su Maravilla si la tenía. Haz clic derecho con colonos y excavarán: traen saber y, en el fondo, un descubrimiento que aún no tenías. En línea, cada uno trae una aldea y todos pueden excavar en ella.";
     NoteNight: "Night falls", "La nuit tombe", "Cae la noche";
@@ -676,8 +679,6 @@ texts! {
     NoteSeaText: "Build your market by the water and it becomes a port: a green line shows its way out before you place it. Its ship sells out at sea what you have too much of and comes back with what you lack, or with what you ask for. From the dugout to the solar yacht, it changes with every age. Enemy soldiers by the pier keep it from docking, and it sinks with its port.", "Bâtis ton marché près de l'eau, et c'est un port : une ligne verte montre sa route avant même de le poser. Son navire vend au large ce que tu as de trop et revient avec ce qui te manque, ou avec ce que tu demandes. De la pirogue au voilier solaire, il change à chaque époque. Des soldats adverses près du ponton l'empêchent d'accoster, et il coule avec son port.", "Construye tu mercado junto al agua y será un puerto: una línea verde muestra su ruta antes de colocarlo. Su barco vende mar adentro lo que te sobra y vuelve con lo que te falta, o con lo que le pidas. De la piragua al velero solar, cambia en cada época. Los soldados enemigos junto al muelle no lo dejan atracar, y se hunde con su puerto.";
     NoteTeams: "Play as a team", "Joue en équipe", "Juega en equipo";
     NoteTeamsText: "On the game page, a click on a flag makes a friend or the computer your ally: two against two, or all together against the computer. Allies see through the same eyes, win together, and give each other what they lack, from the panel at the top right. In trouble? Press G and click the ground: whoever can will come. Fallen? Your allies fight on, and can still win for you.", "Sur la page de la partie, un clic sur un drapeau fait d'un ami ou de l'ordinateur ton allié : deux contre deux, ou tous ensemble contre l'ordinateur. Des alliés voient par les mêmes yeux, gagnent ensemble et se donnent ce qui leur manque, depuis le panneau en haut à droite. Un danger ? Touche G, un clic sur le sol, et qui le peut accourt. Ton village tombe ? Tes alliés continuent, et peuvent encore gagner pour toi.", "En la página de la partida, un clic en una bandera convierte a un amigo o al ordenador en tu aliado: dos contra dos, o todos juntos contra el ordenador. Los aliados ven con los mismos ojos, ganan juntos y se dan lo que les falta, desde el panel de arriba a la derecha. ¿Peligro? Pulsa G, haz clic en el suelo y acudirá quien pueda. ¿Cae tu aldea? Tus aliados siguen, y aún pueden ganar por ti.";
-    NoteHire: "Hire mercenaries at the trading posts", "Engage les mercenaires des comptoirs", "Contrata a los mercenarios de los puestos";
-    NoteHireText: "A band camps by every trading post, and each land has its own: riders of the plains, hunters of the woods, a siege engine by the volcano. Pay them with the coins your caravans earn, and they fight for you for five minutes. They eat nothing and need no housing. But a rival can hire them before you.", "Une bande campe près de chaque comptoir, et chaque terrain a la sienne : cavaliers des prairies, chasseurs des bois, un engin de siège près du volcan. Paie-les avec les pièces que gagnent tes caravanes, et ils se battent pour toi cinq minutes. Ils ne mangent rien et ne prennent la place de personne. Mais un rival peut les engager avant toi.", "Una banda acampa junto a cada puesto comercial, y cada terreno tiene la suya: jinetes de la pradera, cazadores del bosque, una máquina de asedio junto al volcán. Págales con las monedas que ganan tus caravanas y lucharán por ti cinco minutos. No comen nada ni ocupan alojamiento. Pero un rival puede contratarlos antes que tú.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";
@@ -1092,6 +1093,46 @@ texts! {
     AshHere: "Ash: half as much food again", "Cendres : moitié plus de nourriture", "Ceniza: la mitad más de comida";
     MistComes: "The mist is closing in behind you", "La brume se referme derrière toi", "La niebla se cierra a tu espalda";
     WildGains: "The forest is gaining ground", "La forêt gagne du terrain", "El bosque gana terreno";
+    // Le gardien de l'île.
+    Guardian: "Guardian of the island", "Gardien de l'île", "Guardián de la isla";
+    GiantMeadow: "The Old Bison", "Le vieux bison", "El viejo bisonte";
+    GiantForest: "The Great Stag", "Le grand cerf", "El gran ciervo";
+    GiantMarsh: "The Marsh Tortoise", "La tortue du marais", "La tortuga del pantano";
+    GiantMountain: "The Stone Bear", "L'ours de pierre", "El oso de piedra";
+    GiantVolcano: "The Ember Salamander", "La salamandre de braise", "La salamandra de brasas";
+    GiantCoast: "The Sand Crab", "Le crabe des sables", "El cangrejo de las arenas";
+    GiantCalm: "Fast asleep", "Il dort à poings fermés", "Duerme profundamente";
+    GiantUneasy: "The smoke disturbs its sleep", "Les fumées troublent son sommeil", "El humo turba su sueño";
+    GiantStirs: "It is about to wake up!", "Il est sur le point de se réveiller !", "¡Está a punto de despertar!";
+    GiantRises: "It is getting up!", "Il se lève !", "¡Se está levantando!";
+    GiantToYou: "It is after your smoke", "Il en veut à tes fumées", "Viene por tu humo";
+    GiantToThem: "It is after the smoke of {}", "Il en veut aux fumées de {}", "Va por el humo de {}";
+    GiantSated: "Its anger spent, it is going home", "Sa colère est passée, il rentre", "Se le ha pasado la ira y vuelve a casa";
+    GiantBeaten: "Driven back, it limps home", "Repoussé, il rentre en boitant", "Rechazado, vuelve cojeando";
+    GiantSoothed: "Soothed, it heals the land on its way home", "Apaisé, il guérit la terre en rentrant", "Calmado, cura la tierra al volver";
+    Wrath: "Anger", "Colère", "Ira";
+    Vigor: "Strength", "Force", "Fuerza";
+    SootYours: "Your smoke bothers it most", "Tes fumées le gênent le plus", "Tu humo es lo que más le molesta";
+    SootTheirs: "The smoke of {} bothers it most", "Les fumées de {} le gênent le plus", "El humo de {} es lo que más le molesta";
+    GiantHintCalm: "Only the smoke of industry can wake it", "Seules les fumées de l'industrie peuvent le réveiller", "Solo el humo de la industria puede despertarlo";
+    GiantHintAsleep: "Right-click with settlers: they calm it", "Clic droit avec des colons : ils l'apaisent", "Clic derecho con colonos: lo calman";
+    GiantHintAwake: "Four settlers stop it and calm it down, soldiers drive it back", "Quatre colons l'arrêtent et l'apaisent, des soldats le repoussent", "Cuatro colonos lo detienen y lo calman, los soldados lo rechazan";
+    GiantFine: "It is sleeping well: let it be", "Il dort bien : laisse-le dormir", "Duerme bien: déjalo dormir";
+    GiantOnlyHands: "It is asleep: only settlers can calm it", "Il dort : seuls des colons peuvent l'apaiser", "Duerme: solo los colonos pueden calmarlo";
+    GiantLeaves: "It is going home: let it pass", "Il rentre chez lui : laisse-le passer", "Vuelve a casa: déjalo pasar";
+    GiantFound: "{}: this hill is alive. Smoke could wake it", "{} : cette colline est vivante. Des fumées la réveilleraient", "{}: esta colina está viva. El humo la despertaría";
+    StirsYou: "The guardian stirs in its sleep: your smoke bothers it", "Le gardien remue dans son sommeil : tes fumées le gênent", "El guardián se agita en sueños: tu humo le molesta";
+    StirsThem: "The guardian stirs in its sleep: the smoke of {} bothers it", "Le gardien remue dans son sommeil : les fumées de {} le gênent", "El guardián se agita en sueños: el humo de {} le molesta";
+    WakesYou: "The guardian is awake and coming to your village!", "Le gardien s'éveille et vient droit chez toi !", "¡El guardián despierta y viene a tu aldea!";
+    WakesThem: "The guardian is awake and heading for the village of {}", "Le gardien s'éveille et marche sur le village de {}", "El guardián despierta y va hacia la aldea de {}";
+    GoesSated: "The guardian's anger is spent: it is going home", "La colère du gardien est passée : il rentre dormir", "Al guardián se le ha pasado la ira: vuelve a dormir";
+    BeatenYou: "You drove the guardian back: {}", "Tu as repoussé le gardien : {}", "Has rechazado al guardián: {}";
+    BeatenThem: "{} drove the guardian back", "{} a repoussé le gardien", "{} ha rechazado al guardián";
+    SoothedYou: "You calmed the guardian: the land heals in its footsteps", "Tu as apaisé le gardien : la terre guérit sous ses pas", "Has calmado al guardián: la tierra sana a su paso";
+    SoothedThem: "{} calmed the guardian: the land heals in its footsteps", "{} a apaisé le gardien : la terre guérit sous ses pas", "{} ha calmado al guardián: la tierra sana a su paso";
+    SettlesYou: "The guardian sleeps soundly again, thanks to you", "Le gardien se rendort, grâce à toi", "El guardián vuelve a dormir gracias a ti";
+    SettlesThem: "The guardian sleeps soundly again, thanks to {}", "Le gardien se rendort, grâce à {}", "El guardián vuelve a dormir gracias a {}";
+    Trampled: "The guardian is after us!", "Le gardien s'en prend à nous !", "¡El guardián va a por nosotros!";
 }
 
 impl T {

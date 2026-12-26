@@ -24,14 +24,15 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorMoved, PresentMode, PrimaryWindow, WindowEvent};
 use bevy::winit::WinitSettings;
 use net::Door;
+use sim::giant::FULL;
 use sim::grid::HEX;
 use sim::sea::{Harbor, Leg};
 use sim::wonder::AWAKEN;
-use sim::{Biome, Kind, Make, Mood, Task};
+use sim::{Biome, Kind, Make, Mood, Phase, Task};
 
 use crate::eye::{Eye, Lens, Posed, aim};
 use crate::film::Gaze;
-use crate::game::{Isle, Play, Session};
+use crate::game::{GIANT, Isle, Play, Session};
 use crate::lack;
 use crate::look::night::Hour;
 use crate::marks::{self, Marks};
@@ -103,8 +104,20 @@ enum Step {
     Dolly(Sight, Sight, f32),
     /// Fixe l'heure que l'on voit, ou la fait passer de l'une à l'autre en tant de secondes.
     Hour(f32, f32, f32),
+    /// Amène à ce centième la colère du gardien.
+    Wrath(i32),
     /// Avance jusqu'à ce que cela arrive, et y place le repère de la caméra.
     Seek(Scene),
+}
+
+/// Ce que fait le gardien.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Deed {
+    Any,
+    Rises,
+    Walks,
+    Strikes,
+    Leaves,
 }
 
 /// Ce que l'on veut filmer et qui ne se commande pas.
@@ -124,6 +137,8 @@ enum Scene {
     Ruins,
     /// Un de nos navires, à quelques encablures du quai : il part, ou il rentre.
     Ship(bool),
+    /// Le gardien, que la caméra suit : là où il en est, ou quand il en sera là.
+    Giant(Deed),
 }
 
 /// Un regard : le point visé, à cette distance du repère (le foyer), puis le recul, et l'angle autour et au-dessus, en degrés.
@@ -233,6 +248,7 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
             }
             "port" => Step::Quay(rest.parse().ok()?),
             "eveil" => Step::Awaken(rest.parse().ok().filter(|n| *n <= 100)?),
+            "geant" => Step::Wrath(rest.parse().ok().filter(|n| (0..=100).contains(n))?),
             "empreinte" => Step::Mark(rest.parse().ok()?),
             "cache" => Step::Bare,
             "abandonne" => Step::Yield,
@@ -256,6 +272,14 @@ fn parse(text: &str) -> Result<VecDeque<Step>, String> {
                 ("bombes", _) => Scene::Bombs,
                 ("comptoir", _) => Scene::Post,
                 ("ruines", _) => Scene::Ruins,
+                ("geant", deed) => Scene::Giant(match deed {
+                    "" => Deed::Any,
+                    "leve" => Deed::Rises,
+                    "marche" => Deed::Walks,
+                    "frappe" => Deed::Strikes,
+                    "rentre" => Deed::Leaves,
+                    _ => return None,
+                }),
                 ("navire", _) => Scene::Ship(false),
                 ("retour", _) => Scene::Ship(true),
                 _ => return None,
@@ -362,7 +386,8 @@ fn bare(shot: Res<Shot>, mut marks: ResMut<Marks>, mut panels: Query<&mut Visibi
 /// Où est cette personne ou cette bête, entre deux pas de la simulation.
 fn whereabouts(play: &Play, id: u32) -> Option<Vec2> {
     let world = &play.world;
-    let now = world.unit(id).map(|u| (u.x, u.z)).or_else(|| world.beast(id).map(|b| (b.x, b.z)))?;
+    let giant = || world.giant.as_ref().filter(|_| id == GIANT).map(|g| (g.x, g.z));
+    let now = world.unit(id).map(|u| (u.x, u.z)).or_else(|| world.beast(id).map(|b| (b.x, b.z))).or_else(giant)?;
     Some(between(play, id, now))
 }
 
@@ -393,6 +418,17 @@ fn find(play: &Play, scene: Scene) -> Option<(Vec2, Option<u32>)> {
             let gap = |p: &Vec2| p.distance(hearth(play));
             let all = all.into_iter().map(|(x, z)| place(&world.map, x, z));
             all.min_by(|a, b| gap(a).total_cmp(&gap(b))).map(|at| (at, None))
+        }
+        Scene::Giant(deed) => {
+            let g = world.giant.as_ref()?;
+            let there = match deed {
+                Deed::Any => true,
+                Deed::Rises => g.phase == Phase::Rising,
+                Deed::Walks => g.prey().is_some(),
+                Deed::Strikes => g.blow().is_some(),
+                Deed::Leaves => matches!(g.phase, Phase::Homeward(_)),
+            };
+            there.then(|| (between(play, GIANT, (g.x, g.z)), Some(GIANT)))
         }
         Scene::Ship(back) => {
             let mine = world.buildings.iter().filter(|b| b.owner == play.me).filter_map(|b| b.harbor.as_ref());
@@ -721,6 +757,12 @@ fn play(
             }
             true
         }
+        Step::Wrath(part) => {
+            if let Some(g) = session.play.as_mut().and_then(|play| play.world.giant.as_mut()) {
+                g.wrath = FULL * part / 100;
+            }
+            true
+        }
         Step::Raise(make, at, turn, owner) => {
             if let Some(play) = session.play.as_mut() {
                 let at = unplace(&play.world.map, hearth(play) + at);
@@ -834,6 +876,8 @@ mod tests {
         assert_eq!(s, [Step::Hour(21.0, 21.0, 1.0), Step::Hour(23.0, 30.0, 12.0)]);
         assert!(parse("heure").is_err() && parse("heure 25").is_err());
         assert_eq!(parse("cherche bataille 20; cherche chasse").unwrap()[0], Step::Seek(Scene::Melee(20)));
+        assert_eq!(parse("geant 95; cherche geant frappe").unwrap(), [Step::Wrath(95), Step::Seek(Scene::Giant(Deed::Strikes))]);
+        assert!(parse("geant 200").is_err() && parse("cherche geant danse").is_err());
         assert!(parse("danse").unwrap_err().contains("danse") && parse("clique 3").is_err());
     }
 }

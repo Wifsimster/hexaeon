@@ -2,7 +2,7 @@
 
 use sim::grid::HEX;
 use sim::math::length;
-use sim::{Bot, Kind, Level, Make, MapSize, Setup, Unit, World};
+use sim::{Bot, Kind, Level, Make, MapSize, Setup, Task, Unit, World};
 
 const STEPS: [(Level, Level); 2] = [(Level::Normal, Level::Easy), (Level::Hard, Level::Normal)];
 
@@ -94,7 +94,9 @@ fn a_beginner_holds_against_the_easy_ones() {
                 fallen.push(format!("DEBUT{k} : tombé à {} min face à {rivals}", world.tick / 1200));
                 break;
             }
-            let near = |u: &&Unit| u.owner != 0 && u.kind.soldier() && length(u.x - home.0, u.z - home.1) < 8 * HEX;
+            // Deux éclaireurs, chacun d'un camp, se croisent parfois chez nous : ce n'est pas un assaut.
+            let raids = |u: &Unit| u.owner != 0 && u.kind.soldier() && !matches!(u.task, Task::Scout(_));
+            let near = |u: &&Unit| raids(u) && length(u.x - home.0, u.z - home.1) < 8 * HEX;
             let come = world.units.iter().filter(near).count();
             assert!(come < 2 || world.tick > 15 * 1200, "DEBUT{k} : {come} soldats dès {} s", world.tick / 20);
         }

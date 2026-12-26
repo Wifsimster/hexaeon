@@ -3,6 +3,7 @@
 //! La simulation compte par cases ; ici, un cercle suit chacun au fil de sa marche, et ses bords sont flous.
 
 use bevy::prelude::*;
+use sim::giant::LOOMS;
 use sim::grid::HEX;
 use sim::sea::Harbor;
 use sim::temper::FADE;
@@ -14,8 +15,9 @@ use super::lamps::Lamps;
 use super::streets::Streets;
 use super::{Paint, Paints, Sky, textures};
 use crate::game::{Play, Session};
+use crate::giant::Scars;
 use crate::relics;
-use crate::relief::{place, unplace};
+use crate::relief::{place, smooth, unplace};
 use crate::units::seen;
 
 /// Le voile est redessiné à cet intervalle, en secondes.
@@ -173,7 +175,24 @@ impl Veil {
         }
     }
 
-    fn update(&mut self, play: &Play, dt: f32) -> Option<[Image; 2]> {
+    /// La terre qu'un géant a mise à nu : rien ne le dit dans les règles, on l'ajoute à celle que les pas ont tassée.
+    fn scar(&self, play: &Play, scars: &Scars, trodden: &mut [u8]) {
+        let first = place(&play.world.map, -BEFORE, -BEFORE);
+        let unit = HEX as f32 / MESH as f32;
+        for &(at, wide, bare) in scars.0.iter().filter(|scar| scar.2 > 0.0) {
+            let (p, r) = ((at - first) * unit - 0.5, wide * unit);
+            let (low, high) = ((p - r).ceil().max(Vec2::ZERO).as_uvec2(), (p + r).floor().max(Vec2::ZERO).as_uvec2());
+            for j in low.y..=high.y.min(self.h as u32 - 1) {
+                for i in low.x..=high.x.min(self.w as u32 - 1) {
+                    let soft = smooth(r, r * 0.55, vec2(i as f32, j as f32).distance(p));
+                    let worn = &mut trodden[j as usize * self.w + i as usize];
+                    *worn = (*worn).max((255.0 * bare * soft) as u8);
+                }
+            }
+        }
+    }
+
+    fn update(&mut self, play: &Play, scars: &Scars, dt: f32) -> Option<[Image; 2]> {
         let (world, open) = (&play.world, play.open());
         self.aim.fill(if open { 1.0 } else { 0.0 });
         if !open {
@@ -197,6 +216,11 @@ impl Veil {
                 let p = place(&world.map, b.x, b.z) - first;
                 self.look_from((p.x, p.y), SHINES);
             }
+            // Un géant debout aussi.
+            for g in world.giant.iter().filter(|g| !g.asleep()) {
+                let p = place(&world.map, g.x, g.z) - first;
+                self.look_from((p.x, p.y), LOOMS);
+            }
         }
         let leapt = world.tick > self.tick + LEAP;
         if leapt {
@@ -204,7 +228,8 @@ impl Veil {
         }
         self.tick = world.tick;
         let (up, down) = (dt / OPENS, dt / SHUTS);
-        let trodden = textures::trodden(world);
+        let mut trodden = textures::trodden(world);
+        self.scar(play, scars, &mut trodden);
         self.dig(play);
         for k in 0..self.now.len() {
             let now = &mut self.now[k];
@@ -232,7 +257,7 @@ impl Veil {
 /// Relit la partie plusieurs fois par seconde, et le montre à toutes les matières.
 pub fn lift(
     time: Res<Time<Real>>,
-    session: Res<Session>,
+    (session, scars): (Res<Session>, Res<Scars>),
     paints: Res<Paints>,
     (mut images, mut all, mut sky): (ResMut<Assets<Image>>, ResMut<Assets<Paint>>, ResMut<Sky>),
     (mut veil, mut lamps): (ResMut<Veil>, ResMut<Lamps>),
@@ -254,7 +279,7 @@ pub fn lift(
                 return;
             }
             let dt = std::mem::take(&mut veil.age).min(0.25);
-            let roads = veil.update(play, dt);
+            let roads = veil.update(play, &scars, dt);
             let first = place(&play.world.map, -BEFORE, -BEFORE);
             let unit = HEX as f32 / MESH as f32;
             let to = vec4(first.x, first.y, unit / veil.w as f32, unit / veil.h as f32);

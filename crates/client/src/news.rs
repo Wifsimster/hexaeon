@@ -37,6 +37,14 @@ macro_rules! film {
 
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
+    Note {
+        id: 29,
+        fix: false,
+        title: T::NoteGiant,
+        text: T::NoteGiantText,
+        shot: Shot::Giant(Biome::Meadow),
+        film: film!("gardien"),
+    },
     Note { id: 28, fix: false, title: T::NoteRuins, text: T::NoteRuinsText, shot: Shot::Ruin, film: film!("vestiges") },
     Note {
         id: 27,
@@ -79,7 +87,6 @@ pub static NOTES: [Note; 8] = [
         shot: Shot::Order(Order::Rally),
         film: film!("equipes"),
     },
-    Note { id: 21, fix: false, title: T::NoteHire, text: T::NoteHireText, shot: Shot::Stall(0), film: film!("mercenaires") },
 ];
 
 /// La note, la version qui l'a apportée et le jour de cette version, lus dans git au moment de publier (`tools/journal.py`). La

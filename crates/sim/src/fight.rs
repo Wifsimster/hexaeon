@@ -2,6 +2,7 @@
 
 use crate::ages::AGES;
 use crate::fauna::Beast;
+use crate::giant::GIRTH;
 use crate::grid::HEX;
 use crate::land::Spot;
 use crate::lore::{Creed, Gift};
@@ -46,7 +47,9 @@ impl World {
             let armed = b.open() && b.guard().is_some();
             (if armed { 1 } else { 2 }, seen(b.x, b.z, b.make.plan().radius), Target::Building(b.id))
         });
-        foes.chain(walls).filter(|(_, d, _)| *d <= sight).min_by_key(|(rank, d, _)| (*rank, *d)).map(|(.., on)| on)
+        // Le géant qui vient chez les siens : on ne le laisse pas faire.
+        let giant = self.menaced(u.owner).map(|g| (0, seen(g.x, g.z, GIRTH), Target::Giant));
+        foes.chain(walls).chain(giant).filter(|(_, d, _)| *d <= sight).min_by_key(|(rank, d, _)| (*rank, *d)).map(|(.., on)| on)
     }
 
     /// Rend `true` tant que cette unité se bat : elle ne fait alors rien d'autre.
@@ -70,7 +73,7 @@ impl World {
         }
         // Un chasseur, lui, suit sa proie à la trace.
         if !hunting
-            && let Some(Target::Unit(_) | Target::Beast(_)) = ordered
+            && let Some(Target::Unit(_) | Target::Beast(_) | Target::Giant) = ordered
             && let Some((_, x, z, _)) = ordered.and_then(|on| self.locate(on))
             && !self.sees(self.units[k].owner, x, z)
         {
@@ -136,6 +139,7 @@ impl World {
         let runs = match on {
             Target::Unit(id) => self.unit(id).is_some_and(|u| u.goal.is_some()),
             Target::Beast(id) => self.beast(id).is_some_and(Beast::moves),
+            Target::Giant => true,
             _ => false,
         };
         let u = &mut self.units[k];
@@ -183,6 +187,9 @@ impl World {
     pub(crate) fn hurt(&mut self, on: Target, by: Option<Target>, damage: i32, raze: i32) {
         if let Target::Beast(id) = on {
             return self.wound(id, by, damage);
+        }
+        if on == Target::Giant {
+            return self.provoke(by, damage, raze);
         }
         let Some((owner, x, z, _)) = self.locate(on) else { return };
         let foe = self.strife(owner, by);
@@ -236,7 +243,7 @@ impl World {
                     }
                 }
             }
-            Target::Node(_) | Target::Beast(_) | Target::Post(_) | Target::Ruin(_) => {}
+            Target::Node(_) | Target::Beast(_) | Target::Post(_) | Target::Ruin(_) | Target::Giant => {}
         }
         self.events.push(Event::Hurt { owner, on, by, x, z });
     }
@@ -255,13 +262,13 @@ impl World {
             let Some(guard) = b.guard().filter(|_| b.cool == 0 && b.open() && b.hp > 0) else { continue };
             let b = &self.buildings[i];
             let foes = self.units.iter().filter(|u| self.hostile(b.owner, u));
-            let near = foes.map(|u| (length(u.x - b.x, u.z - b.z), !u.kind.soldier(), u.id));
-            let Some((.., id)) = near.filter(|(d, ..)| *d <= guard.range).min_by_key(|(d, calm, id)| (*calm, *d, *id)) else {
-                continue;
-            };
+            let near = foes.map(|u| (!u.kind.soldier(), length(u.x - b.x, u.z - b.z), Target::Unit(u.id)));
+            let giant = self.menaced(b.owner).map(|g| (true, length(g.x - b.x, g.z - b.z) - GIRTH, Target::Giant));
+            let near = near.chain(giant).filter(|(_, d, _)| *d <= guard.range);
+            let Some((.., on)) = near.min_by_key(|(calm, d, on)| (*calm, *d, on.digits())) else { continue };
             let (from, by) = (((b.x, b.z), b.age, false), Target::Building(b.id));
             self.buildings[i].cool = guard.rest;
-            self.loose(from, Target::Unit(id), by, self.more(self.buildings[i].owner, Gift::Watch, guard.damage), 0);
+            self.loose(from, on, by, self.more(self.buildings[i].owner, Gift::Watch, guard.damage), 0);
         }
     }
 }
