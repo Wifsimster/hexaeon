@@ -225,7 +225,7 @@ mod tests {
         for (make, ground) in Make::ALL.into_iter().flat_map(|m| Biome::ALL.map(|g| (m, g))) {
             for age in make.since()..6 {
                 let name = shape(make, ground, age, 0);
-                let model = library.model(&name);
+                let model = &library.copy(&name);
                 let high = model.faces().flatten().map(|p| p.y).fold(0.0, f32::max);
                 let all = roofs(model, high, BLAZE.len(), 7);
                 assert_eq!(all, roofs(model, high, BLAZE.len(), 7), "{name}");

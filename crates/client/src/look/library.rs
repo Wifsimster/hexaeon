@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use sim::Biome;
 
 use super::{Paint, Paints};
+use crate::dam;
 use crate::settings::option;
 
 /// Une tuile de Petit Peuple, en rayons.
@@ -102,6 +103,17 @@ impl Model {
             }
         }
         new
+    }
+
+    /// Rien à dessiner : un point, pour ce qui n'est que le support de ses pièces.
+    pub fn nothing() -> Self {
+        Self {
+            pos: vec![[0.0; 3]; 3],
+            nrm: vec![[0.0, 1.0, 0.0]; 3],
+            col: vec![[0; 4]; 3],
+            mat: vec![[0; 4]; 3],
+            idx: vec![0, 1, 2],
+        }
     }
 
     pub fn mesh(&self) -> Mesh {
@@ -226,9 +238,9 @@ impl Library {
         packed.open.get_or_init(|| packed.unpack())
     }
 
-    /// Un modèle à soi, dont on ne garde rien ici.
+    /// Un modèle à soi, dont on ne garde rien ici. Un barrage s'assemble de ses pièces.
     pub fn copy(&self, name: &str) -> Model {
-        self.packed(name).unpack()
+        dam::portrait(self, name).unwrap_or_else(|| self.packed(name).unpack())
     }
 
     /// Les noms de tous les modèles, dans le désordre.
@@ -237,7 +249,7 @@ impl Library {
     }
 
     pub fn has(&self, name: &str) -> bool {
-        self.models.contains_key(name)
+        self.models.contains_key(name) || dam::portrait(self, name).is_some()
     }
 
     pub fn mesh(&mut self, name: &str, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {

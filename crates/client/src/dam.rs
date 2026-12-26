@@ -141,6 +141,15 @@ pub fn whole(library: &Library, age: u8, ground: Biome, light: bool) -> Model {
     model
 }
 
+/// Celui que `town` appelle `make:dam.marsh@3`, ou `make:dam.marsh@3~` de loin.
+pub fn portrait(library: &Library, name: &str) -> Option<Model> {
+    let (light, name) = name.strip_suffix('~').map_or((false, name), |name| (true, name));
+    let (ground, age) = name.strip_prefix("make:dam")?.split_once('@')?;
+    let ground = ground.strip_prefix('.').unwrap_or("meadow");
+    let ground = Biome::ALL.into_iter().find(|g| format!("{g:?}").eq_ignore_ascii_case(ground))?;
+    Some(whole(library, age.parse::<u8>().ok()?.checked_sub(1)?, ground, light))
+}
+
 /// Où en sont ses vannes et ses roues.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 struct Flow {
