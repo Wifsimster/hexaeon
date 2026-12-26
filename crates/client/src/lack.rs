@@ -171,7 +171,7 @@ pub fn float(
             let b = play.world.building(id)?;
             let foot = place(&play.world.map, b.x, b.z);
             let lift = if guide.shows(foot) { ABOVE } else { LIFT };
-            let top = vec3(foot.x, relief.floor(foot) + tall(b.make, b.ground, b.age) + lift, foot.y);
+            let top = vec3(foot.x, relief.ground(foot) + tall(b.make, b.ground, b.age) + lift, foot.y);
             let (camera, from) = lens;
             let spot = camera.world_to_viewport(&GlobalTransform::from(*from), top).ok()?;
             let size = camera.logical_viewport_size()?;

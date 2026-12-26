@@ -8,18 +8,21 @@
 
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
 
 use bevy::prelude::*;
-use sim::Biome;
+use sim::{Biome, Make};
 
 use crate::convoy::{CLOUDY, Joint, Rig, meshed, parts, passed, rest, wave};
 use crate::eye::{Eye, Posed};
+use crate::game::{Isle, Session};
+use crate::hand::facing;
 use crate::look::Paints;
 use crate::look::lamps::HOME;
 use crate::look::library::{Library, Model, SIZE, piece, tag};
 use crate::palette::TEAMS;
 use crate::puff::{Fluff, Puffs};
-use crate::relief::{dice, smooth};
+use crate::relief::{Relief, dice, place, smooth};
 use crate::units::DETAIL;
 
 /// Un barrage tel qu'on doit le montrer à cette image. Posé sur une entité qui a sa place (`Transform`), il se monte seul.
@@ -61,8 +64,55 @@ const ROUND: f32 = 1000.0;
 /// La hauteur où l'on marche sur un barrage, au-dessus de l'eau du lac, à `p` de son milieu : `x` d'une rive à l'autre, `y`
 /// vers l'aval, en unités du monde. La même à toutes les époques et sur tous les terrains : une rampe descend à chaque bout,
 /// et là où le sol est plus haut, c'est lui que l'on suit.
-pub fn crest(_age: u8, _ground: Biome, p: Vec2) -> f32 {
+pub fn crest(p: Vec2) -> f32 {
     (CREST - RAMP * smooth(FLAT, TIP, p.x.abs() / SIZE)) * SIZE
+}
+
+/// Un barrage sur lequel on passe : où il est, et son angle.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Deck {
+    pub at: Vec2,
+    pub turn: f32,
+}
+
+impl Deck {
+    /// Vu depuis son milieu : `x` d'une rive à l'autre, `y` vers l'aval.
+    fn local(&self, p: Vec2) -> Vec2 {
+        Vec2::from_angle(self.turn).rotate(p - self.at)
+    }
+
+    /// Tout le gué mène au passage : on s'y resserre en approchant.
+    pub fn funnel(&self, p: Vec2) -> Vec2 {
+        let q = self.local(p);
+        let far = q.abs() / SIZE;
+        let grip = smooth(TIP + 0.55, TIP - 0.25, far.x) * smooth(1.15, 0.75, far.y);
+        if grip == 0.0 {
+            return p;
+        }
+        let room = PATH * 0.7;
+        let to = vec2(q.x, q.y + (room * (q.y / room).tanh() - q.y) * grip);
+        self.at + Vec2::from_angle(-self.turn).rotate(to)
+    }
+
+    /// La hauteur où l'on y marche, là où il y a de quoi marcher. `ground` : le sol, ou l'eau.
+    pub fn floor(&self, p: Vec2, ground: f32) -> f32 {
+        let q = self.local(p);
+        let on = smooth(TIP + 0.12, TIP, q.x.abs() / SIZE) * smooth(PATH + 0.22, PATH + 0.06, q.y.abs());
+        ground.max(ground.lerp(crest(q), on))
+    }
+}
+
+/// Ceux que l'on voit, finis ou que l'on refait par-dessus.
+fn span(mut session: ResMut<Session>, mut isle: ResMut<Isle>) {
+    let Some(play) = &mut session.bypass_change_detection().play else { return };
+    let up = play.buildings().filter(|b| b.make == Make::Dam && b.done());
+    let decks: Vec<Deck> = up.map(|b| Deck { at: place(&play.world.map, b.x, b.z), turn: facing(b.turn) }).collect();
+    if let Some(relief) = isle.relief.as_ref().filter(|r| r.decks != decks) {
+        let mut relief = Relief::clone(relief);
+        relief.decks.clone_from(&decks);
+        isle.relief = Some(Arc::new(relief));
+    }
+    play.decks = decks;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -389,7 +439,7 @@ pub struct DamPlugin;
 
 impl Plugin for DamPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Rigs>().add_systems(Update, (build, run).chain().after(Posed));
+        app.init_resource::<Rigs>().add_systems(Update, (span.before(Posed), (build, run).chain().after(Posed)));
     }
 }
 
@@ -583,8 +633,24 @@ mod tests {
     }
 
     #[test]
+    fn everyone_on_the_ford_ends_up_on_the_path() {
+        let deck = Deck { at: vec2(3.0, -2.0), turn: 0.7 };
+        let world = |x: f32, z: f32| deck.at + Vec2::from_angle(-deck.turn).rotate(vec2(x, z));
+        for k in 0..9 {
+            let side = (k as f32 / 4.0 - 1.0) * 0.95;
+            let p = deck.funnel(world(0.0, side));
+            assert!(deck.local(p).y.abs() < PATH && deck.floor(p, 0.0) > CREST * SIZE - 0.01, "{side}");
+            // De la rive au milieu, sans jamais sauter.
+            let walk: Vec<Vec2> = (0..200).map(|k| deck.funnel(world(k as f32 * 0.02 - 4.0, side))).collect();
+            assert!(walk.windows(2).all(|w| w[0].distance(w[1]) < 0.06), "{side}");
+        }
+        let away = world(0.0, 2.0);
+        assert_eq!((deck.funnel(away), deck.floor(away, -0.4)), (away, -0.4));
+    }
+
+    #[test]
     fn the_crest_is_flat_then_goes_down_to_the_bank() {
-        let at = |x: f32| crest(3, Biome::Coast, vec2(x, 0.1));
+        let at = |x: f32| crest(vec2(x, 0.1));
         assert!((at(0.0) - 0.7).abs() < 1e-6 && (at(1.7) - 0.7).abs() < 1e-6);
         assert!((1..60).all(|k| at(k as f32 * 0.05) >= at((k + 1) as f32 * 0.05) && at(k as f32 * -0.05) == at(k as f32 * 0.05)));
         assert!(at(2.6) < 0.2);

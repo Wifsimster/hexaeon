@@ -9,6 +9,8 @@ use sim::grid::HEX;
 use sim::terrain::{Biome, Deposit, MOUNTAIN, Water};
 use sim::{GameMap, Temper};
 
+use crate::dam::Deck;
+
 /// Points de mesure par rayon d'hexagone.
 const FINE: f32 = 5.0;
 /// La mer modelée autour de l'île.
@@ -138,6 +140,8 @@ pub struct Relief {
     pub fires: Vec<Vec3>,
     /// Tous les replats, dans l'ordre où ils ont été taillés, puis les mêmes rangés par endroits.
     pads: Vec<Arc<Pad>>,
+    /// Les barrages, où l'on marche au-dessus de l'eau.
+    pub decks: Vec<Deck>,
     drawers: HashMap<IVec2, Vec<Arc<Pad>>>,
 }
 
@@ -359,6 +363,7 @@ impl Relief {
             soil: Arc::new(soil),
             fires: craters.iter().map(|c| vec3(c.x, SUMMIT - DEEP, c.y)).collect(),
             pads: Vec::new(),
+            decks: Vec::new(),
             drawers: HashMap::new(),
         }
     }
@@ -435,9 +440,14 @@ impl Relief {
         vec3(slope(vec2(e, 0.0)), 2.0 * e, slope(vec2(0.0, e))).normalize()
     }
 
-    /// Là où l'on marche : jamais sous l'eau.
-    pub fn floor(&self, p: Vec2) -> f32 {
+    /// Le sol, ou l'eau qui le couvre.
+    pub fn ground(&self, p: Vec2) -> f32 {
         self.height(p).max(0.0)
+    }
+
+    /// Là où l'on marche : jamais sous l'eau, et sur les barrages.
+    pub fn floor(&self, p: Vec2) -> f32 {
+        self.decks.iter().fold(self.ground(p), |y, deck| deck.floor(p, y))
     }
 
     /// Là où ce rayon touche le sol ou la mer.

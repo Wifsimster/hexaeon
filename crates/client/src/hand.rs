@@ -425,7 +425,7 @@ fn under(play: &Play, relief: &Relief, ray: Ray3d) -> Option<Target> {
         .flat_map(|(k, r)| r.stones.iter().map(move |s| (Target::Ruin(k), (s.x, s.z), radius(s.make), relics::TALL)));
     let hit = houses.chain(posts).chain(ruins).chain(guardian::body(play)).filter_map(|(on, (x, z), wide, high)| {
         let (p, r) = (place(&world.map, x, z), wide * 0.92);
-        let foot = relief.floor(p);
+        let foot = relief.ground(p);
         let (o, d) = (from.xz() - p, way.xz());
         let (a, half, c) = (d.length_squared(), o.dot(d), o.length_squared() - r * r);
         let root = half * half - a * c;

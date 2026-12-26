@@ -14,6 +14,7 @@ use sim::{
 };
 
 use crate::camp::Camp;
+use crate::dam::Deck;
 use crate::film::Film;
 use crate::guide::teaches;
 use crate::record::Record;
@@ -98,6 +99,8 @@ pub struct Play {
     pub astray: BTreeMap<u32, Vec2>,
     /// Ce que l'on contourne, à l'écran seulement, et de combien : voir `noel`.
     pub posts: Vec<(Vec2, f32)>,
+    /// Les barrages que l'on passe, à l'écran seulement : voir `dam`.
+    pub decks: Vec<Deck>,
     /// Les mercenaires qui attendent près des comptoirs, à l'écran seulement : voir `camp`.
     pub camps: Vec<Camp>,
     pub speed: u8,
@@ -176,6 +179,7 @@ impl Play {
             before: Vec::new(),
             astray: BTreeMap::new(),
             posts: Vec::new(),
+            decks: Vec::new(),
             camps: Vec::new(),
             events: Vec::new(),
             part: 0.0,

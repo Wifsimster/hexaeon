@@ -612,7 +612,7 @@ fn mark(
             Bars::Hurt => part < 1.0,
             Bars::Picked => false,
         };
-        let over = vec3(at.x, relief.floor(at) + tall(b.make, b.ground, b.age) + 0.25, at.y);
+        let over = vec3(at.x, relief.ground(at) + tall(b.make, b.ground, b.age) + 0.25, at.y);
         let wide = (radius(b.make) * 1.1).min(1.4);
         if !b.done() && b.owner == play.me {
             marks.bar(camera, over, (wide, 0.1), self::part(b), Ink::White);

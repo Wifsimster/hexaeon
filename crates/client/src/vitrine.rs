@@ -459,7 +459,7 @@ fn show(
                             let p = vec2(2.3 - 0.92 * n as f32, dam::PATH * (n % 3) as f32 * 0.3 - dam::PATH * 0.3);
                             let model = whole(&library, who, light).unwrap_or_else(|| someone(&library, who, (light, noel.on)));
                             let (look, _) = lay(model.mesh());
-                            let along = Transform::from_translation(vec3(p.x, dam::crest(weir.age, weir.ground, p), p.y));
+                            let along = Transform::from_translation(vec3(p.x, dam::crest(p), p.y));
                             commands.spawn((look, spot * along.with_rotation(Quat::from_rotation_y(FRAC_PI_2))));
                         }
                     }
