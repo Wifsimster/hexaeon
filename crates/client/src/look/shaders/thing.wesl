@@ -76,7 +76,7 @@ fn vertex(v: Vertex) -> Out {
     let sway = v.uv.x;
     if (sway > 0.0) {
         let t = globals.time;
-        let gust = noise0(P.xz * TILE * 0.09 - sky.wind.xy * t * 0.05).r;
+        let gust = noise0(P.xz * TILE * 0.09 - blown() * 0.05).r;
         let k = sky.wind.z * (0.35 + sky.wind.w * smoothstep(0.35, 0.75, gust));
         let beat = sin(t * 1.7 + seed * 40.0 + P.y * 0.2) * 0.5 + 0.5;
         let push = sky.wind.xy * sway * k * (0.55 + beat * 0.6);

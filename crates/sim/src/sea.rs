@@ -13,6 +13,7 @@ use crate::lore::Creed;
 use crate::math::length;
 use crate::terrain::{Terrain, Water};
 use crate::trade::Deal;
+use crate::wind::{Breath, haste, sails};
 use crate::works::{GOODS, Good, Make, Stock};
 use crate::world::{Building, Event, Target, World};
 
@@ -99,15 +100,39 @@ impl Harbor {
         self.lane.last().copied()
     }
 
-    /// Dans combien de pas il sera de retour, si rien ne le retient. `None` : il est à quai.
-    pub fn due(&self) -> Option<u32> {
-        let far = match self.leg {
+    /// Ce qu'il fait en un pas à cette distance du ponton, à l'aller ou au retour : une voile va avec le vent.
+    fn knots(&self, gone: i32, back: bool, wind: Option<Breath>) -> i32 {
+        let Some(wind) = wind.filter(|_| sails(self.age)) else { return KNOT };
+        let mut left = gone;
+        let legs = self.lane.windows(2).map(|w| (w[1].0 - w[0].0, w[1].1 - w[0].1));
+        let mut way = (0, 0);
+        for leg in legs {
+            way = leg;
+            left -= length(leg.0, leg.1);
+            if left < 0 {
+                break;
+            }
+        }
+        KNOT * haste(if back { (-way.0, -way.1) } else { way }, wind) / 100
+    }
+
+    /// Combien de pas il lui faut entre ces deux distances du ponton.
+    fn lasts(&self, (near, far): (i32, i32), back: bool, wind: Option<Breath>) -> i32 {
+        let stretch = 512;
+        let parts = (near..far).step_by(stretch).map(|d| ((far - d).min(stretch as i32) * 64, self.knots(d, back, wind)));
+        parts.map(|(long, pace)| long / pace).sum::<i32>() / 64
+    }
+
+    /// Dans combien de pas il sera de retour, si rien ne le retient et que le vent ne tourne pas. `None` : il est à quai.
+    pub fn due(&self, wind: Option<Breath>) -> Option<u32> {
+        let (home, whole) = (|from: i32| self.lasts((0, from), true, wind), self.reach());
+        let left = match self.leg {
             Leg::Landing | Leg::Lading => return None,
-            Leg::Out => 2 * self.reach() - self.gone + i32::from(AWAY) * KNOT,
-            Leg::Away => self.reach() + i32::from(AWAY - self.wait.min(AWAY)) * KNOT,
-            Leg::Back => self.gone,
+            Leg::Out => self.lasts((self.gone, whole), false, wind) + i32::from(AWAY) + home(whole),
+            Leg::Away => i32::from(AWAY - self.wait.min(AWAY)) + home(whole),
+            Leg::Back => home(self.gone),
         };
-        Some((far.max(0) / KNOT) as u32)
+        Some(left.max(0) as u32)
     }
 
     pub(crate) fn digits(&self) -> impl Iterator<Item = i32> {
@@ -230,7 +255,7 @@ impl World {
     }
 
     fn cast(&mut self, i: usize, kept: bool) {
-        let pace = self.pace;
+        let (pace, wind) = (self.pace, self.wind());
         let idle = |h: &Harbor| h.leg == Leg::Lading && h.load == [0; GOODS] && !kept && self.tick.is_multiple_of(GLANCE);
         let deal = self.buildings[i].harbor.as_ref().filter(|h| idle(h)).and_then(|_| self.voyage(&self.buildings[i]));
         let b = &mut self.buildings[i];
@@ -266,7 +291,7 @@ impl World {
             Leg::Lading if h.wait < LADING => h.wait += pace,
             Leg::Lading => (h.leg, h.gone) = (Leg::Out, 0),
             Leg::Out => {
-                h.gone += KNOT;
+                h.gone += h.knots(h.gone, false, wind);
                 if h.gone >= h.reach() {
                     (h.leg, h.gone, h.wait) = (Leg::Away, h.reach(), 0);
                 }
@@ -278,7 +303,7 @@ impl World {
             }
             Leg::Back if kept && h.gone < WAITS => {}
             Leg::Back => {
-                h.gone -= KNOT;
+                h.gone -= h.knots(h.gone, true, wind);
                 if h.gone <= 0 {
                     (h.leg, h.gone, h.wait) = (Leg::Landing, 0, 0);
                 }

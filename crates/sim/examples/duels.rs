@@ -13,8 +13,8 @@
 //! `cargo run --release -p sim --example duels -- éclaireurs [parties] [niveau]` : quand on trouve les autres.
 //! `cargo run --release -p sim --example duels -- mêlée` : à prix égal, qui l'emporte sur qui, et qui abat quoi.
 //! `cargo run --release -p sim --example duels -- allure [parties]` : ce que coûte un pas de la partie, à quatre, au fil du temps.
-//! `cargo run --release -p sim --example duels -- gardien [parties] [niveau]` : quand le géant se lève, contre qui, et comment
-//! cela finit.
+//! `cargo run --release -p sim --example duels -- gardien [parties] [niveau] [sans-vent]` : quand le géant se lève, contre qui, et
+//! comment cela finit.
 //! `cargo run --release -p sim --example duels -- légendes [parties] [niveau]` : qui se fait un nom, quand, et ce qu'il devient.
 //! `cargo run --release -p sim --example duels -- époques [parties] [niveau]` : quand on y entre, si personne n'attaque.
 
@@ -27,7 +27,7 @@ use sim::lore::CREEDS;
 use sim::math::length;
 use sim::{
     AGES, Biome, Bot, Building, Command, Creed, Event, Fog, GameMap, Good, Kind, Lesson, Level, Make, MapSize, Order, Rules,
-    Setup, Side, Sides, Target, Unit, Walk, World,
+    Setup, Side, Sides, Target, Twist, Unit, Walk, World,
 };
 
 /// Au bout de quarante minutes, personne n'a gagné.
@@ -425,7 +425,9 @@ fn find(games: u32, level: Level) {
 }
 
 /// Quand le gardien se lève, contre qui, ce qu'il abat et comment il rentre. Et combien de cases sont salies au fil du temps.
-fn giants(games: u32, level: Level) {
+fn giants(games: u32, level: Level, wind: bool) {
+    let cuts = (!wind).then_some(Twist::Wind).into_iter().collect();
+    let rules = Rules { cuts, ..Rules::default() };
     for (size, players) in [(MapSize::Small, 2), (MapSize::Medium, 2), (MapSize::Large, 4)] {
         let next = AtomicU32::new(0);
         let all = Mutex::new(Vec::<(u32, String)>::new());
@@ -438,7 +440,7 @@ fn giants(games: u32, level: Level) {
                         if k >= games {
                             return;
                         }
-                        let mut world = World::new(&Setup::new(format!("GARDIEN{k}"), size, players));
+                        let mut world = World::new(&Setup { rules, ..Setup::new(format!("GARDIEN{k}"), size, players) });
                         world.bots = (0..players).map(|p| Bot::new(p, level)).collect();
                         let mut line = world.giant.as_ref().map_or("personne".into(), |g| format!("{:?}", g.ground));
                         let (mut ruined, mut fallen) = (0, 0);
@@ -661,7 +663,7 @@ fn main() {
         Some("équipes") => return teams(games, level(3).unwrap_or(Level::Normal)),
         Some("éclaireurs") => return find(games, level(3).unwrap_or(Level::Normal)),
         Some("mêlée") => return fray(),
-        Some("gardien") => return giants(games, level(3).unwrap_or(Level::Normal)),
+        Some("gardien") => return giants(games, level(3).unwrap_or(Level::Normal), said(4).is_none()),
         Some("légendes") => return legends(games, level(3).unwrap_or(Level::Normal)),
         Some("allure") => return pace(said(2).and_then(|n| n.parse().ok()).unwrap_or(4)),
         Some("époques") => return epochs(games, level(3).unwrap_or(Level::Normal)),

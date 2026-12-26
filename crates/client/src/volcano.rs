@@ -28,8 +28,8 @@ pub fn puffs() -> Mesh {
     all
 }
 
-/// Une colonne de fumée. Ses bornes sont données d'avance : le maillage, lui, tient dans une boule.
+/// Une colonne de fumée. Ses bornes sont données d'avance, où que le vent la couche : le maillage, lui, tient dans une boule.
 pub fn plume(mesh: Handle<Mesh>, paints: &Paints) -> (Mesh3d, MeshMaterial3d<Paint>, Aabb, NotShadowCaster) {
-    let bounds = Aabb::from_min_max(vec3(-3.0, -2.5, -3.0), vec3(6.5, 7.5, 5.0));
+    let bounds = Aabb::from_min_max(vec3(-6.5, -2.5, -6.5), vec3(6.5, 7.5, 6.5));
     (Mesh3d(mesh), MeshMaterial3d(paints.smoke.clone()), bounds, NotShadowCaster)
 }

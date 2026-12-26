@@ -2,6 +2,7 @@
 
 pub mod cast;
 mod detail;
+mod gale;
 pub mod grass;
 pub mod lamps;
 pub mod library;
@@ -54,6 +55,9 @@ pub struct Sky {
     lamps: Vec4,
     /// Un géant qui marche : sa place, jusqu'où les arbres se couchent devant lui, et à quel point.
     pub giant: Vec4,
+    /// Ce que le vent a déjà emporté, et quand on l'a compté ; puis où il allait un peu plus tôt. Voir `gale.rs`.
+    drift: Vec4,
+    last: Vec4,
 }
 
 /// Une couleur de la palette, en lumière.
@@ -110,6 +114,8 @@ impl Default for Sky {
             ash: [Vec4::ZERO; 4],
             lamps: Vec4::ZERO,
             giant: Vec4::ZERO,
+            drift: Vec4::ZERO,
+            last: vec4(0.86, 0.5, 0.0, 0.0),
         }
     }
 }
@@ -350,7 +356,14 @@ impl Plugin for LookPlugin {
             .init_resource::<library::Library>()
             .init_resource::<veil::Veil>()
             .add_systems(PreStartup, mix)
-            .add_plugins((detail::DetailPlugin, studio::StudioPlugin, snow::SnowPlugin, night::NightPlugin, lamps::LampsPlugin))
+            .add_plugins((
+                detail::DetailPlugin,
+                studio::StudioPlugin,
+                snow::SnowPlugin,
+                gale::GalePlugin,
+                night::NightPlugin,
+                lamps::LampsPlugin,
+            ))
             .add_systems(Update, (grass::grow, veil::lift))
             .add_systems(PostUpdate, spread);
     }

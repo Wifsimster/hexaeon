@@ -268,7 +268,7 @@ pub fn stand(relief: &Relief, play: &Play, (x, z): (i32, i32), turn: u8) -> Tran
     upright(relief, place(&play.world.map, x, z), facing(turn))
 }
 
-fn upright(relief: &Relief, p: Vec2, angle: f32) -> Transform {
+pub fn upright(relief: &Relief, p: Vec2, angle: f32) -> Transform {
     Transform::from_xyz(p.x, relief.floor(p) - 0.02, p.y)
         .with_rotation(Quat::from_rotation_y(angle))
         .with_scale(Vec3::splat(SIZE))

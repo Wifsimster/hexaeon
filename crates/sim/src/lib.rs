@@ -33,6 +33,7 @@ pub mod trails;
 pub mod twist;
 mod walk;
 pub mod war;
+pub mod wind;
 pub mod wonder;
 pub mod works;
 pub mod world;

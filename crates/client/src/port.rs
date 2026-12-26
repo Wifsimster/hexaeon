@@ -425,7 +425,7 @@ pub fn doing(play: &Play, port: &Building) -> Option<Doing> {
         Leg::Landing | Leg::Lading => Doing::Idle,
         Leg::Back if kept => Doing::Kept,
         leg => {
-            let left = h.due().unwrap_or(0) * sim::TICK_MS as u32 / 1000;
+            let left = h.due(play.world.wind()).unwrap_or(0) * sim::TICK_MS as u32 / 1000;
             Doing::Sailing(left, (leg == Leg::Back).then_some(h.load))
         }
     })

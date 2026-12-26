@@ -890,6 +890,8 @@ texts! {
     TwistSootHint: "The smoke of industry soils the land around it, and its fields give less.", "Les fumées de l'industrie salissent la terre autour d'elles, et les champs y donnent moins.", "El humo de la industria ensucia la tierra a su alrededor, y sus campos dan menos.";
     TwistBands: "Mercenaries", "Mercenaires", "Mercenarios";
     TwistBandsHint: "Bands camp by the trading posts. Anyone can hire them, your rivals too.", "Des bandes campent aux comptoirs. N'importe qui peut les engager, tes rivaux aussi.", "Hay bandas acampadas junto a los puestos. Cualquiera puede contratarlas, tus rivales también.";
+    TwistWind: "Wind", "Vent", "Viento";
+    TwistWindHint: "It carries smoke and sparks away, drives the sails, and turns in winter.", "Il emporte les fumées et les flammèches, pousse les voiles, et tourne l'hiver.", "Se lleva el humo y las chispas, empuja las velas y cambia en invierno.";
     TwistLegends: "Legends", "Légendes", "Leyendas";
     TwistLegendsHint: "Whoever fights, hunts or explores enough makes a name and grows stronger, on every side.", "Qui se bat, chasse ou explore assez se fait un nom et devient plus fort, dans chaque camp.", "Quien lucha, caza o explora lo suficiente se hace un nombre y se vuelve más fuerte, en todos los bandos.";
     Without: "Without: {}", "Sans : {}", "Sin: {}";
@@ -1110,6 +1112,10 @@ texts! {
     SoilSooted: "Land soiled by smoke: {}% less food", "Terre salie par les fumées : {} % de nourriture en moins", "Tierra sucia por el humo: {} % menos de comida";
     SmokyHere: "Smoke nearby: this field would yield {}% less", "Des fumées à côté : ce champ rendrait {} % de moins", "Humo cerca: este campo rendiría un {} % menos";
     Smothers: "Its smoke would soil your fields: {}", "Ses fumées saliraient tes champs : {}", "Su humo ensuciaría tus campos: {}";
+    SmokesOver: "Its smoke would soil a rival's fields: {}", "Ses fumées iraient salir les champs d'un rival : {}", "Su humo ensuciaría los campos de un rival: {}";
+    WindyHere: "In full wind: this mill would yield {}% more", "En plein vent : ce moulin rendrait {} % de plus", "A pleno viento: este molino rendiría un {} % más";
+    WindyMill: "Mill in full wind: {}% more food", "Moulin en plein vent : {} % de nourriture en plus", "Molino a pleno viento: {} % más de comida";
+    Caught: "The wind carries the fire to our roofs!", "Le vent porte le feu sur nos toits !", "¡El viento lleva el fuego a nuestros tejados!";
     FieldSooted: "{}: soiled by smoke", "{} : la fumée salit la terre", "{}: el humo ensucia la tierra";
     AshHere: "Ash: half as much food again", "Cendres : moitié plus de nourriture", "Ceniza: la mitad más de comida";
     MistComes: "The mist is closing in behind you", "La brume se referme derrière toi", "La niebla se cierra a tu espalda";

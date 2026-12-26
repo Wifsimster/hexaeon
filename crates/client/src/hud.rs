@@ -912,6 +912,10 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
                 Soil::Sooted => _ = p.spawn(look.text(&lang.with(T::SoilSooted, POOR), 15.0, WARN)),
                 Soil::Wild => {}
             }
+            let brisk = play.world.brisk(b.ground, b.age, (b.x, b.z));
+            if brisk > 0 {
+                p.spawn(look.text(&lang.with(T::WindyMill, brisk), 15.0, GOOD));
+            }
         }
         // Tout en bas : ce qui s'écrit ou s'efface au-dessus ne déplace pas ces boutons sous la souris.
         if good.crafted() {
@@ -995,7 +999,7 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 let b = play.building(id)?;
                 let full = b.recipe().is_some_and(|r| world.full(play.me, r.gives.0));
                 let halt = (world.asleep(b), !b.queue.is_empty() && world.weary(play.me));
-                let ash = (b.make == Make::Field).then(|| world.earth(b.x, b.z));
+                let ash = (b.make == Make::Field).then(|| (world.earth(b.x, b.z), world.brisk(b.ground, b.age, (b.x, b.z))));
                 let study = (b.study.map(|s| s.lesson), mind::shelf(play, b.make).is_empty());
                 let need = b.recipe().and_then(|r| lack::short(play, b, r));
                 let when = (b.age, world.age(play.me), b.rise.map(|r| r.to), study, need);
@@ -1656,6 +1660,9 @@ fn advice(mut canvas: Canvas, picked: Res<Picked>) {
     });
 }
 
+/// Ce qu'une fumée doit faire à la terre pour qu'un champ, qui la soigne, en souffre quand même.
+const SOILS: i32 = -90;
+
 /// Au bout de la souris, pendant que l'on pose : pourquoi ce n'est pas possible, ou ce qu'il faut savoir de l'endroit.
 fn label(
     mut canvas: Canvas,
@@ -1677,8 +1684,21 @@ fn label(
         let smoke = || {
             let spoilt = play.world.smothers(play.me, (g.make, g.x, g.z));
             let poor = g.make == Make::Field && play.world.smoky(play.me, g.x, g.z);
-            let text = if poor { Some((T::SmokyHere, POOR)) } else { (spoilt > 0).then_some((T::Smothers, spoilt as i32)) };
-            text.map(|(text, n)| (lang.with(text, n), WARN))
+            // Le vent en porte chez les autres : ce que l'on connaît de leurs champs.
+            let theirs = play.buildings().filter(|b| b.make == Make::Field && !play.ours(b.owner));
+            let over = theirs.filter(|b| play.world.plume(play.me, (g.make, g.x, g.z), (b.x, b.z)) <= SOILS).count();
+            let text = match () {
+                () if poor => (T::SmokyHere, POOR),
+                () if spoilt > 0 => (T::Smothers, spoilt as i32),
+                () if over > 0 => (T::SmokesOver, over as i32),
+                () => return None,
+            };
+            Some((lang.with(text.0, text.1), WARN))
+        };
+        // Un moulin sur une hauteur, face au vent.
+        let brisk = || {
+            let more = play.world.brisk(picked.ground, play.world.age(play.me), (g.x, g.z));
+            (g.make == Make::Field && more > 0).then(|| (lang.with(T::WindyHere, more), GOOD))
         };
         // Près de l'eau, un marché est un port.
         let port = || {
@@ -1686,7 +1706,7 @@ fn label(
             lane.map(|_| (lang.get(T::PortHere).to_string(), GOOD))
         };
         let no = g.no.map(|no| (about::no(no, lang, play.world.age(play.me)), BAD));
-        (no.or_else(smoke).or_else(far).or_else(port), goods, tie)
+        (no.or_else(smoke).or_else(far).or_else(port).or_else(brisk), goods, tie)
     });
     let ghost = ghost.filter(|(text, goods, tie)| text.is_some() || !goods.is_empty() || tie.is_some());
     // À droite de la souris, ou à gauche s'il n'y a plus la place.

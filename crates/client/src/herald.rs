@@ -149,6 +149,8 @@ impl Herald {
                         _ if play.events.iter().any(near) => T::Burned,
                         Some(Target::Beast(_)) => T::Mauled,
                         Some(Target::Giant) => T::Trampled,
+                        // Personne n'a frappé : des flammèches, d'un toit à l'autre.
+                        None => T::Caught,
                         _ => T::Attacked,
                     };
                     self.alarm(at(*x, *z), (lang.get(text).into(), BAD), sound);

@@ -30,6 +30,8 @@ struct Sky {
     ash: array<vec4<f32>, 4>, // un volcan : sa place, la force de ses cendres, et jusqu'où elles vont
     lamps: vec4<f32>,     // la nuit : la force des lampes, et combien de fenêtres sont allumées
     giant: vec4<f32>,     // un géant qui marche : x, z, jusqu'où les arbres se couchent devant lui, et à quel point
+    drift: vec4<f32>,     // ce que le vent a déjà emporté : x, z, et quand on l'a compté
+    last: vec4<f32>,      // vers où il allait il y a un moment : x, z
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -57,6 +59,8 @@ struct Vertex {
 }
 
 fn lin(c: vec3<f32>) -> vec3<f32> { return c * c * (c * 0.305306 + 0.682171) + c * 0.012523; }
+// Ce que le vent a emporté jusqu'ici. Il tourne, et rien ne saute.
+fn blown() -> vec2<f32> { return sky.drift.xy + sky.wind.xy * (globals.time - sky.drift.z); }
 fn map_at(p: vec2<f32>) -> vec2<f32> { return (p + sky.deep.w) / (2.0 * sky.deep.w); }
 // À quel point le sol est tassé par les pas, de 0 à 1.
 fn trail_at(p: vec2<f32>) -> f32 { return sqrt(textureSampleLevel(trail_map, clamped, (p - sky.trail.xy) * sky.trail.zw, 0.0).r); }
@@ -89,7 +93,7 @@ fn shadow_at(P: vec3<f32>, N: vec3<f32>, frag: vec2<f32>) -> f32 {
 
 // L'ombre de nuages que personne ne voit passer.
 fn cloud_at(p: vec2<f32>) -> f32 {
-    let q = p * TILE * 0.021 - sky.wind.xy * globals.time * 0.006;
+    let q = p * TILE * 0.021 - blown() * 0.006;
     let n = noise0(q).r * 0.65 + noise0(q * 2.3 + 0.37).g * 0.35;
     return 1.0 - sky.gnd.w * smoothstep(0.5, 0.72, n);
 }
@@ -158,7 +162,7 @@ fn veiled(c: vec3<f32>, P: vec3<f32>) -> vec3<f32> {
     // La brume est une nappe : sa couleur ne dépend que de l'endroit de l'écran, rien n'y dessine de relief.
     let eye = view.world_position.xyz;
     let q = eye.xz + (P.xz - eye.xz) * (eye.y - 0.6) / max(eye.y - P.y, 0.1);
-    let drift = sky.wind.xy * globals.time;
+    let drift = blown();
     let n = noise0(q * 0.016 - drift * 0.0021).r * 0.62 + noise0(q * 0.047 - drift * 0.0043 + 0.4).g * 0.38;
     let mist = mix(sky.haze.rgb * vec3(0.4, 0.46, 0.56), sky.haze.rgb * vec3(0.74, 0.78, 0.82), smoothstep(0.3, 0.7, n));
     return mix(mist, o, smoothstep(0.18, 0.82, v.y + (puff.b - 0.5) * 0.24));
