@@ -4,14 +4,16 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
+use sim::Biome;
 
 use super::reel::{Side, Tape};
-use super::synth::{Clip, level, swell};
+use super::synth::{Clip, Wave, level, swell};
 use super::{Bank, Hum, Track, Voice, music, side};
 use crate::eye::Eye;
 use crate::game::{Isle, Session};
+use crate::look::night::Night;
 use crate::look::snow::Weather;
-use crate::relief::smooth;
+use crate::relief::{smooth, unplace};
 use crate::ui::Look;
 
 /// Deux prises différentes, une par oreille.
@@ -80,6 +82,48 @@ pub fn frost() -> Vec<f32> {
     stereo(one, 0.4)
 }
 
+/// Des grillons, chacun à son rythme et à sa place : trois coups d'archet, un silence.
+pub fn crickets() -> Vec<f32> {
+    const LONG: f32 = 19.0;
+    // Sa note, le temps entre deux chants, sa force, et de quel côté il est.
+    const ALL: [(f32, f32, f32, u32); 4] =
+        [(4150.0, 0.61, 1.0, 1), (4420.0, 0.83, 0.7, 2), (3890.0, 1.07, 0.55, 1), (4630.0, 0.72, 0.4, 2)];
+    let one = |seed| {
+        let mut c = Clip::new(LONG, seed * 71);
+        for (k, (note, every, force, side)) in ALL.into_iter().enumerate() {
+            let near = force * if side == seed { 1.0 } else { 0.35 };
+            for n in 0..((LONG - 0.4) / every) as usize {
+                // Il se tait de temps en temps.
+                if (n / 6 + k) % 4 == 3 {
+                    continue;
+                }
+                let at = 0.1 + n as f32 * every + 0.02 * ((n * 7 + k * 3) % 5) as f32;
+                for pulse in 0..3 {
+                    let part = near * (0.6 + 0.2 * pulse as f32);
+                    c = c.tone((at + pulse as f32 * 0.034, 0.024), part, Wave::Sine, |u| note * (1.0 - 0.02 * u), swell);
+                }
+            }
+        }
+        c.looped(0.4)
+    };
+    stereo(one, 0.3)
+}
+
+/// Un hibou, loin dans les bois : il appelle, puis se tait longtemps.
+pub fn owl() -> Vec<f32> {
+    let one = |seed| {
+        let mut c = Clip::new(27.0, seed * 83);
+        for (at, long, note) in
+            [(3.0, 0.55, 392.0), (4.1, 0.2, 370.0), (4.4, 0.95, 384.0), (17.0, 0.5, 388.0), (18.0, 1.0, 376.0)]
+        {
+            c = c.tone((at, long), 1.0, Wave::Sine, |u| note * (0.97 + 0.04 * swell(u)), swell);
+            c = c.tone((at, long), 0.16, Wave::Sine, |u| 2.0 * note * (0.97 + 0.04 * swell(u)), swell);
+        }
+        c.room(0.45, 1.6).looped(1.0)
+    };
+    stereo(one, 0.3)
+}
+
 /// Ce que l'on se bat : chaque coup échauffe, le calme refroidit.
 #[derive(Resource, Default)]
 pub struct Fray {
@@ -122,10 +166,17 @@ fn strength(track: Track, coast: f32, zoom: f32, snow: f32, playing: bool) -> f3
     }
 }
 
+/// La nuit, très bas : les grillons tant qu'il ne gèle pas, le hibou là où il y a des bois. Près de la mer, elle les couvre.
+fn dark(night: f32, snow: f32, coast: f32, zoom: f32, woods: bool) -> [(Track, f32); 2] {
+    let calm = night * (1.0 - snow).powi(2) * (0.35 + 0.65 * smooth(0.0, 6.0, coast)) * (1.0 - 0.6 * zoom);
+    [(Track::Crickets, 0.09 * calm), (Track::Owl, if woods { 0.13 * calm } else { 0.0 })]
+}
+
 pub fn around(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    (eye, isle, bank, weather, hum): (Res<Eye>, Res<Isle>, Res<Bank>, Res<Weather>, Res<Hum>),
+    (eye, isle, bank, hum): (Res<Eye>, Res<Isle>, Res<Bank>, Res<Hum>),
+    (weather, night): (Res<Weather>, Res<Night>),
     session: Res<Session>,
     mut fray: ResMut<Fray>,
     mut tapes: ResMut<Assets<Tape>>,
@@ -140,6 +191,12 @@ pub fn around(
     let mut wanted: HashMap<Track, (f32, f32)> = HashMap::from([(Track::Fray, (fray.loud, 0.0))]);
     for track in [Track::Sea, Track::Wind, Track::Frost] {
         wanted.insert(track, (strength(track, coast, eye.zoom(), weather.snow, eye.playing), 0.0));
+    }
+    if let Some(play) = &session.play {
+        let (x, z) = unplace(&play.world.map, eye.at);
+        let woods = play.world.land.cell(x, z).is_some_and(|c| play.world.map.terrain.biome[c] == Biome::Forest);
+        let all = dark(night.lamps, weather.snow, coast, eye.zoom(), woods);
+        wanted.extend(all.map(|(track, loud)| (track, (loud, 0.0))));
     }
     if session.film().is_none() {
         wanted.extend(hum.0.iter().map(|(craft, (loud, place))| (Track::Craft(*craft), (*loud, side(*place, &eye)))));
@@ -307,6 +364,19 @@ mod tests {
         assert!(at(Track::Sea, 0.0, 0.3) > 4.0 * at(Track::Sea, 20.0, 0.3));
         assert!(at(Track::Wind, 9.0, 1.0) > 2.0 * at(Track::Wind, 9.0, 0.0));
         assert_eq!(at(Track::Frost, 9.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn crickets_sing_on_summer_nights_only() {
+        let loud = |night, snow, woods| dark(night, snow, 9.0, 0.3, woods).map(|(_, loud)| loud);
+        assert_eq!(loud(0.0, 0.0, true), [0.0; 2], "le jour");
+        assert_eq!(loud(1.0, 1.0, true), [0.0; 2], "sous la neige");
+        let [crickets, owl] = loud(1.0, 0.0, false);
+        assert!(crickets > 0.02 && crickets < strength(Track::Wind, 9.0, 0.3, 0.0, true) && owl == 0.0);
+        assert!(loud(1.0, 0.0, true)[1] > 0.02);
+        // Ils se taisent vraiment entre deux chants, et rien ne sature.
+        let song = super::crickets();
+        assert!(song.iter().all(|v| v.abs() <= 0.31) && song.iter().filter(|v| v.abs() < 0.001).count() > song.len() / 4);
     }
 
     /// Une bataille à tant de coups par seconde, pendant tant de secondes. Rend la force des tambours à la fin.

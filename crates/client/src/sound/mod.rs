@@ -112,6 +112,9 @@ pub enum Track {
     Wind,
     /// Le vent d'hiver.
     Frost,
+    /// La nuit : les grillons, et le hibou des forêts.
+    Crickets,
+    Owl,
     /// Les tambours de la bataille.
     Fray,
     /// Un air d'une époque, ou du menu.
@@ -122,7 +125,8 @@ impl Track {
     fn bus(self) -> Bus {
         match self {
             Self::Noise(noise) => noise.bus(),
-            Self::Craft(_) | Self::Cry(_) | Self::Answer(..) | Self::Sea | Self::Wind | Self::Frost => Bus::Effects,
+            Self::Craft(_) | Self::Cry(_) | Self::Answer(..) => Bus::Effects,
+            Self::Sea | Self::Wind | Self::Frost | Self::Crickets | Self::Owl => Bus::Effects,
             Self::Song(..) | Self::Fray => Bus::Music,
         }
     }
@@ -254,6 +258,8 @@ fn make(track: Track) -> Vec<Reel> {
         Track::Sea => (vec![air::sea()], true),
         Track::Wind => (vec![air::wind()], true),
         Track::Frost => (vec![air::frost()], true),
+        Track::Crickets => (vec![air::crickets()], true),
+        Track::Owl => (vec![air::owl()], true),
         Track::Fray => (vec![music::fray()], true),
         Track::Song(age, k) => (vec![music::song(age.map(usize::from), k)], true),
     };
@@ -280,7 +286,7 @@ fn stores() -> impl Iterator<Item = Track> {
         .chain([Track::Sea, Track::Wind])
         .chain(answers)
         .chain(Craft::ALL.map(Track::Craft))
-        .chain([Track::Fray, Track::Frost])
+        .chain([Track::Fray, Track::Frost, Track::Crickets, Track::Owl])
         .chain(cries)
 }
 

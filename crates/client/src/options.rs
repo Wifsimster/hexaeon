@@ -122,7 +122,7 @@ fn restore(s: &mut Settings, tab: Tab) {
         }
         Tab::Image => {
             (s.display, s.monitor, s.vsync, s.limit) = (usual.display, usual.monitor, usual.vsync, usual.limit);
-            (s.show_fps, s.bright, s.details) = (usual.show_fps, usual.bright, usual.details);
+            (s.show_fps, s.bright, s.night, s.details) = (usual.show_fps, usual.bright, usual.night, usual.details);
         }
         Tab::Sound => {
             (s.volume, s.music, s.effects, s.clicks) = (usual.volume, usual.music, usual.effects, usual.clicks);
@@ -435,6 +435,7 @@ impl Draw<'_> {
         });
         self.line(p, T::ShowFps, None, |p| self.switch(p, |s| &mut s.show_fps));
         self.line(p, T::Bright, None, |p| self.dial(p, |s| &mut s.bright, (60, 150)));
+        self.line(p, T::Night, Some(T::NightHint), |p| self.switch(p, |s| &mut s.night));
 
         self.line(p, T::Quality, None, |p| {
             let names = [T::QualityLow, T::QualityMedium, T::QualityHigh].into_iter().zip(Details::PRESETS);

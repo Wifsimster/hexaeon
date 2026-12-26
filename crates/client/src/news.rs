@@ -11,7 +11,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use image_webp::{DecodingError, WebPDecoder};
-use sim::{Biome, Kind, Make};
+use sim::{Biome, Make};
 
 use crate::look::studio::{Order, Shot, Studio, Token};
 use crate::settings::{Settings, VERSION, option};
@@ -37,6 +37,14 @@ macro_rules! film {
 
 /// La plus récente d'abord. Les plus vieilles s'en vont avec leur film : huit suffisent.
 pub static NOTES: [Note; 8] = [
+    Note {
+        id: 27,
+        fix: false,
+        title: T::NoteNight,
+        text: T::NoteNightText,
+        shot: Shot::House(Make::Hut, Biome::Meadow, 2),
+        film: film!("nuit"),
+    },
     Note {
         id: 26,
         fix: false,
@@ -78,14 +86,6 @@ pub static NOTES: [Note; 8] = [
         text: T::NoteOnlineText,
         shot: Shot::Token(Token::Multi),
         film: film!("en-ligne"),
-    },
-    Note {
-        id: 19,
-        fix: false,
-        title: T::NoteSounds,
-        text: T::NoteSoundsText,
-        shot: Shot::Folk(Kind::Caravan),
-        film: film!("sons"),
     },
 ];
 

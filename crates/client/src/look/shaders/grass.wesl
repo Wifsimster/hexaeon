@@ -60,6 +60,7 @@ fn vertex(@location(0) foot3: vec3<f32>, @location(1) blade: vec3<f32>, @locatio
 
 @fragment
 fn fragment(in: Out) -> @location(0) vec4<f32> {
-    let c = lit(in.col, vec3(0.0, 1.0, 0.0), in.pos, mix(0.86, 1.0, in.up), 0.25, in.clip.xy);
+    let up = vec3(0.0, 1.0, 0.0);
+    let c = lit(in.col, up, in.pos, mix(0.86, 1.0, in.up), 0.25, in.clip.xy) + in.col * lamp_at(in.pos, up, 0.0);
     return vec4(hazed(c, in.pos), 1.0);
 }

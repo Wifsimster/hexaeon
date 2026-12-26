@@ -7,6 +7,8 @@ struct Out {
     @location(4) sway_glow: vec2<f32>,
     @location(5) snow: f32,
     @location(6) heat: f32,
+    @location(7) rise: f32,         // la hauteur au-dessus de son pied
+    @location(8) lamp: vec4<f32>,   // une vitre allumée : sa couleur, et à quel point
 }
 
 @vertex
@@ -65,6 +67,22 @@ fn vertex(v: Vertex) -> Out {
         let soot = care_at(m[3].xz, seed - 0.5).y;
         hue = mix(hue, vec3(0.44, 0.39, 0.3) * (0.35 + hue.g * 0.85), soot * 0.72);
     }
+    out.rise = P.y - m[3].y;
+    out.lamp = vec4(0.0);
+    // La nuit, le verre s'éclaire : celui d'une maison habitée à son heure, celui d'une lampe quand on l'allume. Le laiton et
+    // le chrome brillent aussi, mais ne sont pas bleutés ; une flaque l'est, mais elle est à plat par terre. Voir `lamps.rs`.
+    if (sky.lamps.y > 0.0 && (coat == 0xffdfu || coat == 0xf7ffu) && i32(v.uv.y * 3.0 + 0.5) == 1) {
+        let glass = step(0.1, min(v.color.g, v.color.b) - v.color.r);
+        if (coat == 0xf7ffu) {
+            let own = vec3(f32((tag >> 11u) & 31u) / 31.0, f32((tag >> 5u) & 63u) / 63.0, f32(tag & 31u) / 31.0);
+            out.lamp = vec4(lin(own) * 2.3, glass);
+        } else {
+            let side = fract(dot(round(v.normal * 2.0), vec3(0.37, 0.61, 0.23)));
+            let turn = fract(seed * 7.0) * 0.6 + side * 0.25;
+            let warm = mix(vec3(2.0, 0.72, 0.13), vec3(2.2, 1.05, 0.26), fract(seed * 13.0 + side));
+            out.lamp = vec4(warm, glass * step(v.normal.y * step(v.position.y, 0.2), 0.8) * smoothstep(turn, turn + 0.1, sky.lamps.y));
+        }
+    }
     out.col = vec4(lin(hue) * lin(tint), v.color.a);
     out.sway_glow = v.uv;
     // La neige tient en altitude, jamais sur un volcan, et partout l'hiver.
@@ -99,14 +117,16 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
         let flat = N.y + (n - 0.5) * 0.35 - 0.3 * leaf;
         albedo = mix(albedo, vec3(0.8, 0.86, 0.95), smoothstep(0.28, 0.62, flat) * in.snow * (1.0 - 0.12 * leaf));
     }
-    var c = lit(albedo, N, in.pos, in.col.a, leaf, in.clip.xy);
+    var c = lit(albedo, N, in.pos, in.col.a, leaf, in.clip.xy) + albedo * lamp_at(in.pos, N, in.rise) * mix(in.col.a, 1.0, 0.3);
     c += vec3(1.5, 0.36, 0.05) * in.heat;
     let glow = i32(in.sway_glow.y * 3.0 + 0.5);
     if (glow == 1) {
         let V = normalize(view.world_position.xyz - in.pos);
         c += sky.top.rgb * 0.5 * (0.2 + pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0));
+        // Derrière la vitre, la lampe est quelque part : tout n'y est pas aussi clair.
+        c = mix(c, in.lamp.rgb * mix(0.42, 1.35, smoothstep(0.34, 0.66, n)), in.lamp.a);
     } else if (glow == 2) {
-        c = in.col.rgb * 1.9;
+        c = in.col.rgb * (1.9 + 0.6 * sky.lamps.y);
     } else if (glow == 3) {
         // Une pierre qui luit de l'intérieur, plus claire sur ses arêtes.
         let V = normalize(view.world_position.xyz - in.pos);

@@ -475,7 +475,7 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     }
     let ao = mix(1.0, 0.82, smoothstep(0.2, 1.0, shape.a));
     N = normalize(mix(N, vec3(0.0, 1.0, 0.0), pool));
-    var o = lit(c, N, P, ao, 0.0, in.clip.xy);
+    var o = lit(c, N, P, ao, 0.0, in.clip.xy) + c * lamp_at(P, N, 0.0);
     let V = normalize(view.world_position.xyz - P);
     let H = normalize(V + sky.sun.xyz);
     o += (sky.sun_col.rgb * pow(clamp(dot(N, H), 0.0, 1.0), 24.0) * 0.3 + sky.top.rgb * pow(1.0 - clamp(V.y, 0.0, 1.0), 2.0) * 0.4) * shine * (1.0 - snow) + glow;
