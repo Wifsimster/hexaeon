@@ -62,10 +62,16 @@ pub struct Sky {
     pub brook: Vec4,
     /// Où en est l'eau de chacune, et à quelle vitesse. Voir `brook::Flow::told`.
     pub flows: [Vec4; 3 * BROOKS],
+    /// Les coulées de lave : où commence leur carte, puis une unité dans cette carte ; zéro s'il n'y en a pas.
+    pub lava: Vec4,
+    /// Où en est chacune. Voir `lava::Flow::told`.
+    pub melts: [Vec4; 3 * MELTS],
 }
 
 /// Combien de rivières détournées on montre à la fois, au plus.
 pub const BROOKS: usize = 8;
+/// Et combien de coulées de lave.
+pub const MELTS: usize = 3;
 
 /// Une couleur de la palette, en lumière.
 fn tone(hex: u32, k: f32, w: f32) -> Vec4 {
@@ -125,6 +131,8 @@ impl Default for Sky {
             last: vec4(0.86, 0.5, 0.0, 0.0),
             brook: Vec4::ZERO,
             flows: [Vec4::ZERO; 3 * BROOKS],
+            lava: Vec4::ZERO,
+            melts: [Vec4::ZERO; 3 * MELTS],
         }
     }
 }
@@ -138,6 +146,10 @@ impl Sky {
     fn still(mut self) -> Self {
         (self.wind.z, self.gnd.w, self.haze.w) = (0.0, 0.0, 0.0);
         self
+    }
+    /// Vers où il souffle, et avec quelle force.
+    pub fn blows(&self) -> Vec2 {
+        self.wind.xy() * self.wind.z
     }
     /// Les cartes de l'île couvrent un carré de ce demi-côté.
     pub fn over(&mut self, half: f32) {
@@ -159,6 +171,8 @@ pub enum Kind {
     Wake,
     /// L'eau d'une rivière que l'on détourne.
     Brook,
+    /// La lave qui descend d'un volcan.
+    Lava,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
@@ -188,6 +202,8 @@ pub struct Paint {
     glow: Handle<Image>,
     #[texture(12)]
     brook: Handle<Image>,
+    #[texture(13)]
+    lava: Handle<Image>,
     kind: Kind,
 }
 
@@ -301,6 +317,7 @@ pub struct Paints {
     pub air: Handle<Paint>,
     pub wake: Handle<Paint>,
     pub brook: Handle<Paint>,
+    pub lava: Handle<Paint>,
     /// Le bâtiment que l'on s'apprête à poser : là où il tient, et là où il ne tient pas.
     pub ghost: [Handle<Paint>; 2],
     /// Celle des choses, sans vent ni nuages ni brouillard, où que l'on soit : pour les photos.
@@ -308,10 +325,10 @@ pub struct Paints {
 }
 
 impl Paints {
-    fn all(&self) -> [&Handle<Paint>; 11] {
+    fn all(&self) -> [&Handle<Paint>; 12] {
         let [good, bad] = &self.ghost;
-        let Self { thing, ground, grass, water, smoke, fire, air, wake, brook, .. } = self;
-        [thing, ground, grass, water, smoke, fire, air, wake, brook, good, bad]
+        let Self { thing, ground, grass, water, smoke, fire, air, wake, brook, lava, .. } = self;
+        [thing, ground, grass, water, smoke, fire, air, wake, brook, lava, good, bad]
     }
 
     /// Une autre île : toutes les matières lisent ses cartes.
@@ -334,6 +351,15 @@ impl Paints {
             }
         }
     }
+
+    /// Une coulée de plus : la carte de toutes celles du moment.
+    pub fn burn(&self, lava: &Handle<Image>, paints: &mut Assets<Paint>) {
+        for handle in self.all() {
+            if let Some(mut p) = paints.get_mut(handle) {
+                p.lava = lava.clone();
+            }
+        }
+    }
 }
 
 fn mix(mut commands: Commands, sky: Res<Sky>, mut images: ResMut<Assets<Image>>, mut paints: ResMut<Assets<Paint>>) {
@@ -344,15 +370,16 @@ fn mix(mut commands: Commands, sky: Res<Sky>, mut images: ResMut<Assets<Image>>,
     let mut make = |sky, kind| {
         let (shape, ways, soil) = (blank.clone(), blank.clone(), blank.clone());
         let (noise, cobble, trail) = (noise.clone(), cobble.clone(), bare.clone());
-        let ([kerbs, lays], glow, brook) = (roads.clone(), unlit.clone(), blank.clone());
-        paints.add(Paint { sky, noise, shape, ways, cobble, trail, soil, kerbs, lays, glow, brook, kind })
+        let ([kerbs, lays], glow, brook, lava) = (roads.clone(), unlit.clone(), blank.clone(), blank.clone());
+        paints.add(Paint { sky, noise, shape, ways, cobble, trail, soil, kerbs, lays, glow, brook, lava, kind })
     };
     let still = make(sky.still(), Kind::Thing);
-    let [thing, ground, grass, water, smoke, fire, air, wake, brook] =
-        [Kind::Thing, Kind::Ground, Kind::Grass, Kind::Water, Kind::Smoke, Kind::Fire, Kind::Air, Kind::Wake, Kind::Brook]
-            .map(|kind| make(*sky, kind));
+    let [thing, ground, grass, water, smoke] =
+        [Kind::Thing, Kind::Ground, Kind::Grass, Kind::Water, Kind::Smoke].map(|kind| make(*sky, kind));
+    let [fire, air, wake, brook, lava] =
+        [Kind::Fire, Kind::Air, Kind::Wake, Kind::Brook, Kind::Lava].map(|kind| make(*sky, kind));
     let ghost = [vec4(0.72, 1.0, 0.76, 0.2), vec4(1.0, 0.13, 0.07, 0.8)].map(|wash| make(Sky { wash, ..*sky }, Kind::Thing));
-    commands.insert_resource(Paints { thing, ground, grass, water, smoke, fire, air, wake, brook, ghost, still });
+    commands.insert_resource(Paints { thing, ground, grass, water, smoke, fire, air, wake, brook, lava, ghost, still });
 }
 
 fn spread(sky: Res<Sky>, paints: Res<Paints>, mut all: ResMut<Assets<Paint>>) {
@@ -381,6 +408,7 @@ impl Plugin for LookPlugin {
             (Kind::Air, "air", include_str!("shaders/air.wesl")),
             (Kind::Wake, "wake", include_str!("shaders/wake.wesl")),
             (Kind::Brook, "brook", concat!(include_str!("shaders/water.wesl"), include_str!("shaders/brook.wesl"))),
+            (Kind::Lava, "lava", include_str!("shaders/lava.wesl")),
         ] {
             let source = format!("{}\n{own}", include_str!("shaders/common.wesl"));
             let _ = shaders.insert(&shader_of(kind), Shader::from_wesl(source, format!("embedded://hexaeon/{name}.wesl")));

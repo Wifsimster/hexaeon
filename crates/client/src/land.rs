@@ -71,7 +71,7 @@ pub struct Grown;
 
 /// Ce que l'on ôte pour bâtir.
 #[derive(Component)]
-struct Loose;
+pub struct Loose;
 
 /// Ce qui flotte monte et descend avec la mer.
 #[derive(Component)]
@@ -83,11 +83,15 @@ struct Stump(u32);
 
 /// Un arbre que l'on vient d'abattre : comment il se tenait, l'axe autour duquel il bascule, et son avancée.
 #[derive(Component)]
-struct Felled(Quat, Vec3, f32);
+pub struct Felled(pub Quat, pub Vec3, pub f32);
 
 /// Ce qui se récolte dans chaque case, et si on le montre déjà entamé.
 #[derive(Resource, Default)]
-struct Crops(HashMap<u32, (Vec<Entity>, bool)>);
+pub struct Crops(pub HashMap<u32, (Vec<Entity>, bool)>);
+
+/// Les cases du trajet d'une coulée de lave, et si elle les a prises : ses arbres, c'est elle qui s'en charge. Voir `lava/toll.rs`.
+#[derive(Resource, Default)]
+pub struct Burnt(pub HashMap<u32, bool>);
 
 /// Ce qui ne se voit qu'entre deux distances, et son rang quand les réglages éclaircissent les petites choses.
 #[derive(Component)]
@@ -402,6 +406,21 @@ pub fn turf(relief: &Relief, corner: Vec2) -> Option<Mesh> {
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
             .with_inserted_indices(Indices::U32(idx))
     })
+}
+
+/// La hauteur du sol tel qu'on le dessine, entre les points de ses mailles. Voir `turf`.
+pub fn lies(relief: &Relief, p: Vec2) -> f32 {
+    let q = (p + relief.half) * MESH as f32;
+    let (from, f) = (q.floor(), q.fract());
+    let at = |x: f32, y: f32| relief.height((from + vec2(x, y)) / MESH as f32 - relief.half);
+    let (right, below) = (at(1.0, 0.0), at(0.0, 1.0));
+    if f.x + f.y < 1.0 {
+        let own = at(0.0, 0.0);
+        own + (right - own) * f.x + (below - own) * f.y
+    } else {
+        let own = at(1.0, 1.0);
+        own + (below - own) * (1.0 - f.x) + (right - own) * (1.0 - f.y)
+    }
 }
 
 /// Ce qui pousse ou traîne sur chaque case, posé en une fois.
@@ -792,7 +811,7 @@ fn harvest(
     flowers: Query<(Entity, &Transform), (With<Grown>, With<NotShadowCaster>, Without<Loose>)>,
     mut shapes: Query<(&mut Mesh3d, &Transform)>,
     (mut wait, mut later, mut cleared): (Local<f32>, Local<Vec<u32>>, Local<(u32, HashSet<u32>)>),
-    (mut frozen, mut paved): (Local<bool>, Local<u32>),
+    (mut frozen, mut paved, burnt): (Local<bool>, Local<u32>, Res<Burnt>),
 ) {
     let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
     let world = &play.world;
@@ -825,7 +844,7 @@ fn harvest(
             gone.for_each(|e| commands.entity(e).despawn());
         }
     }
-    for cell in later.extract_if(.., |cell| seen(*cell)) {
+    for cell in later.extract_if(.., |cell| seen(*cell) && !burnt.0.contains_key(cell)) {
         let Some((all, _)) = crops.0.remove(&cell) else { continue };
         let (tree, a) = (t.deposit[cell as usize] == Deposit::None, dice(cell * 5) * TAU);
         for e in all {
@@ -998,7 +1017,7 @@ fn sprout(
     mut crops: ResMut<Crops>,
     stumps: Query<(Entity, &Stump)>,
     mut places: Query<&mut Transform, With<Grown>>,
-    mut sprouts: Local<Sprouts>,
+    (mut sprouts, burnt): (Local<Sprouts>, Res<Burnt>),
 ) {
     let (Some(play), Some(relief)) = (&session.play, &isle.relief) else { return };
     let (world, dt) = (&play.world, time.delta_secs().min(0.1));
@@ -1023,7 +1042,8 @@ fn sprout(
         let young = world.saplings.iter().map(|s| (s.cell, SHOOT.0 * 0.4));
         let wild = (0..grid.len() as u32).filter(|&c| stands(c)).map(|c| (c, if anew { 1.0 } else { SHOOT.1 }));
         for (cell, size) in young.chain(wild) {
-            if !crops.0.contains_key(&cell) && !sprouts.all.contains_key(&cell) && sees(cell) {
+            let free = !crops.0.contains_key(&cell) && !sprouts.all.contains_key(&cell) && burnt.0.get(&cell) != Some(&true);
+            if free && sees(cell) {
                 // Sur la cendre, ce qui repousse est vert : seuls les vieux troncs ont brûlé.
                 let land = match world.map.terrain.biome[cell as usize] {
                     Biome::Volcano => Biome::Mountain,
@@ -1037,6 +1057,7 @@ fn sprout(
     let fate = |cell: u32| {
         let known = world.saplings.binary_search_by_key(&cell, |s| s.cell);
         match known {
+            _ if burnt.0.get(&cell) == Some(&true) => 0.0,
             _ if stands(cell) => 1.0,
             Ok(k) => SHOOT.0 + (SHOOT.1 - SHOOT.0) * world.saplings[k].grown(world.tick) as f32 / 1000.0,
             Err(_) => 0.0,
@@ -1109,6 +1130,7 @@ pub struct LandPlugin;
 impl Plugin for LandPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Crops>()
+            .init_resource::<Burnt>()
             .add_systems(Startup, prepare)
             .add_systems(Update, ((raise, settle, plant, harvest, drown, sprout, tend).chain(), topple));
     }
@@ -1117,6 +1139,26 @@ impl Plugin for LandPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_lies_on_the_ground_touches_it() {
+        let relief = Relief::new(&GameMap::generate(&sim::Setup::new("GEYSER", sim::MapSize::Small, 2)));
+        let (mut spots, count) = (0, (relief.half * 2.0 / PATCH).ceil() as i32);
+        for (i, j) in (0..count).flat_map(|j| (0..count).map(move |i| (i, j))) {
+            let corner = vec2(i as f32, j as f32) * PATCH - relief.half;
+            let Some(mesh) = turf(&relief, corner) else { continue };
+            let pos = mesh.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|a| a.as_float3()).unwrap();
+            let idx: Vec<usize> = mesh.indices().unwrap().iter().collect();
+            for face in idx.chunks(3).step_by(7) {
+                let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(pos[face[k]]));
+                for on in [(a + b + c) / 3.0, a * 0.7 + b * 0.2 + c * 0.1, a * 0.1 + b * 0.1 + c * 0.8] {
+                    assert!((lies(&relief, on.xz()) - on.y).abs() < 2e-3, "{on} : {}", lies(&relief, on.xz()));
+                    spots += 1;
+                }
+            }
+        }
+        assert!(spots > 10_000, "{spots}");
+    }
 
     /// Chaque point d'un bosquet dit le pied de son arbre, comme `thing.wesl` le relit : aucun arbre n'est loin du sien.
     #[test]

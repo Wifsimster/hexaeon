@@ -63,7 +63,7 @@ pub struct Scars(pub Vec<(Vec2, f32, f32)>);
 
 /// Ce qui reste de la secousse d'un pas, de 0 à 1.
 #[derive(Resource, Default)]
-struct Tremor(f32);
+pub struct Tremor(pub f32);
 
 /// Les corps et les nids déjà montés, de près et de loin.
 #[derive(Resource, Default)]

@@ -42,11 +42,12 @@ pub(crate) enum Step {
 impl World {
     /// Chacun à sa tâche, le combat d'abord.
     pub(crate) fn toil(&mut self) {
+        let shy = self.shy();
         for k in 0..self.units.len() {
             let u = &mut self.units[k];
             u.busy = false;
             u.cool = u.cool.saturating_sub(1);
-            if u.hp <= 0 || self.fight(k) {
+            if u.hp <= 0 || shy.get(k) == Some(&true) || self.fight(k) {
                 continue;
             }
             match self.units[k].task {
@@ -89,8 +90,9 @@ impl World {
         }
     }
 
-    /// Va jusque-là, si l'on n'y est pas déjà.
+    /// Va jusque-là, si l'on n'y est pas déjà. Tant qu'une coulée de lave ferme peut-être le chemin, on attend au lieu de renoncer.
     pub(crate) fn approach(&mut self, k: usize, x: i32, z: i32, spot: Spot, reach: i32) -> Step {
+        let molten = !self.land.hot().is_empty();
         let u = &mut self.units[k];
         match u.goal {
             Some(g) if (g.x, g.z, g.spot) == (x, z, spot) => return Step::Walking,
@@ -101,7 +103,7 @@ impl World {
             _ => {}
         }
         if u.lost >= TRIES {
-            return Step::Lost;
+            return if molten { Step::Walking } else { Step::Lost };
         }
         u.lost += 1;
         u.goal = Some(Goal::to(x, z, spot, reach));
@@ -183,12 +185,12 @@ impl World {
             }
             return;
         }
-        // Le rocher reviendra avec la marée basse : on l'attend au sec.
-        if self.awash(cell as usize) {
+        // Le rocher reviendra avec la marée basse, ou quand la lave aura refroidi : on l'attend à l'abri.
+        let (x, z) = self.land.grid().center(cell as usize);
+        if self.awash(cell as usize) || self.molten(cell as usize) || self.exposed((x, z), FACE) {
             self.units[k].goal = None;
             return;
         }
-        let (x, z) = self.land.grid().center(cell as usize);
         let step = if self.land.terrain.deposit[cell as usize] == Deposit::None {
             // Chacun son arbre.
             let (x, z) = around(x, z, u.id as i32 * 7, 420);
@@ -256,8 +258,10 @@ impl World {
         let road = self.land.flow(Spot::Building(depot), self.tick);
         let crew = self.crew();
         let grid = self.land.grid();
+        let scalding = self.scalding();
         let cells = (0..grid.len()).filter(|&c| self.land.good(c) == Some(good) && grid.distance(c, from) <= SEARCH);
-        let free = cells.filter(|&c| !self.crowded(c as u32, &crew));
+        let cool = cells.filter(|&c| !scalding(grid.center(c).0, grid.center(c).1));
+        let free = cool.filter(|&c| !self.crowded(c as u32, &crew));
         let price = |c: usize| {
             let back = grid.near(c).map(|j| road[j]).min().unwrap_or(FAR).min(road[c]);
             (back < FAR).then_some((10 * grid.distance(c, from) + back / 2, c as u32))
@@ -292,6 +296,10 @@ impl World {
         }
         if self.asleep(b) {
             return self.rest(k);
+        }
+        if self.beset(b) || self.land.cell(x, z).is_some_and(|c| self.molten(c)) {
+            self.units[k].goal = None;
+            return;
         }
         let open = b.open();
         let step = if b.make.solid() {
@@ -339,6 +347,10 @@ impl World {
             let make = b.make;
             return self.settle_in(k, site, make);
         }
+        if self.beset(b) {
+            self.units[k].goal = None;
+            return;
+        }
         match self.approach_building(k, site) {
             Step::Walking => {}
             Step::Lost => self.abandon(k),
@@ -356,6 +368,10 @@ impl World {
         let owner = self.units[k].owner;
         let Some(b) = self.building(id).filter(|b| b.owner == owner && b.hp > 0) else { return self.finish(k) };
         if !b.hurt() {
+            // La lave le brûle encore : on ne le quitte pas.
+            if self.licked(b) {
+                return;
+            }
             let (works, u) = (b.recipe().is_some(), &self.units[k]);
             let free = u.next.is_empty() && !matches!(u.habit, Some(Task::Work(_)));
             if works && free && self.staff(id) == 0 {
@@ -363,6 +379,10 @@ impl World {
                 return self.begin(k, Task::Work(id));
             }
             return self.finish(k);
+        }
+        if self.beset(b) {
+            self.units[k].goal = None;
+            return;
         }
         match self.approach_building(k, id) {
             Step::Walking => {}

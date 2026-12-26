@@ -896,12 +896,14 @@ impl<'a> Turn<'a> {
             _ => (hearth.x, hearth.z, 3300),
         };
         let ring = |(cx, cz): (i32, i32), far: i32| (0..24).map(move |k| around(cx, cz, luck as i32 % 24 + k * 7, far));
-        // Rien au pied d'un volcan qui se réveille.
+        // Rien au pied d'un volcan qui se réveille, ni là où sa lave va passer.
         let fire = self.w.temper() == Temper::Fire;
         // Et pas de champ sur une terre salie, ni là où elle va l'être.
         let smoke = |x: i32, z: i32| make == Make::Field && self.w.smoky(self.me, x, z);
         let fits = |&(x, z): &(i32, i32)| {
-            !(fire && self.w.map.foothill(x, z)) && !smoke(x, z) && self.w.fits(self.me, make, x, z).is_ok()
+            !(fire && (self.w.map.foothill(x, z) || self.w.engulfs(make, x, z)))
+                && !smoke(x, z)
+                && self.w.fits(self.me, make, x, z).is_ok()
         };
         // Là où l'on gèle, un champ se pose d'abord sur un sol qui nourrit toute l'année, s'il y en a près d'un dépôt.
         let picky = make == Make::Field && hearth.ground.freezes() && self.w.year().cold();
@@ -942,8 +944,9 @@ impl<'a> Turn<'a> {
     fn node(&self, good: Good, (x, z): (i32, i32), beyond: i32) -> Option<(i32, i32)> {
         let grid = self.w.land.grid();
         let depots: Vec<&&Building> = self.buildings.iter().filter(|b| b.make.depot()).collect();
+        let scalding = self.w.scalding();
         let cells = (0..grid.len()).filter(|&c| self.w.land.good(c) == Some(good) && !self.w.awash(c));
-        let cells = cells.map(|c| (grid.center(c), c));
+        let cells = cells.map(|c| (grid.center(c), c)).filter(|((x, z), _)| !scalding(*x, *z));
         let friends = |b: &&Building| b.make == Make::Hearth && b.owner != self.me && self.w.allied(b.owner, self.me);
         let friends: Vec<&Building> = self.w.buildings.iter().filter(friends).collect();
         let theirs = |x: i32, z: i32| friends.iter().any(|b| length(b.x - x, b.z - z) < CLAIM);

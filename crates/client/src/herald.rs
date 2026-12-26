@@ -29,6 +29,8 @@ const MOST: usize = 5;
 /// Tant que l'on nous frappe au même endroit, on ne le redit pas avant ce délai.
 const AGAIN: f32 = 12.0;
 const SAME: f32 = 14.0;
+/// Jusqu'où une case brûlante atteint le milieu de ce qu'elle touche.
+const SCALD: f32 = 2.7;
 /// La dernière minute d'une Merveille, en pas de simulation.
 const SOON: u16 = 1200;
 /// Un port que l'on n'assiège plus depuis ce temps : un autre siège se redira.
@@ -70,6 +72,8 @@ pub struct Herald {
     refused: bool,
     /// Quand on a dit pour la dernière fois que la fumée salissait un champ.
     soot: Option<u32>,
+    /// Et que la lave brûlait un bâtiment.
+    lava: Option<u32>,
     /// Les adversaires dont on a annoncé l'assaut en cours.
     marching: Vec<u8>,
     /// Ceux dont un éclaireur a trouvé notre foyer. `None` : on n'a pas encore regardé.
@@ -157,11 +161,20 @@ impl Herald {
                         let head = h.dam.head().map(|k| world.map.terrain.grid.center(h.dam.bed[k] as usize));
                         head.is_some_and(|(hx, hz)| at(hx, hz).distance(at(*x, *z)) < WASH)
                     };
+                    let lava = || {
+                        let hot = world.lavas().into_iter().flat_map(|l| l.path).filter(|&c| world.molten(c as usize));
+                        let mut hot = hot.map(|c| world.map.terrain.grid.center(c as usize));
+                        hot.any(|(cx, cz)| at(cx, cz).distance(at(*x, *z)) < SCALD)
+                    };
                     let text = match by {
                         _ if play.events.iter().any(near) => T::Burned,
                         None if world.waters().any(wave) => match event {
                             Event::Hurt { on: Target::Building(_), .. } => T::WaveHits,
                             _ => T::WaveTakes,
+                        },
+                        None if lava() => match event {
+                            Event::Hurt { on: Target::Building(_), .. } => T::LavaBurns,
+                            _ => T::LavaTakes,
                         },
                         Some(Target::Beast(_)) => T::Mauled,
                         Some(Target::Giant) => T::Trampled,
@@ -177,6 +190,17 @@ impl Herald {
                         let text = lang.with(T::AllyAttacked, session.name(*owner, lang));
                         self.alarm(at(*x, *z), (text, WARN), sound);
                     }
+                }
+            }
+            // Une fois toutes les dix secondes, même quand tout le village y passe.
+            Event::Scorched { building } if self.lava.is_none_or(|was| world.tick.abs_diff(was) > 200) => {
+                if let Some(b) = world.building(*building).filter(|b| b.owner == me) {
+                    self.lava = Some(world.tick);
+                    let here = at(b.x, b.z);
+                    self.alarms.push((here, 0.0));
+                    self.pulses.push((here, 0.0));
+                    sound.play(Noise::Alert);
+                    self.say(photo(b), lang.get(T::LavaBurns).into(), BAD, Some(here));
                 }
             }
             Event::Loosed { age, heavy, x, z } if play.sees(*x, *z) => sound.play_at(Noise::shot(*age, *heavy), at(*x, *z)),
