@@ -79,6 +79,8 @@ fn main() {
         title: "Hexaeon".into(),
         // Une photo a la même taille sur tous les écrans.
         resolution: if script.is_some() { resolution.with_scale_factor_override(1.0) } else { resolution },
+        // Un essai ne prend pas le clavier à qui se sert de la machine.
+        focused: script.is_none(),
         ..default()
     };
     let mut app = App::new();

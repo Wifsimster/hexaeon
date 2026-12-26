@@ -416,11 +416,11 @@ Il souffle d'un côté de l'île et tourne avec les saisons. Pas de cadran : il 
 
 Un barrage en travers d'un gué : un lac derrière, un lit à sec devant, et une vague quand il lâche.
 
-- [ ] **Les règles** (`crates/sim/src/dam.rs`). Dès le bronze. Le lac se remplit en une minute, sans jamais noyer un bâtiment, un gisement ni un passage ; à moitié plein, le lit est à sec jusqu'à la mer ou au barrage suivant. Un champ près du lac rend 15 % de plus, près du lit à sec 15 % de moins. Dès le Moyen Âge il fait tourner les ateliers d'à côté (10 % de plus), dès l'atome leurs fumées salissent deux fois moins. Vannes ouvertes ou barrage abattu, l'eau repart à quatre cases par seconde.
-- [ ] **À voir** (`dam.rs`, `brook.rs`, `course.rs`) : trente barrages, cinq époques sur six terrains, dont les vannes, les roues et les ascenseurs bougent. Le lac gagne la rive et noie les arbres, le lit se vide et laisse ses galets, ses épaves et ses poissons, et la vague emporte tout ça.
-- [ ] **À lire**. L'ébauche va d'elle-même au gué le plus proche, dit combien de champs boiraient et auraient soif, les tiens comme ceux d'un rival, et ce que la vague menacerait. Sa carte montre où en est le lac, et un bouton ouvre ou ferme les vannes.
-- [ ] **Se coupe** dans les réglages avancés (`Twist::Dams`).
-- [ ] Note des nouveautés avec son film, README, trois langues, `duo.py`.
+- [x] **Les règles** (`crates/sim/src/dam.rs`). Dès le bronze. Le lac se remplit en une minute, sans jamais noyer un bâtiment, un gisement ni un passage ; à moitié plein, le lit est à sec jusqu'à la mer ou au barrage suivant. Un champ près du lac rend 15 % de plus, près du lit à sec 15 % de moins. Dès le Moyen Âge il fait tourner les ateliers d'à côté (10 % de plus), dès l'atome leurs fumées salissent deux fois moins. Vannes ouvertes ou barrage abattu, l'eau repart à quatre cases par seconde.
+- [x] **À voir** (`dam.rs`, `brook.rs`, `course.rs`) : trente barrages, cinq époques sur six terrains, dont les vannes, les roues et les ascenseurs bougent. Le lac gagne la rive et noie les arbres, le lit se vide et laisse ses galets, ses épaves et ses poissons, et la vague emporte tout ça.
+- [x] **À lire**. L'ébauche va d'elle-même au gué le plus proche, dit combien de champs boiraient et auraient soif, les tiens comme ceux d'un rival, et ce que la vague menacerait. Sa carte montre où en est le lac, et un bouton ouvre ou ferme les vannes.
+- [x] **Se coupe** dans les réglages avancés (`Twist::Dams`).
+- [x] Note des nouveautés avec son film, README, trois langues, `duo.py`.
 
 ## À décider en jouant
 

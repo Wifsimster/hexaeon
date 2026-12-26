@@ -654,12 +654,6 @@ texts! {
     DaysAgo: "{} d ago", "il y a {} j", "hace {} d";
     NoLonger: "This game can no longer be resumed", "Cette partie ne peut plus être reprise", "Esta partida ya no se puede reanudar";
     Controls: "Controls", "Commandes", "Controles";
-    HelpSelect: "Left click or drag: select", "Clic gauche ou glisser : choisir", "Clic izquierdo o arrastrar: elegir";
-    HelpMove: "Right click: move, gather, build or attack", "Clic droit : aller, récolter, bâtir ou attaquer", "Clic derecho: ir, recolectar, construir o atacar";
-    HelpTrade: "Right click a trading post, market selected: open a route", "Clic droit sur un comptoir, marché choisi : ouvrir une route", "Clic derecho en un puesto comercial, con el mercado elegido: abrir una ruta";
-    HelpCamera: "{}, arrows, edges or middle button: camera", "{}, flèches, bords ou clic molette : caméra", "{}, flechas, bordes o botón central: cámara";
-    HelpZoom: "Wheel: zoom, or turn the building you place", "Molette : zoom, ou tourner le bâtiment que l'on pose", "Rueda: zoom, o girar el edificio que colocas";
-    HelpGroups: "Ctrl + 1 to 9: create a group", "Ctrl + 1 à 9 : créer un groupe", "Ctrl + 1 a 9: crear un grupo";
     Updating: "Update: {}%", "Mise à jour : {} %", "Actualización: {} %";
     UpdateReady: "Version {} is ready. Restart", "La version {} est prête. Relancer", "La versión {} está lista. Reiniciar";
     UpdateManual: "Version {} is available. Download", "La version {} est disponible. Télécharger", "La versión {} está disponible. Descargar";

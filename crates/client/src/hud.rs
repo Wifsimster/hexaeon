@@ -2109,7 +2109,7 @@ fn overlay(
     mut canvas: Canvas,
     (paused, options): (Res<Paused>, Res<Options>),
     watching: Res<Watching>,
-    (fresh, shelf, map): (Res<Fresher>, Res<Shelf>, Res<Keymap>),
+    (fresh, shelf): (Res<Fresher>, Res<Shelf>),
     (mut curve, mut images): (ResMut<Curve>, ResMut<Assets<Image>>),
     mut sound: Sound,
     mut told: Local<u64>,
@@ -2125,7 +2125,7 @@ fn overlay(
     let shown = canvas.session.play.is_some() && !options.0 && (paused.0 || end.is_some());
     let kept = canvas.session.play.as_ref().is_some_and(|play| shelf.holds(play));
     let state = shown.then(|| {
-        let more = if paused.0 { format!("{update:?}{kept}{map:?}") } else { format!("{:?}", curve.tab) };
+        let more = if paused.0 { format!("{update:?}{kept}") } else { format!("{:?}", curve.tab) };
         format!("{}{end:?}{more}", paused.0)
     });
     let first = canvas.last.is_none();
@@ -2233,13 +2233,6 @@ fn overlay(
             choice(p, false, T::Leave, Act::Leave);
             if !play.online() && !play.over() {
                 p.spawn(look.text(lang.get(T::SavesItself), 16.0, SOFT));
-            }
-            p.spawn(Node { height: px(4), ..default() });
-            p.spawn(look.strong(lang.get(T::Controls), 16.0, SOFT));
-            let camera = [Action::CameraUp, Action::CameraLeft, Action::CameraDown, Action::CameraRight];
-            let camera = camera.map(|a| map.label(a, lang)).join(" ");
-            for text in [T::HelpSelect, T::HelpMove, T::HelpTrade, T::HelpCamera, T::HelpZoom, T::HelpGroups] {
-                p.spawn(look.text(&lang.with(text, &camera), 18.0, INK));
             }
             update_chip(p, look, lang, &update);
         });
