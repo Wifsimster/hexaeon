@@ -30,7 +30,9 @@ pub use noises::Noise;
 
 use self::cries::CRIES;
 use self::reel::{Reel, Side, Tape};
+pub use self::synth::RATE;
 use crate::eye::Eye;
+use crate::game::Session;
 use crate::settings::{Settings, option};
 
 /// Un son demandé : où cela se passe, sa vitesse et sa force. `close` : on l'entend aussi bien de loin.
@@ -258,6 +260,15 @@ fn make(track: Track) -> Vec<Reel> {
     takes.iter().map(|data| Reel::new(data, wide)).collect()
 }
 
+/// L'air de cette époque, pour une vidéo : tant d'échantillons, les deux oreilles comprises. Il reprend s'il est trop court
+/// et s'efface à la fin. Plus fort que dans le jeu : rien d'autre ne s'entend.
+pub fn tune(age: u8, long: usize) -> Vec<i16> {
+    let song = music::song(Some(usize::from(age)), 0);
+    let fade = RATE * 2.0 * 3.0;
+    let loud = |k: usize| 2.2 * ((long - k) as f32 / fade).min(1.0);
+    song.iter().cycle().take(long).enumerate().map(|(k, v)| ((v * loud(k)).tanh() * 32_000.0) as i16).collect()
+}
+
 /// Tout ce que l'atelier prépare sans qu'on le lui demande : l'interface, ce que l'on entend dans le menu, puis le reste.
 fn stores() -> impl Iterator<Item = Track> {
     let answers = Who::ALL.into_iter().flat_map(|who| {
@@ -363,8 +374,14 @@ fn emit(
     mut tapes: ResMut<Assets<Tape>>,
     mut asked: MessageReader<Play>,
     voices: Query<&Voice, Without<air::Loop>>,
+    session: Res<Session>,
     (mut last, mut manners): (Local<HashMap<Track, (f32, usize)>>, Local<Manners>),
 ) {
+    // Un film va si vite que les bruits du jeu feraient un vacarme : il n'a que sa musique.
+    if session.film().is_some() {
+        asked.clear();
+        return;
+    }
     let now = time.elapsed_secs();
     let mut door = Door::new(voices.iter().map(|v| v.track));
     let near = |p: &Play| p.loud * p.place.filter(|_| !p.close).map_or(1.0, |at| nearby(at, eye.at, eye.far));

@@ -263,7 +263,14 @@ fn show(
 }
 
 /// On tombe à la renverse, puis la terre reprend tout.
-fn fall(mut commands: Commands, time: Res<Time>, session: Res<Session>, mut all: Query<(Entity, &mut Fallen, &mut Transform)>) {
+fn fall(
+    mut commands: Commands,
+    time: Res<Time>,
+    session: Res<Session>,
+    mut all: Query<(Entity, &mut Fallen, &mut Transform)>,
+    mut game: Local<u32>,
+) {
+    let turned = session.turned(&mut game);
     for (e, mut fallen, mut at) in &mut all {
         let was = fallen.0;
         fallen.0 += time.delta_secs();
@@ -272,7 +279,7 @@ fn fall(mut commands: Commands, time: Res<Time>, session: Res<Session>, mut all:
         if fallen.0 > 4.0 {
             at.translation.y -= time.delta_secs() * 0.2;
         }
-        if fallen.0 > 6.0 || session.play.is_none() {
+        if fallen.0 > 6.0 || turned {
             commands.entity(e).despawn();
         }
     }

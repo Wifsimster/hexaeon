@@ -439,7 +439,8 @@ fn open(
     let dyes = [0, 1, 2, 3].map(|k| TEAMS[k]);
     let home = session.play.as_ref().map_or(Biome::Meadow, Play::home);
     let now = Scene { age: look.age, home };
-    if studio.dyes == Some((dyes, now)) {
+    // Un film traverse les époques en quelques secondes : la dernière planche suffit, elle a le foyer de chacune.
+    if studio.dyes == Some((dyes, now)) || session.film().is_some() {
         return;
     }
     (studio.dyes, studio.steady, studio.count) = (Some((dyes, now)), 0.0, 0);

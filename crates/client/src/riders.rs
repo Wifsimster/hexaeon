@@ -355,7 +355,9 @@ fn fall(
     (mut casts, mut meshes): (ResMut<Casts>, ResMut<Assets<Mesh>>),
     mut all: Query<(Entity, &mut Fallen, &mut Tumble, &mut Mesh3d, &mut Transform), Without<Seated>>,
     mut seats: Query<(&mut Mesh3d, &mut Transform), With<Seated>>,
+    mut game: Local<u32>,
 ) {
+    let turned = session.turned(&mut game);
     for (e, mut fallen, mut tumble, mut mesh, mut at) in &mut all {
         fallen.0 += time.delta_secs();
         let Tumble((ground, age, ..), seat, rider) = *tumble;
@@ -374,7 +376,7 @@ fn fall(
         if fallen.0 > 4.0 {
             at.translation.y -= time.delta_secs() * 0.25;
         }
-        if fallen.0 > 6.5 || session.play.is_none() {
+        if fallen.0 > 6.5 || turned {
             commands.entity(e).despawn();
         }
     }

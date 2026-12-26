@@ -350,6 +350,12 @@ a grandi ou fondu.
 
 ![Le bilan d'une partie : les totems de chacun sous son nom, et la courbe des habitants, où l'un des deux villages tombe](docs/bilan.jpg)
 
+Puis « Voir le film » : l'île rejoue toute la partie en moins d'une minute, de la première hutte au dernier jour. Les saisons défilent,
+le village change d'époque, et le temps ralentit là où une bataille a fait rage, où une Merveille s'est dressée, où un village est tombé.
+« Garder la vidéo » la range dans le dossier Vidéos, en musique et sous dix méga-octets : de quoi l'envoyer à ses amis.
+
+![Le film d'une partie de quarante-deux minutes : une hutte, un village, six époques, deux batailles, une Merveille, puis l'île entière](docs/film.webp)
+
 À plusieurs, c'est la même page : on donne le code à ses amis, l'ordinateur complète la table si l'on veut, et l'on peut se parler
 en attendant le départ ; un mot, ou un numéro… Le code suffit, sur le même réseau comme à l'autre bout du monde : pas de compte, rien
 à régler. Un joueur s'en va ? L'ordinateur mène son village, et le lui rend quand il revient avec le même code. Si c'est l'hôte,

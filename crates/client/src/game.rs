@@ -13,7 +13,9 @@ use sim::{
 };
 
 use crate::camp::Camp;
+use crate::film::Film;
 use crate::guide::teaches;
+use crate::record::Record;
 use crate::relief::Relief;
 use crate::saves::{About, Desk, Kept, Shelf, now};
 use crate::settings::{Settings, VERSION};
@@ -97,11 +99,17 @@ pub struct Play {
     pub paused: bool,
     pending: Vec<Order>,
     net: Option<Net>,
+    /// Commencée à plusieurs, même si l'on y est seul depuis.
+    shared: bool,
     pub desync: bool,
     /// Ce qui la distingue des autres parties enregistrées : quand elle a commencé.
     pub game: u64,
     /// Ce que l'on retrouve sous la main en la commençant.
     pub desk: Desk,
+    /// De quoi la revoir quand elle sera finie.
+    pub record: Record,
+    /// Ce n'est pas une partie que l'on joue, mais une partie finie que l'on revoit.
+    pub film: Option<Box<Film>>,
 }
 
 /// `--demo` : l'ordinateur joue aussi pour la personne, qui regarde.
@@ -109,36 +117,54 @@ fn demo() -> bool {
     std::env::args().any(|a| a == "--demo")
 }
 
+/// Le premier instant d'une partie : ce que l'île porte, et qui l'ordinateur mène.
+pub fn opening(map: Arc<GameMap>, me: u8, online: bool) -> World {
+    let rules = map.setup.rules;
+    let mut world = World::on(map.clone(), rules);
+    // À plusieurs, chaque ordinateur calcule aussi ceux que personne ne mène : partout, ils pensent la même chose.
+    let players = map.setup.players;
+    let first = if online { map.setup.first_bot() } else { u8::from(!demo()) };
+    world.bots = (first..players).map(|p| Bot::new(p, map.setup.level(p))).collect();
+    if !online && teaches(&world.map.setup) {
+        // Le voisin de l'école ne fait rien, et n'a pas de chasseurs : on va le voir sans risque.
+        world.bots.retain(|bot| bot.player == me);
+        world.units.retain(|u| u.owner == me || !u.kind.soldier());
+    }
+    world
+}
+
 impl Play {
     pub fn new(map: Arc<GameMap>, me: u8, online: bool) -> Self {
-        let rules = map.setup.rules;
-        let mut world = World::on(map.clone(), rules);
-        // À plusieurs, chaque ordinateur calcule aussi ceux que personne ne mène : partout, ils pensent la même chose.
-        let players = map.setup.players;
-        let first = if online { map.setup.first_bot() } else { u8::from(!demo()) };
-        world.bots = (first..players).map(|p| Bot::new(p, map.setup.level(p))).collect();
-        if !online && teaches(&world.map.setup) {
-            // Le voisin de l'école ne fait rien, et n'a pas de chasseurs : on va le voir sans risque.
-            world.bots.retain(|bot| bot.player == me);
-            world.units.retain(|u| u.owner == me || !u.kind.soldier());
-        }
         let net = online.then(|| Net { turns: VecDeque::new(), next: 0, cut: false });
-        Self::with(world, me, net)
+        Self::with(opening(map, me, online), me, net, Record::new(None))
     }
 
     /// Reprend une partie rangée. `None` : le jeu a trop changé depuis.
     pub fn resume(map: Arc<GameMap>, kept: Kept) -> Option<Self> {
         let About { me, wished, file, .. } = kept.about;
         let mut world = World::resume(map, kept.world)?;
+        let mut record = kept.record.filter(Record::holds);
         if demo() {
             world.bots.push(Bot::new(me, world.rules.levels.of(me)));
+            // L'ordinateur prend la suite : ce n'est plus la même partie.
+            record = None;
         }
+        let record = record.unwrap_or_else(|| Record::new(Some(world.save())));
         // Un moment que l'on a voulu garder ne bouge plus : la suite est une autre partie.
         let game = file.parse().ok().filter(|_| !wished).unwrap_or_else(now);
-        Some(Self { game, desk: kept.desk, ..Self::with(world, me, None) })
+        Some(Self { game, desk: kept.desk, ..Self::with(world, me, None, record) })
     }
 
-    fn with(world: World, me: u8, net: Option<Net>) -> Self {
+    /// La même partie, revue en film. `None` : le jeu a trop changé depuis.
+    pub fn film(&self, saving: bool) -> Option<Self> {
+        let map = self.world.map.clone();
+        let world = self.record.world(map.clone(), self.me, self.shared)?;
+        let film = Film::new(&map, self.me, self.record.clone(), saving);
+        let record = Record::new(None);
+        Some(Self { film: Some(Box::new(film)), game: self.game, ..Self::with(world, self.me, None, record) })
+    }
+
+    fn with(world: World, me: u8, net: Option<Net>, record: Record) -> Self {
         Self {
             world,
             me,
@@ -151,10 +177,13 @@ impl Play {
             speed: 1,
             paused: false,
             pending: Vec::new(),
+            shared: net.is_some(),
             net,
             desync: false,
             game: now(),
             desk: Desk::default(),
+            record,
+            film: None,
         }
     }
 
@@ -201,7 +230,7 @@ impl Play {
 
     /// Plus rien ne se cache à qui a perdu, ni quand tout est joué.
     pub fn open(&self) -> bool {
-        self.world.rules.fog == Fog::Clear || self.over()
+        self.world.rules.fog == Fog::Clear || self.over() || self.film.is_some()
     }
 
     /// Voit-on cet endroit en ce moment ?
@@ -303,6 +332,7 @@ impl Play {
     fn tick(&mut self, link: Option<&Link>) -> bool {
         let opens = self.world.tick.is_multiple_of(TICKS_PER_TURN);
         let orders = match &mut self.net {
+            _ if self.film.is_some() => self.film.iter().flat_map(|film| film.orders(self.world.tick)).cloned().collect(),
             _ if !opens => Vec::new(),
             Some(net) => match net.turns.pop_front() {
                 Some(orders) => orders,
@@ -318,7 +348,12 @@ impl Play {
         self.before.extend(self.world.units.iter().map(|u| (u.id, u.x, u.z)));
         self.before.extend(self.world.fauna.beasts.iter().map(|b| (b.id, b.x, b.z)));
         self.before.sort_unstable();
+        self.record.send(self.world.tick, &orders);
         self.world.step(&orders);
+        self.record.note(&self.world);
+        if self.record.end.is_none() && self.over() {
+            self.record.end = Some((self.world.tick, self.world.hash()));
+        }
         self.events.append(&mut self.world.events);
         let turn = self.world.tick / TICKS_PER_TURN;
         if let Some(link) = link
@@ -343,7 +378,33 @@ impl Play {
         self.paused && !self.online()
     }
 
+    /// Le film avance : on rejoue d'un trait tout ce qui sépare deux images.
+    fn roll(&mut self, dt: f32) {
+        let Some(film) = &mut self.film else { return };
+        film.at += dt;
+        let (at, saving, goal) = (film.at, film.saving, film.plan.tick(film.at));
+        let start = Instant::now();
+        while self.world.tick <= goal as u32 {
+            // Quand on enregistre, rien ne presse ; sinon, le film attend la partie plutôt que de figer l'image.
+            if !saving && start.elapsed() > Duration::from_millis(10) {
+                self.part = 1.0;
+                let late = self.world.tick as f32;
+                if let Some(film) = &mut self.film {
+                    film.at = film.plan.when(late).clamp(at - dt, at);
+                }
+                return;
+            }
+            // De si vite, on ne voit que les derniers coups.
+            self.events.retain(|e| !matches!(e, Event::Hurt { .. } | Event::Loosed { .. }));
+            self.tick(None);
+        }
+        self.part = goal.fract();
+    }
+
     fn advance(&mut self, dt: f32, link: Option<&Link>) {
+        if self.film.is_some() {
+            return self.roll(dt.min(0.25));
+        }
         if self.still() {
             return;
         }
@@ -392,6 +453,8 @@ pub struct Said {
 #[derive(Resource)]
 pub struct Session {
     pub play: Option<Play>,
+    /// La partie finie, pendant que l'on en revoit le film.
+    aside: Option<Play>,
     /// Combien de parties ont commencé : l'île est refaite à neuf à chacune.
     pub games: u32,
     pub room: Option<Room>,
@@ -415,6 +478,7 @@ impl Default for Session {
     fn default() -> Self {
         Self {
             play: None,
+            aside: None,
             games: 0,
             room: None,
             door: None,
@@ -452,6 +516,39 @@ impl Session {
         self.games += 1;
     }
 
+    /// Vrai sans partie, et une fois à chaque nouvelle : ce qui tombait encore dans la précédente s'en va.
+    pub fn turned(&self, game: &mut u32) -> bool {
+        std::mem::replace(game, self.games) != self.games || self.play.is_none()
+    }
+
+    /// Repasse la partie en film, depuis le début. `saving` : on l'enregistre.
+    pub fn roll(&mut self, saving: bool) {
+        let Some(play) = self.aside.take().or_else(|| self.play.take()) else { return };
+        match play.film(saving) {
+            Some(film) => {
+                self.aside = Some(play);
+                self.begin(film);
+            }
+            None => self.play = Some(play),
+        }
+    }
+
+    /// Le film s'arrête : on retrouve la partie où on l'avait laissée.
+    pub fn cut_film(&mut self) {
+        if let Some(play) = self.aside.take() {
+            self.begin(play);
+        }
+    }
+
+    pub fn film(&self) -> Option<&Film> {
+        self.play.as_ref()?.film.as_deref()
+    }
+
+    /// La partie que l'on joue, même pendant son film : ses tours continuent d'arriver.
+    fn live(&mut self) -> Option<&mut Play> {
+        self.aside.as_mut().or(self.play.as_mut())
+    }
+
     pub fn enter(&mut self, name: &str, entry: Entry) {
         self.leave();
         self.status = Status::Connecting;
@@ -479,7 +576,7 @@ impl Session {
     }
 
     pub fn command(&mut self, command: Command) {
-        let Some(play) = &mut self.play else { return };
+        let Some(play) = self.play.as_mut().filter(|play| play.film.is_none()) else { return };
         if play.online() {
             self.tell(ToHost::Command(command));
         } else {
@@ -494,7 +591,7 @@ impl Session {
 
     /// Les autres ne sont plus là. En jeu, on continue sans eux ; sinon, on dit pourquoi.
     fn part(&mut self, why: T) {
-        let Some(net) = self.play.as_mut().and_then(|p| p.net.as_mut()) else { return self.fail(why) };
+        let Some(net) = self.live().and_then(|p| p.net.as_mut()) else { return self.fail(why) };
         net.cut = true;
         (self.link, self.status, self.lost) = (None, Status::Idle, None);
     }
@@ -529,7 +626,7 @@ impl Session {
             }
             FromHost::Turn(orders) => self.receive([orders]),
             FromHost::History { until, turns } => {
-                let from = self.play.as_ref().and_then(|p| p.net.as_ref()).map_or(0, |n| n.next);
+                let from = self.live().and_then(|p| p.net.as_ref()).map_or(0, |n| n.next);
                 let mut turns = turns.into_iter().peekable();
                 self.receive((from..until).map(|t| {
                     while turns.next_if(|(k, _)| *k < t).is_some() {}
@@ -538,7 +635,7 @@ impl Session {
             }
             FromHost::Desync(turn) => {
                 error!("les parties ne concordent plus, au tour {turn}");
-                if let Some(play) = &mut self.play {
+                if let Some(play) = self.live() {
                     play.desync = true;
                 }
             }
@@ -553,7 +650,7 @@ impl Session {
     }
 
     fn receive(&mut self, turns: impl IntoIterator<Item = Vec<Order>>) {
-        if let Some(net) = self.play.as_mut().and_then(|p| p.net.as_mut()) {
+        if let Some(net) = self.live().and_then(|p| p.net.as_mut()) {
             for orders in turns {
                 net.turns.push_back(orders);
                 net.next += 1;
@@ -563,8 +660,8 @@ impl Session {
 
     /// La ligne est coupée : on revient au même tour, avec son billet, tant que cela vaut la peine.
     fn come_back(&mut self) {
-        let net = self.play.as_ref().and_then(|p| p.net.as_ref());
-        let (Some(room), Some(net)) = (&self.room, net) else {
+        let next = self.live().and_then(|p| p.net.as_ref()).map(|n| n.next);
+        let (Some(room), Some(next)) = (&self.room, next) else {
             self.fail(T::ConnectionLost);
             return;
         };
@@ -576,7 +673,7 @@ impl Session {
         if Instant::now() < self.retry {
             return;
         }
-        let ticket = Ticket { code: room.code.clone(), secret: room.secret, from: net.next };
+        let ticket = Ticket { code: room.code.clone(), secret: room.secret, from: next };
         self.link = Some(Mutex::new(Link::open(Reach::World, VERSION, "", Entry::Back(ticket))));
         self.retry = Instant::now() + RETRY;
     }
@@ -637,6 +734,11 @@ fn quit(mut quit: MessageReader<AppExit>, mut session: ResMut<Session>) {
     {
         link.hang_up();
     }
+}
+
+/// On joue, ou l'on est au menu : ce n'est pas un film que l'on regarde.
+pub fn live(session: Res<Session>) -> bool {
+    session.film().is_none()
 }
 
 /// La partie a avancé pour cette image, et l'on sait ce qui s'y est passé.

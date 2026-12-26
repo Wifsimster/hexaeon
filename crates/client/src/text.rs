@@ -595,6 +595,18 @@ texts! {
     Losses: "Losses", "Pertes", "Bajas";
     Buildings: "Buildings", "Bâtiments", "Edificios";
     Ruins: "Ruins", "Ruines", "Ruinas";
+    Film: "Watch the film", "Voir le film", "Ver la película";
+    FilmSave: "Save the video", "Garder la vidéo", "Guardar el vídeo";
+    FilmOpen: "Show the file", "Voir le fichier", "Ver el archivo";
+    FilmAgain: "From the start", "Depuis le début", "Desde el principio";
+    FilmClose: "Close", "Fermer", "Cerrar";
+    FilmSaving: "Your video is being made", "Ta vidéo se prépare", "Tu vídeo se está preparando";
+    FilmSavingHint: "The film plays once from start to end. The music will be in the video. Esc stops it.", "Le film passe une fois en entier. La musique sera dans la vidéo. Échap l'arrête.", "La película pasa una vez entera. La música estará en el vídeo. Esc la detiene.";
+    FilmSaved: "Saved: {}", "Enregistrée : {}", "Guardado: {}";
+    FilmFailed: "The video could not be saved", "La vidéo n'a pas pu être enregistrée", "No se pudo guardar el vídeo";
+    FilmBattle: "Battle: {} fallen", "Bataille : {} tombés", "Batalla: {} caídos";
+    FilmFell: "{} has fallen", "{} est tombé", "{} ha caído";
+    FilmWonder: "{}: the Wonder stands", "{} : la Merveille est debout", "{}: la Maravilla está en pie";
     Watch: "Keep watching", "Regarder la suite", "Seguir mirando";
     Again: "Play again", "Rejouer", "Jugar de nuevo";
     GiveUp: "Give up", "Abandonner", "Rendirse";
@@ -633,6 +645,8 @@ texts! {
     NewsNew: "New", "Nouveau", "Nuevo";
     NewsFix: "Fixed", "Corrigé", "Corregido";
     NewsGo: "Let's play", "C'est parti", "¡A jugar!";
+    NoteFilm: "The film of your game", "Le film de ta partie", "La película de tu partida";
+    NoteFilmText: "When a game ends, click “Watch the film”: the island plays it all again in less than a minute, from the first hut to the last day. Seasons fly by, the village moves from age to age, roads draw themselves, and time slows down where a battle raged, a Wonder rose or a village fell. “Save the video” puts it in your Videos folder, with its music, small enough to send to your friends.", "À la fin d'une partie, clique sur « Voir le film » : l'île la rejoue tout entière en moins d'une minute, de la première hutte au dernier jour. Les saisons défilent, le village passe d'une époque à l'autre, les routes se tracent, et le temps ralentit là où une bataille a fait rage, où une Merveille s'est dressée, où un village est tombé. « Garder la vidéo » la range dans ton dossier Vidéos, avec sa musique, assez légère pour l'envoyer à tes amis.", "Al terminar una partida, haz clic en «Ver la película»: la isla la repite entera en menos de un minuto, de la primera choza al último día. Las estaciones vuelan, la aldea pasa de una era a otra, los caminos se trazan solos y el tiempo se frena donde hubo una gran batalla, donde se alzó una Maravilla o donde cayó una aldea. «Guardar el vídeo» lo deja en tu carpeta Vídeos, con su música y lo bastante ligero para enviarlo a tus amigos.";
     NoteRanks: "An army that marches together", "Une armée qui marche ensemble", "Un ejército que marcha unido";
     NoteRanksText: "Those who leave together arrive together: warriors and riders in front, engines in the middle, archers behind, at the pace of the slowest. At the first enemy, everyone charges. In a hurry? Right-click twice: everyone runs at their own pace. The computer's armies march the same way.", "Ceux qui partent ensemble arrivent ensemble : guerriers et cavaliers devant, engins au milieu, tireurs derrière, au pas du plus lent. Au premier ennemi, chacun charge. Pressé ? Deux clics droits, et chacun court à son allure. Les armées de l'ordinateur marchent de la même façon.", "Quienes salen juntos llegan juntos: guerreros y jinetes delante, máquinas en medio, tiradores detrás, al paso del más lento. Ante el primer enemigo, todos cargan. ¿Con prisa? Dos clics derechos y cada uno corre a su ritmo. Los ejércitos del ordenador marchan igual.";
     NoteRoads: "Roads that grow with you", "Des routes qui grandissent avec toi", "Caminos que crecen contigo";
@@ -647,8 +661,6 @@ texts! {
     NoteOnlineText: "Open a seat to a friend, give them the code, and that's all: nothing to set up, no account. If someone leaves, the computer runs their village until they return. And if the host closes the game, everyone can go on alone.", "Ouvre une place à un ami, donne-lui le code, et c'est tout : rien à régler, pas de compte. Si quelqu'un s'en va, l'ordinateur mène son village jusqu'à son retour. Et si l'hôte ferme la partie, chacun peut la continuer seul.", "Abre una plaza a un amigo, dale el código y ya está: nada que configurar, sin cuenta. Si alguien se va, el ordenador lleva su aldea hasta que vuelva. Y si el anfitrión cierra la partida, cada uno puede seguirla solo.";
     NoteSounds: "Listen to your village", "Écoute ton village", "Escucha tu aldea";
     NoteSoundsText: "Your people answer when you pick them or give them an order, each trade with its own voice. Carts, mounts and engines can be heard coming, and towers falling. Battles have their drums, and every age has two tunes. Stone and ore now last the whole game, too.", "Tes gens répondent quand tu les choisis ou leur donnes un ordre, chaque métier avec sa voix. On entend venir les chariots, les montures et les machines, et tomber les tours. La bataille a ses tambours, et chaque époque deux airs. La pierre et le minerai durent aussi toute la partie.", "Tu gente responde cuando la eliges o le das una orden, cada oficio con su voz. Se oye llegar a los carros, las monturas y las máquinas, y caer las torres. La batalla tiene sus tambores, y cada era dos melodías. La piedra y el mineral duran ahora toda la partida.";
-    NoteNoel: "Christmas on the island", "Noël sur l'île", "Navidad en la isla";
-    NoteNoelText: "Every village has its decorated tree, a different one in each age, with a snowman and garlands from roof to roof. Everyone wears a hat and jumps for joy, and a sleigh flies by. From 1 December to 6 January, or whenever you like: Settings, Interface.", "Chaque village a son sapin décoré, différent à chaque époque, avec un bonhomme de neige et des guirlandes d'un toit à l'autre. Chacun porte un bonnet et saute de joie, et un traîneau passe dans le ciel. Du 1er décembre au 6 janvier, ou quand tu veux : Réglages, Interface.", "Cada aldea tiene su árbol decorado, distinto en cada era, con un muñeco de nieve y guirnaldas de tejado en tejado. Todos llevan gorro y saltan de alegría, y un trineo cruza el cielo. Del 1 de diciembre al 6 de enero, o cuando quieras: Ajustes, Interfaz.";
     // Les réglages.
     Settings: "Settings", "Réglages", "Ajustes";
     Close: "Close", "Fermer", "Cerrar";

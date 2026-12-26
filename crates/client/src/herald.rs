@@ -7,7 +7,7 @@ use crate::about::{self, Sign};
 use crate::bustle;
 use crate::camp;
 use crate::eye::Eye;
-use crate::game::{Play, Session};
+use crate::game::{Play, Ran, Session, live};
 use crate::hud::WARN;
 use crate::look::studio::{Order, Shot, Token};
 use crate::mind;
@@ -556,6 +556,6 @@ pub struct HeraldPlugin;
 
 impl Plugin for HeraldPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Herald>().add_systems(PreUpdate, listen.after(crate::game::Ran));
+        app.init_resource::<Herald>().add_systems(PreUpdate, listen.after(Ran).run_if(live));
     }
 }

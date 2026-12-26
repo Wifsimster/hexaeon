@@ -19,7 +19,8 @@ use sim::{
 use crate::about::{self, Sign};
 use crate::camp;
 use crate::epoch::{Frieze, Unroll, hearth};
-use crate::game::{Isle, Play, Session, Status};
+use crate::film::Roll;
+use crate::game::{Isle, Play, Session, Status, live};
 use crate::guide::{Guide, teaches};
 use crate::hand::{Ask, CLICK, Do, Face, Hand, Mode, Picked, vacant};
 use crate::herald::{Herald, Notice};
@@ -1972,12 +1973,13 @@ fn overlay(
     (fresh, shelf, map): (Res<Fresher>, Res<Shelf>, Res<Keymap>),
     (mut curve, mut images): (ResMut<Curve>, ResMut<Assets<Image>>),
     mut sound: Sound,
-    mut told: Local<u32>,
+    mut told: Local<u64>,
 ) {
     let update = fresh.0.now();
     let end = canvas.session.play.as_ref().filter(|_| watching.0 != canvas.session.games).and_then(Play::end);
-    if let Some(won) = end.filter(|_| *told != canvas.session.games) {
-        *told = canvas.session.games;
+    let game = canvas.session.play.as_ref().map_or(0, |play| play.game);
+    if let Some(won) = end.filter(|_| *told != game) {
+        *told = game;
         sound.play(if won { Noise::Victory } else { Noise::Defeat });
     }
     // Les réglages s'ouvrent par-dessus : la carte de pause se verrait au travers.
@@ -2057,6 +2059,11 @@ fn overlay(
                         let (text, act) = if learned { (T::SchoolNext, Act::Next) } else { (T::Again, Act::Again) };
                         choice(p, true, text, act);
                     }
+                    let node = Node { height: px(54), flex_grow: 1.0, column_gap: px(10), ..default() };
+                    p.spawn(look.button(node, look.quiet(), Roll)).with_children(|p| {
+                        p.spawn(look.icon(Icon::Play, 19.0, INK));
+                        p.spawn(look.strong(lang.get(T::Film), 21.0, INK));
+                    });
                     choice(p, play.online(), T::Watch, Act::Watch);
                     choice(p, false, T::Leave, Act::Leave);
                 });
@@ -2135,7 +2142,7 @@ impl Plugin for HudPlugin {
         let zones = (age, goods, game, chosen, card, advice, label, news, omen, trouble, tip, overlay);
         app.init_resource::<Paused>().init_resource::<Watching>().init_resource::<Giving>().add_observer(act).add_systems(
             Update,
-            (keys.before(Listened).before(Hand), (zones, tell).chain().after(Hand).before(Steered), band, glow),
+            (keys.before(Listened).before(Hand), (zones, tell).chain().after(Hand).before(Steered), band, glow).run_if(live),
         );
     }
 }

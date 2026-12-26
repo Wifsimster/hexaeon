@@ -141,7 +141,9 @@ pub fn around(
     for track in [Track::Sea, Track::Wind, Track::Frost] {
         wanted.insert(track, (strength(track, coast, eye.zoom(), weather.snow, eye.playing), 0.0));
     }
-    wanted.extend(hum.0.iter().map(|(craft, (loud, place))| (Track::Craft(*craft), (*loud, side(*place, &eye)))));
+    if session.film().is_none() {
+        wanted.extend(hum.0.iter().map(|(craft, (loud, place))| (Track::Craft(*craft), (*loud, side(*place, &eye)))));
+    }
     let ease = |pace: f32| 1.0 - (-pace * time.delta_secs()).exp();
     for (e, l, mut voice) in &mut all {
         let want = wanted.remove(&l.0);
@@ -196,9 +198,18 @@ pub struct Stand {
     playing: bool,
     fade: f32,
     asked: Option<Track>,
+    film: bool,
 }
 
 impl Stand {
+    /// Un film a sa musique dès la première image, et le jeu retrouve son silence après.
+    fn cut(&mut self, now: f32, film: bool) {
+        if self.film != film {
+            (self.film, self.playing, self.fade) = (film, false, 1.0);
+            self.next = if film { now } else { now + 30.0 };
+        }
+    }
+
     /// Un air se prépare en moins d'une seconde ; on le demande un peu avant, pour ne pas garder deux époques en mémoire.
     const EARLY: f32 = 8.0;
 
@@ -259,7 +270,10 @@ pub fn conduct(
         stand.next = stand.next.max(time.elapsed_secs() + 12.0);
         return;
     }
-    let habit = session.play.as_ref().map(|_| look.age as u8);
+    let film = session.film();
+    stand.cut(time.elapsed_secs(), film.is_some());
+    // Un film garde le même air du début à la fin : il passe les époques trop vite pour en changer.
+    let habit = film.map(|film| film.tune()).or_else(|| session.play.as_ref().map(|_| look.age as u8));
     match stand.step(time.elapsed_secs(), habit, !songs.is_empty(), |track| bank.one(track).is_some()) {
         Cue::Wait => {}
         Cue::Ask(track) => bank.ask(track),
