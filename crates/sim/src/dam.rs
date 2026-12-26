@@ -47,7 +47,7 @@ pub const RICH: i32 = 15;
 pub const DRY: i32 = -15;
 /// Jusqu'où un barrage plein fait tourner les ateliers, à partir de quelle époque, et ce qu'ils y gagnent en centièmes.
 const WHEEL: i32 = 6 * STEP_X;
-const WHEELS: u8 = 2;
+pub const WHEELS: u8 = 2;
 pub const POWER: i32 = 10;
 /// À partir de celle-ci, leurs fumées salissent aussi la terre deux fois moins.
 const TURBINES: u8 = 3;
@@ -356,22 +356,32 @@ impl World {
         lake.into_iter().map(|c| c as u32).collect()
     }
 
+    /// La rivière apporte-t-elle encore de l'eau à ce barrage ?
+    pub fn fed(&self, id: u32) -> bool {
+        !self.land.waters.starved.contains(&id)
+    }
+
+    /// Ce que cette eau, retenue à cet endroit, ferait de ce bâtiment : 1 pour un champ qui boira ou un atelier à portée de la
+    /// roue, -1 pour un champ qui aura soif.
+    pub fn stirs(&self, dam: &Dam, (x, z): (i32, i32), b: &Building) -> i32 {
+        let grid = self.land.grid();
+        let near = |cells: &[u32], far: i32| {
+            let away = |c: u32| length(grid.center(c as usize).0 - b.x, grid.center(c as usize).1 - b.z);
+            cells.iter().any(|&c| away(c) < far)
+        };
+        match b.make {
+            Make::Field if near(&dam.lake, DRINKS) => 1,
+            Make::Field if near(&dam.bed, THIRSTS) => -1,
+            Make::Workshop | Make::Smelter | Make::Factory if length(b.x - x, b.z - z) < WHEEL => 1,
+            _ => 0,
+        }
+    }
+
     /// Ce que ce joueur et les siens gagneraient à un barrage sur ce gué : un point par champ qui boira et par atelier à portée de
     /// la roue, un de moins par champ qui aura soif. Ce que les autres y perdraient ne compte pas.
     pub(crate) fn worth(&self, player: u8, x: i32, z: i32) -> i32 {
         let Some(dam) = self.reservoir(x, z) else { return 0 };
-        let grid = self.land.grid();
-        let near = |cells: &[u32], b: &Building, far: i32| {
-            let away = |c: u32| length(grid.center(c as usize).0 - b.x, grid.center(c as usize).1 - b.z);
-            cells.iter().any(|&c| away(c) < far)
-        };
-        let value = |b: &Building| match b.make {
-            Make::Field if near(&dam.lake, b, DRINKS) => 1,
-            Make::Field if near(&dam.bed, b, THIRSTS) => -1,
-            Make::Workshop | Make::Smelter | Make::Factory if length(b.x - x, b.z - z) < WHEEL => 1,
-            _ => 0,
-        };
-        self.buildings.iter().filter(|b| self.allied(b.owner, player)).map(value).sum()
+        self.buildings.iter().filter(|b| self.allied(b.owner, player)).map(|b| self.stirs(&dam, (x, z), b)).sum()
     }
 
     /// Ouvre ou ferme les vannes.

@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy::ui::UiGlobalTransform;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
+use sim::dam::{self, POWER, WHEELS};
 use sim::giant::FULL;
 use sim::soil::{POOR, RICH};
 use sim::wonder::AWAKEN;
@@ -139,6 +140,8 @@ pub enum Live {
     Site,
     /// Des travaux qui le changent d'époque.
     Works,
+    /// Jusqu'où est monté le lac de ce barrage.
+    Lake,
     Training,
     /// L'étude de cette découverte, où qu'on la mène.
     Study(Lesson),
@@ -453,6 +456,10 @@ fn value(play: &Play, picked: &Picked, lang: Lang, live: Live) -> (String, f32, 
                 .or_else(|| hearth(play))
                 .and_then(Building::renewed)
                 .map_or(0.0, |n| n as f32 / 1000.0);
+            (format!("{:.0}\u{a0}%", part * 100.0), part, None)
+        }
+        Live::Lake => {
+            let part = house.and_then(|b| b.dam.as_ref()).map_or(0.0, |d| f32::from(d.fill) / f32::from(dam::FULL));
             (format!("{:.0}\u{a0}%", part * 100.0), part, None)
         }
         Live::Training => {
@@ -916,6 +923,11 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             if brisk > 0 {
                 p.spawn(look.text(&lang.with(T::WindyMill, brisk), 15.0, GOOD));
             }
+            if let Some((text, ink)) = watered(play, lang, (b.x, b.z)) {
+                p.spawn(look.text(&text, 15.0, ink));
+            }
+        } else if play.world.driven(b) {
+            p.spawn(look.text(&lang.with(T::WaterDrives, POWER), 15.0, GOOD));
         }
         // Tout en bas : ce qui s'écrit ou s'efface au-dessus ne déplace pas ces boutons sous la souris.
         if good.crafted() {
@@ -983,9 +995,50 @@ fn house(p: &mut ChildSpawnerCommands, (look, studio): (&Look, &Studio), lang: L
             p.spawn(look.strong(lang.get(T::NoTraining), 15.0, BAD));
         }
     }
-    if !b.make.works() && plan.trains.is_empty() {
+    if let Some(held) = &b.dam {
+        let (text, ink) = match () {
+            () if held.wave.is_some() => (T::LakeWave, WARN),
+            () if held.open => (T::LakeOpen, SOFT),
+            () if held.fill == dam::FULL => (T::LakeFull, GOOD),
+            () if !play.world.fed(b.id) => (T::LakeStarved, WARN),
+            () => (T::LakeRises, SOFT),
+        };
+        p.spawn((row(10.0), Pickable::IGNORE)).with_children(|p| {
+            p.spawn(look.text(lang.get(text), 15.0, ink));
+            gauge(p, px(130), 9.0, LAKE, Live::Lake);
+            p.spawn((Live::Lake, look.strong("", 15.0, INK)));
+        });
+    } else if !b.make.works() && plan.trains.is_empty() {
         p.spawn(look.text(lang.get(about::make(b.make, b.ground, b.age).hint), 15.0, SOFT));
     }
+}
+
+/// Ce que l'eau d'un barrage fait à un champ, ici.
+fn watered(play: &Play, lang: Lang, (x, z): (i32, i32)) -> Option<(String, u32)> {
+    match play.world.watered(x, z) {
+        0 => None,
+        by if by > 0 => Some((lang.with(T::LakeWaters, by), GOOD)),
+        by => Some((lang.with(T::BedThirsts, -by), WARN)),
+    }
+}
+
+/// Ce que changerait un barrage posé là, une ligne pour chaque chose.
+fn diverted(play: &Play, lang: Lang, at: (i32, i32)) -> Vec<(String, u32)> {
+    let Some(dam) = play.world.reservoir(at.0, at.1) else { return vec![] };
+    let age = play.world.age(play.me);
+    let mut counts = [0; 4];
+    for b in play.buildings() {
+        let k = match (play.world.stirs(&dam, at, b), b.make == Make::Field, b.owner == play.me) {
+            (1, true, true) => 0,
+            (1, false, true) if age >= WHEELS => 1,
+            (-1, _, true) => 2,
+            (-1, _, false) if !play.ours(b.owner) => 3,
+            _ => continue,
+        };
+        counts[k] += 1;
+    }
+    let words = [(T::DamDrinks, GOOD), (T::DamWheels, GOOD), (T::DamThirst, WARN), (T::DamRivals, INK)];
+    words.into_iter().zip(counts).filter(|(_, n)| *n > 0).map(|((text, ink), n)| (lang.with(text, n), ink)).collect()
 }
 
 fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
@@ -1003,7 +1056,10 @@ fn chosen(mut canvas: Canvas, picked: Res<Picked>) {
                 let study = (b.study.map(|s| s.lesson), mind::shelf(play, b.make).is_empty());
                 let need = b.recipe().and_then(|r| lack::short(play, b, r));
                 let when = (b.age, world.age(play.me), b.rise.map(|r| r.to), study, need);
-                format!("{}{}{:?}{}{full}{halt:?}{ash:?}{when:?}", b.done(), b.paired, b.queue, world.staff(id) == 0)
+                let lake = b.dam.as_ref().map(|d| (d.wave.is_some(), d.open, d.fill == dam::FULL, world.fed(id)));
+                let water = (lake, world.driven(b));
+                let states = format!("{full}{halt:?}{ash:?}{when:?}{water:?}");
+                format!("{}{}{:?}{}{states}", b.done(), b.paired, b.queue, world.staff(id) == 0)
             }
             Some(Target::Unit(id)) => {
                 let u = play.unit(id)?;
@@ -1296,7 +1352,8 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
     let poor = |cost: &Stock| if world.affords(me, cost) { String::new() } else { lang.get(T::TooPoor).into() };
     let age = world.age(me);
     if matches!(mode, Mode::Build | Mode::Place(_)) {
-        let all = Make::BUILDABLE.into_iter().filter(|make| make.since() <= age).map(|make| {
+        let exists = |make: &Make| make.since() <= age && (*make != Make::Dam || world.dams());
+        let all = Make::BUILDABLE.into_iter().filter(exists).map(|make| {
             let (about, cost) = (about::make(make, picked.ground, age), make.price(picked.ground, age));
             let warn = world.knows(me, make).map_or_else(|no| about::no(no, lang, age), |()| poor(&cost));
             let on = mode == Mode::Place(make);
@@ -1477,6 +1534,14 @@ fn slots(play: &Play, picked: &Picked, map: &Keymap, lang: Lang) -> Vec<Slot> {
                     Slot { gives, cost, warn, on, ..act }
                 }));
             }
+            // On ferme d'abord ce qui est ouvert.
+            if make == Make::Dam {
+                let open = same().any(|b| b.dam.as_ref().is_some_and(|d| d.open));
+                let texts = if open { (T::CloseGates, T::CloseGatesHint) } else { (T::OpenGates, T::OpenGatesHint) };
+                let (ground, age) = picked.kind_of(play, make);
+                let shot = if open { Shot::House(make, ground, age) } else { Shot::Sluice };
+                all.push(slot(Do::Sluice(!open), photo(shot), texts, label(Action::Hold)));
+            }
             if make != Make::Hearth {
                 all.push(order(Do::Cancel, Order::Raze, (T::Raze, T::RazeHint), Action::Cancel));
             }
@@ -1648,9 +1713,10 @@ fn advice(mut canvas: Canvas, picked: Res<Picked>) {
             if !matches!(picked.mode, Mode::Place(_)) {
                 return;
             }
-            for (cap, what) in
-                [(T::KeyClick, T::Build), (T::KeyWheel, T::PlaceTurn), (T::KeyShift, T::PlaceMore), (T::KeyEscape, T::PlaceStop)]
-            {
+            let turns = picked.mode != Mode::Place(Make::Dam);
+            let all =
+                [(T::KeyClick, T::Build), (T::KeyWheel, T::PlaceTurn), (T::KeyShift, T::PlaceMore), (T::KeyEscape, T::PlaceStop)];
+            for (cap, what) in all.into_iter().filter(|(_, what)| turns || *what != T::PlaceTurn) {
                 p.spawn((Node { margin: UiRect::left(px(8)), ..row(6.0) }, Pickable::IGNORE)).with_children(|p| {
                     key(p, look, lang.get(cap));
                     p.spawn(look.text(lang.get(what), 16.0, SOFT));
@@ -1660,6 +1726,8 @@ fn advice(mut canvas: Canvas, picked: Res<Picked>) {
     });
 }
 
+/// L'eau d'un lac.
+const LAKE: u32 = 0x5fb8d6;
 /// Ce qu'une fumée doit faire à la terre pour qu'un champ, qui la soigne, en souffre quand même.
 const SOILS: i32 = -90;
 
@@ -1706,9 +1774,12 @@ fn label(
             lane.map(|_| (lang.get(T::PortHere).to_string(), GOOD))
         };
         let no = g.no.map(|no| (about::no(no, lang, play.world.age(play.me)), BAD));
-        (no.or_else(smoke).or_else(far).or_else(port).or_else(brisk), goods, tie)
+        let wet = || if g.make == Make::Field { watered(play, lang, at) } else { None };
+        let one = no.or_else(smoke).or_else(wet).or_else(far).or_else(port).or_else(brisk);
+        let water = if g.make == Make::Dam && g.no.is_none() { diverted(play, lang, at) } else { vec![] };
+        (one.into_iter().chain(water).collect::<Vec<_>>(), goods, tie)
     });
-    let ghost = ghost.filter(|(text, goods, tie)| text.is_some() || !goods.is_empty() || tie.is_some());
+    let ghost = ghost.filter(|(lines, goods, tie)| !lines.is_empty() || !goods.is_empty() || tie.is_some());
     // À droite de la souris, ou à gauche s'il n'y a plus la place.
     let spot = cursor.map_or(default(), |(at, size)| {
         let left = at.x > size.x - 380.0;
@@ -1721,14 +1792,14 @@ fn label(
         }
         return;
     }
-    let Some((text, goods, tie)) = ghost else { return };
+    let Some((lines, goods, tie)) = ghost else { return };
     let (left, right, top) = spot;
     let node = Node { padding: UiRect::axes(px(13), px(7)), align_items: AlignItems::FlexStart, ..column(5.0) };
     let node = Node { position_type: PositionType::Absolute, left, right, top, ..node };
     let team = canvas.session.play.as_ref().map_or(0, |play| usize::from(play.me));
     let Canvas { commands, look, studio, .. } = &mut canvas;
     commands.spawn((Part(Zone::Tag), look.theme().panel(node), GlobalZIndex(3), Pickable::IGNORE)).with_children(|p| {
-        if let Some((text, color)) = text {
+        for (text, color) in lines {
             p.spawn(look.strong(&text, 16.0, color));
         }
         if !goods.is_empty() {

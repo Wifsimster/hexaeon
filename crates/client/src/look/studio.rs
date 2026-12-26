@@ -37,7 +37,8 @@ const HOUSES: usize = Make::ALL.len() * EACH;
 const RIDERS: usize = HOUSES + Kind::ALL.len();
 const PEOPLE: usize = RIDERS + Biome::ALL.len();
 const SHIP: usize = PEOPLE + Order::ALL.len();
-const LEGENDS: usize = SHIP + 1;
+const SLUICE: usize = SHIP + 1;
+const LEGENDS: usize = SLUICE + 1;
 /// Une légende se bat à pied, de près ou de loin, ou monte la bête de l'un des terrains.
 const MANNERS: usize = 2 + Biome::ALL.len();
 const STATUES: usize = LEGENDS + Fame::ALL.len() * MANNERS;
@@ -137,6 +138,8 @@ pub enum Shot {
     Lesson(Lesson),
     Creed(Creed),
     Token(Token),
+    /// Le barrage d'ici, vannes ouvertes.
+    Sluice,
     /// Le gardien d'un terrain, éveillé : sa tête et ses épaules.
     Giant(Biome),
 }
@@ -305,7 +308,7 @@ fn shots(now: Scene) -> impl Iterator<Item = Shot> {
         .chain(Kind::ALL.map(Shot::Folk))
         .chain(Biome::ALL.map(Shot::Rider))
         .chain(Order::ALL.map(Shot::Order))
-        .chain([Shot::Ship])
+        .chain([Shot::Ship, Shot::Sluice])
         .chain(Fame::ALL.into_iter().flat_map(|fame| manners().map(move |(kind, ground)| Shot::Legend(fame, kind, ground))))
         .chain(Fame::ALL.map(Shot::Statue))
         .chain(Good::ALL.map(Shot::Good))
@@ -333,6 +336,7 @@ fn rank(shot: Shot, now: Scene) -> usize {
         Shot::Rider(ground) => RIDERS + ground as usize,
         Shot::Order(order) => PEOPLE + order as usize,
         Shot::Ship => SHIP,
+        Shot::Sluice => SLUICE,
         Shot::Legend(fame, kind, ground) => {
             let manner = match kind {
                 Kind::Hunter => 0,
@@ -422,6 +426,7 @@ fn dressed(library: &Library, shot: Shot, Scene { age, home }: Scene) -> (Model,
         }
         // Presque de profil : il est bien plus long que haut.
         Shot::Ship => (ships::whole(library, age), SIZE, 1.05),
+        Shot::Sluice => dressed(library, Shot::House(Make::Dam, home, age.max(1) as u8), Scene { age, home }),
         Shot::Good(Good::Coin) => (library.copy(&trade::coin(age)), SIZE, TURN),
         Shot::Stall(k) => {
             let mut model = library.copy(&format!("outpost{k}"));

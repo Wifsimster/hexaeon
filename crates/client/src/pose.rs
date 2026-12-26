@@ -45,6 +45,11 @@ fn away(a: Spot, b: Spot) -> i32 {
 pub fn settle(play: &Play, make: Make, at: Spot, was: Option<Spot>) -> (Spot, Option<No>) {
     let (world, me) = (&play.world, play.me);
     let fits = |(x, z): Spot| world.fits(me, make, x, z);
+    // Un barrage va de lui-même en travers du gué le plus proche.
+    if make == Make::Dam {
+        let ford = world.weir(at.0, at.1).map(|(x, z, _)| (x, z)).filter(|p| world.explored(me, p.0, p.1));
+        return ford.map_or_else(|| (at, fits(at).err()), |ford| (ford, fits(ford).err()));
+    }
     let stands = |(x, z): Spot| world.stands(me, make, x, z).is_ok();
     let no = match fits(at) {
         Ok(()) => return (at, None),
@@ -107,6 +112,9 @@ fn closer(at: Spot, found: Spot, stands: impl Fn(Spot) -> bool) -> Spot {
 /// sentier qui passe devant, sinon le foyer. Sans rien de tout cela, la personne qui joue.
 pub fn outlook(play: &Play, make: Make, at: Spot) -> u8 {
     let world = &play.world;
+    if make == Make::Dam {
+        return world.weir(at.0, at.1).map_or(0, |(.., turn)| turn);
+    }
     let hearth = nearest(play, at, |b| b.make == Make::Hearth);
     let home = hearth.map(|b| vec2((b.x - at.0) as f32, (b.z - at.1) as f32));
     let way = match make {

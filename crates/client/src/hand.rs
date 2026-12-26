@@ -109,6 +109,8 @@ pub enum Do {
     Ascend,
     /// Transformer ce que l'on a choisi.
     Renew,
+    /// Ouvrir les vannes des barrages choisis, ou les fermer.
+    Sluice(bool),
     /// Que tout suive le foyer sans plus rien demander, ou que cela cesse.
     RenewAll,
     /// Arrêter ces travaux.
@@ -591,13 +593,16 @@ fn listen(
         () if picked.buildings.is_empty() => Do::RenewAll,
         () => Do::Renew,
     };
+    // Un barrage choisi : la même touche ouvre et ferme ses vannes.
+    let dams = || picked.buildings.iter().filter_map(|id| world?.building(*id)?.dam.as_ref());
+    let hold = if dams().next().is_some() { Do::Sluice(!dams().any(|d| d.open)) } else { Do::Hold };
     for (action, what) in [
         (Action::Rise, rise),
         (Action::Attack, Do::Aim(Walk::March)),
         (Action::Move, Do::Aim(Walk::Go)),
         (Action::Patrol, Do::Aim(Walk::Patrol)),
         (Action::Stop, Do::Stop),
-        (Action::Hold, Do::Hold),
+        (Action::Hold, hold),
         (Action::Explore, Do::Explore),
         (Action::Hunt, Do::Hunt),
         (Action::Build, Do::Build),
@@ -727,6 +732,10 @@ fn obey(
             Do::Creed(creed) if frieze.ready => orders.push(Command::Follow { creed }),
             Do::Enough(good, by) => {
                 orders.push(Command::Enough { good, most: world.enough[usize::from(me)][good as usize] + by });
+            }
+            Do::Sluice(open) => {
+                let dams = picked.buildings.iter().filter_map(|id| world.building(*id)).filter(|b| b.dam.is_some() && b.done());
+                orders.extend(dams.map(|b| Command::Sluice { dam: b.id, open }));
             }
             Do::Cancel => {
                 if picked.mode != Mode::None {
@@ -1010,7 +1019,8 @@ fn touch(
             let (x, z) = anchor.spot;
             if let Some(at) = ground {
                 anchor.pulled |= at.distance(anchor.from) > PULL;
-                if anchor.pulled {
+                // Un barrage suit sa rivière.
+                if anchor.pulled && make != Make::Dam {
                     (picked.turn, picked.turned) = (turn_to(at - place(&world.map, x, z)), true);
                 }
             }
@@ -1036,7 +1046,7 @@ fn touch(
             let (spot, no) = pose::settle(play, make, unplace(&world.map, aim), was.map(|g| (g.x, g.z)));
             let no =
                 no.or((!world.affords(me, &make.price(world.land.ground(spot.0, spot.1), world.age(me)))).then_some(No::Poor));
-            if !picked.turned {
+            if !picked.turned || make == Make::Dam {
                 picked.turn = pose::outlook(play, make, spot);
             }
             show(spot, picked.turn, no, false);

@@ -17,6 +17,7 @@ pub fn words(twist: Twist) -> (T, T) {
         Twist::Bands => (T::TwistBands, T::TwistBandsHint),
         Twist::Legends => (T::TwistLegends, T::TwistLegendsHint),
         Twist::Wind => (T::TwistWind, T::TwistWindHint),
+        Twist::Dams => (T::TwistDams, T::TwistDamsHint),
     }
 }
 
@@ -34,6 +35,7 @@ pub fn shot(twist: Twist, own: Option<Temper>) -> Shot {
         Twist::Bands => Shot::of(Kind::Rider, Biome::Meadow),
         Twist::Legends => Shot::Statue(Fame::Battle),
         Twist::Wind => Shot::House(Make::Field, Biome::Meadow, 2),
+        Twist::Dams => Shot::House(Make::Dam, Biome::Meadow, 2),
     }
 }
 
