@@ -50,7 +50,7 @@ impl Tinder {
         let byte = |k: f32| (k.clamp(0.0, 1.0) * 255.0) as u32;
         let tag = MeshTag::new(byte(heat.smoke) | byte(heat.glow) << 8 | byte(heat.soot) << 16);
         // Ses bornes sont données d'avance : le maillage, lui, tient dans une boule.
-        let bounds = Aabb::from_min_max(vec3(-1.6, -0.4, -1.6), vec3(4.2, 5.6, 3.4));
+        let bounds = Aabb::from_min_max(vec3(-4.2, -0.4, -4.2), vec3(4.2, 5.6, 4.2));
         let look = (Mesh3d(self.0.clone()), MeshMaterial3d::<Paint>(paints.fire.clone()), tag, bounds, NotShadowCaster);
         (Fire { size: 0.0, want }, look, Transform::from_translation(at).with_scale(Vec3::splat(0.001)))
     }

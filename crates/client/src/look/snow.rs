@@ -128,15 +128,16 @@ pub fn coat(world: &World, lamps: &Lamps, b: &Building) -> u32 {
     }
 }
 
-/// Des carrés que le shader tourne vers l'œil : pour chacun, trois nombres, et si c'est de la fumée.
-fn squares(all: impl Iterator<Item = (Vec3, f32)>, smoke: bool) -> Mesh {
+/// Des carrés que le shader tourne vers l'œil : pour chacun, trois nombres et un dé, et ce que c'est : 0, un flocon ; 1, la
+/// fumée d'un toit ; 2, celle d'une cheminée d'usine.
+pub(super) fn squares(all: impl Iterator<Item = (Vec3, f32)>, kind: u8) -> Mesh {
     let (mut pos, mut nrm, mut uv, mut idx) = (vec![], vec![], vec![], vec![]);
     for (first, own) in all {
         let k = pos.len() as u32;
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             pos.push(first.to_array());
             nrm.push([x, y, own]);
-            uv.push([f32::from(u8::from(smoke)), 0.0]);
+            uv.push([f32::from(kind), 0.0]);
         }
         idx.extend([k, k + 1, k + 2, k, k + 2, k + 3]);
     }
@@ -173,7 +174,7 @@ fn fall(
     }
     if wanted > 0 {
         let all = (0..wanted).map(|k| (vec3(dice(k * 5), dice(k * 5 + 1), dice(k * 5 + 2)), dice(k * 5 + 3)));
-        let look = (Mesh3d(meshes.add(squares(all, false))), MeshMaterial3d(paints.air.clone()));
+        let look = (Mesh3d(meshes.add(squares(all, 0))), MeshMaterial3d(paints.air.clone()));
         commands.spawn((Flakes(wanted), look, at, NoFrustumCulling, NotShadowCaster));
     }
 }
@@ -208,7 +209,7 @@ fn smoke(
     for (id, at) in wanted {
         let new = || {
             let all = (0..PUFFS).map(|k| (vec3(k as f32 / PUFFS as f32, 0.0, 0.0), dice(k + 70)));
-            meshes.add(squares(all, true))
+            meshes.add(squares(all, 1))
         };
         let look = (Mesh3d(shape.get_or_insert_with(new).clone()), MeshMaterial3d::<Paint>(paints.air.clone()));
         commands.spawn((Smoke(id), look, at, NoFrustumCulling, NotShadowCaster));

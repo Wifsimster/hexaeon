@@ -137,7 +137,11 @@ impl World {
     }
 
     pub fn year(&self) -> Year {
-        Year::at(self.tick, self.winter_long())
+        self.year_at(self.tick)
+    }
+
+    pub(crate) fn year_at(&self, tick: u32) -> Year {
+        Year::at(tick, self.winter_long())
     }
 
     pub fn season(&self) -> Season {

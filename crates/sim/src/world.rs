@@ -729,6 +729,7 @@ impl World {
         self.guard();
         self.roam();
         self.weather();
+        self.spread();
         self.stir();
         self.exalt();
         self.bury();

@@ -29,7 +29,7 @@ fn vertex(@location(0) foot3: vec3<f32>, @location(1) blade: vec3<f32>, @locatio
     let foot = foot3.xz + vec2(cos(a * 1.7), sin(a * 2.3)) * 0.06 * blade.z;
     let up = blade.y;
     let t = globals.time;
-    let gust = noise0(foot * TILE * 0.09 - sky.wind.xy * t * 0.05).r;
+    let gust = noise0(foot * TILE * 0.09 - blown() * 0.05).r;
     let k = sky.wind.z * (0.3 + sky.wind.w * smoothstep(0.35, 0.75, gust));
     let bend = dir * mix(0.35 + 0.5 * snow, 0.12, rush) + sky.wind.xy * k * 1.5 + vec2(sin(t * 2.3 + s * 50.0), cos(t * 1.9 + s * 70.0)) * 0.08;
     var P = vec3(foot.x, foot3.y - 0.012, foot.y);

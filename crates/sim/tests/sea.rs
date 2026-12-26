@@ -50,7 +50,7 @@ fn a_ship_sells_at_sea_and_brings_back_what_we_lack() {
     let load = world.building(port).unwrap().harbor.as_ref().unwrap().load;
     let sold = Good::ALL.into_iter().filter(|g| *g != Good::Coin && load[*g as usize] > 0).count();
     assert_eq!(sold, 1, "il ne vend qu'une chose : {load:?}");
-    let due = world.building(port).unwrap().harbor.as_ref().unwrap().due().unwrap();
+    let due = world.building(port).unwrap().harbor.as_ref().unwrap().due(world.wind()).unwrap();
     // En chemin, il est toujours sur l'eau, et quelqu'un le suit des yeux.
     let mut steps = until(&mut world, port, Leg::Away);
     assert_eq!(world.building(port).unwrap().harbor.as_ref().unwrap().at(), None);

@@ -402,6 +402,16 @@ Pas de héros à acheter : ils naissent de ce qu'ils ont fait, et l'on s'en souv
 - [x] **Ce que l'on en lit** (`renown.rs`). Un nom parmi quarante-huit, sur sa carte avec ce qu'elle a fait et son don, au-dessus d'elle quand on la choisit ou la vise, et au-dessus de sa statue avec ses dates. Un soldat qui s'en approche le dit : « Vers la légende : 2/3 batailles ». Les légendes d'une partie sont au bilan, sous le nom de leur peuple, et le film s'arrête à leur naissance et à leur chute.
 - [x] **Mesuré** (`duels -- légendes`) : de zéro à deux par partie, presque toujours une statue. Une légende ne renverse pas une partie : le plus fort gagne aussi souvent qu'avant.
 
+## Étape 17 : le vent
+
+Il souffle d'un côté de l'île et tourne avec les saisons. Pas de cadran : il se lit sur les fumées.
+
+- [x] **Les règles** (`crates/sim/src/wind.rs`). Une fumée va deux fois plus loin sous le vent, deux fois moins loin contre lui : elle couvre autant de terre qu'avant, mais pas la même. Un bâtiment en flammes en touche un autre sous le vent, sans jamais lui prendre plus de la moitié. Un navire à voile gagne jusqu'à 40 % vent arrière et en perd 22 vent debout. Un moulin du Moyen Âge que rien n'abrite rend 15 % de plus.
+- [x] **À voir** (`look/gale.rs`, `mill.rs`). De longs panaches qui vont jusqu'où ils salissent, et tournent quand vient l'hiver ; celui du bâtiment que l'on s'apprête à poser. Des flammèches d'un toit à l'autre. Des ailes de moulin qui tournent, plus vite en plein vent.
+- [x] **À lire**. « Ses fumées iraient salir les champs d'un rival », « En plein vent : ce moulin rendrait 15 % de plus », « Le vent porte le feu sur nos toits ! ».
+- [x] **Se coupe** dans les réglages avancés (`Twist::Wind`).
+- [x] Note des nouveautés avec son film, README, trois langues, `duo.py`.
+
 ## À décider en jouant
 
 - La chaîne du minerai à l'arme est-elle amusante ? À juger souris en main avant les 122 formes de l'étape 3.

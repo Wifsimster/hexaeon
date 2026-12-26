@@ -7,6 +7,7 @@ use crate::labor::ASHES;
 use crate::math::length;
 use crate::terrain::Water;
 use crate::twist::Twist;
+use crate::wind::{Breath, drift};
 use crate::works::Make;
 use crate::world::{Building, Event, World};
 
@@ -69,6 +70,11 @@ impl Make {
             _ => 0,
         }
     }
+
+    /// Jusqu'où le vent en emporte la fumée.
+    pub fn smoke(self) -> i32 {
+        2 * (self.plan().radius + REACH)
+    }
 }
 
 /// Ce qu'un bâtiment fait à la terre d'alentour.
@@ -80,14 +86,17 @@ struct Mark {
 }
 
 impl Mark {
-    /// De moins en moins, à mesure que l'on s'éloigne de ses murs.
-    fn at(&self, x: i32, z: i32) -> i32 {
+    /// De moins en moins, à mesure que l'on s'éloigne de ses murs. Ce qui salit est une fumée : ce vent la couche.
+    fn at(&self, x: i32, z: i32, wind: Option<Breath>) -> i32 {
         let far = self.radius + REACH;
-        let (dx, dz) = (self.x - x, self.z - z);
-        if dx.abs() >= far || dz.abs() >= far {
+        let (dx, dz) = (x - self.x, z - self.z);
+        let wind = wind.filter(|_| self.by < 0);
+        let most = if wind.is_some() { 2 * far } else { far };
+        if dx.abs() >= most || dz.abs() >= most {
             return 0;
         }
-        self.by * (far - length(dx, dz).clamp(self.radius, far)) / REACH
+        let away = wind.map_or_else(|| length(dx, dz), |wind| drift((dx, dz), wind));
+        self.by * (far - away.clamp(self.radius, far)) / REACH
     }
 }
 
@@ -127,30 +136,38 @@ impl World {
         self.mark(b.make, b.age, (b.x, b.z))
     }
 
-    /// Ce que les bâtiments de ce joueur finiront par faire de la terre à cet endroit.
+    /// Ce que les bâtiments de ce joueur finiront par faire de la terre à cet endroit, sous le vent le plus fréquent.
     fn fate(&self, player: u8, x: i32, z: i32) -> i32 {
-        self.buildings.iter().filter(|b| b.owner == player).map(|b| self.mark_of(b).at(x, z)).sum()
+        let wind = self.usual();
+        self.buildings.iter().filter(|b| b.owner == player).map(|b| self.mark_of(b).at(x, z, wind)).sum()
+    }
+
+    /// Ce que cette fumée ferait ici, sur la terre, sous le vent le plus fréquent : rien, ou moins que rien.
+    pub fn plume(&self, player: u8, (make, x, z): (Make, i32, i32), (px, pz): (i32, i32)) -> i32 {
+        self.mark(make, self.age(player), (x, z)).at(px, pz, self.usual()).min(0)
     }
 
     /// Combien de ses champs ce bâtiment-là finirait par salir, posé ici.
     pub fn smothers(&self, player: u8, (make, x, z): (Make, i32, i32)) -> usize {
-        let new = self.mark(make, self.age(player), (x, z));
+        let (new, wind) = (self.mark(make, self.age(player), (x, z)), self.usual());
         let spoilt = |b: &&Building| {
             let fate = self.fate(player, b.x, b.z);
-            Soil::of(fate) != Soil::Sooted && Soil::of(fate + new.at(b.x, b.z)) == Soil::Sooted
+            Soil::of(fate) != Soil::Sooted && Soil::of(fate + new.at(b.x, b.z, wind)) == Soil::Sooted
         };
         let fields = self.buildings.iter().filter(|b| b.owner == player && b.make == Make::Field);
         if new.by < 0 { fields.filter(spoilt).count() } else { 0 }
     }
 
-    /// Combien de cases les fumées de chacun ont salies.
+    /// Combien de cases les fumées de chacun ont salies, quel que soit le vent qui les y a portées.
     pub fn soot(&self) -> Vec<i32> {
         let mut all = vec![0; self.out.len()];
         let fires = self.buildings.iter().filter(|b| b.done() && b.hp > 0).map(|b| (b.owner, self.mark_of(b)));
         let fires: Vec<(u8, Mark)> = fires.filter(|(_, m)| m.by < 0).collect();
+        let winds = [self.wind(), self.usual(), self.bitter().or(self.usual())];
         for cell in (0..self.soil.len()).filter(|&c| self.sooted(c)) {
             let (x, z) = self.land.grid().center(cell);
-            let worst = fires.iter().map(|(owner, m)| (m.at(x, z), *owner)).min().filter(|(by, _)| *by < 0);
+            let all_year = |m: &Mark| winds.iter().map(|wind| m.at(x, z, *wind)).min().unwrap_or(0);
+            let worst = fires.iter().map(|(owner, m)| (all_year(m), *owner)).min().filter(|(by, _)| *by < 0);
             if let Some((_, owner)) = worst {
                 all[usize::from(owner)] += 1;
             }
@@ -175,12 +192,13 @@ impl World {
         // Autour d'un gardien qui dort, la terre se soigne d'elle-même.
         let hill = self.giant.iter().filter(|g| g.asleep()).map(|g| Mark { x: g.x, z: g.z, radius: GIRTH, by: DREAM });
         let marks: Vec<Mark> = marks.filter(|m| m.by != 0).chain(hill).collect();
+        let wind = self.wind();
         for cell in ((self.tick % ROUND) as usize..self.soil.len()).step_by(ROUND as usize) {
             if self.land.terrain.water[cell] != Water::Land {
                 continue;
             }
             let (x, z) = self.land.grid().center(cell);
-            let aim = marks.iter().map(|m| m.at(x, z)).sum::<i32>().clamp(-DEEPEST, DEEPEST);
+            let aim = marks.iter().map(|m| m.at(x, z, wind)).sum::<i32>().clamp(-DEEPEST, DEEPEST);
             let now = i32::from(self.soil[cell]);
             let turn = if aim == 0 { TURN / 2 } else { TURN };
             let then = now + (aim - now).clamp(-turn, turn);

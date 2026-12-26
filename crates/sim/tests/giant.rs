@@ -6,12 +6,13 @@ use sim::math::{around, length};
 use sim::works::GOODS;
 use sim::{
     Act, Biome, Bot, Command, End, Event, Fog, GameMap, Good, Kind, Level, Make, MapSize, Order, Phase, Rules, Save, Setup, Soil,
-    Target, Task, World,
+    Target, Task, Twist, World,
 };
 
+/// Sans vent : les fumées restent là où on les fait, et ce qu'il abat ne brûle rien d'autre.
 fn world(seed: &str) -> World {
     let setup = Setup::new(seed, MapSize::Small, 2);
-    World::new(&Setup { rules: Rules { fog: Fog::Clear, ..setup.rules }, ..setup })
+    World::new(&Setup { rules: Rules { fog: Fog::Clear, cuts: [Twist::Wind].into_iter().collect(), ..setup.rules }, ..setup })
 }
 
 fn step(world: &mut World, orders: &[(u8, Command)]) {
